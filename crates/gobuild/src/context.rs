@@ -2,7 +2,8 @@
 
 use std::io;
 
-use super::constraint::Expr;
+use buildconstraint::Expr;
+
 use super::header::{self, Unmatched};
 use super::read;
 use super::syslist::{known_arch, known_os, unix_os};
@@ -98,7 +99,7 @@ impl Context {
     /// Whether the constraint `x` holds in this build.
     #[must_use]
     pub fn eval(&self, x: &Expr) -> bool {
-        x.eval(&mut |tag| self.match_tag(tag))
+        x.eval(|tag| self.match_tag(tag))
     }
 
     /// Whether the file `name` is for this build, going by its name alone:

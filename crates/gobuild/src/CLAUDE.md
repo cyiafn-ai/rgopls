@@ -1,8 +1,6 @@
 # crates/gobuild/src
 
 - `lib.rs` names the modules and what the crate gives out.
-- `constraint/` is `go/build/constraint`: the expression of a
-  `//go:build` or `// +build` line.
 - `context.rs` is what a build is for, `Context`, and what follows from
   it: which tags hold, which file names are for the build, and
   `match_file`. `Kind` is what a file extension makes a file.
@@ -12,7 +10,8 @@
   clause and the imports, for any other source the leading comments. It
   is the byte reader of Go's `read.go`, kept to the letter, because where
   it stops decides which errors a file has.
-- `header.rs` finds the constraints in what was read and evaluates them:
+- `header.rs` finds the constraint lines in what was read and evaluates
+  them with `buildconstraint`:
   Go's `parseFileHeader` and `shouldBuild`. `Unmatched` is every reason
   why a file cannot be judged.
 - `tests.rs` compares with Go's recorded answers.

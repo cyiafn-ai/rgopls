@@ -1,12 +1,10 @@
 //! Which files of a directory make up a Go package: a port of Go's
-//! `go/build` and `go/build/constraint`.
+//! `go/build`.
 //!
 //! A file is part of a build when its name and the build constraints at
-//! its top say so. [`Context`] is what a build is for, [`constraint`]
-//! reads the constraints, and [`Context::match_file`] puts the two
-//! together for one file.
+//! its top say so. [`Context`] is what a build is for, and
+//! [`Context::match_file`] judges one file by both.
 
-pub mod constraint;
 mod context;
 mod header;
 mod read;

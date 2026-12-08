@@ -4,9 +4,9 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::io;
 
+use buildconstraint::ParseError;
 use gounicode::trim_space;
 
-use super::constraint::{self, Invalid};
 use super::context::Context;
 use super::read::ReadFault;
 
@@ -21,7 +21,7 @@ pub enum Unmatched {
     /// It has two `//go:build` lines.
     MultipleGoBuild,
     /// Its `//go:build` line is wrong.
-    GoBuild(Invalid),
+    GoBuild(ParseError),
 }
 
 impl Display for Unmatched {
@@ -78,7 +78,7 @@ fn skip_comments(mut line: &[u8], in_block: &mut bool) -> Rest {
 }
 
 /// Whether `line`, trimmed, is a `//go:build` line. Unlike
-/// [`constraint::is_go_build`] it takes one that ends in a carriage
+/// [`buildconstraint::is_go_build`] it takes one that ends in a carriage
 /// return or other space.
 fn is_go_build_comment(line: &[u8]) -> bool {
     let Some(rest) = line.strip_prefix(b"//go:build") else {
@@ -140,15 +140,15 @@ fn top(content: &[u8]) -> Result<Top<'_>, Unmatched> {
 pub fn should_build(context: &Context, source: &[u8]) -> Result<bool, Unmatched> {
     let top = top(source)?;
     if let Some(line) = top.go_build {
-        let x = constraint::parse(line).map_err(Unmatched::GoBuild)?;
+        let x = buildconstraint::parse(line).map_err(Unmatched::GoBuild)?;
         return Ok(context.eval(&x));
     }
     let mut matches = true;
     for line in top.lines.split(|&byte| byte == b'\n') {
         let line = trim_space(line);
         // Go evaluates every line, although the first that fails decides.
-        if constraint::is_plus_build(line)
-            && let Ok(x) = constraint::parse(line)
+        if buildconstraint::is_plus_build(line)
+            && let Ok(x) = buildconstraint::parse(line)
         {
             matches &= context.eval(&x);
         }

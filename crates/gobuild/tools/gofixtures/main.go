@@ -1,11 +1,9 @@
-// Command gofixtures records what go/build and go/build/constraint answer
-// for many inputs, one record per line, for the tests in src/tests.rs to
-// compare with. A record is an input, a tab and Go's answer, each quoted
-// by strconv.Quote.
+// Command gofixtures records what go/build answers for many inputs, one
+// record per line, for the tests in src/tests.rs to compare with. A record
+// is an input, a tab and Go's answer, each quoted by strconv.Quote.
 //
 //	cd crates/gobuild/tools/gofixtures
-//	GOTOOLCHAIN=go1.27.0 go run . constraint > /tmp/constraint.tsv
-//	GOTOOLCHAIN=go1.27.0 go run . match > /tmp/match.tsv
+//	GOTOOLCHAIN=go1.27.0 go run . > /tmp/match.tsv
 //
 // With -seeds it records the seeds alone, which is what the gate compares
 // on: see ../../CLAUDE.md. Otherwise it also edits the seeds at random
@@ -17,7 +15,6 @@ import (
 	"flag"
 	"fmt"
 	"go/build"
-	"go/build/constraint"
 	"io"
 	"math/rand"
 	"os"
@@ -39,53 +36,9 @@ func main() {
 		fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(input), strconv.Quote(answer))
 	}
 	random := rand.New(rand.NewSource(*seed))
-	switch flag.Arg(0) {
-	case "constraint":
-		seeds := append(constraintSeeds, constraintCases...)
-		for _, line := range many(random, seeds, constraintAlphabet, constraintEdit) {
-			record(line, constraintAnswer(line))
-		}
-	case "match":
-		for _, input := range matchInputs(random) {
-			record(input, matchAnswer(input))
-		}
-	default:
-		fmt.Fprintln(os.Stderr, "usage: gofixtures [-seeds] [-n count] [-seed number] constraint|match")
-		os.Exit(2)
+	for _, input := range matchInputs(random) {
+		record(input, matchAnswer(input))
 	}
-}
-
-// constraintEdit edits a line. Three times out of four it leaves the
-// keyword that the line starts with alone, so that most lines stay
-// constraints.
-func constraintEdit(random *rand.Rand, line string, alphabet []string) string {
-	for _, keyword := range []string{"//go:build ", "// +build "} {
-		if rest, ok := strings.CutPrefix(line, keyword); ok && random.Intn(4) > 0 {
-			return keyword + mutate(random, rest, alphabet)
-		}
-	}
-	return mutate(random, line, alphabet)
-}
-
-// many returns the seeds, and unless -seeds was given, edited seeds until
-// there are -n texts.
-func many(random *rand.Rand, seeds, alphabet []string, edit func(*rand.Rand, string, []string) string) []string {
-	texts := append([]string(nil), seeds...)
-	if *seedsOnly {
-		return texts
-	}
-	seen := make(map[string]bool)
-	for _, text := range texts {
-		seen[text] = true
-	}
-	for len(texts) < *count {
-		text := edit(random, seeds[random.Intn(len(seeds))], alphabet)
-		if !seen[text] {
-			seen[text] = true
-			texts = append(texts, text)
-		}
-	}
-	return texts
 }
 
 // mutate makes one to three random edits of text: a piece of the alphabet
@@ -108,34 +61,6 @@ func mutate(random *rand.Rand, text string, alphabet []string) string {
 		}
 	}
 	return string(out)
-}
-
-// The tags that hold in the first of the two evaluations of a constraint.
-// In the second, a tag of even length holds.
-var held = map[string]bool{"linux": true, "amd64": true, "cgo": true, "a": true, "go1.18": true}
-
-func constraintAnswer(line string) string {
-	var out strings.Builder
-	fmt.Fprintf(&out, "gobuild=%v plusbuild=%v\n", constraint.IsGoBuild(line), constraint.IsPlusBuild(line))
-	x, err := constraint.Parse(line)
-	if err != nil {
-		fmt.Fprintf(&out, "error: %v", err)
-		if syntax, ok := err.(*constraint.SyntaxError); ok {
-			fmt.Fprintf(&out, " @%d", syntax.Offset)
-		}
-		return out.String()
-	}
-	fmt.Fprintf(&out, "parse: %s\n", x)
-	first := x.Eval(func(tag string) bool { return held[tag] })
-	second := x.Eval(func(tag string) bool { return len(tag)%2 == 0 })
-	fmt.Fprintf(&out, "eval: %v %v\n", first, second)
-	if lines, err := constraint.PlusBuildLines(x); err != nil {
-		fmt.Fprintf(&out, "pluserror: %v\n", err)
-	} else {
-		fmt.Fprintf(&out, "plus: %s\n", strings.Join(lines, "|"))
-	}
-	fmt.Fprintf(&out, "version: %s", constraint.GoVersion(x))
-	return out.String()
 }
 
 // matchInputs returns the inputs of the match records: a line that says

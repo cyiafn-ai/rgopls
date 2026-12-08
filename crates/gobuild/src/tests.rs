@@ -1,50 +1,14 @@
-//! Comparisons with what Go's `go/build` and `go/build/constraint`
-//! answered, recorded by `tools/gofixtures`.
+//! Comparisons with what Go's `go/build` answered, recorded by
+//! `tools/gofixtures`.
 
 use std::io;
 
 use recorded::{compare, compare_file};
 
-use super::constraint::{self, Invalid};
 use super::{Context, Kind, Unmatched};
 
 /// Go's answers for the seeds of the recorder.
-const CONSTRAINT_SEEDS: &[u8] = include_bytes!("testdata/constraint.tsv");
 const MATCH_SEEDS: &[u8] = include_bytes!("testdata/match.tsv");
-
-/// What the crate makes of a line, in the form of the recorder: whether
-/// it is a constraint of either kind, the expression or the error, and
-/// for an expression two evaluations, its `// +build` lines and its Go
-/// version.
-fn constraint_answer(line: &[u8]) -> String {
-    let (go_build, plus_build) = (
-        constraint::is_go_build(line),
-        constraint::is_plus_build(line),
-    );
-    let mut lines = vec![format!("gobuild={go_build} plusbuild={plus_build}")];
-    match constraint::parse(line) {
-        Err(invalid @ Invalid::Syntax { offset, .. }) => {
-            lines.push(format!("error: {invalid} @{offset}"));
-        }
-        Err(invalid) => lines.push(format!("error: {invalid}")),
-        Ok(x) => {
-            let first =
-                x.eval(&mut |tag| matches!(tag, "linux" | "amd64" | "cgo" | "a" | "go1.18"));
-            let second = x.eval(&mut |tag| tag.len().is_multiple_of(2));
-            lines.push(format!("parse: {x}"));
-            lines.push(format!("eval: {first} {second}"));
-            lines.push(match constraint::plus_build_lines(&x) {
-                Ok(plus) => format!("plus: {}", plus.join("|")),
-                Err(invalid) => format!("pluserror: {invalid}"),
-            });
-            lines.push(format!(
-                "version: {}",
-                constraint::go_version(&x).unwrap_or_default()
-            ));
-        }
-    }
-    lines.join("\n")
-}
 
 /// The tags of a context line, where `-` stands for none.
 fn tags(list: &str) -> Vec<Box<str>> {
@@ -83,22 +47,8 @@ fn match_answer(input: &[u8]) -> String {
 }
 
 #[test]
-fn constraints_agree_with_go_on_the_seeds() {
-    assert_eq!(compare(CONSTRAINT_SEEDS, constraint_answer), Ok(94));
-}
-
-#[test]
 fn matches_agree_with_go_on_the_seeds() {
     assert_eq!(compare(MATCH_SEEDS, match_answer), Ok(733));
-}
-
-#[test]
-fn constraints_agree_with_go_on_recorded_fixtures() {
-    let compared = compare_file("GOBUILD_CONSTRAINT", constraint_answer);
-    assert!(
-        matches!(compared, Ok(None | Some(100_000..))),
-        "{compared:?}"
-    );
 }
 
 #[test]

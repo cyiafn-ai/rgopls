@@ -39,6 +39,7 @@ dependencies = [
 name = "gobuild"
 version = "0.1.0"
 dependencies = [
+ "buildconstraint",
  "gounicode",
  "recorded",
 ]
