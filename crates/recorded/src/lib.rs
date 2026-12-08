@@ -4,9 +4,9 @@
 //! each quoted as Go's `strconv.Quote` writes a string.
 
 use std::env;
-use std::fs;
-use std::io;
-use std::path::PathBuf;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::{self, ScopedJoinHandle};
@@ -32,7 +32,7 @@ pub fn compare<F>(recorded: &[u8], answer: F) -> Result<usize, String>
 where
     F: FnMut(&[u8]) -> String,
 {
-    judge(recorded, answer, |go, got| go == got)
+    judge(recorded, answer, |go, got| go == got).result()
 }
 
 /// The line between two answers in a record for [`compare_among`].
@@ -56,45 +56,90 @@ where
         let go = str::from_utf8(go).unwrap_or_default();
         go.split(OR).any(|one| one.as_bytes() == got)
     })
+    .result()
+}
+
+/// What a comparison found.
+struct Judged<'a> {
+    /// How many records there are, and how many of them differ.
+    count: usize,
+    different: usize,
+    /// The first few that differ, as [`compare`] reports them.
+    report: String,
+    /// The shortest record that differs and can be read.
+    shortest: Option<&'a [u8]>,
+}
+
+impl Judged<'_> {
+    fn result(self) -> Result<usize, String> {
+        if self.different == 0 {
+            return Ok(self.count);
+        }
+        let Self {
+            count,
+            different,
+            report,
+            ..
+        } = self;
+        Err(format!("{different} of {count} records differ\n{report}"))
+    }
 }
 
 /// Compares as [`compare`] does, where `same` says whether Go's answer
 /// in a record and the answer given are the same.
-fn judge<F, S>(recorded: &[u8], mut answer: F, same: S) -> Result<usize, String>
+fn judge<F, S>(recorded: &[u8], mut answer: F, same: S) -> Judged<'_>
 where
     F: FnMut(&[u8]) -> String,
     S: Fn(&[u8], &[u8]) -> bool,
 {
-    let mut report = String::new();
-    let mut different = 0_usize;
-    let mut count = 0_usize;
+    let mut judged = Judged {
+        count: 0,
+        different: 0,
+        report: String::new(),
+        shortest: None,
+    };
     for record in recorded.split(|&byte| byte == b'\n') {
         if record.is_empty() {
             continue;
         }
-        count += 1;
+        judged.count += 1;
         let Some(parts) = parts(record) else {
-            different += 1;
-            report.push_str("not a record: ");
-            report.push_str(&String::from_utf8_lossy(record));
-            report.push('\n');
+            judged.different += 1;
+            judged.report.push_str("not a record: ");
+            judged.report.push_str(&String::from_utf8_lossy(record));
+            judged.report.push('\n');
             continue;
         };
         let got = answer(&parts.input);
         if same(&parts.answer, got.as_bytes()) {
             continue;
         }
-        different += 1;
-        if different <= SHOWN {
+        judged.different += 1;
+        if judged
+            .shortest
+            .is_none_or(|shortest| record.len() < shortest.len())
+        {
+            judged.shortest = Some(record);
+        }
+        if judged.different <= SHOWN {
             let (input, go) = (parts.input.escape_ascii(), parts.answer.escape_ascii());
-            report += &[input.to_string(), go.to_string(), got].join("\n  ");
-            report.push('\n');
+            judged.report += &[input.to_string(), go.to_string(), got].join("\n  ");
+            judged.report.push('\n');
         }
     }
-    if different == 0 {
-        return Ok(count);
-    }
-    Err(format!("{different} of {count} records differ\n{report}"))
+    judged
+}
+
+/// The variable that names a file for the shortest differing record of
+/// each [`compare_file`].
+const SHORTEST: &str = "RECORDED_SHORTEST";
+
+/// Adds `record` to the file at `path` as a line of its own.
+fn keep(path: &Path, record: &[u8]) -> Result<(), String> {
+    let line = [record, b"\n"].concat();
+    let file = OpenOptions::new().create(true).append(true).open(path);
+    file.and_then(|mut file| file.write_all(&line))
+        .map_err(|error| format!("{}: {error}", path.display()))
 }
 
 /// The same as [`compare`], with the records dealt out to `threads`
@@ -177,9 +222,15 @@ pub fn file(variable: &str) -> Result<Option<Vec<u8>>, String> {
 /// Compares `answer` with the records of [`file()`] for `variable`, and
 /// returns how many there are, or `None` without the variable.
 ///
+/// When the variable `RECORDED_SHORTEST` names a file, the shortest record
+/// that differs is added to it, as it is in the file of records. That is
+/// for a test of the tests: break the code on purpose, and the record is
+/// the input to give the recorder as a new seed.
+///
 /// # Errors
 ///
-/// Returns the report of [`compare`], or why the file cannot be read.
+/// Returns the report of [`compare`], or why a file cannot be read or
+/// written.
 pub fn compare_file<F>(variable: &str, answer: F) -> Result<Option<usize>, String>
 where
     F: FnMut(&[u8]) -> String,
@@ -187,7 +238,13 @@ where
     let Some(recorded) = file(variable)? else {
         return Ok(None);
     };
-    compare(&recorded, answer).map(Some)
+    let judged = judge(&recorded, answer, |go, got| go == got);
+    if let Some(record) = judged.shortest
+        && let Some(path) = env::var_os(SHORTEST)
+    {
+        keep(Path::new(&path), record)?;
+    }
+    judged.result().map(Some)
 }
 
 /// Makes a new, empty directory for a test under the directory for
@@ -206,7 +263,9 @@ pub fn scratch(label: &str) -> io::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{compare, compare_among, compare_file, compare_on};
+    use std::fs;
+
+    use super::{compare, compare_among, compare_file, compare_on, judge, keep, scratch};
 
     /// What the tests answer: the input in upper case.
     fn upper(input: &[u8]) -> String {
@@ -288,6 +347,26 @@ mod tests {
                 "{report}"
             );
         }
+    }
+
+    #[test]
+    fn the_shortest_different_record_is_kept() {
+        let recorded = b"\"long\"\t\"x\"\n\"a\"\t\"A\"\nnone\n\"b\"\t\"x\"\n\"c\"\t\"x\"\n";
+        let judged = judge(recorded, upper, |go, got| go == got);
+        assert_eq!(judged.shortest, Some(&b"\"b\"\t\"x\""[..]));
+        assert_eq!(
+            judge(b"\"a\"\t\"A\"\n", upper, |go, got| go == got).shortest,
+            None
+        );
+        // A kept record is a line added to the file.
+        let path = scratch("recorded").unwrap().join("shortest.tsv");
+        assert_eq!(keep(&path, b"one"), Ok(()));
+        assert_eq!(keep(&path, b"two"), Ok(()));
+        assert_eq!(fs::read(&path).unwrap(), b"one\ntwo\n");
+        assert!(
+            keep(path.parent().unwrap(), b"three").is_err(),
+            "a directory"
+        );
     }
 
     #[test]

@@ -36,6 +36,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gobuild"
+version = "0.1.0"
+dependencies = [
+ "buildconstraint",
+ "gounicode",
+ "recorded",
+]
+
+[[package]]
 name = "gomodfile"
 version = "0.1.0"
 dependencies = [
