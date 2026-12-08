@@ -12,7 +12,7 @@ mod suite;
 #[cfg(test)]
 mod tests;
 
-pub use archive::{Kind, Placed, Test, Variable};
+pub use archive::{Kind, Placed, Test};
 pub use fault::LoadError;
 pub use flags::{FlagError, Flags, List, Switch, Text};
 pub use suite::names;
