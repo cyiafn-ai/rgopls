@@ -13,8 +13,10 @@ use std::thread::{self, ScopedJoinHandle};
 
 use gosyntax::literal::unquote_bytes;
 
+mod limit;
 mod wire;
 
+pub use limit::within;
 pub use wire::Wire;
 
 /// How many differing records a report shows.
@@ -202,6 +204,25 @@ fn parts(record: &[u8]) -> Option<Parts> {
     Some(Parts { input, answer })
 }
 
+/// The length of the longest answer that [`shorten`] leaves as it is.
+const LONGEST: usize = 64;
+
+/// A long answer as a recorder that keeps its file small writes it:
+/// `#`, the FNV-1a hash of the answer in sixteen digits, a space and
+/// its length. An answer of 64 bytes or less is itself.
+///
+/// The Go side is `shorten` in `crates/gobig/tools/gofixtures`.
+#[must_use]
+pub fn shorten(text: String) -> String {
+    if text.len() <= LONGEST {
+        return text;
+    }
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("#{hash:016x} {}", text.len())
+}
+
 /// The records in the file that the environment variable `variable`
 /// names: what a Go program wrote outside the gate.
 ///
@@ -265,7 +286,7 @@ pub fn scratch(label: &str) -> io::Result<PathBuf> {
 mod tests {
     use std::fs;
 
-    use super::{compare, compare_among, compare_file, compare_on, judge, keep, scratch};
+    use super::{compare, compare_among, compare_file, compare_on, judge, keep, scratch, shorten};
 
     /// What the tests answer: the input in upper case.
     fn upper(input: &[u8]) -> String {
@@ -284,6 +305,14 @@ mod tests {
         let more = b"\"a\"\t\"x\\nor\\nA\\nor\"\n\"b\"\t\"or\\nB\"\n";
         let differ = Err(Some("2 of 2 records differ".to_owned()));
         assert_eq!(compare_among(more, upper).map_err(first), differ);
+    }
+
+    #[test]
+    fn a_long_answer_is_its_hash_and_its_length() {
+        assert_eq!(shorten("a".repeat(64)), "a".repeat(64));
+        // What Go's `hash/fnv` gives for 65 times `a`.
+        assert_eq!(shorten("a".repeat(65)), "#8087e9a889f8a14c 65");
+        assert_eq!(shorten(String::new()), "");
     }
 
     #[test]
