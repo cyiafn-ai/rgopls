@@ -1,13 +1,11 @@
-//! What gopls v0.24.0 is, as tables written from gopls itself: the
-//! methods its server dispatches, and the build it reports.
+//! What gopls v0.24.0 is, as a table written from gopls itself: the
+//! methods its server dispatches.
 
 mod methods;
-mod modules;
 
 use lsptypes::TypeId;
 
 pub use methods::METHODS;
-pub use modules::{DEPS, GO_VERSION, MAIN};
 
 /// One method that gopls's `serverDispatch` knows.
 #[derive(Clone, Copy, Debug)]
@@ -32,17 +30,6 @@ impl Method {
     pub fn kind(&self) -> Option<TypeId> {
         TypeId::named(self.params.strip_prefix("protocol.")?)
     }
-}
-
-/// One Go module of a build.
-#[derive(Clone, Copy, Debug)]
-pub struct Module {
-    /// The module path.
-    pub path: &'static str,
-    /// The version.
-    pub version: &'static str,
-    /// The checksum of `go.sum`.
-    pub sum: &'static str,
 }
 
 /// The method called `name`, if gopls dispatches one.

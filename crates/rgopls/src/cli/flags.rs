@@ -40,6 +40,14 @@ pub struct Assigned<'a> {
     pub value: Value<'a>,
 }
 
+impl Assigned<'_> {
+    /// Whether the flag was given another value than it has anyway.
+    #[must_use]
+    pub fn is_set(&self) -> bool {
+        self.value.to_string() != self.flag.default
+    }
+}
+
 /// Why reading flags stopped before the arguments did.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failure {

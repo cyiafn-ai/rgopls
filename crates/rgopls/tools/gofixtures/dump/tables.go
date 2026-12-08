@@ -54,7 +54,7 @@ func (m module) rust() string {
 	return fmt.Sprintf("Module {\n    path: %q,\n    version: %q,\n    sum: %q,\n}", m.Path, m.Version, m.Sum)
 }
 
-// printModules writes src/serve/table/modules.rs from what the gopls
+// printModules writes src/version/modules.rs from what the gopls
 // binary says about its build.
 func printModules(out *bufio.Writer, gopls string) {
 	text, err := exec.Command(gopls, "version", "-json").Output()

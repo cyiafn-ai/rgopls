@@ -6,3 +6,17 @@ pub mod cli;
 mod duration;
 pub mod serve;
 pub mod settings;
+pub mod version;
+
+use cli::{Exit, Run};
+
+/// Runs the command of `chosen` and returns what it prints and its
+/// exit code. This is for every command but the server, which needs
+/// the standard streams: see [`serve::run`].
+#[must_use]
+pub fn run(chosen: &Run<'_>) -> Exit {
+    match chosen.command.path {
+        "gopls version" => version::run(chosen),
+        path => cli::not_built(&format!("the command '{path}'")),
+    }
+}

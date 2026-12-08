@@ -39,6 +39,29 @@ pub struct Run<'a> {
     pub args: Vec<&'a str>,
 }
 
+impl Run<'_> {
+    /// Whether the flag that goes by `name` was set to true, under any
+    /// of its names.
+    #[must_use]
+    pub fn is_on(&self, name: &str) -> bool {
+        let is_on = |given: &Assigned<'_>| {
+            given.flag.names.contains(&name) && given.value == Value::Bool(true)
+        };
+        self.flags.iter().any(is_on)
+    }
+}
+
+/// The exit where gopls would do `what`, a command or a flag, that is
+/// not built here.
+#[must_use]
+pub fn not_built(what: &str) -> Exit {
+    Exit {
+        code: 1,
+        out: String::new(),
+        err: format!("rgopls: {what} is not built yet\n"),
+    }
+}
+
 /// The exit after a mistake: `message` behind `prefix`, then how to call
 /// `command`.
 fn refused(prefix: &str, command: &Command, message: &str) -> Exit {

@@ -20,8 +20,8 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   v0.24.0 and builds a recorder inside a copy of the gopls module,
   because the recorder calls gopls's internal `cmd` package:
   `tools/gofixtures/cmd/rgopls_decide.go` is added to that package and
-  `tools/gofixtures/dump/` is the program. `record.sh table` writes the tables in `src/cli/table/` and
-  `src/serve/table/`, `record.sh seeds` the answers the gate compares
+  `tools/gofixtures/dump/` is the program. `record.sh table` writes the tables in `src/cli/table/`,
+  `src/serve/table/` and `src/version/`, `record.sh seeds` the answers the gate compares
   with, `record.sh all > FILE` the answers for 30,000 more argument
   lists, for `RGOPLS_LINES=FILE cargo test -p rgopls lines_agree`,
   `record.sh sessions > FILE` 12,000 sessions of the gopls binary as a

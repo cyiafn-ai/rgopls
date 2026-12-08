@@ -39,11 +39,8 @@ in a world where no folder gets a view.
   the place where an editor announces it. Before `initialize` it holds
   every ability but `WorkDoneProgress`.
 - `capabilities.rs` writes the result of `initialize` for an editor.
-- `version.rs` writes what the server says it is: the build information
-  of gopls v0.24.0.
 - `stamp.rs` writes the time at the start of a log message.
-- `table/` holds what is written from gopls itself: its methods and the
-  modules of its build.
+- `table/` holds what is written from gopls itself: its methods.
 - `tests/` holds the sessions recorded from gopls and the tests that
   replay them.
 
