@@ -1,4 +1,4 @@
-// Command gobench times go/types on the cases of examples/bench.rs and
+// Command gobench times go/types on the cases of examples/bench and
 // prints the same lines, so that the two outputs join line by line.
 //
 //	(cd crates/gotypes/tools/gobench && GOTOOLCHAIN=go1.27.0 go run .)
@@ -90,14 +90,22 @@ func methods(pkg *types.Package, sig *types.Signature) []*types.Func {
 	return funcs
 }
 
-// named is the defined type text over int with five methods.
-func named(pkg *types.Package, text string, sig *types.Signature) *types.Named {
-	obj := types.NewTypeName(token.NoPos, pkg, text, nil)
-	typ := types.NewNamed(obj, intType, nil)
+// namedOver is the defined type text over under.
+func namedOver(pkg *types.Package, text string, under types.Type) *types.Named {
+	return types.NewNamed(types.NewTypeName(token.NoPos, pkg, text, nil), under, nil)
+}
+
+// withMethods gives typ the five methods of type sig.
+func withMethods(pkg *types.Package, typ *types.Named, sig *types.Signature) *types.Named {
 	for _, method := range methods(pkg, sig) {
 		typ.AddMethod(method)
 	}
 	return typ
+}
+
+// named is the defined type text over int with five methods.
+func named(pkg *types.Package, text string, sig *types.Signature) *types.Named {
+	return withMethods(pkg, namedOver(pkg, text, intType), sig)
 }
 
 var kept types.Type
@@ -296,7 +304,7 @@ func measuring() {
 	nested, defined := flat, flat
 	for range 3 {
 		nested = mixed(pkg, nested)
-		defined = mixed(pkg, types.NewNamed(types.NewTypeName(token.NoPos, pkg, "N", nil), defined, nil))
+		defined = mixed(pkg, namedOver(pkg, "N", defined))
 	}
 	sizes := types.SizesFor("gc", "amd64")
 	cases := []struct {
@@ -341,4 +349,5 @@ func main() {
 	writing()
 	comparing()
 	measuring()
+	selecting()
 }

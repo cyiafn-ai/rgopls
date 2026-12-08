@@ -157,6 +157,32 @@ pub fn simple_fold(ch: char) -> char {
         .unwrap_or(ch)
 }
 
+/// Whether `first` and `second` are the same text when case does not
+/// count, as `strings.EqualFold`: each character of one is in the
+/// folding orbit of the character at its place in the other.
+#[must_use]
+pub fn equal_fold(first: &str, second: &str) -> bool {
+    let mut others = second.chars();
+    let same = first
+        .chars()
+        .all(|ch| others.next().is_some_and(|other| folds_to(ch, other)));
+    same && others.next().is_none()
+}
+
+/// Whether two characters are in one folding orbit.
+fn folds_to(ch: char, other: char) -> bool {
+    let (low, high) = (ch.min(other), ch.max(other));
+    if high.is_ascii() {
+        return low == high || high == low.to_ascii_lowercase();
+    }
+    // The orbit goes up from `low` and then wraps around to its start.
+    let mut next = simple_fold(low);
+    while next != low && next < high {
+        next = simple_fold(next);
+    }
+    next == high
+}
+
 /// The first run of [`fold::RUNS`] that ends at or after `code`.
 fn folding_run(code: i32) -> Option<[i32; 3]> {
     let (runs, _) = fold::RUNS.as_chunks::<3>();
@@ -231,8 +257,8 @@ pub fn lossy(bytes: &[u8]) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::{
-        FOLD_MAX, FOLD_MIN, decode_first, is_digit, is_letter, is_print, is_upper, lossy,
-        next_folding, rune_count, simple_fold,
+        FOLD_MAX, FOLD_MIN, decode_first, equal_fold, is_digit, is_letter, is_print, is_upper,
+        lossy, next_folding, rune_count, simple_fold,
     };
 
     /// Byte strings that are not all UTF-8.
@@ -309,6 +335,41 @@ mod tests {
             assert!(!is_print(ch), "U+{:04X} is not printable", u32::from(ch));
         }
         assert!(is_print(' ') && is_print('☺') && is_print('~'), "printable");
+    }
+
+    #[test]
+    fn texts_are_equal_under_folding_as_go_says() {
+        let equal = [
+            ("", ""),
+            ("Go", "GO"),
+            ("method", "Method"),
+            ("K", "\u{212a}"),
+            ("\u{212a}elvin", "kELVIN"),
+            ("stra\u{17f}se", "STRASSE"),
+            ("\u{3c3}\u{3c2}", "\u{3a3}\u{3a3}"),
+            ("\u{c9}lan", "\u{e9}LAN"),
+        ];
+        for (first, second) in equal {
+            assert!(equal_fold(first, second), "{first:?} {second:?}");
+            assert!(equal_fold(second, first), "{second:?} {first:?}");
+        }
+        let different = [
+            ("a", ""),
+            ("a", "ab"),
+            ("a", "b"),
+            ("A", "B"),
+            ("A", "b"),
+            ("[", "{"),
+            ("@", "`"),
+            ("\u{df}", "ss"),
+            ("\u{e9}", "e"),
+            ("\u{3c3}", "\u{3c4}"),
+            ("k", "\u{212b}"),
+        ];
+        for (first, second) in different {
+            assert!(!equal_fold(first, second), "{first:?} {second:?}");
+            assert!(!equal_fold(second, first), "{second:?} {first:?}");
+        }
     }
 
     #[test]

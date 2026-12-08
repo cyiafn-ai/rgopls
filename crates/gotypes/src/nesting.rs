@@ -2,7 +2,7 @@
 //! types a writer is inside, the types a comparison went through, the
 //! ids of a list of methods.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::hash::Hash;
 
 use crate::id::TypeId;
@@ -12,8 +12,9 @@ use crate::names::BuildMix;
 pub struct Nesting<T = TypeId> {
     /// The items, outermost first.
     list: Vec<T>,
-    /// The same items, once there are too many to search the list.
-    set: HashSet<T, BuildMix>,
+    /// Where each item is in the list first, once there are too many to
+    /// search the list.
+    places: HashMap<T, usize, BuildMix>,
 }
 
 /// Up to how many items the list of a [`Nesting`] is searched.
@@ -23,7 +24,7 @@ impl<T> Default for Nesting<T> {
     fn default() -> Self {
         Self {
             list: Vec::new(),
-            set: HashSet::default(),
+            places: HashMap::default(),
         }
     }
 }
@@ -33,7 +34,7 @@ impl<T: Copy + Eq + Hash> Nesting<T> {
     pub fn with_room(room: usize) -> Self {
         Self {
             list: Vec::with_capacity(room),
-            set: HashSet::default(),
+            places: HashMap::default(),
         }
     }
 
@@ -42,17 +43,39 @@ impl<T: Copy + Eq + Hash> Nesting<T> {
         if self.list.len() <= SHORT {
             self.list.contains(&item)
         } else {
-            self.set.contains(&item)
+            self.places.contains_key(&item)
+        }
+    }
+
+    /// Where `item` is among the items, if it was entered. Asking only
+    /// [`Nesting::has`] is cheaper.
+    pub fn position(&self, item: T) -> Option<usize> {
+        if self.list.len() <= SHORT {
+            self.list.iter().position(|&entered| entered == item)
+        } else {
+            self.places.get(&item).copied()
         }
     }
 
     /// Enters `item`.
     pub fn push(&mut self, item: T) {
+        let place = self.list.len();
         self.list.push(item);
-        if self.list.len() == SHORT + 1 {
-            self.set.extend(self.list.iter().copied());
-        } else if self.list.len() > SHORT {
-            self.set.insert(item);
+        if place >= SHORT {
+            self.keep(item, place);
+        }
+    }
+
+    /// Keeps the place of an item of a list that is too long to search,
+    /// and of all of them when it becomes so. Kept out of
+    /// [`Nesting::push`], which is short without it.
+    #[inline(never)]
+    fn keep(&mut self, item: T, place: usize) {
+        if place == SHORT {
+            let all = self.list.iter().enumerate();
+            self.places.extend(all.map(|(at, &entered)| (entered, at)));
+        } else {
+            self.places.insert(item, place);
         }
     }
 
@@ -75,7 +98,7 @@ impl<T: Copy + Eq + Hash> Nesting<T> {
         if let Some(item) = self.list.pop()
             && self.list.len() >= SHORT
         {
-            self.set.remove(&item);
+            self.places.remove(&item);
         }
     }
 }

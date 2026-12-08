@@ -17,9 +17,11 @@
 // of scopes makes scopes and asks them questions: the answer is the
 // answers in order. scopes.go has its words.
 //
-//	GOTOOLCHAIN=go1.27.0 go run . -gate > ../../src/tests/recorded.tsv
+//	GOTOOLCHAIN=go1.27.0 go run . -gate types > ../../src/tests/recorded.tsv
+//	GOTOOLCHAIN=go1.27.0 go run . -gate members > ../../src/tests/members.tsv
 //
-// records the smaller file that the gate compares with, and
+// record the two smaller files that the gate compares with, which are
+// one run in two parts: the second has the records of members.go. And
 //
 //	GOTOOLCHAIN=go1.27.0 go run . -run 'text basic:2 slice'
 //
@@ -44,7 +46,16 @@ type recorder struct {
 	// sizes makes the random programs of sizes, so that they do not
 	// change the others.
 	sizes *rand.Rand
+	// members makes the random programs of types with fields and
+	// methods to look up.
+	members *rand.Rand
+	// part is the part of the run that is written: types, members, or
+	// all of it where it is empty.
+	part string
 }
+
+// memberKinds are the records of the members part.
+var memberKinds = map[string]bool{"look": true, "mset": true, "missing": true}
 
 // longest is the length of the longest answer that is recorded as it is.
 const longest = 64
@@ -105,6 +116,9 @@ func number(text string) int {
 // answer that answer gives for them.
 func (r *recorder) record(what string, program []string, answer func(string, []string) string) {
 	input := what + " " + strings.Join(program, " ")
+	if r.part != "" && (r.part == "members") != memberKinds[what] {
+		return
+	}
 	if answer := answer(what, program); answer != skipped {
 		fmt.Fprintf(r.out, "%s\t%s\n", strconv.Quote(input), strconv.Quote(shorten(answer)))
 	}
@@ -122,7 +136,7 @@ func (r *recorder) types(program []string) {
 func main() {
 	count := flag.Int("n", 100000, "how many random programs")
 	seed := flag.Uint64("seed", 1, "the seed of the random programs")
-	gate := flag.Bool("gate", false, "record the small file of the gate")
+	gate := flag.String("gate", "", "record this part of the small run of the gate: types or members")
 	one := flag.String("run", "", "print the answer of this record and stop")
 	flag.Parse()
 	if what, program, ok := strings.Cut(*one, " "); ok {
@@ -138,15 +152,21 @@ func main() {
 			answer = observeSize
 		case "sizesfor":
 			answer = observeSizesFor
+		case "look":
+			answer = observeLook
+		case "mset":
+			answer = observeMset
+		case "missing":
+			answer = observeMissing
 		}
 		fmt.Println(answer(what, strings.Fields(program)))
 		return
 	}
-	if *gate {
+	if *gate != "" {
 		*count = 1500
 	}
-	r := &recorder{out: bufio.NewWriter(os.Stdout), random: rand.New(rand.NewPCG(*seed, 27)),
-		sizes: rand.New(rand.NewPCG(*seed, 28))}
+	r := &recorder{out: bufio.NewWriter(os.Stdout), part: *gate, random: rand.New(rand.NewPCG(*seed, 27)),
+		sizes: rand.New(rand.NewPCG(*seed, 28)), members: rand.New(rand.NewPCG(*seed, 29))}
 	defer r.out.Flush()
 	for _, program := range fixed() {
 		r.types(program)
@@ -158,12 +178,16 @@ func main() {
 		r.record("same", program, observeSame)
 	}
 	r.fixedSizes()
+	r.fixedMembers()
 	for _, program := range fixedScopes {
 		r.record("scopes", strings.Fields(program), scopes)
 	}
 	for i := 0; i < *count; i++ {
 		if i%4 == 0 {
 			r.record("size", r.sized(1+r.sizes.IntN(4)), observeSize)
+		}
+		if i%4 == 1 {
+			r.members3(r.memberType(1 + r.members.IntN(4)))
 		}
 		if i%8 == 7 {
 			r.record("scopes", r.scopeProgram(), scopes)

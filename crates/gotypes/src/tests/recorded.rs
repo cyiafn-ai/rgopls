@@ -7,14 +7,19 @@ use gosyntax::literal::quote;
 use gosyntax::token::is_exported;
 
 use super::machine::{Item, Machine};
-use super::{scopes, sets, sizes};
+use super::{members, scopes, sets, sizes};
 use crate::{
     Basic, ObjId, ObjKind, Qualifier, Type, TypeId, TypeParam, full_name, id, is_alias, name,
     object_string, path, type_string, unalias, under,
 };
 
-/// Go's answers for the programs of the gate.
+/// Go's answers for the programs of the gate, but for the fields and
+/// methods of types.
 const RECORDED: &[u8] = include_bytes!("recorded.tsv");
+
+/// Go's answers for the programs of the gate that ask for the fields
+/// and methods of types.
+const MEMBERS: &[u8] = include_bytes!("members.tsv");
 
 /// The text of an object or a type, with full paths and as package 1
 /// sees it.
@@ -139,9 +144,12 @@ fn answer(input: &[u8]) -> String {
     let answer = match (what, top) {
         (_, None) => None,
         ("same", Some(top)) => sets::of_pair(&mut machine, top),
+        ("missing", Some(top)) => members::of_missing(&mut machine, top),
         (_, Some(Item::Type(None))) => Some("nil".to_owned()),
         ("set", Some(Item::Type(Some(typ)))) => sets::of_type(&machine, typ),
         ("size", Some(Item::Type(Some(typ)))) => Some(sizes::of_type(&machine, typ)),
+        ("look", Some(Item::Type(Some(typ)))) => Some(members::of_look(&machine, typ, program)),
+        ("mset", Some(Item::Type(Some(typ)))) => Some(members::of_mset(&mut machine, typ, program)),
         (_, Some(item)) => observe(&machine, what, item),
     };
     let answer = answer.unwrap_or_else(|| "panic".to_owned());
@@ -156,6 +164,12 @@ const LIMIT: Duration = Duration::from_secs(30);
 fn the_recorded_answers_of_the_gate_agree() {
     let count = recorded::compare_within(LIMIT, RECORDED, answer).unwrap();
     assert!(count > 3000, "only {count} records");
+}
+
+#[test]
+fn the_recorded_members_of_the_gate_agree() {
+    let count = recorded::compare_within(LIMIT, MEMBERS, answer).unwrap();
+    assert!(count > 1500, "only {count} records");
 }
 
 #[test]

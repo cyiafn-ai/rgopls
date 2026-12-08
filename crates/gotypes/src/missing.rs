@@ -1,0 +1,146 @@
+//! The method of an interface that a type does not have: Go's
+//! `missingMethod`.
+
+use crate::compare::{Compare, Env, In};
+use crate::id::{ObjId, TypeId};
+use crate::identical::same;
+use crate::lookup::{Lookup, Wanted, find, method_in};
+use crate::object::ObjKind;
+use crate::store::Store;
+use crate::typeset::Method;
+
+/// Why a type does not have a method of an interface: the states of
+/// Go's `missingMethod`, which decide what its error says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// The type has nothing of that name.
+    NotFound,
+    /// The type has this method, whose name differs in case.
+    WrongName(ObjId),
+    /// The type has this method of the same name, which is not exported
+    /// and of another package.
+    Unexported(ObjId),
+    /// The type has this method, whose type differs.
+    WrongType(ObjId),
+    /// The name selects more than one field or method.
+    Ambiguous,
+    /// The method has a pointer receiver and the type is no pointer.
+    PointerReceiver,
+    /// The type has a field of that name.
+    Field,
+}
+
+/// A method of an interface that a type does not have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Missing {
+    /// The method of the interface.
+    pub method: ObjId,
+    /// What the type has instead.
+    pub why: Why,
+}
+
+impl Missing {
+    /// Whether the type has the method with another type or another
+    /// receiver: the second result of Go's `MissingMethod`.
+    #[must_use]
+    pub const fn wrong_type(&self) -> bool {
+        matches!(self.why, Why::WrongType(_) | Why::PointerReceiver)
+    }
+}
+
+/// The function `have`, read in an environment, if its type is not the
+/// type of `method`.
+fn differs(cx: &mut Compare<'_>, have: Method, method: Method) -> Option<Why> {
+    let store = cx.store();
+    let typ = |method: Method| {
+        let typ = store.objects.get(method.obj)?.typ?;
+        Some(In {
+            typ,
+            env: method.env,
+        })
+    };
+    (!same(cx, typ(have), typ(method))).then_some(Why::WrongType(have.obj))
+}
+
+/// What the type `v`, which is no interface, has in place of `method`.
+fn lacks(cx: &mut Compare<'_>, v: TypeId, method: Method) -> Option<Why> {
+    let store = cx.store();
+    let wanted = store.objects.get(method.obj)?;
+    let is_func = |obj: ObjId| {
+        let object = store.objects.get(obj);
+        object.filter(|object| matches!(object.kind, ObjKind::Func { .. }))
+    };
+    match find(cx, v, false, &Wanted::of(store, wanted, false)) {
+        Lookup::Found { obj, .. } => {
+            if is_func(obj).is_none() {
+                return Some(Why::Field);
+            }
+            let have = Method {
+                obj,
+                env: Env::NONE,
+            };
+            differs(cx, have, method)
+        }
+        Lookup::Ambiguous(_) => Some(Why::Ambiguous),
+        Lookup::NeedsPointer => Some(Why::PointerReceiver),
+        Lookup::Missing => {
+            // A method whose name differs in case only, or that another
+            // package does not export.
+            let folded = find(cx, v, false, &Wanted::of(store, wanted, true));
+            let Lookup::Found { obj, .. } = folded else {
+                return Some(Why::NotFound);
+            };
+            Some(match is_func(obj) {
+                Some(found) if found.name == wanted.name => Why::Unexported(obj),
+                Some(_) => Why::WrongName(obj),
+                None => Why::NotFound,
+            })
+        }
+    }
+}
+
+/// Go's `missingMethod`, for a question that is being asked.
+pub fn missing(cx: &mut Compare<'_>, v: TypeId, iface: TypeId, fixed: bool) -> Option<Missing> {
+    let store = cx.store();
+    let Some((wanted, env)) = cx.interface(In::plain(iface)) else {
+        // Go takes the type for an interface without looking.
+        cx.fail();
+        return None;
+    };
+    let methods = cx.interface_set(wanted, env);
+    // Go does not look at the type when the interface has no method.
+    if methods.methods.is_empty() {
+        return None;
+    }
+    let own = cx.interface(In::plain(v));
+    let own = own.map(|(own, env)| cx.interface_set(own, env));
+    for &method in &methods.methods {
+        let why = if let Some(own) = &own {
+            let wanted = Wanted::of(store, store.objects.get(method.obj)?, false);
+            match method_in(store, &own.methods, &wanted) {
+                Some((_, have)) => differs(cx, have, method),
+                None => fixed.then_some(Why::NotFound),
+            }
+        } else {
+            lacks(cx, v, method)
+        };
+        if let Some(why) = why {
+            return Some(Missing {
+                method: method.obj,
+                why,
+            });
+        }
+    }
+    None
+}
+
+/// The first method of the interface `iface` that the type `v` does
+/// not have, as Go's `MissingMethod`, and why not.
+///
+/// Where `v` is an interface too, a method that it does not have at
+/// all is missing only if `fixed`, Go's `static`: without it `v` is the
+/// type of a value that may have the method.
+#[must_use]
+pub fn missing_method(store: &Store, v: TypeId, iface: TypeId, fixed: bool) -> Option<Missing> {
+    missing(&mut Compare::new(store), v, iface, fixed)
+}

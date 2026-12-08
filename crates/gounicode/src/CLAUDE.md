@@ -2,7 +2,8 @@
 
 - `lib.rs` holds the predicates `is_letter`, `is_digit`, `is_upper` and
   `is_print`, the range search under them, `simple_fold` with its bounds
-  `FOLD_MIN` and `FOLD_MAX`, `next_folding`, `decode_first`,
+  `FOLD_MIN` and `FOLD_MAX`, `next_folding`, `equal_fold` (Go's
+  `strings.EqualFold`), `decode_first`,
   `rune_count` and `lossy`, which turns bytes into text with one U+FFFD
   for each invalid byte, as Go does when it reads a string.
 - `space.rs` is `is_space`, `trim_space`, `trim_space_start`,

@@ -1,0 +1,200 @@
+//! The walk through the embedded fields of a type, one depth after the
+//! other, that the lookup of a field or method and the method set
+//! share: Go's `embeddedType`, `consolidateMultiples` and
+//! `instanceLookup`.
+
+use std::ops::Range;
+
+use crate::compare::{Compare, Env, In};
+use crate::id::{IfaceRef, NamedRef, ObjId, TypeId};
+use crate::identical::identical;
+use crate::path::Path;
+use crate::store::Store;
+use crate::types::Type;
+
+/// What the underlying type of a type on a walk has.
+pub enum Members<'s> {
+    /// The fields of a struct.
+    Fields(&'s [ObjId]),
+    /// The methods of the type set of this interface, read in this
+    /// environment.
+    Methods(IfaceRef, Env),
+    /// No field and no method.
+    Neither,
+}
+
+/// What the underlying type of `typ` has.
+pub fn members<'s>(cx: &Compare<'s>, typ: TypeId) -> Members<'s> {
+    let store = cx.store();
+    let Some(under) = cx.under(In::plain(typ)) else {
+        return Members::Neither;
+    };
+    let node = store.types.get(under.typ);
+    if let Type::Struct(strukt) = node {
+        Members::Fields(strukt.fields.of(&store.types.pools().objs))
+    } else if let Type::Interface(interface) = node {
+        Members::Methods(interface, under.env)
+    } else {
+        Members::Neither
+    }
+}
+
+/// The type of an embedded field without the pointer it is, and whether
+/// it was one. The type is None for a field without a type.
+pub type Pointee = (Option<TypeId>, bool);
+
+/// A type that is met on the walk: Go's `embeddedType` without its
+/// list of indices.
+#[derive(Clone, Copy)]
+pub struct Embedded {
+    /// The type. None for an embedded field without a type.
+    pub typ: Option<TypeId>,
+    /// Whether there was a pointer on the way to this type.
+    pub indirect: bool,
+    /// Whether the type is embedded more than once at this depth.
+    pub multiples: bool,
+}
+
+/// A type below the one a walk starts from, and the field that embeds
+/// it.
+struct Deeper {
+    embedded: Embedded,
+    /// The place of the type whose field this is.
+    from: usize,
+    /// The index of that field.
+    field: u32,
+}
+
+/// The defined types a walk went into: three without memory of their
+/// own, as Go has it.
+#[derive(Default)]
+struct Seen {
+    few: [Option<NamedRef>; 3],
+    more: Vec<NamedRef>,
+}
+
+/// A walk through a type and what it embeds, one depth at a time.
+///
+/// A type has a place: 0 for the type the walk starts from, and the
+/// others in the order they were met. The way to a type is kept as the
+/// place it was embedded from, so no list of indices is made for a
+/// type that leads nowhere.
+pub struct Walk {
+    root: Embedded,
+    /// The types at the places from 1 on.
+    deeper: Vec<Deeper>,
+    /// The places of the depth that is looked at.
+    level: Range<usize>,
+    seen: Seen,
+}
+
+impl Walk {
+    /// A walk from `typ`, which was behind a pointer if `indirect`.
+    pub fn new(typ: TypeId, indirect: bool) -> Self {
+        let root = Embedded {
+            typ: Some(typ),
+            indirect,
+            multiples: false,
+        };
+        Self {
+            root,
+            deeper: Vec::new(),
+            level: 0..1,
+            seen: Seen::default(),
+        }
+    }
+
+    /// The places of the depth that is looked at.
+    pub fn level(&self) -> Range<usize> {
+        self.level.clone()
+    }
+
+    /// The type at a place.
+    pub fn get(&self, at: usize) -> &Embedded {
+        self.below(at).map_or(&self.root, |deeper| &deeper.embedded)
+    }
+
+    /// The type at a place below the one the walk starts from.
+    fn below(&self, at: usize) -> Option<&Deeper> {
+        self.deeper.get(at.checked_sub(1)?)
+    }
+
+    /// Enters a defined type and says whether the walk was not in it
+    /// before.
+    pub fn enter(&mut self, named: NamedRef) -> bool {
+        let seen = &mut self.seen;
+        if seen.few.contains(&Some(named)) || seen.more.contains(&named) {
+            return false;
+        }
+        match seen.few.iter_mut().find(|slot| slot.is_none()) {
+            Some(slot) => *slot = Some(named),
+            None => seen.more.push(named),
+        }
+        true
+    }
+
+    /// Puts the type of the embedded field `field` of the type at
+    /// `from` on the next depth, behind a pointer or not. A type that is
+    /// there already is marked as embedded more than once instead.
+    pub fn embed(&mut self, store: &Store, from: usize, field: u32, typ: Pointee) {
+        let (typ, pointer) = typ;
+        let parent = self.get(from);
+        let (indirect, multiples) = (parent.indirect || pointer, parent.multiples);
+        let next = self.level.end.saturating_sub(1);
+        // Two fields without a type are one too, as for Go.
+        let same = |earlier: &Deeper| {
+            let both = earlier.embedded.typ.zip(typ);
+            earlier.embedded.typ == typ
+                || both.is_some_and(|(earlier, typ)| identical(store, earlier, typ))
+        };
+        let earlier = self
+            .deeper
+            .iter_mut()
+            .skip(next)
+            .find(|earlier| same(earlier));
+        if let Some(earlier) = earlier {
+            earlier.embedded.multiples = true;
+            return;
+        }
+        let embedded = Embedded {
+            typ,
+            indirect,
+            multiples,
+        };
+        self.deeper.push(Deeper {
+            embedded,
+            from,
+            field,
+        });
+    }
+
+    /// Goes one depth down and says whether there is a type.
+    pub fn descend(&mut self) -> bool {
+        self.level = self.level.end..self.deeper.len() + 1;
+        !self.level.is_empty()
+    }
+
+    /// The types from the one at a place up to the one below the start
+    /// of the walk, each with the field that embeds it.
+    fn way(&self, at: usize) -> impl Iterator<Item = &Deeper> {
+        let mut next = self.below(at);
+        std::iter::from_fn(move || {
+            let deeper = next?;
+            next = self.below(deeper.from);
+            Some(deeper)
+        })
+    }
+
+    /// The way to the field or method `last` of the type at a place.
+    pub fn path(&self, at: usize, last: u32) -> Path {
+        Path::filled(self.way(at).count() + 1, |indices| {
+            let mut rest = indices.iter_mut().rev();
+            if let Some(end) = rest.next() {
+                *end = last;
+            }
+            for (index, deeper) in rest.zip(self.way(at)) {
+                *index = deeper.field;
+            }
+        })
+    }
+}
