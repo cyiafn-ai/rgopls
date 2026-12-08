@@ -21,6 +21,8 @@ pub struct Place<'p> {
     pub built: &'p gobuild::Package,
     /// What the declaration is.
     pub declared: Declared,
+    /// The part of the package that has it.
+    pub part: Part,
     /// The path or the pattern.
     pub text: &'p str,
 }
@@ -35,6 +37,32 @@ pub struct Import<'p> {
     pub parent: Option<PackageId>,
     /// Where the import is.
     pub pos: Option<Place<'p>>,
+    /// Whether the importer may import the bridge of `simd` whatever
+    /// its own imports are: Go's `allowSimdInternalBridge`.
+    pub allows_bridge: bool,
+}
+
+impl<'p> Import<'p> {
+    /// The import of a package that no package imports: one of the
+    /// command line, or one that the `go` command adds.
+    pub(crate) const fn root(path: &'p str) -> Self {
+        Self {
+            path,
+            parent: None,
+            pos: None,
+            allows_bridge: false,
+        }
+    }
+}
+
+/// The package that an import led to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reached {
+    /// The package.
+    pub id: PackageId,
+    /// Go's error for the import, where the importer may not import the
+    /// package.
+    pub refusal: Option<ErrorId>,
 }
 
 /// What a loader has when it is done.
@@ -103,18 +131,27 @@ impl<'s, 'a, F: Files> Loader<'s, 'a, F> {
         let mut package = Loading::default();
         package.public.import_path = path.into();
         package.public.dir = dir;
+        self.keep(package)
+    }
+
+    /// Keeps `package` and says where.
+    pub(crate) fn keep(&mut self, package: Loading) -> PackageId {
         self.packages.push(package);
         PackageId(self.packages.len().saturating_sub(1))
     }
 
     /// Adds an error with the imports that led here.
     pub(crate) fn add_error(&mut self, err: String) -> ErrorId {
-        self.errors.push(PackageError {
+        self.keep_error(PackageError {
             import_stack: self.stack.clone(),
-            pos: Box::default(),
             err: err.into(),
-            is_cycle: false,
-        });
+            ..PackageError::default()
+        })
+    }
+
+    /// Keeps `error` and says where.
+    pub(crate) fn keep_error(&mut self, error: PackageError) -> ErrorId {
+        self.errors.push(error);
         ErrorId(self.errors.len().saturating_sub(1))
     }
 
@@ -134,7 +171,7 @@ impl<'s, 'a, F: Files> Loader<'s, 'a, F> {
         let Some(place) = place else {
             return Ok(());
         };
-        let mut declarations = place.built.declared(place.declared, Part::Package);
+        let mut declarations = place.built.declared(place.declared, place.part);
         let Some(declaration) = declarations.find(|declaration| *declaration.text == *place.text)
         else {
             return Ok(());

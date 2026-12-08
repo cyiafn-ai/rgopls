@@ -217,16 +217,19 @@ fn a_go_debug_line_above_the_package_clause_is_noted() {
     // the package clause, and the builder checks those that start with
     // `//go:debug`. `crates/golist` compares the outcome with `go list`.
     let context = context("linux amd64 1 27 - -");
-    let noted = |name: &str, source: &str| {
+    let parts = |name: &str, source: &str| {
         let scanned = [Scanned::scan(name, || Ok(source.as_bytes())).unwrap()];
         Package::import(&context, Flavour::Build, "/d", &scanned).go_debug
     };
+    let noted = |name: &str, source: &str| parts(name, source) == [Part::Package];
     assert!(noted("a.go", "//go:debug panicnil=1\npackage p\n"));
     assert!(noted("a.go", "// Doc.\n\n//go:debugx\n\npackage p\n"));
     assert!(!noted("a.go", "package p\n//go:debug panicnil=1\n"));
     assert!(!noted("a.go", "/*\n//go:debug panicnil=1\n*/\npackage p\n"));
     assert!(!noted("a.go", "// go:debug panicnil=1\npackage p\n"));
-    assert!(!noted("a_test.go", "//go:debug panicnil=1\npackage p\n"));
+    let line = "//go:debug panicnil=1\npackage p";
+    assert_eq!(parts("a_test.go", &format!("{line}\n")), [Part::Test]);
+    assert_eq!(parts("a_test.go", &format!("{line}_test\n")), [Part::XTest]);
     assert!(!noted(
         "a.go",
         "//go:build ignore\n\n//go:debug panicnil=1\npackage p\n"

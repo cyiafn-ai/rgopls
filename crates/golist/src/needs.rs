@@ -27,9 +27,6 @@ pub enum NeedsGo {
     NewerGo,
     /// The module path is one the `go` command refuses.
     ModulePath,
-    /// The tests of the packages are asked for, which is not handled
-    /// yet.
-    Tests,
     /// A pattern that is not handled yet. It holds the pattern.
     Pattern(Box<str>),
     /// An entry that is neither a file nor a directory. It holds the
@@ -48,6 +45,11 @@ pub enum NeedsGo {
     /// `swig` tool when it builds the package. It holds the import
     /// path.
     Swig(Box<str>),
+    /// A package without Go files is built for two tests. The `go`
+    /// command reports that only for the copy it builds first, and
+    /// which one that is follows from the order of its build. It holds
+    /// the import path.
+    TestCopies(Box<str>),
     /// The loader asked itself for a package it never made. That is a
     /// fault of the loader, which the `go` command then makes up for.
     Internal,
@@ -64,13 +66,13 @@ impl Display for NeedsGo {
             Self::Directive(verb) => write!(f, "the directive {verb} in go.mod"),
             Self::NewerGo => f.write_str("go.mod asks for a newer Go"),
             Self::ModulePath => f.write_str("the module path"),
-            Self::Tests => f.write_str("the flag -test"),
             Self::Pattern(pattern) => write!(f, "the pattern {pattern}"),
             Self::Irregular(path) => write!(f, "{path} is no file and no directory"),
             Self::Unreadable(text) => write!(f, "cannot read {text}"),
             Self::Untidy => f.write_str("go.mod needs an update"),
             Self::GoDebug(path) => write!(f, "a //go:debug line in {path}"),
             Self::Swig(path) => write!(f, "SWIG files in {path}"),
+            Self::TestCopies(path) => write!(f, "two test copies of {path} without Go files"),
             Self::Internal => f.write_str("a fault of the loader"),
         }
     }

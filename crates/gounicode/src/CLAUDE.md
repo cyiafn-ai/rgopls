@@ -1,7 +1,8 @@
 # crates/gounicode/src
 
 - `lib.rs` holds the predicates `is_letter`, `is_digit`, `is_upper` and
-  `is_print`, the range search under them, `simple_fold` with its bounds
+  `is_print`, the range search under them, `is_lower`, which reads the
+  packed table of its category, `simple_fold` with its bounds
   `FOLD_MIN` and `FOLD_MAX`, `next_folding`, `equal_fold` (Go's
   `strings.EqualFold`), `decode_first`,
   `rune_count` and `lossy`, which turns bytes into text with one U+FFFD

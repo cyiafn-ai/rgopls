@@ -400,10 +400,16 @@ type listed struct {
 // complained of stderr, without the two things that differ from run to
 // run: the order of the errors of one package among
 // the DepsErrors, which is that of a Go map, and the names of the files
-// that the cgo tool made, which are in the cache.
+// that the go command and the cgo tool made, which are in the cache.
 func canonical(stderr string, stdout []byte, cache string) string {
 	var again, out bytes.Buffer
 	declined := ""
+	// copies has the packages without Go files that were built for a
+	// test. The go command says of the first of two such copies of one
+	// package that it has no Go files, and takes the second from its
+	// cache without a word. rgopls leaves that to the go command.
+	copies := map[string]bool{}
+	twice := ""
 	decoder := json.NewDecoder(bytes.NewReader(stdout))
 	decoder.DisallowUnknownFields()
 	for decoder.More() {
@@ -416,15 +422,25 @@ func canonical(stderr string, stdout []byte, cache string) string {
 			to.WriteString("\n")
 		}
 		print(&again)
+		if p.ForTest != "" && len(p.GoFiles)+len(p.CgoFiles) == 0 {
+			path, _, _ := strings.Cut(p.ImportPath, " ")
+			if copies[path] && twice == "" {
+				twice = "needs go: two test copies of " + path + " without Go files"
+			}
+			copies[path] = true
+		}
 		if p.Error != nil && len(p.Error.ImportStack) == 0 && declined == "" {
 			// What the build of a package finds is left to the go
 			// command by rgopls where it comes from a tool or a check
 			// that rgopls does not have.
+			// A package that is built for a test is named without the
+			// test.
+			path, _, _ := strings.Cut(p.ImportPath, " ")
 			switch err := p.Error.Err; {
 			case strings.Contains(err, `exec: "swig"`):
-				declined = "needs go: SWIG files in " + p.ImportPath
+				declined = "needs go: SWIG files in " + path
 			case strings.Contains(err, " //go:debug"):
-				declined = "needs go: a //go:debug line in " + p.ImportPath
+				declined = "needs go: a //go:debug line in " + path
 			case strings.HasPrefix(err, "# ") && len(p.CgoFiles) > 0:
 				// The cgo tool refused the package. rgopls says of
 				// such a package only that the go command makes its
@@ -447,10 +463,18 @@ func canonical(stderr string, stdout []byte, cache string) string {
 				p.CompiledGoFiles[i] = "<cgo>"
 			}
 		}
+		for i, name := range p.GoFiles {
+			if strings.HasPrefix(name, cache) {
+				p.GoFiles[i] = "<testmain>"
+			}
+		}
 		print(&out)
 	}
 	if !bytes.Equal(again.Bytes(), stdout) {
 		check(fmt.Errorf("the recorder does not print as the go command does:\n%s\nagainst\n%s", again.Bytes(), stdout))
+	}
+	if twice != "" && declined != dropped {
+		return twice
 	}
 	if declined != "" {
 		return declined

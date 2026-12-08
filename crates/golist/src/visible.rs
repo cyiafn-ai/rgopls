@@ -1,11 +1,9 @@
 //! Who may import a package: Go's rules for `internal` and `vendor`
 //! directories.
 
-use gobuild::Context;
 use gopath::clean;
 use gosyntax::literal::quote;
 
-use super::checks::{SIMD_BRIDGE, has_simd};
 use super::package::{Loading, Package};
 use super::paths::has_path_prefix;
 
@@ -82,17 +80,18 @@ fn disallow_vendor(importer: &Package, package: &Package, written: &str) -> Opti
 }
 
 /// The checks of Go's `loadImport` on who may import a package: the
-/// error for `parent` importing `loading` by the path `written`.
+/// error for `parent` importing `loading` by the path `written`. With
+/// `allows_bridge` the package may be internal: it is the bridge of
+/// `simd`, which the compiler makes an importer of `simd` import.
 pub fn refuse_importer(
-    context: &Context,
     parent: &Loading,
     loading: &Loading,
     written: &str,
+    allows_bridge: bool,
 ) -> Option<String> {
     let package = &loading.public;
     let importer = &parent.public;
-    let is_bridge = written == SIMD_BRIDGE && has_simd(context, &parent.raw_imports);
-    let barred = (!is_bridge)
+    let barred = (!allows_bridge)
         .then(|| disallow_internal(importer, loading))
         .flatten()
         .or_else(|| disallow_vendor(importer, package, written));

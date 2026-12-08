@@ -67,7 +67,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         context: &context,
         dir,
         patterns: &patterns,
-        tests: false,
+        tests: true,
     };
     if mode == "json" {
         let listing = list(&Disk::new(), &request)?;

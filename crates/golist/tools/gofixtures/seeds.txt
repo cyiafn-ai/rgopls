@@ -1034,9 +1034,6 @@ package b
 
 import "nosuch"
 -- broken/b.swigcxx --
-==== m ./... test declined=the flag -test
--- a.go --
-package a
 ==== m ./...
 -- a.go --
 package a
@@ -2066,3 +2063,712 @@ package a
 # example.com/x v1.0.0
 ## explicit
 example.com/x
+==== m ./p test
+-- p/p.go --
+package p
+
+import "fmt"
+
+var X = fmt.Sprint()
+-- p/p_test.go --
+package p
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestP(t *testing.T) { fmt.Sprint() }
+-- p/x_test.go --
+package p_test
+
+import (
+	"example.com/m/p"
+	"example.com/m/q"
+	"testing"
+)
+
+var _ = p.X
+var _ = q.X
+
+func TestX(t *testing.T) {}
+-- q/q.go --
+package q
+
+import "example.com/m/p"
+
+var X = p.X
+==== m ./... test
+-- p/p.go --
+package p
+
+var X = 1
+-- p/p_test.go --
+package p
+
+import "testing"
+
+func TestP(t *testing.T) {}
+-- p/x_test.go --
+package p_test
+
+import (
+	"example.com/m/q"
+	"testing"
+)
+
+var _ = q.X
+
+func TestX(t *testing.T) {}
+-- q/q.go --
+package q
+
+import "example.com/m/r"
+
+var X = r.X
+-- r/r.go --
+package r
+
+import "example.com/m/p"
+
+var X = p.X
+-- s/s.go --
+package s
+
+import "example.com/m/q"
+
+var X = q.X
+-- t/t.go --
+package t
+==== m ./... test
+-- onlyx/a.go --
+package onlyx
+-- onlyx/x_test.go --
+package onlyx_test
+
+import (
+	"example.com/m/onlyx"
+	"testing"
+)
+
+func TestX(t *testing.T) { _ = onlyx.X }
+-- onlyin/a.go --
+package onlyin
+-- onlyin/a_test.go --
+package onlyin
+
+import "testing"
+
+func TestA(t *testing.T) {}
+-- noimport/a.go --
+package noimport
+-- noimport/x_test.go --
+package noimport_test
+
+import "testing"
+
+func TestX(t *testing.T) {}
+-- none/a.go --
+package none
+==== m ./... test
+-- cmd/a/main.go --
+package main
+
+func main() {}
+-- cmd/a/main_test.go --
+package main
+
+import "testing"
+
+func TestA(t *testing.T) {}
+-- cmd/b/main.go --
+package main
+
+func main() {}
+-- cmd/b/x_test.go --
+package main_test
+
+import "testing"
+
+func TestB(t *testing.T) {}
+-- cmd/c/main.go --
+package main
+
+func main() {}
+-- cmd/c/x_test.go --
+package main_test
+
+import (
+	"testing"
+
+	_ "example.com/m/cmd/c"
+)
+
+func TestC(t *testing.T) {}
+==== m ./... test
+-- intest/a_test.go --
+package intest
+
+import "testing"
+
+func TestA(t *testing.T) {}
+-- xtest/x_test.go --
+package xtest_test
+
+import "testing"
+
+func TestX(t *testing.T) {}
+-- both/a_test.go --
+package both
+
+import "testing"
+
+func TestA(t *testing.T) {}
+-- both/x_test.go --
+package both_test
+
+import (
+	"testing"
+
+	"example.com/m/both"
+)
+
+func TestX(t *testing.T) { _ = both.X }
+-- user/u.go --
+package user
+
+import (
+	_ "example.com/m/intest"
+	_ "example.com/m/xtest"
+)
+==== m ./... test
+-- a/a.go --
+package a
+-- a/a_test.go --
+package a
+
+import (
+	"example.com/m/b/internal/x"
+	"example.com/m/nosuch"
+	"example.com/m/prog"
+	"nosuchstd"
+	"testing"
+)
+-- b/internal/x/x.go --
+package x
+-- prog/main.go --
+package main
+
+func main() {}
+-- c/c.go --
+package c
+-- c/x_test.go --
+package c_test
+
+import (
+	"example.com/m/prog"
+	"example.com/m/b/internal/x"
+	"./rel"
+	"testing"
+)
+-- d/d.go --
+package d
+-- d/d_test.go --
+package d
+
+import "./rel"
+-- d/x_test.go --
+package d_test
+
+import "example.com/m/nosuch"
+==== m ./... test
+-- a/a.go --
+package a
+
+import "embed"
+
+//go:embed a.txt
+var f embed.FS
+-- a/a.txt --
+-- a/t.txt --
+-- a/x.txt --
+-- a/a_test.go --
+package a
+
+import "embed"
+
+//go:embed t.txt a.txt
+var g embed.FS
+-- a/x_test.go --
+package a_test
+
+import "embed"
+
+//go:embed x.txt
+var h embed.FS
+-- b/b.go --
+package b
+-- b/internal/x/x.go --
+package x
+-- c/c.go --
+package c
+-- c/c_test.go --
+package c
+
+import (
+	"embed"
+
+	_ "example.com/m/b/internal/x"
+)
+
+//go:embed nosuch.txt
+var g embed.FS
+-- c/x_test.go --
+package c_test
+
+import (
+	"embed"
+
+	_ "example.com/m/b/internal/x"
+)
+
+//go:embed nosuch.txt
+var g embed.FS
+-- d/d.go --
+package d
+-- d/x_test.go --
+package d_test
+
+import "embed"
+
+//go:embed nosuch.txt
+var g embed.FS
+==== m ./... test
+-- syntax/a.go --
+package syntax
+-- syntax/a_test.go --
+package syntax
+
+import "testing"
+
+func TestA(t *testing.T) {
+
+func {
+-- sig/a.go --
+package sig
+-- sig/a_test.go --
+package sig
+
+import "testing"
+
+func TestOk(t *testing.T) {}
+
+func TestBad(t testing.T) {}
+-- generic/a.go --
+package generic
+-- generic/a_test.go --
+package generic
+
+import "testing"
+
+func TestG[T any](t *testing.T) {}
+-- mains/a.go --
+package mains
+-- mains/a_test.go --
+package mains
+
+import "testing"
+
+func TestMain(m *testing.M) {}
+-- mains/b_test.go --
+package mains_test
+
+import "testing"
+
+func TestMain(m *testing.M) {}
+-- maint/a.go --
+package maint
+-- maint/a_test.go --
+package maint
+
+import "testing"
+
+func TestMain(t *testing.T) {}
+
+type S struct{}
+
+func (S) TestMethod(x int) {}
+
+func Testlower(x int) {}
+
+func Test(t *testing.T) {}
+
+func TestÉ(t *testing.T) {}
+-- bench/a.go --
+package bench
+-- bench/a_test.go --
+package bench
+
+import "testing"
+
+func BenchmarkX(b *testing.T) {}
+-- fuzz/a.go --
+package fuzz
+-- fuzz/x_test.go --
+package fuzz_test
+
+import "testing"
+
+func FuzzX(f *testing.F) int { return 0 }
+-- line/a.go --
+package line
+-- line/a_test.go --
+package line
+
+import "testing"
+
+//line other.go:40
+func TestX() {}
+-- mainbad/a.go --
+package mainbad
+-- mainbad/a_test.go --
+package mainbad
+
+func TestMain(a, b *M) {}
+-- two/a.go --
+package two
+-- two/a_test.go --
+package two
+
+import "testing"
+
+func TestA(t *testing.T, u int) {}
+-- two/b_test.go --
+package two
+
+func BenchmarkB() {}
+==== m ./... test
+-- a/a.go --
+package a
+-- a/a_test.go --
+package a
+
+import _ "example.com/m/b"
+-- b/b.go --
+package b
+
+import _ "example.com/m/a"
+-- self/s.go --
+package self
+-- self/s_test.go --
+package self
+
+import _ "example.com/m/self"
+-- c1/c.go --
+package c1
+
+import _ "example.com/m/c2"
+-- c1/x_test.go --
+package c1_test
+-- c2/c.go --
+package c2
+
+import _ "example.com/m/c1"
+-- far/f.go --
+package far
+-- far/f_test.go --
+package far
+
+import _ "example.com/m/far1"
+-- far1/f.go --
+package far1
+
+import _ "example.com/m/far2"
+-- far2/f.go --
+package far2
+
+import _ "example.com/m/far"
+==== m ./p test
+-- p/p.go --
+package p
+-- p/x_test.go --
+package p_test
+
+import (
+	_ "example.com/m/cmd/x"
+	_ "example.com/m/cmd/y"
+)
+-- cmd/x/main.go --
+package main
+
+func main() {}
+-- cmd/y/main.go --
+package main
+
+import _ "example.com/m/p"
+
+func main() {}
+==== m os test
+-- a.go --
+package a
+==== m fmt errors net testing example.com/m test
+-- a.go --
+package a
+
+import "os"
+
+var _ = os.Stdout
+-- a_test.go --
+package a
+
+import (
+	"net"
+	"testing"
+)
+
+var _ net.Addr
+
+func TestA(t *testing.T) {}
+==== m ./... test
+-- a/a.go --
+package a
+-- a/a_test.go --
+package a
+
+import "simd"
+-- b/b.go --
+package b
+-- b/x_test.go --
+package b_test
+
+import "simd"
+-- c/c.go --
+package c
+
+import "simd"
+-- c/c_test.go --
+package c
+
+import "simd"
+-- d/d.go --
+package d
+-- d/d_test.go --
+package d
+
+import "simd/internal/bridge"
+==== m ./... test cgo
+-- a/a.go --
+package a
+
+import "C"
+-- a/a_test.go --
+package a
+
+import "testing"
+
+func TestA(t *testing.T) {}
+-- b/b.go --
+package b
+-- b/b_test.go --
+package b
+
+import "C"
+-- c/c.go --
+package c
+-- c/x_test.go --
+package c_test
+
+import "C"
+==== m ./... test declined=a //go:debug line in example.com/m/a
+-- a/a.go --
+package a
+-- a/a_test.go --
+//go:debug panicnil=1
+package a
+==== m ./... test declined=a //go:debug line in example.com/m/a_test
+-- a/a.go --
+package a
+-- a/x_test.go --
+//go:debug panicnil=1
+package a_test
+==== m ./... test
+-- a/a.go --
+package a
+-- a/a_test.go --
+//go:build ignore
+
+//go:debug nosuchsetting=1
+package a
+==== m ./... test
+-- a/a.go --
+package a
+-- a/b.go --
+package b
+-- a/a_test.go --
+package a
+
+import "testing"
+
+func TestA(t *testing.T) {}
+-- c/c.go --
+package c
+
+import "example.com/m/nosuch"
+-- c/c_test.go --
+package c
+
+import "testing"
+
+func TestC(t *testing.T) {}
+-- c/x_test.go --
+package c_test
+
+import "example.com/m/a"
+-- d/d.go --
+package d
+
+import "
+-- d/d_test.go --
+package d
+-- e/e.go --
+package e
+-- e/e_test.go --
+package e
+
+import "
+==== m ./... test goos=windows
+-- a.go --
+package a
+-- a_test.go --
+package a
+==== m ./... test goos=android goarch=arm
+-- a.go --
+package a
+-- a_test.go --
+package a
+==== m ./... test goos=js goarch=wasm
+-- a.go --
+package a
+-- x_test.go --
+package a_test
+==== m ./... test
+-- a/a.go --
+package a
+-- a/a_test.go --
+//go:build ignore
+
+package a
+-- a/b_windows_test.go --
+package a
+-- b/b.go --
+package b
+-- b/b_test.go --
+//go:build linux
+
+package b
+-- b/c_test.go --
+//go:build windows
+
+package b
+
+import "nosuch"
+==== m ./... test
+-- a/a.go --
+package a
+-- a/x_test.go --
+package a_test
+
+import _ "example.com/m/b"
+-- b/b.go --
+package b
+
+import _ "example.com/m/a"
+-- b/x_test.go --
+package b_test
+
+import _ "example.com/m/a"
+-- c/c.go --
+package c
+
+import _ "example.com/m/b"
+-- c/c_test.go --
+package c
+==== m ./nosuch ./p ./p example.com/m/q test
+-- p/p.go --
+package p
+-- p/p_test.go --
+package p
+-- q/q.go --
+package q
+-- q/x_test.go --
+package q_test
+
+import _ "example.com/m/p"
+==== m ./a ./b test
+-- a/a.go --
+package a
+
+import _ "example.com/m/c"
+-- a/x_test.go --
+package a_test
+-- b/b.go --
+package b
+-- b/b_test.go --
+package b
+
+import _ "example.com/m/a"
+-- c/c.go --
+package c
+
+import _ "example.com/m/a"
+==== m ./p test
+-- p/main.go --
+package main
+
+func main() {}
+-- p/main_test.go --
+package main
+
+import _ "example.com/m/q"
+-- q/q.go --
+package q
+
+import _ "example.com/m/p"
+==== m ./... test
+-- a.go --
+package a
+-- a_test.go --
+package a
+
+func TestA(t *testing.T) {
+	x := = 1
+}
+
+func TestB( {
+==== m ./... test
+-- a.go --
+package a
+-- a_test.go --
+package a
+
+func Test() {}
+==== m ./... test
+-- a/a.go --
+package a
+
+import _ "example.com/m/c"
+-- a/a_test.go --
+package a
+-- c/x_test.go --
+package main_test
+
+import _ "example.com/m/c"
+==== m ./... test
+-- a/a.go --
+package a
+-- a/a_test.go --
+package a
+
+import _ "example.com/m/c"
+-- c/x_test.go --
+package main_test

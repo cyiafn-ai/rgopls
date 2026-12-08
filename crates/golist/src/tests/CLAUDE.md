@@ -19,8 +19,10 @@ recorded.
   3,000 deep and an embed pattern of 4,000 elements load on a stack of
   128 KB. It also holds what the recorder cannot set up: a file name
   that is no UTF-8, a file whose path from the working directory is as
-  long as its full path, a program for a system that only links with
-  cgo, and a directory with a line break in its name.
+  long as its full path, a program and the tests of a package for a
+  system that only links with cgo, a directory with a line break in
+  its name, and a GOROOT without a package that every test program
+  imports.
 - `testdata/` holds `goroot.txtar`, a standard library of a few tiny
   packages that the recorder gives the `go` command as GOROOT, and
   `seeds.tsv`, Go's answers for the seeds. Never edit `seeds.tsv`:

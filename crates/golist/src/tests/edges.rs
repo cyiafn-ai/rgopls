@@ -56,12 +56,14 @@ fn build(goos: &str, goarch: &str, cgo_enabled: bool) -> Context {
 }
 
 /// Lists `pattern` for the build `context` from the directory `m` of
-/// `root`, with the Go installation in its directory `goroot`.
+/// `root`, with the Go installation in its directory `goroot`, and
+/// with the packages that test the named ones when `tests` is set.
 fn listed_for<F: Files>(
     files: &F,
     context: &Context,
     root: &str,
     pattern: &str,
+    tests: bool,
 ) -> Result<Listing, NeedsGo> {
     let request = Request {
         toolchain: Toolchain {
@@ -71,14 +73,14 @@ fn listed_for<F: Files>(
         context,
         dir: &format!("{root}/m"),
         patterns: &[pattern],
-        tests: false,
+        tests,
     };
     list(files, &request)
 }
 
 /// Lists `pattern` as `listed_for` does, for linux on amd64 without cgo.
 fn listed<F: Files>(files: &F, root: &str, pattern: &str) -> Result<Listing, NeedsGo> {
-    listed_for(files, &build("linux", "amd64", false), root, pattern)
+    listed_for(files, &build("linux", "amd64", false), root, pattern, false)
 }
 
 /// The made-up GOROOT and the module `module` in memory, under `root`.
@@ -372,25 +374,64 @@ fn a_file_is_named_by_the_shorter_of_its_paths() {
     });
 }
 
+/// The import paths of what a module of the files `module` lists for
+/// `.`, for the build `context`.
+fn paths_of(module: &[u8], context: &Context, tests: bool) -> Vec<String> {
+    let files = memory("", module);
+    let listing = listed_for(&files, context, "", ".", tests).unwrap();
+    let packages = listing.packages.iter();
+    packages
+        .map(|package| package.import_path.to_string())
+        .collect()
+}
+
 #[test]
-fn a_program_that_the_system_linker_links_needs_runtime_cgo() {
+fn what_the_system_linker_links_needs_runtime_cgo() {
     limited(|| {
-        let files = memory(
-            "",
-            b"-- go.mod --\nmodule example.com/m\n-- main.go --\npackage main\n",
-        );
-        let paths = |context: &Context| -> Vec<String> {
-            let listing = listed_for(&files, context, "", ".").unwrap();
-            let packages = listing.packages.iter();
-            packages
-                .map(|package| package.import_path.to_string())
-                .collect()
-        };
-        let has_cgo = |paths: &[String]| paths.iter().any(|path| path == "runtime/cgo");
-        let android = paths(&build("android", "arm", true));
-        assert!(has_cgo(&android), "android on arm: {android:?}");
-        let linux = paths(&build("linux", "amd64", true));
-        assert!(!has_cgo(&linux), "linux on amd64: {linux:?}");
+        let program: &[u8] = b"-- go.mod --\nmodule example.com/m\n-- main.go --\npackage main\n";
+        let tested: &[u8] =
+            b"-- go.mod --\nmodule example.com/m\n-- a.go --\npackage a\n-- a_test.go --\npackage a\n";
+        // The recorder cannot ask for cgo on another system, so the
+        // program and the test program of android are asked for here.
+        let rows = [
+            (program, "android", "arm", false, true),
+            (program, "linux", "amd64", false, false),
+            (tested, "android", "arm", true, true),
+            (tested, "android", "arm", false, false),
+            (tested, "linux", "amd64", true, false),
+        ];
+        for (module, goos, goarch, tests, wanted) in rows {
+            let paths = paths_of(module, &build(goos, goarch, true), tests);
+            let has_cgo = paths.iter().any(|path| path == "runtime/cgo");
+            assert_eq!(has_cgo, wanted, "{goos}/{goarch}, tests {tests}: {paths:?}");
+        }
+    });
+}
+
+#[test]
+fn what_only_a_test_program_imports_is_reached_from_testmain() {
+    limited(|| {
+        // Every record has the same GOROOT, so one without a package
+        // that the test program imports is made here. The error is what
+        // `go list -test` printed for such a GOROOT.
+        let goroot = str::from_utf8(GOROOT).unwrap();
+        let (before, deps) = goroot
+            .split_once("-- src/testing/internal/testdeps/deps.go --\n")
+            .unwrap();
+        let (_, after) = deps.split_once("\n-- ").unwrap();
+        let mut files = Memory::default();
+        files.add("/goroot", format!("{before}-- {after}").as_bytes(), true);
+        let module = b"-- go.mod --\nmodule example.com/m\n-- a.go --\npackage a\n-- a_test.go --\npackage a\n";
+        files.add("/m", module, true);
+        let context = build("linux", "amd64", false);
+        let listing = listed_for(&files, &context, "", ".", true).unwrap();
+        let mut packages = listing.packages.iter();
+        let missing = packages
+            .find(|package| *package.import_path == *"testing/internal/testdeps")
+            .unwrap();
+        let error = listing.error(missing.error.unwrap()).unwrap();
+        assert_eq!(error.import_stack, ["testmain".into()]);
+        assert_eq!(&*error.err, "cannot find package");
     });
 }
 

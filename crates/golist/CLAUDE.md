@@ -45,9 +45,19 @@ library. The patterns are directories and import paths, with or without
 `cgo` tool would write are named `<cgo>` in `CompiledGoFiles`, because
 only the tool can make them. `Package::compiled` says so in a type.
 
+With `Request::tests`, the flag `-test`, every package of the command
+line that has test files is listed with the packages that test it: the
+package with its test files (`p [p.test]`), the package of its external
+tests (`p_test [p.test]`), the program that runs both (`p.test`), and a
+copy of every package between that program and the tested package,
+which imports the package with the test files. `Package::for_test`
+names the tested package. The one Go file of the program is written by
+the `go` command into its build cache. Here it is named `<testmain>`
+(`TESTMAIN`), and a caller that needs a path puts one in its place.
+gopls drops such a program when its file is in the build cache.
+
 The `go` command is needed, and `NeedsGo` says which of these it is, for:
 
-- the tests of the packages (`-test`), which is the next step,
 - a `go.mod` with any directive but `module`, `go` and `toolchain`, a
   `go.work` file, a module inside GOROOT, no module at all,
 - a `vendor` directory in a module whose go line says 1.14 or later:
@@ -59,7 +69,14 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
 - the patterns `all`, `std`, `cmd`, `tool` and `work`, a pattern with
   `...` that is no directory, and a Go file named as a pattern,
 - a package that would be built and has a `//go:debug` line or SWIG
-  files: the build checks or runs a tool,
+  files: the build checks or runs a tool. With `-test` that holds for
+  such a line in a test file too,
+- two copies of one package for tests where neither has a Go file, as
+  for a directory with nothing but external tests of a program that
+  another tested package imports. The `go` command builds both under
+  one name in its build cache, says of the first that it has no Go
+  files and takes the second from the cache without a word. Which is
+  first follows from the order of its build,
 - a directory of a package that holds a link, a device or anything
   else that is no file and no directory,
 - a file or directory that cannot be read.
@@ -90,10 +107,12 @@ A seed that this crate leaves to the `go` command says so in
 `seeds.txt` with the reason, and the recorder checks that the `go`
 command agrees where it refuses the same input.
 
-On 2026-12-08 all 153 seeds, 19,999 edited seeds of the first random
-seed and 39,997 of the second agreed byte for byte. `tools/std.sh`
-lists a module that imports the whole standard library of Go 1.27 on
-the real GOROOT: 332 packages, 311,562 bytes of JSON, equal.
+On 2026-12-08 all 182 seeds, 19,999 edited seeds of the first random
+seed and 39,999 of the second agreed byte for byte. 35,372 of those
+ask for tests, and Go lists packages built for a test in 11,851 of
+them. `tools/std.sh` lists a module that imports the whole standard
+library of Go 1.27, and every package of that library with its tests,
+on the real GOROOT: 2,659 packages, 3,515,446 bytes of JSON, equal.
 
 After adding a seed, record the gate's file again, and never edit it:
 
@@ -114,9 +133,13 @@ cannot set up.
 
 Where this crate leaves an input to the `go` command although the
 command answers, the recorder has to know: `usesVendor` in `main.go`
-is the rule for a vendor directory. A new reason of that kind needs
+is the rule for a vendor directory, and `canonical` there has the one
+for two test copies without Go files. A new reason of that kind needs
 its rule there, or every edited seed that meets it counts as a
-difference.
+difference. A `//go:debug` line shows in Go's answer only when its
+setting is wrong, so a seed that is not declined has no line with a
+valid setting, not even in a file that the build ignores. An edit can
+bring the file back.
 
 ## Deliberate breaks
 
@@ -149,6 +172,18 @@ Every test that walks or matches runs under `tests::limited`: nine
 breaks made a loop endless, and such a break has to fail the test, not
 hold the gate.
 
+The test variants got their own rounds the same day. Of 200 breaks of
+the code that `-test` added, 170 compiled, and the 176 seeds of then
+let 21 pass. Four seeds, a table row and an edge test later, 161 of
+191 compiled and 13 pass, and none of them changes an answer: seven pass on a fault that only a loader
+mistake gives, two look up a package that exists, two turn the order
+of names that are the same, one adds a filter that keeps everything
+and one allows the root of the command line an import it does not
+make. The seeds are for the cycle that a test makes in a package a
+second tested package imports, a program whose test imports a package
+that imports the program, two syntax errors in one test file, and a
+function named `Test`.
+
 ## Benchmark
 
 ```sh
@@ -157,21 +192,23 @@ cargo run --release -p golist --example bench -- time $G <module> ./...
 (cd crates/golist/tools/gobench && GOTOOLCHAIN=go1.27.0 go run . <module> ./...)
 ```
 
-The case is a module of three files that imports `net/http`: 190
-packages of the real GOROOT. On 2026-12-08, lowest median of three
-runs of each:
+The case is a module of three files that imports `net/http`, with a
+test file that imports `net/http/httptest`, listed with `-test` as
+gopls asks: 223 packages, 33 more than without the test file.
+On 2026-12-08, lowest median of six runs of each:
 
 | | this crate | `go list`, caches warm |
 | --- | --- | --- |
-| time | 48.0 ms | 84.6 ms |
-| peak memory | 8.5 MB | 28.8 MB |
+| time | 38.8 ms | 80.2 ms |
+| peak memory | 8.7 MB | 30.5 MB |
 
 This crate starts from nothing each time: it lists every directory and
-reads 3,864 files whole. The `go` command reads its index of GOROOT and
-its build cache, and without them takes a second. 70% of the time here
-is `gobuild` scanning files for their imports, a fifth is the system
-reading them. Reading only the head of a file, and keeping what was
-scanned between two listings, are the next steps.
+reads every file whole, and the test files a second time for their
+test functions. The `go` command reads its index of GOROOT and its
+build cache, and without them takes a second. Most of the time here is
+`gobuild` scanning files for their imports and the system reading
+them. Reading only the head of a file, and keeping what was scanned
+between two listings, are the next steps.
 
 ## Differences from Go
 
@@ -181,8 +218,10 @@ scanned between two listings, are the next steps.
   This crate gives the answer of an empty build cache, which is the
   one that does not change: no compiled files for a package with an
   error or one that needs a package with an error.
-- The files the `cgo` tool writes are named `<cgo>`. The `go` command
-  names them by their place in its build cache.
+- The files the `cgo` tool writes are named `<cgo>`, and the file of a
+  program that runs tests is named `<testmain>`. The `go` command
+  names them by their place in its build cache, and the place of the
+  second follows from every test function of the package.
 - `DepsErrors` of one package are in an order of ours. Go sorts them
   by the last import path of each import stack and leaves errors
   with the same one in the order of a map. The recorder sorts both

@@ -7,7 +7,8 @@
 //! for good, can only reach what this one has found, or what is in the
 //! standard library.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::mem::take;
 
 use gobuild::{DirImports, ScanFault};
 use gopath::{is_abs, join};
@@ -16,6 +17,7 @@ use gosyntax::literal::quote;
 use super::files::Files;
 use super::modpath::check_import_path;
 use super::needs::Step;
+use super::package::Loading;
 use super::paths::{has_path_prefix, in_dir, is_local_import, is_standard_import_path};
 use super::session::Session;
 
@@ -174,13 +176,15 @@ pub fn std_vendor<F: Files>(
 }
 
 /// What the files of the package `path` in `found` import, each path
-/// as the module loader resolves it. The imports of its tests are left
-/// out: Go follows those only with `-test`. A directory that cannot be
-/// scanned is refused.
+/// as the module loader resolves it. The imports of its tests are among
+/// them only with `with_tests`: Go follows those for a package of the
+/// command line when it is asked with `-test`. A directory that cannot
+/// be scanned is refused.
 fn imports_of<F: Files>(
     session: &mut Session<'_, F>,
     path: &str,
     found: &mut Found,
+    with_tests: bool,
 ) -> Step<Vec<String>> {
     let Some(dir) = found.dir.clone() else {
         return Ok(Vec::new());
@@ -191,7 +195,12 @@ fn imports_of<F: Files>(
         return Ok(Vec::new());
     };
     let raw = match DirImports::scan(context, scanned.flavour(), &dir, &scanned.scanned) {
-        Ok(found) => found.imports,
+        Ok(mut found) => {
+            if with_tests {
+                found.imports.append(&mut found.test_imports);
+            }
+            found.imports
+        }
         Err(fault) => {
             found.refusal = Some(match fault {
                 ScanFault::NoGo => Refusal::NoGo,
@@ -213,9 +222,15 @@ fn imports_of<F: Files>(
         .collect()
 }
 
-/// The first walk: resolves `roots` and everything they import.
+/// The first walk: resolves `roots` and everything they import, and
+/// with `-test` what their tests import.
 pub fn resolve<F: Files>(session: &mut Session<'_, F>, roots: &[Box<str>]) -> Step<Graph> {
     let mut graph = Graph::default();
+    let tested: HashSet<&str> = if session.request.tests {
+        roots.iter().map(|root| &**root).collect()
+    } else {
+        HashSet::new()
+    };
     let mut pending: Vec<String> = roots
         .iter()
         .rev()
@@ -226,7 +241,8 @@ pub fn resolve<F: Files>(session: &mut Session<'_, F>, roots: &[Box<str>]) -> St
             continue;
         }
         let mut found = locate(session, &path)?;
-        let imports = imports_of(session, &path, &mut found)?;
+        let with_tests = tested.contains(path.as_str());
+        let imports = imports_of(session, &path, &mut found, with_tests)?;
         graph.found.insert(path.into(), found);
         pending.extend(imports);
     }
@@ -264,6 +280,29 @@ pub fn lookup<F: Files>(
             ..Found::default()
         },
     })
+}
+
+/// Go's `Resolve`: the imports of the tests of `package` as the paths
+/// of the packages they name, sorted and each once.
+pub fn resolve_tests<F: Files>(
+    session: &mut Session<'_, F>,
+    graph: &Graph,
+    package: &mut Loading,
+) -> Step<()> {
+    let parent = package.standard.then(|| package.public.import_path.clone());
+    for written in [
+        &mut package.public.test_imports,
+        &mut package.public.xtest_imports,
+    ] {
+        let mut paths = BTreeSet::new();
+        for path in take(written) {
+            let found = lookup(session, graph, parent.as_deref(), &path)?;
+            let is_refused = found.found.refusal.is_some();
+            paths.insert(if is_refused { path } else { found.path });
+        }
+        *written = paths.into_iter().collect();
+    }
+    Ok(())
 }
 
 impl Graph {
