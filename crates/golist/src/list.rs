@@ -1,22 +1,25 @@
 //! One listing from the patterns to the packages in the order `go list`
 //! prints them: what Go's `list` command does around the two walks.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use gobuild::List;
 
 use super::checks::no_go_text;
 use super::files::Files;
 use super::gomod::Module;
-use super::load::{load_root, resolve_tests};
-use super::loader::{Loaded, Loader};
+use super::load::load_import;
+use super::loader::{Import, Loaded, Loader};
 use super::needs::{NeedsGo, Step};
+use super::order::{deps_of, is_set, mark, post_order};
 use super::package::{Build, Compiled, ErrorId, Loading, Mapped, Package, PackageError, PackageId};
 use super::print::write_package;
+use super::recompile::TestSet;
 use super::request::Request;
-use super::resolve::resolve;
+use super::resolve::{resolve, resolve_tests};
 use super::roots::{MatchFault, Matched, matches};
 use super::session::Session;
+use super::variants::add_tests;
 
 /// What `go list` answers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,9 +59,6 @@ impl Listing {
 ///
 /// The reason why only the `go` command can answer.
 pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, NeedsGo> {
-    if request.tests {
-        return Err(NeedsGo::Tests);
-    }
     let mut session = Session::new(files, request)?;
     let matches = matches(&mut session)?;
     let asked: Vec<Box<str>> = matches
@@ -71,18 +71,26 @@ pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, Needs
     for matched in &matches {
         roots.load(&mut loader, matched)?;
     }
+    if request.tests {
+        roots.add_tests(&mut loader)?;
+    }
     let order = post_order(loader.packages(), &roots.ids);
     for id in &order {
-        resolve_tests(&mut loader, *id)?;
+        let package = loader.packages.get_mut(id.0).ok_or(NeedsGo::Internal)?;
+        resolve_tests(loader.session, loader.graph, package)?;
     }
     let Loaded {
         mut packages,
         mut errors,
     } = loader.done();
     build(&mut packages, &mut errors, &order)?;
+    name_for_tests(&mut packages, &order);
     for id in &order {
+        let found = deps_errors(&packages, &errors, deps_of(&packages, *id));
         if let Some(package) = packages.get_mut(id.0) {
             package.public.dep_only = !roots.is_root(*id);
+            package.public.import_map = import_map(package);
+            package.public.deps_errors = found;
         }
     }
     let mut listed = Vec::with_capacity(order.len());
@@ -102,14 +110,15 @@ pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, Needs
 }
 
 /// What `go list` does once the packages are loaded: the build that
-/// `-compiled` asks for, as far as it goes without a tool, then the
-/// imports and the errors of the packages each one needs. `order` has
-/// every package after the ones it imports.
+/// `-compiled` asks for, as far as it goes without a tool, and the
+/// imports that only the compiler needs. `order` has every package
+/// after the ones it imports.
 fn build(
     packages: &mut [Loading],
     errors: &mut Vec<PackageError>,
     order: &[PackageId],
 ) -> Step<()> {
+    one_copy_without_go_files(packages, order)?;
     let is_built = built(packages, order);
     let mut failed = vec![true; packages.len()];
     for id in order {
@@ -136,13 +145,51 @@ fn build(
             needs_tools(package)?;
         }
         package.public.compiled = compiled(package, has_failed);
-        finish_imports(package);
-        let found = deps_errors(packages, errors, &deps);
-        if let Some(package) = packages.get_mut(id.0) {
-            package.public.deps_errors = found;
-        }
+        let compiled = package.compiled_imports.iter().cloned();
+        package.public.imports.extend(compiled);
     }
     Ok(())
+}
+
+/// Go's names for the packages that are built for a test, which it
+/// gives them once the build is done: the import path with the test in
+/// brackets, in the package and in the imports of those that import it.
+fn name_for_tests(packages: &mut [Loading], order: &[PackageId]) {
+    let described = |package: &Loading| {
+        let Package {
+            import_path,
+            for_test,
+            ..
+        } = &package.public;
+        (!for_test.is_empty()).then(|| format!("{import_path} [{for_test}.test]"))
+    };
+    for id in order {
+        let deps = deps_of(packages, *id).iter();
+        let renamed: Vec<Mapped> = deps
+            .filter_map(|dep| packages.get(dep.0))
+            .filter_map(|dep| {
+                Some(Mapped {
+                    written: dep.public.import_path.clone(),
+                    resolved: described(dep)?.into(),
+                })
+            })
+            .collect();
+        let Some(package) = packages.get_mut(id.0) else {
+            continue;
+        };
+        for import in &mut package.public.imports {
+            if let Some(new) = renamed.iter().rev().find(|new| new.written == *import) {
+                import.clone_from(&new.resolved);
+            }
+        }
+    }
+    for id in order {
+        if let Some(package) = packages.get_mut(id.0)
+            && let Some(new) = described(package)
+        {
+            package.public.import_path = new.into();
+        }
+    }
 }
 
 /// The packages of the command line.
@@ -169,11 +216,31 @@ impl Roots {
         }
     }
 
+    /// Adds the packages that test each package of the command line
+    /// with test files, after all of those: what `-test` asks for.
+    fn add_tests<F: Files>(&mut self, loader: &mut Loader<'_, '_, F>) -> Step<()> {
+        let mut sets = Vec::new();
+        for id in &self.ids {
+            let package = &loader.package(*id)?.public;
+            let lists = [List::TestGo, List::XTestGo];
+            if lists
+                .iter()
+                .any(|list| package.listed(*list).next().is_some())
+            {
+                sets.push(add_tests(loader, *id)?);
+            }
+        }
+        for id in sets.iter().flat_map(TestSet::added) {
+            self.add(id);
+        }
+        Ok(())
+    }
+
     /// Loads the packages of one pattern, and adds the package that
     /// `go list` makes up for a pattern with an error.
     fn load<F: Files>(&mut self, loader: &mut Loader<'_, '_, F>, matched: &Matched) -> Step<()> {
         for path in &matched.packages {
-            let id = load_root(loader, path)?;
+            let id = load_import(loader, &Import::root(path))?.id;
             self.add(id);
         }
         let pattern = &matched.pattern.text;
@@ -203,55 +270,20 @@ impl Roots {
     }
 }
 
-/// Whether the flag of the package `id` is set.
-fn is_set(flags: &[bool], id: PackageId) -> bool {
-    flags.get(id.0).copied().unwrap_or(false)
-}
-
-/// Sets the flag of the package `id` and says whether it was set.
-fn mark(flags: &mut Vec<bool>, id: PackageId) -> bool {
-    if flags.len() <= id.0 {
-        flags.resize(id.0 + 1, false);
-    }
-    flags
-        .get_mut(id.0)
-        .is_some_and(|flag| std::mem::replace(flag, true))
-}
-
-/// The packages that the package `id` imports, once they were all
-/// loaded.
-fn deps_of(packages: &[Loading], id: PackageId) -> &[PackageId] {
-    let package = packages.get(id.0);
-    package
-        .and_then(|package| package.deps.as_deref())
-        .unwrap_or_default()
-}
-
-/// Go's `PackageList`: `roots` and everything they import, every package
-/// after the ones it imports.
-fn post_order(packages: &[Loading], roots: &[PackageId]) -> Vec<PackageId> {
-    let mut seen = Vec::new();
-    let mut order = Vec::with_capacity(packages.len());
-    let mut walk: Vec<(PackageId, usize)> = Vec::new();
-    for root in roots {
-        if !mark(&mut seen, *root) {
-            walk.push((*root, 0));
-        }
-        while let Some((id, next)) = walk.last().copied() {
-            let Some(dep) = deps_of(packages, id).get(next).copied() else {
-                order.push(id);
-                walk.pop();
-                continue;
-            };
-            if let Some(top) = walk.last_mut() {
-                top.1 = next + 1;
-            }
-            if !mark(&mut seen, dep) {
-                walk.push((dep, 0));
-            }
+/// Refuses two copies of one package for tests where neither has a Go
+/// file. The `go` command builds both under one name in its build
+/// cache: the first is reported as having no Go files, and the second
+/// is taken from what the first left there, without an error. Which is
+/// first is up to the order of its build, which is not known here.
+fn one_copy_without_go_files(packages: &[Loading], order: &[PackageId]) -> Step<()> {
+    let mut seen = BTreeSet::new();
+    let copies = order.iter().filter_map(|id| packages.get(id.0));
+    for copy in copies.filter(|copy| !copy.public.for_test.is_empty() && !has_go_files(copy)) {
+        if !seen.insert(&*copy.public.import_path) {
+            return Err(NeedsGo::TestCopies(copy.public.import_path.clone()));
         }
     }
-    order
+    Ok(())
 }
 
 /// Refuses a package whose build runs a check or a tool that is not
@@ -288,7 +320,8 @@ fn built(packages: &[Loading], order: &[PackageId]) -> Vec<bool> {
 /// nothing of a package that has an error or needs one that has.
 fn compiled(package: &Loading, has_failed: bool) -> Compiled {
     let is_known = package.standard && matches!(&*package.public.import_path, "unsafe" | "builtin");
-    if has_failed || is_known || package.build == Build::BinaryOnly || !has_go_files(package) {
+    let is_listed = has_go_files(package) && !package.public.is_test_main();
+    if has_failed || is_known || package.build == Build::BinaryOnly || !is_listed {
         Compiled::Nothing
     } else if package.public.uses_cgo() || package.public.uses_swig() {
         Compiled::Cgo
@@ -297,22 +330,19 @@ fn compiled(package: &Loading, has_failed: bool) -> Compiled {
     }
 }
 
-/// Adds the imports that only the compiler needs, and notes the imports
-/// that stand for a package of another path.
-fn finish_imports(package: &mut Loading) {
-    let compiled = package.compiled_imports.iter().cloned();
-    package.public.imports.extend(compiled);
+/// The imports of `package` that stand for a package of another path.
+fn import_map(package: &Loading) -> Vec<Mapped> {
     let written = package.raw_imports.iter().chain(&package.compiled_imports);
-    let mut map: Vec<Mapped> = written
+    // Go keeps them in a map, so of two for one path the later stays.
+    let map: BTreeMap<&Box<str>, &Box<str>> = written
         .zip(&package.public.imports)
         .filter(|(written, resolved)| written != resolved)
-        .map(|(written, resolved)| Mapped {
-            written: written.clone(),
-            resolved: resolved.clone(),
-        })
         .collect();
-    map.sort();
-    package.public.import_map = map;
+    let mapped = map.into_iter().map(|(written, resolved)| Mapped {
+        written: written.clone(),
+        resolved: resolved.clone(),
+    });
+    mapped.collect()
 }
 
 /// Go's `collectDepsErrors`: the errors of the packages `deps` and of

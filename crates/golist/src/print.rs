@@ -193,6 +193,7 @@ where
     object.text("Dir", &package.dir);
     object.text("ImportPath", &package.import_path);
     object.text("Name", &package.name);
+    object.text("ForTest", &package.for_test);
     if package.in_main_module {
         object.name("Module");
         write_module(object.out, module);

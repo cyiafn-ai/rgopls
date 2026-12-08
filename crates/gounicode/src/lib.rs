@@ -110,6 +110,20 @@ pub fn is_upper(ch: char) -> bool {
     UPPER.contains(ch)
 }
 
+/// Whether `ch` is a lower case letter (category Ll), as `unicode.IsLower`
+/// reports.
+///
+/// For a letter outside ASCII it reads the packed table of the category
+/// from its start, so it is for a question that is rarely asked.
+#[must_use]
+pub fn is_lower(ch: char) -> bool {
+    if ch.is_ascii() {
+        return ch.is_ascii_lowercase();
+    }
+    let code = u32::from(ch);
+    table("Ll").is_some_and(|mut ranges| ranges.any(|range| range.contains(&code)))
+}
+
 /// Whether Go prints `ch` as itself in a quoted string, as `strconv.IsPrint`
 /// reports: letters, marks, numbers, punctuation, symbols and the ASCII
 /// space.
@@ -257,8 +271,8 @@ pub fn lossy(bytes: &[u8]) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::{
-        FOLD_MAX, FOLD_MIN, decode_first, equal_fold, is_digit, is_letter, is_print, is_upper,
-        lossy, next_folding, rune_count, simple_fold,
+        FOLD_MAX, FOLD_MIN, decode_first, equal_fold, is_digit, is_letter, is_lower, is_print,
+        is_upper, lossy, next_folding, rune_count, simple_fold,
     };
 
     /// Byte strings that are not all UTF-8.
@@ -317,6 +331,11 @@ mod tests {
         assert_eq!(census(is_letter), (145_672, 16_169_005_246), "letter");
         assert_eq!(census(is_digit), (770, 40_623_335), "digit");
         assert_eq!(census(is_upper), (1886, 89_399_941), "upper");
+        // Every letter of the category Ll has the property Lowercase, which
+        // is what Rust reports, so only those are asked: `is_lower` reads a
+        // packed table for each.
+        let lower = |ch: char| ch.is_lowercase() && is_lower(ch);
+        assert_eq!(census(lower), (2283, 107_102_796), "lower");
         assert_eq!(census(is_print), (159_613, 17_258_563_829), "print");
     }
 
@@ -331,6 +350,12 @@ mod tests {
         assert!(is_digit('\u{664}'), "ARABIC-INDIC DIGIT FOUR");
         assert!(is_letter('ŝ') && is_letter('世'), "letters");
         assert!(is_upper('Ä') && !is_upper('ä'), "case");
+        // U+00AA is another letter with the property Lowercase: lower case
+        // to Rust only.
+        assert!(
+            is_lower('ä') && !is_lower('Ä') && !is_lower('\u{aa}'),
+            "lower"
+        );
         for ch in ['\u{a0}', '\u{ad}', '\u{3000}', '\u{7f}', '\n', '\u{feff}'] {
             assert!(!is_print(ch), "U+{:04X} is not printable", u32::from(ch));
         }

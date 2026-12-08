@@ -1,18 +1,18 @@
 //! The second walk over the imports: Go's `load.PackagesAndErrors`,
 //! which reads every package and finds what is wrong with it.
 
-use std::collections::BTreeSet;
-use std::mem::take;
-
 use gobuild::{Declared, Part};
 use gosyntax::literal::quote;
 
-use super::checks::{compiled_imports, drop_c_files, moved_command, stray_c_files, unsafe_name};
+use super::checks::{
+    SIMD_BRIDGE, compiled_imports, drop_c_files, has_simd, moved_command, stray_c_files,
+    unsafe_name,
+};
 use super::embed::{Embedded, resolve_embed};
 use super::fault::{DataFault, refused_path};
 use super::files::Files;
 use super::linking::linker_deps;
-use super::loader::{Import, Loader, Place};
+use super::loader::{Import, Loader, Place, Reached};
 use super::modpath::{is_safe_arg, to_fold};
 use super::needs::Step;
 use super::package::{Build, ErrorId, PackageId};
@@ -66,12 +66,14 @@ impl Frame {
         let pos = self.built.as_ref().map(|built| Place {
             built,
             declared: Declared::Import,
+            part: Part::Package,
             text: path,
         });
         Import {
             path,
             parent: Some(self.id),
             pos,
+            allows_bridge: false,
         }
     }
 }
@@ -94,28 +96,25 @@ enum Entered {
     Open(Frame),
 }
 
-/// Go's `loadImport` for a package of the command line: loads the
-/// package `path` and everything it imports. Go calls itself for every
+/// Go's `loadImport` for an import that no package being loaded has:
+/// one of the command line, or one of the tests of a package. It loads
+/// the package and everything it imports. Go calls itself for every
 /// import. Here the packages on the way down are a list, so that imports
 /// nested deep need no deep stack.
-pub fn load_root<F: Files>(loader: &mut Loader<'_, '_, F>, path: &str) -> Step<PackageId> {
-    let root = Import {
-        path,
-        parent: None,
-        pos: None,
-    };
+pub fn load_import<F: Files>(loader: &mut Loader<'_, '_, F>, root: &Import<'_>) -> Step<Reached> {
     let mut above: Vec<Frame> = Vec::new();
-    let mut entered = enter(loader, &root)?;
+    let mut entered = enter(loader, root)?;
     loop {
-        let arrived = descend(loader, &root, &mut above, entered)?;
-        let import = above.last().map_or(root, Frame::import);
+        let arrived = descend(loader, root, &mut above, entered)?;
+        let import = above.last().map_or(*root, Frame::import);
         let refusal = if arrived.is_checked {
             refuse_import(loader, arrived.id, &import)?
         } else {
             None
         };
         let Some(mut importer) = above.pop() else {
-            return Ok(arrived.id);
+            let id = arrived.id;
+            return Ok(Reached { id, refusal });
         };
         note(loader, &mut importer, arrived.id, refusal)?;
         entered = Entered::Open(importer);
@@ -244,7 +243,9 @@ fn refuse_import<F: Files>(
         return Ok(None);
     };
     let context = loader.session.request.context;
-    let refusal = refuse_importer(context, parent, package, import.path);
+    let allows_bridge = import.allows_bridge
+        || (import.path == SIMD_BRIDGE && has_simd(context, &parent.raw_imports));
+    let refusal = refuse_importer(parent, package, import.path, allows_bridge);
     let Some(text) = refusal else {
         return Ok(None);
     };
@@ -296,7 +297,7 @@ fn read<F: Files>(
     package.public.name.clone_from(&built.name);
     package.public.files.clone_from(&built.files);
     package.standard = standard;
-    package.build = match (built.binary_only, built.go_debug) {
+    package.build = match (built.binary_only, built.go_debug.contains(&Part::Package)) {
         (true, _) => Build::BinaryOnly,
         (false, true) => Build::ChecksGoDebug,
         (false, false) => Build::Lists,
@@ -405,6 +406,7 @@ fn embed<F: Files>(
             let pos = Place {
                 built,
                 declared: Declared::Embed,
+                part: Part::Package,
                 text: &pattern,
             };
             if let Some(error) = loader.package(id)?.public.error {
@@ -465,35 +467,4 @@ fn check_c_files<F: Files>(
     }
     let stray = stray_c_files(&package.public);
     stray.map_or(Ok(()), |text| loader.set_error(id, import, text))
-}
-
-/// Go's `Resolve`: the imports of the tests of the package `id` as
-/// the paths of the packages they name, sorted and each once.
-pub fn resolve_tests<F: Files>(loader: &mut Loader<'_, '_, F>, id: PackageId) -> Step<()> {
-    let package = loader.package(id)?;
-    let parent = package.standard.then(|| package.public.import_path.clone());
-    let tests = take(&mut package.public.test_imports);
-    let xtests = take(&mut package.public.xtest_imports);
-    let tests = resolve_paths(loader, parent.as_deref(), tests)?;
-    let xtests = resolve_paths(loader, parent.as_deref(), xtests)?;
-    let package = loader.package(id)?;
-    package.public.test_imports = tests;
-    package.public.xtest_imports = xtests;
-    Ok(())
-}
-
-/// The packages that the imports `written` of a package of the
-/// standard library `parent`, or of any other package, name.
-fn resolve_paths<F: Files>(
-    loader: &mut Loader<'_, '_, F>,
-    parent: Option<&str>,
-    written: Paths,
-) -> Step<Paths> {
-    let mut paths = BTreeSet::new();
-    for path in written {
-        let found = lookup(loader.session, loader.graph, parent, &path)?;
-        let is_refused = found.found.refusal.is_some();
-        paths.insert(if is_refused { path } else { found.path });
-    }
-    Ok(paths.into_iter().collect())
 }

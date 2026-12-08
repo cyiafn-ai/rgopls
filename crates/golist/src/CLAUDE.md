@@ -23,7 +23,10 @@ The request and its answer:
 The steps:
 
 - `list.rs` is `list` and `Listing`: the packages of the command line,
-  Go's order of the packages, and what the build of `-compiled` adds.
+  what the build of `-compiled` adds, and Go's names for the packages
+  that are built for a test.
+- `order.rs` is Go's order of the packages, `PackageList`, and the
+  flags that the steps over it keep for each package.
 - `session.rs` is `Session`, what every step shares: the request, the
   main module and the directories read so far.
 - `tree.rs` is `Tree`, the directories read so far. Each is listed once
@@ -38,6 +41,14 @@ The steps:
   errors, the stack of imports, and Go's ways of giving a package its
   error.
 - `load.rs` is the second walk, Go's `loadImport` and `load`.
+- `variants.rs` makes the packages that `-test` adds for a package of
+  the command line: Go's `TestPackagesAndErrors`.
+- `testfuncs.rs` reads a test file whole and refuses a function that
+  has the name of a test and not its signature: Go's `loadTestFuncs`.
+- `recompile.rs` is `TestSet`, the packages that test one package, and
+  Go's `recompileForTest`: the copies of the packages between the
+  program that runs the tests and the tested package, and the import
+  cycle that the test files can close.
 - `fault.rs` is what is wrong with a package before its imports are
   followed: a path Go refuses at sight, a directory that is no package.
 - `checks.rs` is what Go decides from a package alone: the imports it
@@ -86,3 +97,20 @@ Ports of small Go packages that the steps use:
   on broken packages.
 - Every type has one `impl`, so the steps over `Session` and `Loader`
   that live in other files are functions that take it, not methods.
+- A package that is built for a test is a `Loading` of its own, added
+  after the ones the walks loaded and never found by its path: an
+  import always names the package as it is without the test. It keeps
+  the plain import path until the build is done, as in Go.
+  `name_for_tests` in `list.rs` then gives it the path with the test
+  in brackets.
+- Go's build keeps what it learns of a package under a name made from
+  its import path, its files and what it imports. Two copies of one
+  package for two tests can have the same name. That shows only where
+  neither has a Go file: the first is reported for it, the second is
+  not. `list.rs` declines such a listing (`NeedsGo::TestCopies`), also
+  where Go builds only one of the two, because the recorder cannot
+  tell that from Go's answer.
+- The tests of one package are made whole before those of the next.
+  Go reads the test files and makes the copies of several packages at
+  the same time. That shows in nothing it prints: each such step
+  changes only the packages of its own test.

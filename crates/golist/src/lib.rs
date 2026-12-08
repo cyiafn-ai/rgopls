@@ -22,15 +22,19 @@ mod load;
 mod loader;
 mod modpath;
 mod needs;
+mod order;
 mod package;
 mod paths;
 mod pattern;
 mod print;
+mod recompile;
 mod request;
 mod resolve;
 mod roots;
 mod session;
+mod testfuncs;
 mod tree;
+mod variants;
 mod visible;
 
 #[cfg(test)]
@@ -41,5 +45,5 @@ pub use files::{Entry, Files, Folder, Kind};
 pub use gomod::Module;
 pub use list::{Listing, list};
 pub use needs::NeedsGo;
-pub use package::{Compiled, ErrorId, Mapped, Package, PackageError};
+pub use package::{Compiled, ErrorId, Mapped, Package, PackageError, TESTMAIN};
 pub use request::{Request, Toolchain};

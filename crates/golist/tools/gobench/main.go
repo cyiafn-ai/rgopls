@@ -3,7 +3,7 @@
 //
 //	(cd crates/golist/tools/gobench && GOTOOLCHAIN=go1.27.0 go run . <dir> <patterns>)
 //
-// The case is one run of `go list` as gopls runs it, without -test, in
+// The case is one run of `go list` as gopls runs it, with -test, in
 // the directory. The build cache is the one of the environment, and one
 // run before the timing fills it: the go command keeps its index of the
 // standard library and the files of the cgo tool there, so the time is
@@ -26,7 +26,7 @@ const fields = "Name,ImportPath,Error,Dir,GoFiles,IgnoredGoFiles,IgnoredOtherFil
 // list runs go list in dir and counts the packages it prints.
 func list(dir string, patterns []string) (int, error) {
 	args := append([]string{
-		"list", "-e", "-json=" + fields, "-compiled=true", "-test=false",
+		"list", "-e", "-json=" + fields, "-compiled=true", "-test=true",
 		"-export=false", "-deps=true", "-find=false", "-pgo=off", "--",
 	}, patterns...)
 	cmd := exec.Command("go", args...)

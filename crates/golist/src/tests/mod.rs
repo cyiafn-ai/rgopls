@@ -159,7 +159,7 @@ fn answer(input: &[u8]) -> String {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds() {
-    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(153));
+    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(182));
 }
 
 #[test]

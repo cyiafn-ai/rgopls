@@ -47,22 +47,33 @@ pub enum Compiled {
     Cgo,
 }
 
+/// The name that stands for the Go file of a program that runs tests.
+/// The `go` command writes that file into its build cache and names it
+/// by its place there. A listing made here has no such file.
+pub const TESTMAIN: &str = "<testmain>";
+
 /// One package of a listing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Package {
     /// The directory, or nothing for a package that was not found.
     pub dir: Box<str>,
-    /// The import path.
+    /// The import path. A package that is built for the tests of
+    /// another one has that in brackets after its own path.
     pub import_path: Box<str>,
     /// The package name.
     pub name: Box<str>,
+    /// The import path of the package whose tests this one is built
+    /// for, or nothing: Go's `ForTest`.
+    pub for_test: Box<str>,
     /// Whether the package is in the main module, which is the module
     /// `go list` then reports for it.
     pub in_main_module: bool,
     /// Whether the package is listed only because another one needs it.
     pub dep_only: bool,
     /// The files, each with the list it is on, in the order of the
-    /// names.
+    /// names. A package with its tests has its test files a second time
+    /// after the others, as Go files, which is what they are for it. A
+    /// program that runs tests has the one Go file [`TESTMAIN`].
     pub files: Vec<Listed>,
     /// What is compiled.
     pub compiled: Compiled,
@@ -131,6 +142,13 @@ impl Package {
     #[must_use]
     pub fn uses_cgo(&self) -> bool {
         self.listed(List::Cgo).next().is_some()
+    }
+
+    /// Whether the package is a program that runs tests, which the `go`
+    /// command writes itself.
+    #[must_use]
+    pub fn is_test_main(&self) -> bool {
+        self.listed(List::Go).next() == Some(TESTMAIN)
     }
 
     /// Whether the package has SWIG files.

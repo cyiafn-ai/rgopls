@@ -37,6 +37,8 @@ var (
 		"//go:embed [", "//go:embed ../a.txt", "func {", "var x = \x00", "//go:binary-only-package",
 		"//line x.go:9", "/*line y.go:3:4*/", "", "// A comment.", "package b", "import \"fmt\"",
 		"import _ \"embed\"", "var s string", ")", "\"",
+		"func TestA(t *testing.T) {}", "func TestB(t testing.T) {}", "func TestMain(m *testing.M) {}",
+		"func BenchmarkA(b *testing.B) {}", "func FuzzA[T any](f *testing.F) {}", "func Test() {}",
 	}
 	patterns = []string{
 		"./...", "./...", ".", "./sub", "./sub/...", "builtin", "fmt", "$/sub", "$", "./x/..", "..",
@@ -124,7 +126,8 @@ func editLine(random *rand.Rand, text, module string) string {
 }
 
 // mutate edits a seed at random, staying with what rgopls answers by
-// itself: one module that requires nothing.
+// itself: one module that requires nothing. It asks for the tests of
+// every seed that does, and of half of the others.
 func mutate(random *rand.Rand, in input) input {
 	in.files = append([]file(nil), in.files...)
 	in.patterns = append([]string(nil), in.patterns...)
@@ -180,6 +183,8 @@ func mutate(random *rand.Rand, in input) input {
 	if in.goos != "linux" || in.goarch != "amd64" {
 		in.cgo = false
 	}
+	// gopls asks with -test, so half of the inputs do.
+	in.tests = in.tests || random.Intn(2) == 0
 	return dedup(in)
 }
 

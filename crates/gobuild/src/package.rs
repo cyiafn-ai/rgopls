@@ -144,10 +144,10 @@ pub struct Package {
     pub name: Box<str>,
     /// Whether a Go file says `//go:binary-only-package`.
     pub binary_only: bool,
-    /// Whether a Go file of the package itself, not of its tests, has a
-    /// `//go:debug` line above its package clause. The `go` command
-    /// checks such lines when it builds the package.
-    pub go_debug: bool,
+    /// The parts of the package with a file that has a `//go:debug` line
+    /// above its package clause, each once. The `go` command checks such
+    /// lines when it builds the part.
+    pub go_debug: Vec<Part>,
     /// The first thing that is wrong. The rest still says what could be
     /// read.
     pub fault: Option<Fault>,
@@ -184,7 +184,8 @@ impl Package {
 
     /// Go's position for `place` in the file `name` of the directory. A
     /// `//line` directive names a file relative to the directory.
-    pub(crate) fn position_in(&self, name: &str, place: &Place) -> Position {
+    #[must_use]
+    pub fn position_in(&self, name: &str, place: &Place) -> Position {
         let file = match place.file.as_deref() {
             None => self.path(name),
             Some("") => String::new(),

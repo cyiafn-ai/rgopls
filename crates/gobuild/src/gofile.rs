@@ -122,13 +122,22 @@ struct Places<'a> {
     directives: &'a [LineDirective],
 }
 
-impl Places<'_> {
-    fn place(&self, at: Adjusted) -> Place {
-        Place {
-            file: at.file.map(|name| lossy(name.text(self.source)).into()),
+impl Place {
+    /// The place `at` of the source `source`, with the file name that a
+    /// `//line` directive gives.
+    #[must_use]
+    pub fn adjusted(source: &[u8], at: Adjusted) -> Self {
+        Self {
+            file: at.file.map(|name| lossy(name.text(source)).into()),
             line: at.line,
             column: at.column,
         }
+    }
+}
+
+impl Places<'_> {
+    fn place(&self, at: Adjusted) -> Place {
+        Place::adjusted(self.source, at)
     }
 
     fn at(&self, offset: usize) -> Place {
