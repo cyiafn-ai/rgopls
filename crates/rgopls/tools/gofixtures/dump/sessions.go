@@ -647,7 +647,10 @@ func (s session) answer() string {
 
 // sessions records the seeds, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls string, count int) {
-	scripts := append(append(append([][]step{}, sessionSeeds...), misfitSeeds()...), editorSeeds()...)
+	scripts := append([][]step{}, sessionSeeds...)
+	for _, seeds := range [][][]step{misfitSeeds(), editorSeeds(), configuredSeeds()} {
+		scripts = append(scripts, seeds...)
+	}
 	rng := rand.New(rand.NewSource(1))
 	for n := 0; n < count; n++ {
 		scripts = append(scripts, randomSession(rng))

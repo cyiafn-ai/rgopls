@@ -5,6 +5,7 @@ use lsptypes::Value;
 
 use super::options::{Ability, Options, is_set};
 use super::version;
+use crate::settings::{Flag, Settings};
 
 /// The commands of `workspace/executeCommand`, sorted, as gopls lists
 /// its `SupportedCommands`.
@@ -171,9 +172,17 @@ const BEFORE_COMMANDS: &str = concat!(
     r#""executeCommandProvider":{"commands":"#,
 );
 
-/// The capabilities after the semantic tokens.
-const AFTER_TOKENS: &str = concat!(
-    r#""typeHierarchyProvider":true,"inlayHintProvider":{},"#,
+/// The capabilities from the semantic tokens to the diagnostics.
+const BEFORE_DIAGNOSTICS: &str = r#""typeHierarchyProvider":true,"inlayHintProvider":{},"#;
+
+/// What gopls says of the diagnostics an editor can ask it for: those
+/// of one file may depend on other files, and it has none for a whole
+/// workspace.
+const DIAGNOSTICS: &str =
+    r#""diagnosticProvider":{"interFileDependencies":true,"workspaceDiagnostics":false},"#;
+
+/// The capabilities after the diagnostics.
+const AFTER_DIAGNOSTICS: &str = concat!(
     r#""workspace":{"workspaceFolders":{"supported":true,"#,
     r#""changeNotifications":"workspace/didChangeWorkspaceFolders"},"#,
     r#""fileOperations":{"didCreate":{"filters":[{"scheme":"file","pattern":{"glob":"**/*.go"}}]}}},"#,
@@ -194,15 +203,17 @@ fn list(out: &mut String, names: &[&str]) {
 }
 
 /// The result of `initialize`, as JSON text, for the editor that sent
-/// `params` and can do what `options` say.
+/// `params` and can do what `options` say, with the settings `settings`.
 ///
 /// Three capabilities depend on the editor. One that lists the kinds of
 /// code action it can read gets the list of gopls's kinds. One that
 /// asks before it renames is told that it may. One that answers
 /// `workspace/configuration` is offered semantic tokens, because its
-/// settings may turn them on later.
+/// settings may turn them on later. Two depend on the settings: the
+/// semantic tokens are also offered when they are on now, and
+/// diagnostics that the editor asks for when `pullDiagnostics` is.
 #[must_use]
-pub fn result(params: Option<Value<'_, '_>>, options: Options) -> String {
+pub fn result(params: Option<Value<'_, '_>>, options: Options, settings: &Settings) -> String {
     let kinds = params.and_then(|params| params.at(&READS_KINDS));
     let mut out = String::with_capacity(8192);
     out.push_str(BEFORE_CODE_ACTIONS);
@@ -222,14 +233,18 @@ pub fn result(params: Option<Value<'_, '_>>, options: Options) -> String {
     out.push_str(BEFORE_COMMANDS);
     list(&mut out, &COMMANDS);
     out.push_str(r#"},"callHierarchyProvider":true,"#);
-    if options.can(Ability::Configuration) {
+    if settings.flag(Flag::SEMANTIC_TOKENS) || options.can(Ability::Configuration) {
         out.push_str(r#""semanticTokensProvider":{"legend":{"tokenTypes":"#);
         list(&mut out, &TOKEN_TYPES);
         out.push_str(r#","tokenModifiers":"#);
         list(&mut out, &TOKEN_MODIFIERS);
         out.push_str(r#"},"range":true,"full":true},"#);
     }
-    out.push_str(AFTER_TOKENS);
+    out.push_str(BEFORE_DIAGNOSTICS);
+    if settings.flag(Flag::PULL_DIAGNOSTICS) {
+        out.push_str(DIAGNOSTICS);
+    }
+    out.push_str(AFTER_DIAGNOSTICS);
     json::write_str(&mut out, &version::info());
     out.push_str("}}");
     out

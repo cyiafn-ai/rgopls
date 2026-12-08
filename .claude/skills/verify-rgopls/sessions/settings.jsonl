@@ -1,0 +1,5 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"initializationOptions":{"pullDiagnostics":true,"semanticTokens":true,"hoverKind":"Fancy","ui.nosuch":1},"capabilities":{"workspace":{"didChangeWatchedFiles":{"dynamicRegistration":true}}}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","id":1,"result":null}
+{"jsonrpc":"2.0","id":2,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

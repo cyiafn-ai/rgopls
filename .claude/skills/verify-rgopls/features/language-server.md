@@ -17,6 +17,14 @@ questions about Go code yet.
   `rename.prepareSupport` gets `"renameProvider":{"prepareProvider":true}`.
   One with `workspace.configuration` gets a `semanticTokensProvider`.
   Without them the first two are `true` and the third is absent.
+- `initialize` reads the settings of gopls from `initializationOptions`.
+  `"pullDiagnostics":true` adds `diagnosticProvider` to the result and
+  `"semanticTokens":true` adds `semanticTokensProvider` also for an
+  editor without `workspace.configuration`. What it refuses of the
+  settings it shows the user in one `window/showMessage` of type 1,
+  `Invalid settings: <refusal>; <refusal>`, when `initialized` comes
+  and before it registers anything. The other settings are kept and
+  change nothing yet.
 - `initialized` asks the editor to register for changes to `go.mod` and
   `go.work` files and then for changes to the settings, one
   `client/registerCapability` after the other, each when the one before
@@ -82,6 +90,7 @@ $C capture "$RUN" language-server-refusals -- $V/scripts/lsp.sh $V/sessions/refu
 $C capture "$RUN" language-server-unprepared -- $V/scripts/lsp.sh $V/sessions/unprepared.jsonl target/release/rgopls
 $C capture "$RUN" language-server-handshake -- $V/scripts/lsp.sh $V/sessions/handshake.jsonl target/release/rgopls
 $C capture "$RUN" language-server-editor -- $V/scripts/lsp.sh $V/sessions/editor.jsonl target/release/rgopls
+$C capture "$RUN" language-server-settings -- $V/scripts/lsp.sh $V/sessions/settings.jsonl target/release/rgopls
 $C capture "$RUN" language-server-misfits -- $V/scripts/lsp.sh $V/sessions/misfits.jsonl target/release/rgopls
 $C capture "$RUN" language-server-one-range -- $V/scripts/lsp.sh $V/sessions/one-range.jsonl target/release/rgopls
 $C capture "$RUN" language-server-no-message -- sh -c 'printf "hello\r\n\r\n" | target/release/rgopls'
@@ -92,6 +101,7 @@ $C capture "$RUN" language-server-same-refusals -- $V/scripts/lsp-same.sh $V/ses
 $C capture "$RUN" language-server-same-unprepared -- $V/scripts/lsp-same.sh $V/sessions/unprepared.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 $C capture "$RUN" language-server-same-misfits -- $V/scripts/lsp-same.sh $V/sessions/misfits.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 $C capture "$RUN" language-server-same-editor -- $V/scripts/lsp-same.sh $V/sessions/editor.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
+$C capture "$RUN" language-server-same-settings -- $V/scripts/lsp-same.sh $V/sessions/settings.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 ```
 
 - Expected for `build`: exit code 0.
@@ -130,6 +140,16 @@ $C capture "$RUN" language-server-same-editor -- $V/scripts/lsp-same.sh $V/sessi
   and `null` for id 2. With `lifecycle.jsonl`, whose editor announces
   nothing, the result holds `"codeActionProvider":true` and
   `"renameProvider":true`, and nothing is registered.
+- Expected for `settings`: exit code 0 and five lines. The result for
+  id 1 holds `"semanticTokensProvider":{"legend":` and
+  `"diagnosticProvider":{"interFileDependencies":true,"workspaceDiagnostics":false}`.
+  Then `{"jsonrpc":"2.0","method":"window/showMessage","params":{"type":1,"message":"Invalid
+  settings: setting option \"hoverKind\": invalid option \"Fancy\" for
+  enum; setting option \"nosuch\": unexpected setting"}}`, one
+  `client/registerCapability` for `workspace/didChangeWatchedFiles`,
+  the log message `Shutdown session` and `null` for id 2. With
+  `lifecycle.jsonl`, which sends no settings, the result has neither
+  provider and nothing is shown.
 - Expected for `misfits`: exit code 0 and ten lines. Six are errors
   with code -32700, for ids 1 to 6 in turn: `cannot unmarshal string
   into Go struct field
@@ -156,9 +176,9 @@ $C capture "$RUN" language-server-same-editor -- $V/scripts/lsp-same.sh $V/sessi
   `gopls: server does not take arguments, got [extra]`.
 - Expected for `flag`: exit code 1, stdout empty, stderr is
   `rgopls: the flag -rpc.trace is not built yet`.
-- Expected for the five `same` drives: exit code 0 and one line that
+- Expected for the six `same` drives: exit code 0 and one line that
   starts with `same:` and ends with the exit code both servers ended
-  with: 0, 0, 1, 0 and 0.
+  with: 0, 0, 1, 0, 0 and 0.
 
 The sessions that both servers answer the same are compared by the
 thousand in `crates/rgopls/src/serve/tests/`, from recordings of gopls.
