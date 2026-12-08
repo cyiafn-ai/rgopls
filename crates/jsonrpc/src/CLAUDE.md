@@ -8,9 +8,8 @@
   handler gets it, and `ResponseError`.
 - `decode.rs` is `decode`, Go's `DecodeMessage`: one scan of the body with
   `json::members`, which reads each member the way Go's `encoding/json`
-  fills the field of that name.
-  `is_name` is the way Go matches a member to a field, and
-  public for a server that reads parameters of its own.
+  fills the field of that name. `json::is_field` is the way Go matches a
+  member to a field.
 - `frame.rs` is `Frame`, the buffer a message is written into behind its
   `Content-Length` header: Go's `MarshalJSON` of the three kinds and the
   header stream's `Write`.
@@ -24,8 +23,10 @@
   answered yet, and `Job`, one of them: Go's `handler.go` with gopls's
   `protocol.Handlers` and `protocol.ServerHandler` around it.
 - `cancel.rs` reads the parameters of a `$/cancelRequest` as gopls's
-  `protocol.CancelHandler` does, and words its errors, which print a
-  value with Go's `%v`.
+  `protocol.CancelHandler` does: `lsptypes::decode` reads them into
+  gopls's `CancelParams`, with Go's errors, and an id that is neither a
+  number nor a string is refused with the value as Go's `%v` prints it,
+  which `lsptypes::gofmt` does.
 - `fault.rs` holds `DecodeError`, `ReadError` and `Stop`, with Go's text,
   and `CallError`. `Mismatch` is the error of `encoding/json` for a
   value of the wrong kind, and `Place` names the Go type or struct field

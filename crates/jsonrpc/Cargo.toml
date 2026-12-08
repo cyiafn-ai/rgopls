@@ -10,6 +10,7 @@ publish.workspace = true
 gosyntax = { path = "../gosyntax" }
 gounicode = { path = "../gounicode" }
 json = { path = "../json" }
+lsptypes = { path = "../lsptypes" }
 
 [dev-dependencies]
 recorded = { path = "../recorded" }

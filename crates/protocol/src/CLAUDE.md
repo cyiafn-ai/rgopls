@@ -5,12 +5,15 @@
   gopls's `ComparePosition` and `CompareRange`.
 - `mapper.rs` is `Mapper`, gopls's `protocol.Mapper`: byte offset to
   position and back, and `MapError` with gopls's messages.
-- `uri.rs` is `uri_from_path` and `path_of`, with the path escaping of Go's
-  `net/url` and the cleaning of `filepath.Clean`.
+- `uri.rs` is `uri_from_path`, `path_of` and `parse_document_uri`, with
+  the path escaping of Go's `net/url` and the cleaning of
+  `filepath.Clean`.
 - `edit.rs` is `apply`, Go's `diff.Apply`, and `apply_text_edits`, gopls's
   `protocol.ApplyEdits`.
 - `tests.rs` runs recorded answers of gopls's, and the whole output of the
   Go program when asked.
+- `cases.tsv` holds those recorded answers, one line of the Go program's
+  output each.
 
 ## What the code alone does not show
 
@@ -24,6 +27,13 @@
 - `path_of` borrows the path from the URI when the URI has no escape and
   no drive letter, which is the usual case, so the server reads the path
   of each request without allocating.
+- `parse_document_uri` reads the URI of every document an editor names.
+  It borrows the string when gopls would write it the same way, which is
+  the usual case. gopls unescapes the path and escapes it again, so
+  `%41` becomes `A` and `file://x` becomes `file:///x`. It takes the byte
+  after the first slash for a drive letter when a colon follows and the
+  byte is a letter as a character of its own, so the byte `E9` counts,
+  and it writes that character in upper case.
 - A `Mapper` borrows the file and owns one `u32` per line. Converting
   allocates nothing, which matters because the server converts every
   position it sends.

@@ -73,10 +73,7 @@ where
     } else if !cursor.open(0, b'}')? {
         loop {
             let key = cursor.key()?;
-            cursor.peek_after_space();
-            let start = cursor.pos;
-            skip(&mut cursor, 1)?;
-            visit(key, input.get(start..cursor.pos).unwrap_or_default());
+            visit(key, raw(&mut cursor, 1)?);
             if cursor.separator(b'}', Context::AfterPair)? {
                 break;
             }
@@ -84,6 +81,47 @@ where
     }
     cursor.end()?;
     Ok(shape)
+}
+
+/// Reads the value at `cursor`, which stands inside `depth` open
+/// containers, and returns its text with no white space around it. The
+/// value is checked as [`crate::parse()`] checks it, and nothing is
+/// built.
+///
+/// # Errors
+///
+/// Returns the syntax error of the value.
+pub fn raw<'a>(cursor: &mut Cursor<'a>, depth: usize) -> Result<&'a [u8], SyntaxError> {
+    cursor.peek_after_space();
+    let start = cursor.pos;
+    skip(cursor, depth)?;
+    Ok(cursor.input.get(start..cursor.pos).unwrap_or_default())
+}
+
+/// Whether Go's `encoding/json` reads the member `written` into the
+/// field with the name `field`, which is ASCII.
+///
+/// It does when the names are the same, or are by Go's
+/// `strings.EqualFold`, for which case does not count. Two characters
+/// outside ASCII fold to a letter: U+017F, the long s, and U+212A, the
+/// kelvin sign.
+#[must_use]
+pub fn is_field(written: &str, field: &str) -> bool {
+    // A character outside ASCII takes two bytes at least and folds to
+    // one letter at most. So names of one length are the same only if
+    // their bytes are, up to case, and that is almost every call.
+    if written.len() <= field.len() {
+        return written.eq_ignore_ascii_case(field);
+    }
+    let folded = |ch: char| match ch {
+        '\u{17f}' => 's',
+        '\u{212a}' => 'k',
+        other => other.to_ascii_lowercase(),
+    };
+    written
+        .chars()
+        .map(folded)
+        .eq(field.chars().map(|ch| ch.to_ascii_lowercase()))
 }
 
 /// The words of 64 bits that hold one bit for each level of nesting.

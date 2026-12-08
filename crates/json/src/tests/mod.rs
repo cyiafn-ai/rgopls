@@ -3,6 +3,8 @@
 //! `encode_test.go`), and the expected text and offsets are what Go 1.27
 //! gives for them.
 
+mod scan;
+
 use std::borrow::Cow;
 use std::fs;
 use std::path::Path;

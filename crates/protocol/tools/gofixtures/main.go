@@ -50,6 +50,7 @@ func main() {
 		offsetEdits(out, rng, text)
 	}
 	uris(out, rng)
+	parsed(out, rng)
 }
 
 func generate(rng *rand.Rand, length int) string {
@@ -218,4 +219,38 @@ func pathOf(uri string) (result string) {
 		}
 	}()
 	return "= " + hex.EncodeToString([]byte(protocol.DocumentURI(uri).Path()))
+}
+
+// uriFronts are what a generated document URI starts with: mostly the
+// two forms editors send, and some that are no file URI.
+var uriFronts = []string{"file:///", "file:///", "file:///", "file:///", "file://", "file://", "file:/", "FILE:///", "http://", "/"}
+
+// uriPieces are what the rest of a generated document URI is made of:
+// path bytes, escapes that are needed and that are not, broken escapes,
+// drive letters in both cases, and escaped bytes that are letters in
+// Latin-1, which gopls takes for drive letters too.
+var uriPieces = []string{
+	"/", "/", "/", "a", "b c", "x.go", "é", "世", "+", "#", "?", "&", "=", "@", "~", "$", ";", ",", "\\", "\"", "<", "[", "|", "^",
+	"c:", "C:", "z:", "1:", ":", "%", "%4", "%zz", "%G1", "%1g", "%41", "%61", "%2f", "%2F", "%3a", "%3A", "%25", "%20", "%7e", "%c3%a9", "%00",
+	"%e9:", "%b5:", "%df:", "%ff:", "%aa:", "%d7:", "%C9:", "%63:", "%43%3a",
+}
+
+// parsed records ParseDocumentURI, which reads the URIs an editor sends,
+// for a few fixed strings and for generated ones.
+func parsed(out *bufio.Writer, rng *rand.Rand) {
+	record := func(candidate string) {
+		uri, err := protocol.ParseDocumentURI(candidate)
+		fmt.Fprintf(out, "S\t%s\t%s\n", hex.EncodeToString([]byte(candidate)), answer("%s", err, "= "+hex.EncodeToString([]byte(uri))))
+	}
+	for _, candidate := range []string{"", "f", "file:", "file:/", "file://", "file:///", "file:////", "file://c:", "file://c:/", "file:///c:", "file:///c:/", "file:///C:/", "file://localhost/a.go", "untitled:Untitled-1"} {
+		record(candidate)
+	}
+	for range 6000 {
+		var b strings.Builder
+		b.WriteString(uriFronts[rng.Intn(len(uriFronts))])
+		for range rng.Intn(6) {
+			b.WriteString(uriPieces[rng.Intn(len(uriPieces))])
+		}
+		record(b.String())
+	}
 }

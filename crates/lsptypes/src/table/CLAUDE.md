@@ -1,0 +1,20 @@
+# crates/lsptypes/src/table
+
+Every Go type that the parameters of a request of gopls v0.24.0 are made
+of, and every field. All files are written by the Go program in the
+crate's `tools/gofixtures` with `-tables`, from gopls's own types by
+reflection. Never edit them: the crate's `CLAUDE.md` says how to write
+them again.
+
+- `mod.rs` declares the parts and has `TYPES`, `FIELDS` and `ROOTS`: the
+  70 types that parameters are decoded into, by the name Go gives them.
+- `types_0.rs`, `types_1.rs`, `types_2.rs` and `types_3.rs` hold the 407
+  types, 128 to a file. A type is named by its place, counted through
+  the files. Each has the name Go prints for it in an error, and its
+  shape.
+- `fields_0.rs` holds each pair of a member name and a type once, in
+  order. A struct names its fields by their places in there, in the
+  order Go declares them, with the fields of embedded structs among
+  them as Go's `encoding/json` sees them.
+
+The files are in parts because a file here has at most 500 lines.

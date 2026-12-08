@@ -1,0 +1,6 @@
+golang.org/x/telemetry v0.0.0-20260924152758-ed294f943157 h1:DftxASHKl6JolFPqoN+2WrFO53JvkHwRXvFqf8gsivA=
+golang.org/x/telemetry v0.0.0-20260924152758-ed294f943157/go.mod h1:i+ivNqjDnTF3WTElsdk5g9V5DTSBYgdNo7xTU9SDwYA=
+golang.org/x/tools v0.51.1-0.20261014163302-24a65270771e h1:OKD783ebWgqIZn7EAQNP944SpADpjJ8k4XI3nJAeB4o=
+golang.org/x/tools v0.51.1-0.20261014163302-24a65270771e/go.mod h1:9eEncMayCV6zRMGhR5eZEC2iBx98qWcF1HZ9Z7wJOoA=
+golang.org/x/tools/gopls v0.24.0 h1:nPO/LffYa4sP62Ueuema5PPnZPGaZjGl+vZGvbTek4g=
+golang.org/x/tools/gopls v0.24.0/go.mod h1:abHXJMs6FnwH1z/R1GrYVo/TBfxyDbSFMCKakBQURg0=

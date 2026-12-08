@@ -9,7 +9,7 @@ use std::io::Write;
 
 use gosyntax::literal::quote;
 use json::{Shape, Value};
-use jsonrpc::{Mismatch, Place, Reply, ResponseError, is_name};
+use jsonrpc::{Mismatch, Place, Reply, ResponseError};
 
 use super::client::Level;
 use super::lifecycle::SESSION;
@@ -36,7 +36,7 @@ fn said(params: &[u8]) -> Result<[String; 4], String> {
     let mut fields = [const { String::new() }; 4];
     let mut wrong = None;
     let shape = json::members(params, |name, text| {
-        let Some(at) = FIELDS.iter().position(|field| is_name(&name, field)) else {
+        let Some(at) = FIELDS.iter().position(|field| json::is_field(&name, field)) else {
             return;
         };
         match json::parse(text) {

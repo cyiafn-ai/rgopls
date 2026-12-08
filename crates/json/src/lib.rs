@@ -14,8 +14,9 @@ mod tests;
 mod value;
 mod write;
 
+pub use cursor::Cursor;
 pub use fault::{Context, Escape, Kind, Rune, SyntaxError};
 pub use parse::{MAX_DEPTH, parse};
-pub use scan::{Shape, members};
+pub use scan::{Shape, is_field, members, raw};
 pub use value::{Number, Object, Value};
 pub use write::{to_string, to_string_pretty, write, write_int, write_pretty, write_str};

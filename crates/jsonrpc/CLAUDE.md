@@ -13,7 +13,8 @@ every error the same, and writes the same bytes.
 
 - `Cargo.toml` inherits everything from the workspace. `json` scans the
   messages and writes strings and numbers, `gosyntax` quotes text in
-  errors as Go does, `gounicode` trims header lines as Go does.
+  errors as Go does, `gounicode` trims header lines as Go does,
+  `lsptypes` decodes the parameters of `$/cancelRequest` as Go does.
   `recorded` and `stopwatch` are for the tests and the benchmark.
 - `src/` holds the code.
 - `examples/` holds the benchmark.
