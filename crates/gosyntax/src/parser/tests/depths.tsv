@@ -1,0 +1,49 @@
+array	"package main; var x «[1]»int"	99999
+slice	"package main; var x «[]»int"	100000
+struct	"package main; var x «struct { X «int» }»"	100000
+pointer	"package main; var x «*»int"	100000
+func	"package main; var x «func()»int"	100000
+chan	"package main; var x «chan »int"	100000
+chan2	"package main; var x «<-chan »int"	100000
+interface	"package main; var x «interface { M() «int» }»"	100000
+map	"package main; var x «map[int]»int"	100000
+slicelit	"package main; var x = []any{«[]any{«»}»}"	33333
+arraylit	"package main; var x = «[1]any{«nil»}»"	33333
+structlit	"package main; var x = «struct{x any}{«nil»}»"	33333
+maplit	"package main; var x = «map[int]any{1:«nil»}»"	33333
+element	"package main; var x = struct{x any}{x: «{«»}»}"	99998
+dot	"package main; var x = «x.»x"	99999
+index	"package main; var x = x«[1]»"	99998
+slice	"package main; var x = x«[1:2]»"	99998
+slice3	"package main; var x = x«[1:2:3]»"	99998
+dottype	"package main; var x = x«.(any)»"	99999
+callseq	"package main; var x = x«()»"	99999
+methseq	"package main; var x = x«.m()»"	50000
+binary	"package main; var x = «1+»1"	99999
+binaryparen	"package main; var x = «1+(«1»)»"	50000
+unary	"package main; var x = «^»1"	99999
+addr	"package main; var x = «& »x"	99999
+star	"package main; var x = «*»x"	99999
+recv	"package main; var x = «<-»x"	99999
+call	"package main; var x = «f(«1»)»"	50000
+conv	"package main; var x = «(*T)(«1»)»"	50000
+label	"package main; func main() { «Label:» }"	99999
+if	"package main; func main() { «if true { «» }»}"	50000
+ifelse	"package main; func main() { «if true {} else » {} }"	99998
+switch	"package main; func main() { «switch { default: «» }»}"	100001
+typeswitch	"package main; func main() { «switch x.(type) { default: «» }» }"	99998
+for0	"package main; func main() { «for { «» }» }"	100001
+for1	"package main; func main() { «for x { «» }» }"	99999
+for3	"package main; func main() { «for f(); g(); h() { «» }» }"	99998
+forrange0	"package main; func main() { «for range x { «» }» }"	99999
+forrange1	"package main; func main() { «for x = range z { «» }» }"	99999
+forrange2	"package main; func main() { «for x, y = range z { «» }» }"	99999
+go	"package main; func main() { «go func() { «» }()» }"	50000
+defer	"package main; func main() { «defer func() { «» }()» }"	50000
+select	"package main; func main() { «select { default: «» }» }"	100001
+block	"package main; func main() { «{«»}» }"	100001
+funclit	"package main; var x = «func() { _ = «1» }»"	50000
+arraylen	"package main; var x «[len(«1»)]int»"	25000
+method	"package main; var x «interface { M(a ...«int») }»"	100000
+results	"package main; var x «interface { M(a «int») (b int) }»"	100000
+typearg	"package main; var x «G[«int»]»"	100000

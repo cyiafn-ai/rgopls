@@ -8,7 +8,7 @@
 macro_rules! define_tokens {
     ($($(#[$doc:meta])* $name:ident = $text:literal,)+) => {
         /// A lexical token of the Go language.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
         #[repr(u8)]
         pub enum Token {
             $(
@@ -28,7 +28,9 @@ macro_rules! define_tokens {
 }
 
 define_tokens! {
-    /// A character that starts no token. Its name is
+    /// A character that starts no token, and the token of a node that has
+    /// none, as in Go, where it is the zero value. Its name is
+    #[default]
     Illegal = "ILLEGAL",
     /// The end of the source. Its name is
     Eof = "EOF",

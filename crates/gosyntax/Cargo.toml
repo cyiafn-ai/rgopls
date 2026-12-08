@@ -1,6 +1,6 @@
 [package]
 name = "gosyntax"
-description = "The Go front end: tokens, scanner and literal decoding."
+description = "The Go front end: tokens, scanner, literal decoding, syntax tree and parser."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,8 @@ publish.workspace = true
 gounicode = { path = "../gounicode" }
 
 [dev-dependencies]
+goregexp = { path = "../goregexp" }
+stopwatch = { path = "../stopwatch" }
 txtar = { path = "../txtar" }
 
 [lints]

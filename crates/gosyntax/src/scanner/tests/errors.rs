@@ -1,4 +1,5 @@
-//! `TestScanErrors`, `TestUTF16`, `TestIssue10213` and `TestIssue28112`.
+//! `TestScanErrors`, `TestUTF16`, `TestIssue10213` and `TestIssue28112`, and
+//! the order of the errors.
 
 use super::super::{Mode, Scanner};
 use super::{scan_all, show};
@@ -254,4 +255,21 @@ fn two_periods_are_two_tokens() {
         Some((7, 9)),
         "0."
     );
+}
+
+/// Sources that report a later error before an earlier one, and the
+/// offsets of their errors in the order `go/scanner` reports them.
+const REPORTED_BACKWARDS: [&[u8]; 3] = [b"\"\\q", b"/* \x00", b"`\x00"];
+const REPORT_ORDER: [[u32; 2]; 3] = [[2, 0], [3, 0], [1, 0]];
+
+/// Not an upstream test: errors stay in the order they are reported, which
+/// is not the order of their positions. The parser drops an error on the
+/// line of the one reported before it, so the order shows in its answer.
+#[test]
+fn errors_are_in_the_order_of_their_report() {
+    for (src, want) in REPORTED_BACKWARDS.into_iter().zip(REPORT_ORDER) {
+        let (_, parts) = scan_all(src, Mode::ScanComments);
+        let got: Vec<u32> = parts.errors.iter().map(|error| error.pos).collect();
+        assert_eq!(got, want, "{}", show(src));
+    }
 }

@@ -3,6 +3,8 @@
 
 use std::borrow::Cow;
 
+use gounicode::lossy;
+
 use super::classes;
 use super::cursor::{Cursor, position};
 
@@ -158,18 +160,6 @@ fn directive_text(comment: &[u8]) -> Option<&[u8]> {
     inner.strip_prefix(DIRECTIVE_PREFIX)
 }
 
-/// `bytes` as text, with U+FFFD in place of each byte that is not UTF-8.
-/// Go's JSON encoder does the same to the message gopls sends.
-fn replace_invalid(bytes: &[u8]) -> String {
-    let mut text = String::with_capacity(bytes.len());
-    for chunk in bytes.utf8_chunks() {
-        text.push_str(chunk.valid());
-        let replacements = chunk.invalid().iter().map(|_| char::REPLACEMENT_CHARACTER);
-        text.extend(replacements);
-    }
-    text
-}
-
 /// Reads the comment from `start` up to the current character as a line
 /// directive that takes effect at `after`, or reports why it is an invalid
 /// one. A comment that is no directive is `None` without an error.
@@ -182,7 +172,8 @@ fn directive(
     let text = directive_text(cursor.text_from(start))?;
     let base = start + DIRECTIVE_START;
     let report = |cursor: &mut Cursor<'_>, what: &str, field: &Field<'_>| {
-        let digits = replace_invalid(field.digits);
+        // Go's JSON encoder does the same to the message gopls sends.
+        let digits = lossy(field.digits);
         cursor.error(
             base + field.index,
             format!("invalid {what} number: {digits}"),
@@ -249,4 +240,15 @@ pub fn strip_carriage_returns(text: &[u8]) -> Cow<'_, [u8]> {
         }
     }
     Cow::Owned(stripped)
+}
+
+/// The text of a literal as `go/scanner` returns it: the source text, and
+/// for a raw string that text without its carriage returns.
+#[must_use]
+pub fn literal_text(text: &[u8]) -> Cow<'_, [u8]> {
+    if text.first() == Some(&b'`') {
+        strip_carriage_returns(text)
+    } else {
+        Cow::Borrowed(text)
+    }
 }
