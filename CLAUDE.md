@@ -76,8 +76,9 @@ cargo xtask guard           # only the static checks; fast
 
 ## Layout
 
-- `crates/` holds the product. `crates/rgopls/` is the language server binary.
-  `crates/txtar/` reads the archive format the gopls tests are written in.
+- `crates/` holds the product and its test support, one crate per concern.
+  Every directory under it is a workspace member, and its `CLAUDE.md` says
+  what it is for. `crates/rgopls/` is the language server binary.
 - `third_party/gopls/` holds test data copied from upstream gopls, with its
   licence. It is read-only: see its `README.md`.
 - `xtask/` is the gate: the static checks and the commands the hooks run.
