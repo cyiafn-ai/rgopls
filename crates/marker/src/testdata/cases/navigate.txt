@@ -1,0 +1,31 @@
+A test of the runner itself, not of gopls: the markers that ask where
+something is. `variants.tsv` changes it in ways that make it fail.
+
+-- go.mod --
+module example.com/nav
+
+go 1.21
+-- a.go --
+package nav
+
+import "unsafe"
+
+type T struct{ F int } //@loc(T, "T"), loc(F, re"{ (F)")
+
+func (T) M() {} //@loc(M, "M")
+
+type I interface{ M() } //@loc(IM, "M"), implementation("M", M)
+
+var V T //@loc(V, "V"), def("T", T), typedef("V", T)
+
+var U = V.F //@def("F", F), refs("V", V, VInU, VInN, VInB), loc(VInU, "V"), defloc(viaDef, "F")
+
+var Size = unsafe.Sizeof(len("")) //@def("len", BUILTIN), def("Sizeof", UNSAFE), implementation(re"len(.)", err="not a dynamic function call")
+
+var N = V.F //@typedef("N", BUILTIN), def("F", viaDef), loc(VInN, "V")
+
+func E() {} //@typedef("E", err=re"cannot find type name"), implementation(_)
+-- b.go --
+package nav
+
+func Use() T { return V } //@loc(VInB, "V"), loc(spare, "Use")

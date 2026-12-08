@@ -6,13 +6,31 @@
 //! the run. [`Test::load`] reads one as upstream's marker runner does.
 
 mod archive;
+mod args;
+#[cfg(test)]
+mod cases;
 mod fault;
 mod flags;
+mod golden;
+mod inspect;
+mod locate;
+mod markers;
+mod navigate;
+mod outcome;
+mod play;
+#[cfg(test)]
+mod replay;
+mod run;
+mod skip;
 mod suite;
 #[cfg(test)]
 mod tests;
+mod wire;
 
 pub use archive::{Kind, Placed, Test};
 pub use fault::LoadError;
 pub use flags::{FlagError, Flags, List, Switch, Text};
-pub use suite::names;
+pub use outcome::Outcome;
+pub use play::{Setup, run};
+pub use skip::{GO_MINOR, Host};
+pub use suite::{Ended, Suite, against_list, names, run_all};

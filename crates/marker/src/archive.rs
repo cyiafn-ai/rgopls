@@ -64,6 +64,8 @@ pub struct Placed {
 pub struct Test<'a> {
     /// The path of the archive below the directory of the tests.
     pub name: String,
+    /// The archive as it is on disk.
+    pub content: &'a [u8],
     /// The archive.
     pub archive: Archive<'a>,
     /// What each file of the archive is, in the order of the archive.
@@ -122,6 +124,7 @@ impl<'a> Test<'a> {
         }
         Ok(Self {
             name: name.to_owned(),
+            content,
             archive,
             kinds,
             skip: parts.skip,

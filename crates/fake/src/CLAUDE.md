@@ -15,7 +15,8 @@
 - `state.rs` is `State`, what the server has told the editor: upstream's
   `integration.State`, as far as the marker tests ask about it.
 - `fault.rs` is `EditorError`.
-- `tests.rs` compares with what upstream's sandbox writes.
+- `tests.rs` compares with what upstream's sandbox writes. Tests make
+  their directories with `recorded::scratch`.
 - `recorder.rs` is the server the editor's tests run against, and
   `replay.rs` holds those tests: the comparison with what upstream's
   editor sends, the state, waiting, and a run against a real server.
@@ -38,9 +39,12 @@
   Upstream has the same odd answer, and no test relies on it.
 - The editor makes one call at a time and counts its ids from 1. While it
   waits for the answer it answers what the server asks and takes the
-  notifications in, so `State` is as new as the last wait. When
-  `crates/jsonrpc` has a connection that pairs answers with calls, the
-  editor should use it instead of its own loop.
+  notifications in, so `State` is as new as the last wait. `jsonrpc::Conn`
+  pairs answers with calls for a caller on several threads; the editor has
+  one thread and keeps its own loop.
+- After `exit`, `Editor::close` takes any end of the stream as the server
+  having gone, not only a clean one: gopls can exit in the middle of a
+  message. The test server hangs up that way.
 - Capabilities are laid over the defaults like this: an object is merged
   member by member; an array, a string, a number or `true` replaces what
   was there; `false` and `null` take the member away, because Go leaves

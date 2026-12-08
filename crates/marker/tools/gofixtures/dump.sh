@@ -18,6 +18,12 @@ if [ ! -d "$copy" ]; then
     cp -R "$source" "$copy"
     chmod -R u+w "$copy"
 fi
+# Upstream's tests take every toolchain of the module cache out of PATH and
+# run the first other `go` they find, so go1.27.0 gets a name of its own.
+goroot=${TMPDIR:-/tmp}/rgopls-go1.27.0
+ln -sfn "$(go env GOROOT)" "$goroot"
+PATH=$goroot/bin:$PATH
+export PATH
 cp "$tests"/*_test.go "$copy/$package/"
 cd "$copy"
 RGOPLS_DUMP_DIR=$out go test "./$package" -run TestRgoplsDump -count=1

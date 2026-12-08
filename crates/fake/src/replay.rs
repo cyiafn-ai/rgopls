@@ -10,7 +10,6 @@ use std::time::{Duration, Instant};
 use json::Value;
 
 use crate::recorder::Session;
-use crate::tests::scratch;
 use crate::{Config, Editor, EditorError, Entry, Notice, Sandbox};
 
 /// What the server of the Go program asks the editor, in order: a method
@@ -258,7 +257,7 @@ fn an_editor_waits_for_what_the_server_tells() {
 
 #[test]
 fn an_unsound_configuration_is_refused() {
-    let sandbox = Sandbox::new(&scratch(), &[], &[]).unwrap();
+    let sandbox = Sandbox::new(&recorded::scratch("fake").unwrap(), &[], &[]).unwrap();
     let connect = |settings: &str, capabilities: Option<&[u8]>| {
         let settings = json::parse(settings.as_bytes()).unwrap();
         let config = Config {
@@ -306,7 +305,7 @@ fn a_real_server_serves_the_editor() {
             data: &file.data,
         });
     }
-    let sandbox = Sandbox::new(&scratch(), &files, &[]).unwrap();
+    let sandbox = Sandbox::new(&recorded::scratch("fake").unwrap(), &files, &[]).unwrap();
     let settings = json::parse(br#"{"diagnosticsDelay":"10ms"}"#).unwrap();
     let config = Config {
         settings: &settings,
@@ -344,7 +343,7 @@ fn a_real_server_serves_the_editor() {
 
 #[test]
 fn a_server_that_does_not_serve_is_reported() {
-    let sandbox = Sandbox::new(&scratch(), &[], &[]).unwrap();
+    let sandbox = Sandbox::new(&recorded::scratch("fake").unwrap(), &[], &[]).unwrap();
     let config = Config {
         settings: &Value::Null,
         capabilities: None,
