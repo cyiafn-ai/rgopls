@@ -162,6 +162,33 @@ impl Run {
         }
     }
 
+    /// The first `count` elements of the run.
+    pub(crate) fn take(self, count: usize) -> Self {
+        Self {
+            start: self.start,
+            len: narrow(count).min(self.len),
+        }
+    }
+
+    /// The elements of this run and then those of `other`, as one run of
+    /// `list`. They are copied to the end of the list only when both runs
+    /// have elements and `other` does not start where this one ends.
+    pub(crate) fn join<T: Copy>(self, other: Self, list: &mut Vec<T>) -> Self {
+        if self.is_empty() || other.is_empty() {
+            return if self.is_empty() { other } else { self };
+        }
+        if self.start + self.len == other.start {
+            return Self {
+                start: self.start,
+                len: self.len + other.len,
+            };
+        }
+        let both = [self.of(list), other.of(list)].concat();
+        let start = list.len();
+        list.extend_from_slice(&both);
+        Self::new(start, both.len())
+    }
+
     /// The elements of the run in `list`.
     fn of<T>(self, list: &[T]) -> &[T] {
         let start = widen(self.start);
@@ -306,7 +333,7 @@ impl Stmt {
 
 /// Which [`Line`] of a tree a directive was read from: Go's `Syntax`
 /// pointer. [`FileSyntax::line`] finds the line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct LineId {
     stmt: u32,
     /// The line of a block, or [`Self::ALONE`].
@@ -331,6 +358,16 @@ impl LineId {
             stmt: narrow(stmt),
             line: narrow(line),
         }
+    }
+
+    /// Which statement the line is, or is in.
+    pub(crate) fn stmt(self) -> usize {
+        widen(self.stmt)
+    }
+
+    /// Which line of its block the line is, when it is in one.
+    pub(crate) fn line(self) -> Option<usize> {
+        (self.line != Self::ALONE).then(|| widen(self.line))
     }
 }
 

@@ -8,7 +8,7 @@ use gosyntax::literal::{quote, quote_bytes};
 use super::super::{
     Entry, File, FileSyntax, Godebug, LineId, ParseErrors, Replace, Text, WorkFile, format,
 };
-use super::{compare, compare_recorded};
+use super::{compare_recorded, compare_seeds};
 
 /// The value of a directive, quoted as Go's `%q` writes a string.
 fn value(file: &FileSyntax, text: Text) -> String {
@@ -131,9 +131,7 @@ fn dump(text: &[u8]) -> String {
 /// directive in its good and bad forms.
 #[test]
 fn the_seeds_get_the_answers_of_go() {
-    let (count, different) = compare(include_bytes!("rules.tsv"), dump);
-    assert!(different.is_empty(), "{}", different.join("\n"));
-    assert_eq!(count, 217, "records");
+    compare_seeds(include_bytes!("rules.tsv"), dump, 217);
 }
 
 /// With `GOMODFILE_RULES` naming the file that `tools/gofixtures -rules`

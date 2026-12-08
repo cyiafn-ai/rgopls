@@ -12,7 +12,9 @@
 //! assert_eq!(gomodfile::format(&file), b"module m // why\n");
 //! ```
 
+mod amend;
 mod collect;
+mod edit;
 mod fault;
 mod lex;
 mod modpath;
@@ -20,12 +22,14 @@ mod parse;
 mod print;
 mod replace;
 mod rule;
+mod sort;
 mod tree;
 mod word;
 
 #[cfg(test)]
 mod tests;
 
+pub use amend::{Conflict, ModuleAt, Requirement};
 pub use fault::{ParseError, ParseErrors};
 pub use parse::parse;
 pub use print::format;

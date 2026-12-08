@@ -8,7 +8,7 @@ use crate::modpath::{check_path_major, path_major};
 use crate::parse::{check_size, parse};
 use crate::replace;
 use crate::rule::{Entry, Exclude, File, Godebug, ModVersion, Require};
-use crate::tree::{LineId, Pos, Run, Stmt, Text};
+use crate::tree::{FileSyntax, LineId, Pos, Run, Stmt, Text};
 use crate::word::{self, is_go_version, is_toolchain};
 
 /// Which of the two files is read. They share most directives.
@@ -118,6 +118,26 @@ pub struct Rules {
     /// The `use` directives, which only a `go.work` file has.
     pub uses: Vec<Entry>,
     pub errors: Vec<ParseError>,
+}
+
+/// Whether the line `id` of `file` has an `// indirect` comment, as Go's
+/// `isIndirect`: the first comment after it is that word, or starts with
+/// `indirect;`.
+pub fn is_indirect(file: &FileSyntax, id: LineId) -> bool {
+    let suffix = file.line(id).map(|line| line.comments.suffix);
+    let first = suffix.and_then(|suffix| file.comments(suffix).first());
+    let Some(text) = first.map(|comment| file.text(comment.token)) else {
+        return false;
+    };
+    // The form the go command writes needs no splitting into words.
+    if text == b"// indirect" {
+        return true;
+    }
+    let mut words = fields(text.strip_prefix(b"//").unwrap_or(text));
+    matches!(
+        (words.next(), words.next()),
+        (Some(b"indirect"), None) | (Some(b"indirect;"), Some(_))
+    )
 }
 
 /// Parses `data` and reads its directives as those of a file of `kind`.
@@ -303,7 +323,7 @@ impl Rules {
         self.check_major(verb, path, version)?;
         let (module, syntax) = (ModVersion { path, version }, site.id);
         if verb == Verb::Require {
-            let indirect = self.is_indirect(syntax);
+            let indirect = is_indirect(&self.found.syntax, syntax);
             self.found.requires.push(Require {
                 module,
                 indirect,
@@ -338,26 +358,6 @@ impl Rules {
         };
         list.push(entry);
         Ok(())
-    }
-
-    /// Whether the line has an `// indirect` comment, as Go's
-    /// `isIndirect`: the first comment after it is that word, or starts
-    /// with `indirect;`.
-    fn is_indirect(&self, id: LineId) -> bool {
-        let suffix = self.found.syntax.line(id).map(|line| line.comments.suffix);
-        let first = suffix.and_then(|suffix| self.found.syntax.comments(suffix).first());
-        let Some(text) = first.map(|comment| self.found.syntax.text(comment.token)) else {
-            return false;
-        };
-        // The form the go command writes needs no splitting into words.
-        if text == b"// indirect" {
-            return true;
-        }
-        let mut words = fields(text.strip_prefix(b"//").unwrap_or(text));
-        matches!(
-            (words.next(), words.next()),
-            (Some(b"indirect"), None) | (Some(b"indirect;"), Some(_))
-        )
     }
 
     /// Reads a token as a string, with Go's message when it is not one.

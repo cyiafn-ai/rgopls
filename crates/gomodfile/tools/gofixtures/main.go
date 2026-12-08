@@ -78,8 +78,11 @@ type mode struct {
 	// the text to the front.
 	lines []string
 	// sound reports whether a text is worth editing further.
-	sound  func(text string) bool
-	answer func(text string) string
+	sound func(text string) bool
+	// ask, when it is set, makes the questions about a text. Without it
+	// the text is the one question.
+	ask    func(text string) []string
+	answer func(question string) string
 }
 
 var syntaxMode = mode{
@@ -170,41 +173,53 @@ func answer(text string) string {
 		fmt.Fprintf(&b, "error %d %s %s", len(list), position(list[0].Pos), err)
 		return b.String()
 	}
+	tree(&b, file, true)
+	return b.String()
+}
+
+// tree writes every node of file, each statement with its span when
+// spans is set, and then the formatted file.
+func tree(b *strings.Builder, file *modfile.FileSyntax, spans bool) {
 	b.WriteString("file " + file.Name)
-	comments(&b, &file.Comments)
+	comments(b, &file.Comments)
 	for _, stmt := range file.Stmt {
 		switch x := stmt.(type) {
 		case *modfile.CommentBlock:
-			fmt.Fprintf(&b, "comments %s", position(x.Start))
-			comments(&b, &x.Comments)
+			fmt.Fprintf(b, "comments %s", position(x.Start))
+			comments(b, &x.Comments)
 		case *modfile.Line:
-			line(&b, x)
+			line(b, x)
 		case *modfile.LineBlock:
-			fmt.Fprintf(&b, "block %s", position(x.Start))
-			tokens(&b, x.Token)
-			comments(&b, &x.Comments)
-			fmt.Fprintf(&b, "lparen %s", position(x.LParen.Pos))
-			comments(&b, &x.LParen.Comments)
+			fmt.Fprintf(b, "block %s", position(x.Start))
+			tokens(b, x.Token)
+			comments(b, &x.Comments)
+			fmt.Fprintf(b, "lparen %s", position(x.LParen.Pos))
+			comments(b, &x.LParen.Comments)
 			for _, l := range x.Line {
-				line(&b, l)
+				line(b, l)
 			}
-			fmt.Fprintf(&b, "rparen %s", position(x.RParen.Pos))
-			comments(&b, &x.RParen.Comments)
+			fmt.Fprintf(b, "rparen %s", position(x.RParen.Pos))
+			comments(b, &x.RParen.Comments)
 		}
-		start, end := stmt.Span()
-		fmt.Fprintf(&b, "span %s %s\n", position(start), position(end))
+		if spans {
+			start, end := stmt.Span()
+			fmt.Fprintf(b, "span %s %s\n", position(start), position(end))
+		}
 	}
-	fmt.Fprintf(&b, "format %q", modfile.Format(file))
-	return b.String()
+	fmt.Fprintf(b, "format %q", modfile.Format(file))
 }
 
 func main() {
 	rules := flag.Bool("rules", false, "record directives instead of the syntax tree")
+	edits := flag.Bool("edits", false, "record edited files instead of the syntax tree")
 	seedsOnly := flag.Bool("seeds", false, "record the seeds alone")
 	flag.Parse()
 	m := &syntaxMode
 	if *rules {
 		m = &rulesMode
+	}
+	if *edits {
+		m = &editsMode
 	}
 	texts := append([]string{}, m.seeds...)
 	out := bufio.NewWriter(os.Stdout)
@@ -256,9 +271,15 @@ func main() {
 	m.write(out, texts)
 }
 
-// write writes one record for each text.
+// write writes one record for each question about each text.
 func (m *mode) write(out *bufio.Writer, texts []string) {
 	for _, text := range texts {
-		fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(text), strconv.Quote(m.answer(text)))
+		questions := []string{text}
+		if m.ask != nil {
+			questions = m.ask(text)
+		}
+		for _, question := range questions {
+			fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(question), strconv.Quote(m.answer(question)))
+		}
 	}
 }
