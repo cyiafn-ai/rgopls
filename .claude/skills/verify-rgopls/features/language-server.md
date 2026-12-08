@@ -30,9 +30,10 @@ questions about Go code yet.
 - The end of the input between two messages ends the program with exit
   code 0. Input that is no message ends it with exit code 2 and
   `gopls: <what is wrong>` on stderr.
-- `serve` with an argument is the error of gopls, exit code 2. A flag of
-  `serve` other than `-mode` with a value that is not its default is
-  refused: `rgopls: the flag -<name> is not built yet`, exit code 1.
+- `serve` with an argument is the error of gopls, exit code 2. A flag
+  other than `-mode` with a value that is not its default is refused,
+  because the server would have to listen, log or trace for it:
+  `rgopls: the flag -<name> is not built yet`, exit code 1.
 
 ## How to get to it (user POV)
 
@@ -61,9 +62,9 @@ $C capture "$RUN" language-server-serve -- $V/scripts/lsp.sh $V/sessions/lifecyc
 $C capture "$RUN" language-server-refusals -- $V/scripts/lsp.sh $V/sessions/refusals.jsonl target/release/rgopls
 $C capture "$RUN" language-server-unprepared -- $V/scripts/lsp.sh $V/sessions/unprepared.jsonl target/release/rgopls
 $C capture "$RUN" language-server-handshake -- $V/scripts/lsp.sh $V/sessions/handshake.jsonl target/release/rgopls
-$C capture "$RUN" language-server-no-message -- sh -c 'printf hello | target/release/rgopls'
+$C capture "$RUN" language-server-no-message -- sh -c 'printf "hello\r\n\r\n" | target/release/rgopls'
 $C capture "$RUN" language-server-argument -- target/release/rgopls serve extra
-$C capture "$RUN" language-server-flag -- target/release/rgopls serve -port=1
+$C capture "$RUN" language-server-flag -- target/release/rgopls serve -rpc.trace
 $C capture "$RUN" language-server-same-lifecycle -- $V/scripts/lsp-same.sh $V/sessions/lifecycle.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 $C capture "$RUN" language-server-same-refusals -- $V/scripts/lsp-same.sh $V/sessions/refusals.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 $C capture "$RUN" language-server-same-unprepared -- $V/scripts/lsp-same.sh $V/sessions/unprepared.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
@@ -96,11 +97,12 @@ $C capture "$RUN" language-server-same-unprepared -- $V/scripts/lsp-same.sh $V/s
   and the error `rgopls: the method \"Hover\" is not built yet` with
   code 0. The `textDocument/didOpen` has no answer.
 - Expected for `no-message`: exit code 2, stdout empty, stderr is
-  `gopls: invalid header line "hello"`.
+  `gopls: invalid header line "hello"`. gopls says the same. Input that
+  ends inside a header line is the end of the input, with exit code 0.
 - Expected for `argument`: exit code 2, stderr starts with
   `gopls: server does not take arguments, got [extra]`.
 - Expected for `flag`: exit code 1, stdout empty, stderr is
-  `rgopls: the flag -port is not built yet`.
+  `rgopls: the flag -rpc.trace is not built yet`.
 - Expected for the three `same` drives: exit code 0 and one line that
   starts with `same:` and ends with the exit code both servers ended
   with: 0, 0 and 1.
