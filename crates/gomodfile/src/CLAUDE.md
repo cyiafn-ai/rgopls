@@ -1,7 +1,8 @@
 # crates/gomodfile/src
 
 - `lib.rs` declares the modules and exports `parse`, `format`, the tree,
-  `File`, `WorkFile` and their directives, and `is_directory_path`.
+  `File`, `WorkFile` and their directives, what the edits are asked
+  with, and `is_directory_path`.
 - `tree.rs` is the tree: `FileSyntax` holds `Stmt`s, which are a
   `CommentBlock`, a `Line` or a `LineBlock` with its two `Paren`s. It also
   has the small types the nodes are made of: `Pos`, `Text`, `Run`,
@@ -14,8 +15,17 @@
 - `fault.rs` is `ParseError`, which prints as Go's `modfile.Error` does,
   and `ParseErrors`, Go's `ErrorList`.
 - `rule.rs` is the directives as values: `File` and `WorkFile` with
-  their `parse`, the small types of their fields, and the two texts Go
-  makes of comments, the rationale and the deprecation.
+  their `parse`, the small types of their fields, the two texts Go
+  makes of comments, the rationale and the deprecation, and the edits
+  of a `File` as methods.
+- `amend.rs` is the edits of a `File` that gopls makes: Go's
+  `DropRequire`, `AddReplace`, `SetRequire` and `Cleanup`, with
+  `SortBlocks` and `removeDups`, which `SetRequire` ends in.
+- `edit.rs` is the edits of the tree under them: Go's `addLine`,
+  `updateLine`, `markRemoved` and the `Cleanup` of the syntax, and
+  `Moves`, which says where each line went.
+- `sort.rs` is the order of the lines of a block: the three ways Go
+  compares them.
 - `collect.rs` reads the directives off the tree: Go's `parseToFile`,
   `ParseWork` and the two `add` methods as one, with a `Verb` and a `Kind`
   of file in place of two copies.
@@ -115,3 +125,61 @@ Go's quirks are kept, because the comparison is exact:
 A message that names a token with bytes that are not UTF-8 has U+FFFD for
 each such byte, which is what gopls sends, since Go's JSON encoder does
 that to the message.
+
+## Edits
+
+gopls makes three edits, each on a file it reads for the purpose and
+prints at once: it drops a requirement, points a replacement elsewhere,
+and sets the requirements to make one of them direct or indirect. These
+are ported whole, and Go's other edits are not.
+
+An edit appends: new text after the bytes, new tokens and comments
+after the lists, and a node is pointed at the new range. What it
+replaces stays in the lists, unused. That is why an edited tree is for
+printing and not for keeping.
+
+A node an edit makes is nowhere: its `Pos` prints as zeros, as in Go.
+So is the line that `cleanup` makes of a block with one line left.
+
+A `LineId` is a place, statement and line, not a pointer, so an edit
+that moves lines must say where they went:
+
+- Adding a line moves at most the lines of one block, or makes one line
+  the first of a new block. `add_line` returns that as a `Shift`, and
+  the edit applies it to the one list whose lines can be there.
+- `cleanup`, `removeDups` and sorting rebuild the statements. Each
+  returns `Moves`, a table from every old place to the new one, and
+  `relocate` applies it to every list. A directive whose line is gone
+  leaves its list there.
+
+Where this differs from Go, on purpose:
+
+- Go clears a removed directive and leaves it in its list until
+  `Cleanup`. Here it leaves the list at once, so a directive always
+  names a line with tokens. The line itself stays, empty, until
+  `cleanup`, and a file printed before that shows it, as in Go. gopls
+  prints after `SetRequire` without `Cleanup`.
+- `set_require` returns `Conflict` for two versions of one path, where
+  Go panics. gopls checks for that first.
+- `set_require` adds new requirements in the order they are asked for.
+  Go adds them in the order of a map. The printed file is the same,
+  because the block they join is sorted afterwards, and the recorder
+  checks that by asking Go four times.
+
+Go's quirks that are kept:
+
+- `AddReplace` with no replacement of the same path puts the new line
+  at the end of the file, not in the last `replace` block. Its hint is
+  a nil pointer in an interface, which `addLine` does not take for nil.
+- `Cleanup` drops from the lists every directive with an empty path,
+  key or version, such as `require "" v1.0.0`, though its line stays.
+- `AddReplace` rewrites the line of a replacement that has a version
+  when asked for every version, and leaves that version in the
+  directive.
+- `removeDups` drops every block with no lines, and `Cleanup` every
+  block with one line that it can.
+- `SetRequire` forgets a wanted requirement of the empty path when it
+  removes any requirement: it clears the one it removes and then
+  forgets the path it reads back from it.
+- Setting the version of a line in a block takes away the one blank
+  line before it.

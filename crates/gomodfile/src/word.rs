@@ -108,18 +108,24 @@ pub fn string(file: &mut FileSyntax, index: usize) -> Result<Text, String> {
     } else {
         token
     };
-    let quoted = if must_quote(file.text(value)) {
-        let literal = quote_bytes(file.text(value));
-        if literal.as_bytes() == file.text(token) {
-            token
-        } else {
-            file.add_text(literal.as_bytes())
-        }
-    } else {
-        value
-    };
+    let quoted = auto_quote(file, value, token);
     file.set_token(index, quoted);
     Ok(value)
+}
+
+/// The token that `value` is in a line, as Go's `AutoQuote`: itself, or
+/// in quotes where it must be. `known` is a text that may be that quoted
+/// form already. Otherwise the form is added to the text of `file`.
+pub fn auto_quote(file: &mut FileSyntax, value: Text, known: Text) -> Text {
+    if !must_quote(file.text(value)) {
+        return value;
+    }
+    let literal = quote_bytes(file.text(value));
+    if literal.as_bytes() == file.text(known) {
+        known
+    } else {
+        file.add_text(literal.as_bytes())
+    }
 }
 
 /// A quoted token without its two quotes.

@@ -2,6 +2,7 @@
 
 use gounicode::trim_space;
 
+use crate::amend::{self, Conflict, ModuleAt, Requirement};
 use crate::collect::{self, Kind};
 use crate::fault::ParseErrors;
 use crate::tree::{FileSyntax, LineId, Text};
@@ -152,6 +153,49 @@ impl File {
             .filter_map(|comment| file.text(comment.token).strip_prefix(b"//"));
         let lines: Vec<&[u8]> = bodies.map(trim_space).collect();
         lines.join(&b'\n')
+    }
+
+    /// Removes every requirement of the module at `path`, as Go's
+    /// `DropRequire`. The lines stay in the tree, empty, until
+    /// [`Self::cleanup`].
+    ///
+    /// ```
+    /// let mut file = gomodfile::File::parse("go.mod", b"module m\n\nrequire (\n\ta v1.0.0\n\tb v1.0.0\n)\n").unwrap();
+    /// file.drop_require(b"a");
+    /// file.cleanup();
+    /// assert_eq!(gomodfile::format(&file.syntax), b"module m\n\nrequire b v1.0.0\n");
+    /// ```
+    pub fn drop_require(&mut self, path: &[u8]) {
+        amend::drop_require(self, path);
+    }
+
+    /// Replaces the module `old`, at its version or at every version
+    /// when that is empty, with `new`, as Go's `AddReplace`. The first
+    /// replacement of `old` that is there is rewritten and the others
+    /// are removed. With none there, a line is added.
+    pub fn add_replace(&mut self, old: ModuleAt<'_>, new: ModuleAt<'_>) {
+        amend::add_replace(self, old, new);
+    }
+
+    /// Makes the requirements those of `wanted`, as Go's `SetRequire`.
+    /// The first requirement of each path that is there keeps its line
+    /// and what its comment says, apart from `// indirect`. The others
+    /// are removed, new ones are added to the last `require` statement,
+    /// and the lines of every block are sorted.
+    ///
+    /// # Errors
+    ///
+    /// Two versions of one path in `wanted`, which Go panics on. The
+    /// file is then as it was.
+    pub fn set_require(&mut self, wanted: &[Requirement<'_>]) -> Result<(), Conflict> {
+        amend::set_require(self, wanted)
+    }
+
+    /// Drops what the edits left empty, as Go's `Cleanup`: the lines of
+    /// removed directives, a block with no line left, and the
+    /// parentheses of a block with one line left.
+    pub fn cleanup(&mut self) {
+        amend::cleanup(self);
     }
 }
 

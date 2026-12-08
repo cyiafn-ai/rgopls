@@ -10,7 +10,8 @@ The crate reads a file in two steps, as Go does. `parse` is the syntax
 half, `read.go` and `print.go`: the tree, with nothing checked.
 `File::parse` and `WorkFile::parse` are `rule.go` and `work.go`: they
 read the directives off the tree, check them, and rewrite its tokens.
-The edits (`AddRequire` and the rest) are not here yet.
+A `File` also has the three edits gopls makes, `drop_require`,
+`add_replace` and `set_require`, and `cleanup`.
 
 - `Cargo.toml` inherits everything from the workspace. `gosyntax` quotes
   and unquotes strings as Go does, `gounicode` says which characters are
@@ -22,9 +23,9 @@ The edits (`AddRequire` and the rest) are not here yet.
 - `tools/gobench/` is the benchmark again, for Go's `modfile`. It is its
   own Go module too.
 - `tools/gofixtures/` is a Go program that records what the Go package
-  makes of 120,000 texts: the tree, or with `-rules` the directives. It
-  is its own Go module, because it imports `golang.org/x/mod`. Nothing in
-  the gate builds it.
+  makes of 120,000 texts: the tree, with `-rules` the directives, or
+  with `-edits` the file after an edit. It is its own Go module, because
+  it imports `golang.org/x/mod`. Nothing in the gate builds it.
 
 ## Checking against Go
 
@@ -64,10 +65,39 @@ adding a seed, and never edit it:
     > ../../src/tests/rules.tsv)
 ```
 
+After changing an edit, compare the edited files:
+
+```sh
+(cd crates/gomodfile/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -edits \
+    ../../../../third_party/xmod/modfile/testdata > /tmp/modedits.tsv)
+GOMODFILE_EDITS=/tmp/modedits.tsv cargo test --release -p gomodfile edits
+```
+
+Each of the 28,542 sound `go.mod` files among 120,000 texts gets five
+questions. Four are one edit of each kind gopls makes: a requirement
+dropped and the file cleaned up, one to three replacements added and the
+file cleaned up, the requirements set, and the requirements set and the
+file cleaned up. The fifth is two or three such edits one after another,
+which is how an edit meets the lines that an earlier one made. On
+2026-12-08 all 142,698 answers agreed: every directive with the tokens of
+its line, the tree with every position, token and comment, and the
+formatted file. 1,293 of them are the refusal of two versions of one
+path, where Go panics.
+
+The gate has the seeds of this too. `src/tests/edits.tsv` holds Go's
+answers for 187 questions: five for each of 35 files, and 12 written out
+in `editCases`, one for each deliberate break of the code that the others
+let pass:
+
+```sh
+(cd crates/gomodfile/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -edits -seeds \
+    > ../../src/tests/edits.tsv)
+```
+
 ## Speed and memory against Go
 
-After changing the lexer, the parser, the printer or the tree, measure
-before and after, and against Go:
+After changing the lexer, the parser, the printer, the tree or an edit,
+measure before and after, and against Go:
 
 ```sh
 cargo run --release -p gomodfile --example bench > /tmp/rust.tsv
@@ -77,7 +107,14 @@ join -t "$(printf '\t')" /tmp/rust.tsv /tmp/go.tsv
 
 `../stopwatch/CLAUDE.md` says how to read the lines. The small file has 24
 requirements and the large one 2,000. `parse` is the tree alone and
-`rules` is `File::parse`, which is the tree and the directives. The last
+`rules` is `File::parse`, which is the tree and the directives. `drop`,
+`replace` and `flip` are the three edits as gopls makes them, each from
+the bytes of a file to the bytes of the edited one: `File::parse`, the
+edit, `cleanup` for the first two, and `format`. Their file is in the
+order the `go` command keeps one in, with every sixth requirement
+indirect. `drop` takes out the requirement in the middle, `replace` adds
+a replacement, and `flip` sets every requirement with the one in the
+middle made indirect. The last
 two lines are not times: they are the bytes of memory that the tree of a
 file with 200,000 requirements holds, and that a `File` of it holds. Rust
 reads them from the growth of the process and Go from the growth of its
@@ -97,6 +134,12 @@ before it was tuned:
 | `parse/large` | 596,604 | 348,992 | 2,268,272 | 6.5 |
 | `rules/large` | 1,065,918 | 579,694 | 2,876,665 | 5.0 |
 | `format/large` | 76,945 | 65,114 | 926,789 | 14.2 |
+| `drop/small` | | 7,091 | 39,750 | 5.6 |
+| `replace/small` | | 7,346 | 41,873 | 5.7 |
+| `flip/small` | 9,293 | 8,758 | 44,131 | 5.0 |
+| `drop/large` | | 507,374 | 2,854,693 | 5.6 |
+| `replace/large` | | 469,997 | 2,642,781 | 5.6 |
+| `flip/large` | 692,573 | 645,289 | 3,186,929 | 4.9 |
 | `retained/huge`, bytes | 80,257,024 | 23,621,632 | 62,654,488 | 2.7 |
 | `retained/rules`, bytes | | 31,842,304 | 75,973,816 | 2.4 |
 
@@ -126,6 +169,19 @@ What made the directives fast:
 - `gounicode::decode_first` returns an ASCII byte at once, which also
   serves `format`.
 
+An edit is nearly all reading and printing. Under callgrind, reading
+and printing the large file takes 7.26 million instructions, dropping a
+requirement and cleaning up adds 0.25 million, and setting all 2,000
+requirements adds 2.16 million. That last edit is the one with work of
+its own, a table of the wanted requirements by path. It hashed each path
+three times, and now twice: the last pass, which adds the requirements
+the file did not have, is skipped when the table is empty. That took it
+from 2.77 million instructions. Hashing is nearly half of what is left.
+
+The edit rows were measured later the same day, when the machine ran
+the other rows about a quarter faster for both languages, so compare
+them with each other and with Go, not with the rows above.
+
 Making room for a block's lines ahead of time, and shrinking the lists
 at the end, were tried and dropped: neither saved instructions worth
 the code, and both raised the memory of the process.
@@ -139,9 +195,7 @@ the code, and both raised the memory of the process.
   no fixer, and nothing else.
 - `module.CheckPath` and the rest of x/mod's `module` package. `Parse`
   does not check a module path beyond the major version at its end.
-- The edits (`addLine`, `updateLine`, `Cleanup`). gopls makes three of
-  them, to drop a requirement, add a replacement and set the requirements.
-  The tree is ready for them: the text, the tokens and the comments are
-  ranges of lists that the tree owns, so an edit can append to a list and
-  point a node at the new range. Reading directives already rewrites
-  tokens that way.
+- Go's other edits: `AddRequire`, `AddGoStmt`, `AddExclude`,
+  `SetRequireSeparateIndirect` and the rest, and every edit of a
+  `go.work` file. gopls v0.24.0 makes three, and has the `go` command
+  make the others. `src/CLAUDE.md` says how the three work on the tree.
