@@ -77,7 +77,8 @@ func editorSeeds() [][]step {
 }
 
 // randomEditor is the parameters of an initialize with capabilities
-// chosen at random among those that change what gopls does.
+// chosen at random among those that change what gopls does, and in one
+// of three with settings.
 func randomEditor(rng *rand.Rand) string {
 	pick := func(from ...string) string { return from[rng.Intn(len(from))] }
 	join := func(parts ...string) string {
@@ -104,5 +105,6 @@ func randomEditor(rng *rand.Rand) string {
 		pick("", `"textDocument":{`+document+`}`, `"textDocument":{`+document+`}`),
 		pick("", "", `"window":{"workDoneProgress":true}`),
 	)
-	return "{" + join(pick("", `"processId":1`, `"clientInfo":{"name":"x"}`), `"capabilities":{`+capabilities+`}`) + "}"
+	options := pick("", "", `"initializationOptions":`+wishes[rng.Intn(len(wishes))])
+	return "{" + join(pick("", `"processId":1`, `"clientInfo":{"name":"x"}`), options, `"capabilities":{`+capabilities+`}`) + "}"
 }

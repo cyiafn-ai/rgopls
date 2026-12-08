@@ -2,6 +2,7 @@
 //! `shutdown` and `exit`. gopls's `internal/server/general.go`.
 
 use std::io::Write;
+use std::mem;
 
 use jsonrpc::{Job, Reply, ResponseError};
 use lsptypes::Value;
@@ -35,26 +36,41 @@ fn out_of_turn(method: &str, state: State) -> ResponseError<'static> {
     ResponseError::invalid_request(&detail)
 }
 
-/// `initialize`: the editor says with `params` what it can do, and the
-/// server answers what it can do for such an editor.
+/// The settings an editor sent with `params`, those of its `initialize`.
+/// Nothing when it sent none, or `null`.
+fn wishes<'a>(params: Option<Value<'_, 'a>>) -> Option<json::Value<'a>> {
+    let text = params?.field("initializationOptions")?.raw()?;
+    // The decoder of the parameters has read the text as JSON already.
+    json::parse(text).ok()
+}
+
+/// `initialize`: the editor says with `params` what it can do and what
+/// its user has set, and the server answers what it can do for them.
+/// What it refuses of the settings waits for `initialized`.
 pub fn initialize<W: Write>(server: &mut Server<W>, params: Option<Value<'_, '_>>) -> Reply {
     if server.state >= State::Initializing {
         return Err(out_of_turn("initialize", server.state));
     }
     server.state = State::Initializing;
+    let refused = wishes(params).and_then(|wishes| server.settings.set(&wishes));
+    server.notices.extend(refused);
     server.options = Options::of(params);
-    Ok(capabilities::result(params, server.options))
+    let (options, settings) = (server.options, &server.settings);
+    Ok(capabilities::result(params, options, settings))
 }
 
-/// `initialized`: the server registers with the editor for what it lets
-/// the server register for. It returns nothing if the connection ended
-/// meanwhile.
+/// `initialized`: the server shows the user what it refused of the
+/// settings, and registers with the editor for what it lets the server
+/// register for. It returns nothing if the connection ended meanwhile.
 pub fn initialized<W: Write>(server: &mut Server<W>, job: &Job) -> Option<Reply> {
     if server.state >= State::Initialized {
         return Some(Err(out_of_turn("initialized", server.state)));
     }
     server.state = State::Initialized;
     let (link, options) = (&server.link, server.options);
+    for notice in mem::take(&mut server.notices) {
+        link.show(Level::Error, &notice);
+    }
     if options.can(Ability::DynamicWatchedFiles) {
         match link.ask(job, "client/registerCapability", WATCH) {
             // gopls does not log that a request was cancelled.

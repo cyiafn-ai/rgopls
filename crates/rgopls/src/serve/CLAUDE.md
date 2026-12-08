@@ -8,10 +8,11 @@ of `internal/server/general.go`.
   answers, and returns the exit of the program. `refusal` says why a
   command line does not start a server.
 - `client.rs` is `Link`, the connection with its queue of requests, and
-  what the server sends the editor of its own accord: log messages, and
-  calls that the request being handled can give up.
-- `server.rs` is `Server`, the state of the session, and `handle`, which
-  finds the function for a method.
+  what the server sends the editor of its own accord: log messages,
+  messages for the user, and calls that the request being handled can
+  give up.
+- `server.rs` is `Server`, the state of the session with its settings,
+  and `handle`, which finds the function for a method.
 - `lifecycle.rs` holds `initialize`, `initialized`, `shutdown` and `exit`.
 - `handshake.rs` holds `gopls/handshake` and `gopls/sessions`, the two
   methods of gopls's own that a forwarding gopls calls on a daemon.
@@ -42,6 +43,15 @@ of `internal/server/general.go`.
   `textDocument.rename.prepareSupport` is set. `semanticTokensProvider`
   is there if `workspace.configuration` is set: gopls offers the tokens
   to every editor whose settings could turn them on later.
+- `initialize` reads the settings in `initializationOptions` with
+  `Settings::set` before it looks at the capabilities. Two of them
+  change its result: `semanticTokens` offers the tokens to an editor
+  that cannot be asked for its settings too, and `pullDiagnostics` adds
+  `diagnosticProvider`. An `initialize` that is refused reads no
+  settings. When the member comes twice the second counts alone.
+- What `Settings::set` refuses is kept until `initialized`, which sends
+  it as a `window/showMessage` of type 1 before it registers anything.
+  Without `initialized` the user never sees it.
 - `initialized` registers with one `client/registerCapability` each and
   waits for each answer: for watched files if
   `workspace.didChangeWatchedFiles.dynamicRegistration` is set, then for
@@ -86,10 +96,17 @@ of `internal/server/general.go`.
 - Only what is listed above is built. A method that gopls has and this
   does not is answered with code 0 and `rgopls: the method "<Function>"
   is not built yet`.
-- `initialize` reads the capabilities named above from its parameters
-  and nothing else. It loads no folder, where gopls loads `rootUri` or
-  `workspaceFolders` on `initialized`, and it ignores
-  `initializationOptions`, so the settings are gopls's defaults.
+- `initialize` reads the capabilities named above and the settings
+  from its parameters and nothing else. It loads no folder, where gopls
+  loads `rootUri` or `workspaceFolders` on `initialized`.
+- Every setting is kept, and only the two named above do something.
+  Of those that would show in a session without a folder,
+  `verboseWorkDoneProgress` makes gopls report its progress on
+  `initialized`, `fileWatcher` starts a watcher in the server,
+  `telemetryPrompt` reads and writes a file under the user's
+  configuration directory, and `memoryLimit` and `maxFileCacheBytes`
+  bound what the Go runtime and gopls's cache keep. None of that
+  happens here yet.
 - gopls dies of an `initialize` whose
   `capabilities.experimental.progressMessageStyles` has an element that
   is no string. Here that member is not read yet.

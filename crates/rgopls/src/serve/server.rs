@@ -14,6 +14,7 @@ use super::client::Link;
 use super::options::Options;
 use super::table;
 use super::{handshake, lifecycle};
+use crate::settings::Settings;
 
 /// How far the session has come. gopls's `serverState`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -61,6 +62,12 @@ pub struct Server<W> {
     pub state: State,
     /// What the editor can do.
     pub options: Options,
+    /// The settings: gopls's defaults, and over them what the editor
+    /// sent with its `initialize`.
+    pub settings: Settings,
+    /// What the user is shown once `initialized` has come: the settings
+    /// that were refused before it. gopls's `notifications`.
+    pub notices: Vec<String>,
     /// What the editor's side said about itself.
     pub peer: Peer,
     /// The exit code, once `exit` was called.
@@ -76,6 +83,8 @@ impl<W: Write> Server<W> {
             executable,
             state: State::Created,
             options: Options::DEFAULT,
+            settings: Settings::default(),
+            notices: Vec::new(),
             peer: Peer::default(),
             left: None,
         }

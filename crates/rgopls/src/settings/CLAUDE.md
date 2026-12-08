@@ -5,7 +5,8 @@ The settings an editor sends, as the `initializationOptions` of
 `settings.Options` as far as a setting writes it, and `Options.Set`
 with `setOne` and the readers under it, all of
 `internal/settings/settings.go`, and the defaults of `default.go`.
-Nothing in the server calls it yet.
+The server reads them on `initialize`, and acts on `pullDiagnostics`
+and `semanticTokens` alone so far.
 
 - `mod.rs` is `Settings`, what the settings say, with a reader for
   each kind of value, and `Settings::set`, which reads a JSON value into

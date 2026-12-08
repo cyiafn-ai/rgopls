@@ -1,5 +1,5 @@
-//! The editor, as the server reaches it: log messages, and calls that
-//! the request being handled can give up.
+//! The editor, as the server reaches it: log messages, messages for
+//! the user, and calls that the request being handled can give up.
 
 use std::io::Write;
 use std::time::{Duration, SystemTime};
@@ -23,13 +23,24 @@ pub struct Link<W> {
     pub now: fn() -> SystemTime,
 }
 
-/// The type of a `window/logMessage`.
+/// The type of a `window/logMessage` or `window/showMessage`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
-    /// What gopls logs with `event.Error`.
+    /// What gopls logs with `event.Error`, and what it shows the user
+    /// about settings it refused.
     Error,
     /// What it logs with `event.Log`.
     Info,
+}
+
+impl Level {
+    /// The number of the type, as JSON text.
+    const fn number(self) -> &'static str {
+        match self {
+            Self::Error => "1",
+            Self::Info => "3",
+        }
+    }
 }
 
 /// Why a call to the editor has no result.
@@ -63,19 +74,26 @@ impl<W: Write> Link<W> {
     /// its own, so the message can come after the answer it belongs to;
     /// here it comes before.
     pub fn log(&self, level: Level, text: &str) {
-        let kind = match level {
-            Level::Error => "1",
-            Level::Info => "3",
-        };
         let message = format!("{}{text}\n", stamp((self.now)()));
-        let sent = self.conn.notify("window/logMessage", |out| {
+        self.tell("window/logMessage", level, &message);
+    }
+
+    /// Sends a `window/showMessage`, which the editor shows the user:
+    /// `text` as it is.
+    pub fn show(&self, level: Level, text: &str) {
+        self.tell("window/showMessage", level, text);
+    }
+
+    /// Sends `message` with its type as the notification `method`.
+    fn tell(&self, method: &str, level: Level, message: &str) {
+        let sent = self.conn.notify(method, |out| {
             out.push_str("{\"type\":");
-            out.push_str(kind);
+            out.push_str(level.number());
             out.push_str(",\"message\":");
-            json::write_str(out, &message);
+            json::write_str(out, message);
             out.push('}');
         });
-        // gopls does not look at whether a log message was written.
+        // gopls does not look at whether a message was written.
         drop(sent);
     }
 
