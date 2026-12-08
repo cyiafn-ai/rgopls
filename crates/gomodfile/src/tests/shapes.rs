@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use super::super::{Comments, FileSyntax, LineBlock, Stmt, parse};
+use super::super::{Comments, FileSyntax, LineBlock, Run, Stmt, parse};
 use super::dump;
 
 /// From Go's `TestParsePunctuation`: a text and its tokens.
@@ -38,7 +38,7 @@ const COMMENTS: [(&str, &str); 4] = [
 
 /// Texts that are not files, and Go 1.27.0's error for each with
 /// `line:rune:byte` before it.
-const ERRORS: [(&str, &str); 14] = [
+const ERRORS: [(&str, &str); 15] = [
     ("x \"abc", "1:3:2 go.mod:1:3: unexpected EOF in string"),
     ("x \"abc\\", "1:3:2 go.mod:1:3: unexpected EOF in string"),
     ("x `abc\n", "1:7:6 go.mod:1:7: unexpected newline in string"),
@@ -71,6 +71,10 @@ const ERRORS: [(&str, &str); 14] = [
         "1:1:0 go.mod:1: unexpected input character '\\U000e0001'",
     ),
     (
+        "\u{e9}\u{4e16} \0",
+        "1:4:6 go.mod:1:4: unexpected input character '\\x00'",
+    ),
+    (
         "x (\n",
         "2:1:4 go.mod:2: syntax error (unterminated block started at go.mod:1:1)",
     ),
@@ -90,28 +94,34 @@ const ERRORS: [(&str, &str); 14] = [
 
 /// The tokens of a file, with the parentheses of its blocks.
 fn words(file: &FileSyntax) -> String {
-    let mut tokens = Vec::new();
-    for stmt in &file.stmts {
+    let mut runs = Vec::new();
+    for stmt in file.stmts() {
         match stmt {
-            Stmt::Comments(_) => tokens.push(b"//".as_slice()),
-            Stmt::Line(line) => tokens.extend(line.tokens.iter().map(|&token| file.text(token))),
+            Stmt::Comments(_) => {}
+            Stmt::Line(line) => runs.push(texts(file, line.tokens)),
             Stmt::Block(block) => {
-                tokens.extend(block.tokens.iter().map(|&token| file.text(token)));
-                tokens.push(b"(");
-                let lines = block.lines.iter().flat_map(|line| &line.tokens);
-                tokens.extend(lines.map(|&token| file.text(token)));
-                tokens.push(b")");
+                runs.push(texts(file, block.tokens));
+                runs.push("(".to_owned());
+                runs.extend(block.lines.iter().map(|line| texts(file, line.tokens)));
+                runs.push(")".to_owned());
             }
         }
     }
-    String::from_utf8(tokens.join(b" ".as_slice())).unwrap()
+    runs.join(" ")
+}
+
+/// The tokens of one run, with a space between them.
+fn texts(file: &FileSyntax, run: Run) -> String {
+    let tokens = file.tokens(run).iter();
+    let texts = tokens.map(|&token| file.text(token).escape_ascii().to_string());
+    texts.collect::<Vec<_>>().join(" ")
 }
 
 /// One line for each comment of a node, as Go's test prints them.
 fn listed(out: &mut String, file: &FileSyntax, node: &str, comments: &Comments) {
-    let groups = [("before", &comments.before), ("suffix", &comments.suffix)];
-    for (group, list) in groups {
-        for comment in list {
+    let groups = [("before", comments.before), ("suffix", comments.suffix)];
+    for (group, run) in groups {
+        for comment in file.comments(run) {
             let token = file.text(comment.token).escape_ascii();
             writeln!(out, "{node} {group} \"{token}\"").unwrap();
         }
@@ -141,8 +151,8 @@ fn a_comment_belongs_to_the_node_go_gives_it_to() {
     for (text, want) in COMMENTS {
         let file = parse("go.mod", text.as_bytes()).unwrap();
         let mut out = String::new();
-        listed(&mut out, &file, "file", &file.comments);
-        for stmt in &file.stmts {
+        assert!(file.before().is_empty(), "{text:?}");
+        for stmt in file.stmts() {
             match stmt {
                 Stmt::Comments(block) => listed(&mut out, &file, "comments", &block.comments),
                 Stmt::Line(line) => listed(&mut out, &file, "line", &line.comments),
@@ -171,12 +181,44 @@ fn an_error_without_a_line_names_only_the_file() {
 }
 
 /// Texts where Go's rules are easy to get wrong, and what Go 1.27.0
-/// makes of each, in the form of [`dump`]: a line that spans two lines
-/// takes no comment, a block on one line takes the comment its `)` would
-/// get otherwise, a node can take two comments, a `(` in the middle of a
-/// line is a token, and a printed comment loses the white space at its
-/// end.
-const ODD: [(&str, &str); 5] = [
+/// makes of each, in the form of [`dump`]: a comment that starts where
+/// a token ends belongs to it, a blank line of a block is a comment at
+/// no position, a position counts characters and not bytes, a line that
+/// spans two lines takes no comment, a block on one line takes the
+/// comment its `)` would get otherwise, a node can take two comments, a
+/// `(` in the middle of a line is a token, and a printed comment loses
+/// the white space at its end.
+const ODD: [(&str, &str); 8] = [
+    (
+        "x//y\n",
+        "file go.mod\n\
+         line 1:1:0 1:2:1 false \"x\" suffix(1:2:1 true \"//y\")\n\
+         span 1:1:0 1:2:1\n\
+         format \"x //y\\n\"",
+    ),
+    (
+        "// a\n\n// b\nblock ( // c\n\t// d\n\n\t// e\n\tx // f\n\t// g\n\n\t// h\n) // i\n// j\n\n// k\n",
+        "file go.mod\n\
+         comments 1:1:0 before(1:1:0 false \"// a\")\n\
+         span 1:1:0 1:1:0\n\
+         block 4:1:11 \"block\" before(3:1:6 false \"// b\")\n\
+         lparen 4:7:17 suffix(4:9:19 true \"// c\")\n\
+         line 8:2:38 8:3:39 true \"x\" before(5:2:25 false \"// d\") before(0:0:0 false \"\") before(7:2:32 false \"// e\") suffix(8:4:40 true \"// f\")\n\
+         rparen 12:1:58 before(9:2:46 false \"// g\") before(0:0:0 false \"\") before(11:2:53 false \"// h\") suffix(12:3:60 true \"// i\")\n\
+         span 4:1:11 12:2:59\n\
+         comments 13:1:65 before(13:1:65 false \"// j\")\n\
+         span 13:1:65 13:1:65\n\
+         comments 15:1:71 before(15:1:71 false \"// k\")\n\
+         span 15:1:71 15:1:71\n\
+         format \"// a\\n\\n// b\\nblock ( // c\\n\\t// d\\n\\n\\t// e\\n\\tx // f\\n// g\\n\\n// h\\n) // i\\n\\n// j\\n\\n// k\\n\"",
+    ),
+    (
+        "x \u{e9} \u{4e16}\u{754c} \u{3001}\n",
+        "file go.mod\n\
+         line 1:1:0 1:9:15 false \"x\" \"\u{e9}\" \"\u{4e16}\u{754c}\" \"\u{3001}\"\n\
+         span 1:1:0 1:9:15\n\
+         format \"x \u{e9} \u{4e16}\u{754c} \u{3001}\\n\"",
+    ),
     (
         "x \"a\\\nb\" y // c\nz ( ) // d\n",
         "file go.mod before(2:6:11 true \"// c\")\n\

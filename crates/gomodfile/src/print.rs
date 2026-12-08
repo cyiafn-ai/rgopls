@@ -3,7 +3,7 @@
 
 use gounicode::trim_space;
 
-use crate::tree::{Comments, FileSyntax, Line, LineBlock, Paren, Stmt, Text};
+use crate::tree::{Comments, FileSyntax, Line, LineBlock, Paren, Run, Stmt, Text};
 
 /// The file in standard style: one space between tokens, tabs inside
 /// blocks, one blank line between statements, no blank line at the end.
@@ -55,7 +55,7 @@ impl Printer<'_> {
     /// next one at the margin. It never makes a blank line at the top of
     /// the file or a second blank line in a row.
     fn newline(&mut self) {
-        let pending = std::mem::take(&mut self.pending);
+        let mut pending = std::mem::take(&mut self.pending);
         if !pending.is_empty() {
             self.out.push(b' ');
         }
@@ -67,6 +67,8 @@ impl Printer<'_> {
             }
             self.comment(text);
         }
+        pending.clear();
+        self.pending = pending;
         self.trim();
         if !(self.out.is_empty() || self.out.ends_with(b"\n\n")) {
             self.out.push(b'\n');
@@ -85,7 +87,8 @@ impl Printer<'_> {
             self.out.push(b'\n');
         }
         self.tabs();
-        for comment in &comments.before {
+        let file = self.file;
+        for comment in file.comments(comments.before) {
             self.comment(comment.token);
             self.newline();
         }
@@ -93,16 +96,17 @@ impl Printer<'_> {
 
     /// Keeps the end-of-line comments of a node for the end of the line.
     fn queue(&mut self, comments: &Comments) {
-        let tokens = comments.suffix.iter().map(|comment| comment.token);
-        self.pending.extend(tokens);
+        let suffix = self.file.comments(comments.suffix);
+        self.pending
+            .extend(suffix.iter().map(|comment| comment.token));
     }
 
     /// Prints tokens with one space between them, and none inside
     /// brackets or before a comma.
-    fn tokens(&mut self, tokens: &[Text]) {
+    fn tokens(&mut self, tokens: Run) {
         let file = self.file;
         let mut space = false;
-        for &token in tokens {
+        for &token in file.tokens(tokens) {
             let text = file.text(token);
             if space && !matches!(text, b"," | b")" | b"]" | b"}") {
                 self.out.push(b' ');
@@ -114,7 +118,7 @@ impl Printer<'_> {
 
     fn line(&mut self, line: &Line) {
         self.before(&line.comments);
-        self.tokens(&line.tokens);
+        self.tokens(line.tokens);
         self.queue(&line.comments);
     }
 
@@ -126,7 +130,7 @@ impl Printer<'_> {
 
     fn block(&mut self, block: &LineBlock) {
         self.before(&block.comments);
-        self.tokens(&block.tokens);
+        self.tokens(block.tokens);
         self.out.push(b' ');
         self.paren(&block.lparen, b'(');
         self.margin += 1;
@@ -142,7 +146,7 @@ impl Printer<'_> {
 
     fn file(&mut self) {
         let file = self.file;
-        for comment in &file.comments.before {
+        for comment in file.before() {
             self.comment(comment.token);
             self.newline();
         }

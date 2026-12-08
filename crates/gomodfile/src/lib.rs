@@ -25,5 +25,6 @@ pub use fault::ParseError;
 pub use parse::parse;
 pub use print::format;
 pub use tree::{
-    Comment, CommentBlock, Comments, FileSyntax, Line, LineBlock, Paren, Position, Stmt, Text,
+    Comment, CommentBlock, Comments, FileSyntax, Line, LineBlock, Paren, Pos, Position, Run, Stmt,
+    Text,
 };

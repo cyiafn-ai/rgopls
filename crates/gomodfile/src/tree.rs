@@ -1,6 +1,28 @@
 //! The syntax tree of a `go.mod` or `go.work` file.
+//!
+//! The tree is compact: a place is a byte offset, and the tokens and
+//! comments of every node are runs of two lists that the [`FileSyntax`]
+//! holds. A node is a few words and owns nothing but the lines of a block.
 
-/// A place in a file, as Go's `modfile.Position`.
+/// A `usize` as the tree stores it. [`fits`] holds for every parsed file,
+/// so nothing saturates.
+fn narrow(value: usize) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
+
+/// A stored number as a `usize`.
+fn widen(value: u32) -> usize {
+    usize::try_from(value).unwrap_or(usize::MAX)
+}
+
+/// Whether a file of `len` bytes fits the tree's 32-bit offsets, with one
+/// value left for [`Pos::NOWHERE`].
+pub fn fits(len: usize) -> bool {
+    u32::try_from(len).is_ok_and(|len| len < u32::MAX)
+}
+
+/// A place in a file as Go's `modfile.Position` describes it, which
+/// [`FileSyntax::position`] works out from a [`Pos`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Position {
     /// The line, from 1.
@@ -13,22 +35,44 @@ pub struct Position {
 }
 
 impl Position {
-    /// The start of a file.
-    pub(crate) const START: Self = Self {
-        line: 1,
-        rune: 1,
-        byte: 0,
-    };
-
-    /// The place one ASCII character further, which is where a parenthesis
-    /// that starts here ends.
-    #[must_use]
-    pub const fn after_paren(self) -> Self {
+    /// The position of the byte `byte` of `source`.
+    pub(crate) fn of(source: &[u8], byte: usize) -> Self {
+        let before = source.get(..byte).unwrap_or(source);
+        let mut lines = before.rsplit(|&found| found == b'\n');
+        let last = lines.next().unwrap_or_default();
         Self {
-            line: self.line,
-            rune: self.rune + 1,
-            byte: self.byte + 1,
+            line: 1 + lines.count(),
+            rune: 1 + gounicode::rune_count(last),
+            byte,
         }
+    }
+}
+
+/// A place in a file: a byte offset, or nowhere. The blank lines of a
+/// block are nowhere, and so is a node that an edit made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pos(u32);
+
+impl Pos {
+    /// No place.
+    pub(crate) const NOWHERE: Self = Self(u32::MAX);
+
+    /// The place of a byte.
+    pub(crate) fn at(byte: usize) -> Self {
+        Self(narrow(byte))
+    }
+
+    /// Whether this is a place in the file.
+    #[must_use]
+    pub const fn is_known(self) -> bool {
+        self.0 != u32::MAX
+    }
+
+    /// The byte offset. Nowhere is 0, as in Go, where the position of
+    /// such a node is all zeros.
+    #[must_use]
+    pub fn byte(self) -> usize {
+        if self.is_known() { widen(self.0) } else { 0 }
     }
 }
 
@@ -36,11 +80,19 @@ impl Position {
 /// [`FileSyntax`] holds, read with [`FileSyntax::text`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Text {
-    pub(crate) start: usize,
-    pub(crate) end: usize,
+    start: u32,
+    end: u32,
 }
 
 impl Text {
+    /// The text from the byte `start` to the byte `end`.
+    pub(crate) fn new(start: usize, end: usize) -> Self {
+        Self {
+            start: narrow(start),
+            end: narrow(end),
+        }
+    }
+
     /// Whether the text has no bytes.
     #[must_use]
     pub const fn is_empty(self) -> bool {
@@ -48,14 +100,48 @@ impl Text {
     }
 }
 
-/// One `//` comment.
-///
-/// A comment with an empty token and the zero position stands for a blank
-/// line between the lines of a block.
+/// Some tokens or some comments in a row: a range of one of the two lists
+/// that the [`FileSyntax`] holds, read with [`FileSyntax::tokens`] or
+/// [`FileSyntax::comments`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Run {
+    start: u32,
+    len: u32,
+}
+
+impl Run {
+    /// The run of `len` elements from the element `start`.
+    pub(crate) fn new(start: usize, len: usize) -> Self {
+        Self {
+            start: narrow(start),
+            len: narrow(len),
+        }
+    }
+
+    /// How many elements the run has.
+    #[must_use]
+    pub fn len(self) -> usize {
+        widen(self.len)
+    }
+
+    /// Whether the run has no elements.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.len == 0
+    }
+
+    /// The elements of the run in `list`.
+    fn of<T>(self, list: &[T]) -> &[T] {
+        let start = widen(self.start);
+        list.get(start..start + self.len()).unwrap_or_default()
+    }
+}
+
+/// One `//` comment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Comment {
     /// Where the comment starts.
-    pub start: Position,
+    pub start: Pos,
     /// The comment from its `//` to the end of the line, without the line
     /// ending.
     pub token: Text,
@@ -63,60 +149,80 @@ pub struct Comment {
     pub suffix: bool,
 }
 
+impl Comment {
+    /// The blank line between the lines of a block, which Go keeps as an
+    /// empty comment at no position.
+    pub(crate) const BLANK: Self = Self {
+        start: Pos::NOWHERE,
+        token: Text { start: 0, end: 0 },
+        suffix: false,
+    };
+}
+
 /// The comments that belong to one node of the tree.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Comments {
     /// Whole-line comments before the node.
-    pub before: Vec<Comment>,
+    pub before: Run,
     /// End-of-line comments after the node.
-    pub suffix: Vec<Comment>,
+    pub suffix: Run,
 }
 
 /// A run of whole-line comments that no statement follows directly.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CommentBlock {
     /// The comments, in `before`.
     pub comments: Comments,
     /// Where the first comment starts.
-    pub start: Position,
+    pub start: Pos,
 }
 
 /// One line of tokens.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Line {
     /// The comments on and around the line.
     pub comments: Comments,
     /// Where the first token starts.
-    pub start: Position,
+    pub start: Pos,
     /// The tokens. A line inside a block does not repeat the block's verb.
-    pub tokens: Vec<Text>,
+    pub tokens: Run,
     /// Whether the line is inside a [`LineBlock`].
     pub in_block: bool,
     /// Where the last token ends.
-    pub end: Position,
+    pub end: Pos,
 }
 
 /// A parenthesis of a block, which is a place for comments.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Paren {
     /// For `(`, the comment after it. For `)`, the comments on the lines
     /// before it and the one after it.
     pub comments: Comments,
     /// Where the parenthesis is.
-    pub pos: Position,
+    pub pos: Pos,
+}
+
+impl Paren {
+    /// A parenthesis at the byte `at` with no comments yet.
+    pub(crate) fn at(at: usize) -> Self {
+        Self {
+            comments: Comments::default(),
+            pos: Pos::at(at),
+        }
+    }
 }
 
 /// A factored block of lines, such as `require ( ... )`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LineBlock {
     /// The comments before the block.
     pub comments: Comments,
     /// Where the first token starts.
-    pub start: Position,
+    pub start: Pos,
     /// The opening parenthesis.
     pub lparen: Paren,
     /// The tokens before the parenthesis: the verb.
-    pub tokens: Vec<Text>,
+    pub tokens: Run,
     /// The lines of the block.
     pub lines: Vec<Line>,
     /// The closing parenthesis.
@@ -154,14 +260,14 @@ impl Stmt {
         }
     }
 
-    /// Where the statement starts and ends, without its comments. A
-    /// comment block ends where it starts, as in Go.
+    /// The bytes where the statement starts and ends, without its
+    /// comments. A comment block ends where it starts, as in Go.
     #[must_use]
-    pub const fn span(&self) -> (Position, Position) {
+    pub fn span(&self) -> (usize, usize) {
         match self {
-            Self::Comments(block) => (block.start, block.start),
-            Self::Line(line) => (line.start, line.end),
-            Self::Block(block) => (block.start, block.rparen.pos.after_paren()),
+            Self::Comments(block) => (block.start.byte(), block.start.byte()),
+            Self::Line(line) => (line.start.byte(), line.end.byte()),
+            Self::Block(block) => (block.start.byte(), block.rparen.pos.byte() + 1),
         }
     }
 }
@@ -170,10 +276,16 @@ impl Stmt {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileSyntax {
     pub(crate) name: String,
-    pub(crate) comments: Comments,
+    /// The end-of-line comments that no node took.
+    pub(crate) before: Run,
     pub(crate) stmts: Vec<Stmt>,
-    /// The bytes that every [`Text`] of the tree is a range of.
+    /// The bytes that every [`Text`] of the tree is a range of: the file.
     pub(crate) bytes: Vec<u8>,
+    /// The tokens of every line, one line after the other.
+    pub(crate) tokens: Vec<Text>,
+    /// The comments of every node: the whole-line ones in the order of the
+    /// file, and then the end-of-line ones in that order.
+    pub(crate) comments: Vec<Comment>,
 }
 
 impl FileSyntax {
@@ -183,10 +295,11 @@ impl FileSyntax {
         &self.name
     }
 
-    /// The end-of-line comments that no node took, in `before`.
+    /// The end-of-line comments that no node took, which Go keeps as the
+    /// comments before the file.
     #[must_use]
-    pub const fn comments(&self) -> &Comments {
-        &self.comments
+    pub fn before(&self) -> &[Comment] {
+        self.before.of(&self.comments)
     }
 
     /// The statements, in order.
@@ -198,6 +311,33 @@ impl FileSyntax {
     /// The bytes of a token or comment of this tree.
     #[must_use]
     pub fn text(&self, text: Text) -> &[u8] {
-        self.bytes.get(text.start..text.end).unwrap_or_default()
+        let range = widen(text.start)..widen(text.end);
+        self.bytes.get(range).unwrap_or_default()
+    }
+
+    /// The tokens of a line or of the head of a block of this tree.
+    #[must_use]
+    pub fn tokens(&self, run: Run) -> &[Text] {
+        run.of(&self.tokens)
+    }
+
+    /// The comments before or after a node of this tree.
+    #[must_use]
+    pub fn comments(&self, run: Run) -> &[Comment] {
+        run.of(&self.comments)
+    }
+
+    /// The line, character and byte of a place in this tree, as Go
+    /// reports them. Nowhere is all zeros.
+    ///
+    /// This reads the file up to the place. gopls needs the byte alone
+    /// except in a message, and [`Pos::byte`] costs nothing.
+    #[must_use]
+    pub fn position(&self, pos: Pos) -> Position {
+        if pos.is_known() {
+            Position::of(&self.bytes, pos.byte())
+        } else {
+            Position::default()
+        }
     }
 }

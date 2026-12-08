@@ -184,12 +184,43 @@ pub fn decode_first(bytes: &[u8]) -> Option<(char, usize)> {
     Some(decoded)
 }
 
+/// How many characters `bytes` holds, as `utf8.RuneCount` counts them:
+/// each byte that is not part of a valid encoding is one character.
+#[must_use]
+pub fn rune_count(bytes: &[u8]) -> usize {
+    let chunks = bytes.utf8_chunks();
+    chunks
+        .map(|chunk| chunk.valid().chars().count() + chunk.invalid().len())
+        .sum()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         FOLD_MAX, FOLD_MIN, decode_first, is_digit, is_letter, is_print, is_upper, next_folding,
-        simple_fold,
+        rune_count, simple_fold,
     };
+
+    /// Byte strings that are not all UTF-8.
+    const COUNTED: [&[u8]; 14] = [
+        b"",
+        b"abc",
+        "\u{e9}\u{4e16}\u{1f600}".as_bytes(),
+        b"\xff",
+        b"a\xe3\x80b",
+        b"\xe3\x80",
+        b"\xf0\x90\x80",
+        b"\xe0\x80\x80",
+        b"\xed\xa0\x80",
+        b"\xc2",
+        b"\x80\x80a",
+        b"\xf4\x90\x80\x80",
+        b"x\xc0\xafy",
+        b"\xef\xbf\xbd",
+    ];
+
+    /// What Go 1.27.0's `utf8.RuneCount` says of each.
+    const COUNTS: [usize; 14] = [0, 3, 3, 1, 4, 2, 3, 3, 3, 1, 3, 4, 4, 1];
 
     /// How many characters `predicate` accepts, and the sum of their code
     /// points.
@@ -306,5 +337,12 @@ mod tests {
             assert_eq!(decode_first(bytes), want, "{}", bytes.escape_ascii());
         }
         assert_eq!(decode_first(b""), None, "empty input");
+    }
+
+    #[test]
+    fn counting_takes_each_invalid_byte_as_one_character() {
+        for (bytes, want) in COUNTED.into_iter().zip(COUNTS) {
+            assert_eq!(rune_count(bytes), want, "{}", bytes.escape_ascii());
+        }
     }
 }

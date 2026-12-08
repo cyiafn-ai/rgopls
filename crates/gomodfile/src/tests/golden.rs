@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::super::{FileSyntax, Line, Stmt, format, parse};
+use super::super::{FileSyntax, Line, Run, Stmt, format, parse};
 
 /// The files of Go's `modfile/testdata`, `work/` included, with the
 /// given extension.
@@ -22,18 +22,19 @@ fn files(extension: &str) -> Vec<PathBuf> {
 /// The tree without positions and comments, as Go's `eqchecker` sees it:
 /// the kind of each node and its tokens.
 fn shape(file: &FileSyntax) -> Vec<String> {
-    let words = |tokens: &[super::super::Text]| {
-        let texts = tokens.iter().map(|&token| file.text(token).escape_ascii());
-        texts.map(|text| text.to_string()).collect::<Vec<_>>()
+    let words = |run: Run| {
+        let tokens = file.tokens(run).iter();
+        let texts = tokens.map(|&token| file.text(token).escape_ascii().to_string());
+        texts.collect::<Vec<_>>()
     };
-    let line = |line: &Line| format!("line {} {:?}", line.in_block, words(&line.tokens));
+    let line = |line: &Line| format!("line {} {:?}", line.in_block, words(line.tokens));
     let mut out = Vec::new();
-    for stmt in &file.stmts {
+    for stmt in file.stmts() {
         match stmt {
             Stmt::Comments(_) => out.push("comments".to_owned()),
             Stmt::Line(one) => out.push(line(one)),
             Stmt::Block(block) => {
-                out.push(format!("block {:?}", words(&block.tokens)));
+                out.push(format!("block {:?}", words(block.tokens)));
                 out.extend(block.lines.iter().map(line));
             }
         }
