@@ -2,7 +2,6 @@
 //! which flags, or what gopls prints instead of running one.
 
 mod command;
-mod duration;
 mod flags;
 mod help;
 mod normalize;

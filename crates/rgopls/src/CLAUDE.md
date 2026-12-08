@@ -9,6 +9,10 @@
   the help and the errors that gopls prints instead of running one.
 - `serve/` is the server on the standard streams: the session from
   `initialize` to `exit`.
+- `settings/` is the settings an editor sends: what gopls keeps for
+  each, and which it refuses in which words.
+- `duration.rs` is Go's `time.ParseDuration`, with its three errors,
+  and `Duration.String`. A flag and a setting can be a length of time.
 
 Give each concern its own module directory with its own `CLAUDE.md`, and
 keep `main.rs` to argument handling and wiring.

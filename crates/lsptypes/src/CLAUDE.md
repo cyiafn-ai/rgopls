@@ -15,8 +15,9 @@
 - `fault.rs` is `Failure`, what a caller is told, and `Fault`, the
   error on its way out of the decoder, with the wording of Go's
   `UnmarshalTypeError`.
-- `gofmt.rs` is Go's `%v` and `%q` for a value decoded into an `any`.
-  gopls's errors show such values, here and in `crates/jsonrpc`.
+- `gofmt.rs` is Go's `%v`, `%q` and `%s` for a value decoded into an
+  `any`. gopls's errors show such values, here, in `crates/jsonrpc` and
+  in the settings of `crates/rgopls`.
 - `tests/` holds the tests.
 
 ## What Go's decoding does, and this copies

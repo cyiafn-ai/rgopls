@@ -28,9 +28,42 @@ const SHOWN: usize = 5;
 /// Returns a report of the records that differ or are no record. For
 /// each of the first few it shows three lines: the input, Go's answer and
 /// the answer given.
-pub fn compare<F>(recorded: &[u8], mut answer: F) -> Result<usize, String>
+pub fn compare<F>(recorded: &[u8], answer: F) -> Result<usize, String>
 where
     F: FnMut(&[u8]) -> String,
+{
+    judge(recorded, answer, |go, got| go == got)
+}
+
+/// The line between two answers in a record for [`compare_among`].
+const OR: &str = "\nor\n";
+
+/// The same as [`compare`], for what Go does not answer the same every
+/// time, such as what depends on the order it walks a map in.
+///
+/// Go's answer in a record is then every answer it was seen to give,
+/// with a line `or` between two, and an answer is right when it is one
+/// of them.
+///
+/// # Errors
+///
+/// Returns the report of [`compare`].
+pub fn compare_among<F>(recorded: &[u8], answer: F) -> Result<usize, String>
+where
+    F: FnMut(&[u8]) -> String,
+{
+    judge(recorded, answer, |go, got| {
+        let go = str::from_utf8(go).unwrap_or_default();
+        go.split(OR).any(|one| one.as_bytes() == got)
+    })
+}
+
+/// Compares as [`compare`] does, where `same` says whether Go's answer
+/// in a record and the answer given are the same.
+fn judge<F, S>(recorded: &[u8], mut answer: F, same: S) -> Result<usize, String>
+where
+    F: FnMut(&[u8]) -> String,
+    S: Fn(&[u8], &[u8]) -> bool,
 {
     let mut report = String::new();
     let mut different = 0_usize;
@@ -48,7 +81,7 @@ where
             continue;
         };
         let got = answer(&parts.input);
-        if got.as_bytes() == &*parts.answer {
+        if same(&parts.answer, got.as_bytes()) {
             continue;
         }
         different += 1;
@@ -124,11 +157,25 @@ fn parts(record: &[u8]) -> Option<Parts> {
     Some(Parts { input, answer })
 }
 
-/// Compares `answer` with the file of records that the environment
-/// variable `variable` names, and returns how many records it has.
+/// The records in the file that the environment variable `variable`
+/// names: what a Go program wrote outside the gate.
 ///
 /// Without the variable there is nothing to compare and the result is
 /// `None`: the gate does not need Go.
+///
+/// # Errors
+///
+/// Why the file cannot be read.
+pub fn file(variable: &str) -> Result<Option<Vec<u8>>, String> {
+    let Some(path) = env::var_os(variable) else {
+        return Ok(None);
+    };
+    let recorded = fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(Some(recorded))
+}
+
+/// Compares `answer` with the records of [`file()`] for `variable`, and
+/// returns how many there are, or `None` without the variable.
 ///
 /// # Errors
 ///
@@ -137,10 +184,9 @@ pub fn compare_file<F>(variable: &str, answer: F) -> Result<Option<usize>, Strin
 where
     F: FnMut(&[u8]) -> String,
 {
-    let Some(path) = env::var_os(variable) else {
+    let Some(recorded) = file(variable)? else {
         return Ok(None);
     };
-    let recorded = fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     compare(&recorded, answer).map(Some)
 }
 
@@ -160,11 +206,25 @@ pub fn scratch(label: &str) -> io::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{compare, compare_file, compare_on};
+    use super::{compare, compare_among, compare_file, compare_on};
 
     /// What the tests answer: the input in upper case.
     fn upper(input: &[u8]) -> String {
         String::from_utf8_lossy(&input.to_ascii_uppercase()).into_owned()
+    }
+
+    #[test]
+    fn one_of_the_answers_go_gave_is_right() {
+        let recorded = b"\"a\"\t\"x\\nor\\nA\"\n\"b\"\t\"B\"\n";
+        assert_eq!(compare_among(recorded, upper), Ok(2));
+        // Without the line between them the two are one answer.
+        let first = |report: String| report.lines().next().map(str::to_owned);
+        let differ = Err(Some("1 of 2 records differ".to_owned()));
+        assert_eq!(compare(recorded, upper).map_err(first), differ);
+        // An answer is one of them whole, not a part and not more.
+        let more = b"\"a\"\t\"x\\nor\\nA\\nor\"\n\"b\"\t\"or\\nB\"\n";
+        let differ = Err(Some("2 of 2 records differ".to_owned()));
+        assert_eq!(compare_among(more, upper).map_err(first), differ);
     }
 
     #[test]
@@ -178,6 +238,9 @@ mod tests {
     fn a_different_answer_is_reported_with_both_sides() {
         let report = compare(b"\"a\"\t\"A\"\n\"b\"\t\"x\\ty\"\n", upper).unwrap_err();
         assert_eq!(report, "1 of 2 records differ\nb\n  x\\ty\n  B\n");
+        // Go's answer may not go on where the answer given ends.
+        let report = compare(b"\"a\"\t\"AB\"\n", upper).unwrap_err();
+        assert_eq!(report, "1 of 1 records differ\na\n  AB\n  A\n");
     }
 
     #[test]

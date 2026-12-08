@@ -3,10 +3,14 @@
 #
 #   record.sh table            writes src/cli/table/commands.rs and flags.rs,
 #                              and src/serve/table/methods.rs and modules.rs
-#   record.sh seeds            writes src/cli/tests/lines.tsv and
-#                              src/serve/tests/sessions.tsv, the seeds alone
+#   record.sh seeds            writes src/cli/tests/lines.tsv,
+#                              src/serve/tests/sessions.tsv and
+#                              src/settings/tests/seeds.tsv, the seeds
+#                              alone, and src/settings/tests/defaults.tsv
 #   record.sh all > FILE       records 30,000 argument lists for RGOPLS_LINES
 #   record.sh sessions > FILE  records 12,000 sessions for RGOPLS_SESSIONS
+#   record.sh settings > FILE  records 100,000 inputs of Options.Set for
+#                              RGOPLS_SETTINGS
 #
 # It needs the go command, which fetches go1.27.0 and gopls v0.24.0 through
 # the module proxy. Nothing in the gate runs it.
@@ -40,11 +44,14 @@ table)
 seeds)
     "$work/dump" -gopls "$work/gopls" -seeds > "$crate/src/cli/tests/lines.tsv"
     "$work/dump" -gopls "$work/gopls" -sessions=0 > "$crate/src/serve/tests/sessions.tsv"
+    "$work/dump" -src "$work/src" -settings=0 > "$crate/src/settings/tests/seeds.tsv"
+    "$work/dump" -table=defaults > "$crate/src/settings/tests/defaults.tsv"
     ;;
 all) "$work/dump" -gopls "$work/gopls" ;;
 sessions) "$work/dump" -gopls "$work/gopls" -sessions=12000 ;;
+settings) "$work/dump" -src "$work/src" -settings=100000 ;;
 *)
-    echo "usage: record.sh table|seeds|all|sessions" >&2
+    echo "usage: record.sh table|seeds|all|sessions|settings" >&2
     exit 2
     ;;
 esac

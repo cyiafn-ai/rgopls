@@ -8,7 +8,12 @@
   seconds when they are wrong, and
   `compare_file` checks the file an environment variable names, which is
   how a test reads the 100,000 answers a Go program writes outside the
-  gate. `scratch` makes an empty directory for a test that writes files.
+  gate. `compare_among` is for what Go does not answer the same every
+  time, such as what depends on the order it walks a map in: the record
+  holds every answer Go was seen to give, with a line `or` between two,
+  and any of them is right. `file` reads the file an environment
+  variable names, for a test that compares it so. `scratch` makes an
+  empty directory for a test that writes files.
 
 All return the number of records, or a report of the first few that
 differ, and leave the assertion to the test. A record that cannot be
