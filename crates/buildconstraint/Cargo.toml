@@ -1,0 +1,17 @@
+[package]
+name = "buildconstraint"
+description = "Go's go/build/constraint: //go:build and // +build lines, parsed, evaluated and rewritten."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gounicode = { path = "../gounicode" }
+
+[dev-dependencies]
+gosyntax = { path = "../gosyntax" }
+recorded = { path = "../recorded" }
+
+[lints]
+workspace = true
