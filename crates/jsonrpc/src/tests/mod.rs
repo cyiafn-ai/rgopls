@@ -1,8 +1,10 @@
 //! The tests of Go's `wire_test.go`, and the comparison with the Go
 //! package itself on recorded answers.
 
+mod ends;
 mod frames;
 mod messages;
+mod talks;
 mod wire;
 
 use gosyntax::literal::{quote, quote_bytes};
@@ -41,7 +43,7 @@ fn failure(error: &ResponseError<'_>) -> String {
     let data = if error.data.is_empty() {
         "nil".into()
     } else {
-        quote_bytes(error.data)
+        quote_bytes(&error.data)
     };
     format!("{} {} {data}", error.code, quote(&error.message))
 }
@@ -54,7 +56,7 @@ fn marshalled(message: &Message<'_>) -> String {
         Message::Notification(note) => note.params,
         Message::Response(response) => {
             let error = response.error.as_ref();
-            error.map_or(response.result, |error| error.data)
+            error.map_or(response.result, |error| &error.data)
         }
     };
     if !go_copies(written) {

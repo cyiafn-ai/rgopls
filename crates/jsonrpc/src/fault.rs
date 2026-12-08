@@ -7,6 +7,8 @@ use std::io;
 
 use json::{Shape, SyntaxError};
 
+use crate::message::ResponseError;
+
 /// Why [`crate::decode()`] rejected a message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DecodeError {
@@ -181,3 +183,49 @@ impl fmt::Display for ReadError {
 }
 
 impl Error for ReadError {}
+
+/// Why [`crate::Conn::receive`] dealt with no message, which ends a
+/// connection as it ends Go's.
+#[derive(Debug)]
+pub enum Stop {
+    /// No message could be read. [`ReadError::Closed`] is the other side
+    /// closing the stream between messages.
+    Read(ReadError),
+    /// What was read is no message.
+    Decode(DecodeError),
+}
+
+/// Writes the text of the error Go's connection ends with.
+impl fmt::Display for Stop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Read(error) => error.fmt(f),
+            Self::Decode(error) => error.fmt(f),
+        }
+    }
+}
+
+impl Error for Stop {}
+
+/// Why a call has no result.
+#[derive(Debug)]
+pub enum CallError {
+    /// The other side answered with this error.
+    Refused(Box<ResponseError<'static>>),
+    /// The connection ended before the answer came.
+    Closed,
+    /// The call could not be sent.
+    Send(io::Error),
+}
+
+impl fmt::Display for CallError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(error) => f.write_str(&error.message),
+            Self::Closed => f.write_str("the connection ended before the answer"),
+            Self::Send(error) => error.fmt(f),
+        }
+    }
+}
+
+impl Error for CallError {}

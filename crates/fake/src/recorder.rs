@@ -95,11 +95,7 @@ impl Recorder {
                 self.frame.result(&call.id, |_| {});
             }
             "rgopls/fail" => {
-                let error = ResponseError {
-                    code: 7,
-                    message: "no".into(),
-                    data: &[],
-                };
+                let error = ResponseError::new(7, "no");
                 self.frame.error(&call.id, &error);
             }
             method => {

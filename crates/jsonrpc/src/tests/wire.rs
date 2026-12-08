@@ -88,11 +88,7 @@ fn an_error_response_is_written_as_go_encodes_it() {
     frame.error(&Id::number(0), &ResponseError::default());
     let empty = "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":0,\"message\":\"\"},\"id\":0}";
     assert_eq!(frame.body(), empty.as_bytes());
-    let error = ResponseError {
-        code: 0,
-        message: "computing fix edits".into(),
-        data: b"",
-    };
+    let error = ResponseError::new(0, "computing fix edits");
     frame.error(&Id::number(3), &error);
     let expected = "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":0,\
         \"message\":\"computing fix edits\"},\"id\":3}";

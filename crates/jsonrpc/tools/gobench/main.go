@@ -5,6 +5,7 @@
 //
 // A decode case is DecodeMessage, a read case is the header stream's Read
 // on 64 framed messages, and an encode case is the header stream's Write.
+// The serve case is a connection whose handler answers 64 hover requests.
 package main
 
 import (
@@ -21,6 +22,9 @@ import (
 
 // hover is the message of the same name in examples/bench.rs.
 const hover = `{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///w/a.go"},"position":{"line":2,"character":5}}}`
+
+// hovered is the result of the same name in examples/bench.rs.
+const hovered = `{"contents":{"kind":"markdown","value":"` + "```go\\nfunc F(x int) string\\n```" + `"},"range":{"start":{"line":2,"character":5},"end":{"line":2,"character":6}}}`
 
 // change is the message of the same name in examples/bench.rs.
 func change() string {
@@ -72,6 +76,7 @@ type conn struct {
 
 func (c *conn) Read(p []byte) (int, error)  { return c.Reader.Read(p) }
 func (c *conn) Write(p []byte) (int, error) { return len(p), nil }
+func (c *conn) Close() error                { return nil }
 
 func measure(name, text string) {
 	ctx := context.Background()
@@ -109,8 +114,27 @@ func measure(name, text string) {
 	})
 }
 
+// serve times a connection that answers a stream of hover requests.
+func serve() {
+	ctx := context.Background()
+	framed := fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(hover), hover)
+	stream := []byte(strings.Repeat(framed, 64))
+	result := json.RawMessage(hovered)
+	stopwatch.Report("serve/hover", func() int {
+		requests := 0
+		c := jsonrpc2.NewConn(jsonrpc2.NewHeaderStream(&conn{Reader: bytes.NewReader(stream)}))
+		c.Go(ctx, func(ctx context.Context, reply jsonrpc2.Replier, req jsonrpc2.Request) error {
+			requests++
+			return reply(ctx, result, nil)
+		})
+		<-c.Done()
+		return requests
+	})
+}
+
 func main() {
 	measure("hover", hover)
+	serve()
 	measure("change", change())
 	measure("list", list())
 }

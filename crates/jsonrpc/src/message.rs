@@ -2,6 +2,8 @@
 
 use std::borrow::Cow;
 
+use gosyntax::literal::quote;
+
 use crate::id::Id;
 
 /// A JSON-RPC message.
@@ -13,6 +15,19 @@ pub enum Message<'a> {
     Notification(Notification<'a>),
     /// The answer to a call.
     Response(Response<'a>),
+}
+
+/// A call or a notification, as a handler gets it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Request<'a> {
+    /// The id to answer with if this is a call. A notification has none
+    /// and gets no answer.
+    pub id: Option<Id<'a>>,
+    /// The method to invoke. It is never empty.
+    pub method: Cow<'a, str>,
+    /// The parameters as JSON text, or nothing when the message had none
+    /// or had `null`.
+    pub params: &'a [u8],
 }
 
 /// A request that expects a response with the same id.
@@ -59,5 +74,43 @@ pub struct ResponseError<'a> {
     pub message: Cow<'a, str>,
     /// More about the failure as JSON text, or nothing when the error had
     /// none or had `null`.
-    pub data: &'a [u8],
+    pub data: Cow<'a, [u8]>,
+}
+
+impl<'a> ResponseError<'a> {
+    /// The code of Go's `ErrMethodNotFound`.
+    pub const METHOD_NOT_FOUND: i64 = -32601;
+
+    /// An error with a code and a message, and no data.
+    #[must_use]
+    pub fn new<M>(code: i64, message: M) -> Self
+    where
+        M: Into<Cow<'a, str>>,
+    {
+        let message = message.into();
+        let data = Cow::default();
+        Self {
+            code,
+            message,
+            data,
+        }
+    }
+
+    /// The error Go's `MethodNotFound` answers a call of `method` with.
+    #[must_use]
+    pub fn method_not_found(method: &str) -> Self {
+        let method = quote(method);
+        let message = format!("JSON RPC method not found: {method}");
+        Self::new(Self::METHOD_NOT_FOUND, message)
+    }
+
+    /// The same error, borrowing nothing.
+    #[must_use]
+    pub fn into_owned(self) -> ResponseError<'static> {
+        ResponseError {
+            code: self.code,
+            message: self.message.into_owned().into(),
+            data: self.data.into_owned().into(),
+        }
+    }
 }
