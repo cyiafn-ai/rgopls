@@ -251,6 +251,21 @@ impl<'a> Value<'a> {
         self.as_array()?.get(index)
     }
 
+    /// Orders the members of every object in the value by key bytes, as
+    /// Go writes a map, so that two values that hold the same are written
+    /// the same.
+    pub fn sort_keys(&mut self) {
+        match self {
+            Self::Array(items) => items.iter_mut().for_each(Self::sort_keys),
+            Self::Object(object) => {
+                object.sort_keys();
+                let members = object.members.iter_mut();
+                members.for_each(|member| member.value.sort_keys());
+            }
+            Self::Null | Self::Bool(_) | Self::Number(_) | Self::String(_) => {}
+        }
+    }
+
     /// A copy that borrows nothing. It recurses once per nesting level, which
     /// [`crate::MAX_DEPTH`] bounds for parsed values.
     #[must_use]
@@ -316,6 +331,17 @@ impl From<Vec<Self>> for Value<'_> {
     }
 }
 
+impl<'a, const N: usize> From<[(&'a str, Self); N]> for Value<'a> {
+    /// An object with the members `members`, in that order.
+    fn from(members: [(&'a str, Self); N]) -> Self {
+        let mut object = Object::new();
+        for (key, value) in members {
+            object.insert(key, value);
+        }
+        Self::Object(object)
+    }
+}
+
 impl<'a> From<Object<'a>> for Value<'a> {
     fn from(value: Object<'a>) -> Self {
         Self::Object(value)
@@ -352,6 +378,14 @@ mod tests {
         object.sort_keys();
         let keys: Vec<_> = object.iter().map(|(key, _)| key).collect();
         assert_eq!(keys, ["B", "a", "b", "é"], "sorted keys");
+    }
+
+    #[test]
+    fn sort_keys_of_a_value_orders_every_object_in_it() {
+        let mut value = crate::parse(br#"{"b":[{"d":1,"c":{"f":2,"e":3}}],"a":null}"#).unwrap();
+        value.sort_keys();
+        let sorted = r#"{"a":null,"b":[{"c":{"e":3,"f":2},"d":1}]}"#;
+        assert_eq!(crate::to_string(&value), sorted, "sorted at every depth");
     }
 
     #[test]

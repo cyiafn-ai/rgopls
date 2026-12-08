@@ -1,0 +1,107 @@
+{"base": "navigate.txt", "name": "def-wrong", "edits": ["def(\"T\", T)", "def(\"T\", M)"]}
+{"base": "navigate.txt", "name": "def-builtin-wrong", "edits": ["def(\"len\", BUILTIN)", "def(\"len\", UNSAFE)"]}
+{"base": "navigate.txt", "name": "def-many", "edits": ["def(\"T\", T)", "def(\"T\", T, M)"]}
+{"base": "navigate.txt", "name": "typedef-wrong", "edits": ["typedef(\"V\", T)", "typedef(\"V\", M)"]}
+{"base": "navigate.txt", "name": "typedef-error-and-location", "edits": ["typedef(\"V\", T)", "typedef(\"V\", T, err=\"boom\")"]}
+{"base": "navigate.txt", "name": "typedef-error-words", "edits": ["err=re\"cannot find type name\"", "err=re\"some other words\""]}
+{"base": "navigate.txt", "name": "typedef-error-missing", "edits": ["typedef(\"E\", err=re\"cannot find type name\")", "typedef(\"E\", T)"]}
+{"base": "navigate.txt", "name": "typedef-nothing-wanted", "edits": ["typedef(\"V\", T)", "typedef(\"V\")"]}
+{"base": "navigate.txt", "name": "implementation-wrong", "edits": ["implementation(\"M\", M)", "implementation(\"M\", T)"]}
+{"base": "navigate.txt", "name": "implementation-none-wanted", "edits": ["implementation(\"M\", M)", "implementation(\"M\")"]}
+{"base": "navigate.txt", "name": "implementation-error-words", "edits": ["err=\"not a dynamic function call\"", "err=\"something else\""]}
+{"base": "navigate.txt", "name": "implementation-error-unexpected", "edits": ["implementation(\"M\", M)", "implementation(\"M\", M, err=\"boom\")"]}
+{"base": "navigate.txt", "name": "refs-one-less", "edits": ["refs(\"V\", V, VInU, VInN, VInB)", "refs(\"V\", V, VInU, VInN)"]}
+{"base": "navigate.txt", "name": "refs-other-order", "edits": ["refs(\"V\", V, VInU, VInN, VInB)", "refs(\"V\", VInB, VInN, VInU, V)"]}
+{"base": "navigate.txt", "name": "refs-one-more", "edits": ["refs(\"V\", V, VInU, VInN, VInB)", "refs(\"V\", V, VInU, VInN, VInB, T)"]}
+{"base": "navigate.txt", "name": "defloc-wrong", "edits": ["def(\"F\", viaDef)", "def(\"F\", V)"]}
+{"base": "navigate.txt", "name": "loc-twice", "edits": ["loc(spare, \"Use\")", "loc(V, \"Use\")"]}
+{"base": "navigate.txt", "name": "loc-not-found", "edits": ["loc(spare, \"Use\")", "loc(spare, \"Nowhere\")"]}
+{"base": "navigate.txt", "name": "loc-regex-no-match", "edits": ["loc(spare, \"Use\")", "loc(spare, re\"Us(x)\")"]}
+{"base": "navigate.txt", "name": "loc-regex-two-groups", "edits": ["loc(spare, \"Use\")", "loc(spare, re\"(U)(s)e\")"]}
+{"base": "navigate.txt", "name": "loc-regex-whole", "edits": ["loc(spare, \"Use\")", "loc(spare, re\"U.e\")"]}
+{"base": "navigate.txt", "name": "loc-in-the-note", "edits": ["loc(spare, \"Use\")", "loc(spare, \"spare\")"]}
+{"base": "navigate.txt", "name": "loc-number", "edits": ["loc(spare, \"Use\")", "loc(spare, 1)"]}
+{"base": "navigate.txt", "name": "loc-of-a-location", "edits": ["loc(spare, \"Use\")", "loc(spare, VInB)"]}
+{"base": "navigate.txt", "name": "unknown-name", "edits": ["loc(spare, \"Use\")", "loc(spare, nosuch)"]}
+{"base": "navigate.txt", "name": "too-many", "edits": ["loc(spare, \"Use\")", "loc(spare, \"Use\", \"more\")"]}
+{"base": "navigate.txt", "name": "too-few", "edits": ["loc(spare, \"Use\")", "loc(spare)"]}
+{"base": "navigate.txt", "name": "none", "edits": ["loc(spare, \"Use\")", "loc()"]}
+{"base": "navigate.txt", "name": "name-is-a-string", "edits": ["loc(spare, \"Use\")", "loc(\"spare\", \"Use\")"]}
+{"base": "navigate.txt", "name": "unknown-marker", "edits": ["loc(spare, \"Use\")", "mystery(spare, \"Use\")"]}
+{"base": "navigate.txt", "name": "named-not-wanted", "edits": ["loc(spare, \"Use\")", "loc(spare, \"Use\", extra=1)"]}
+{"base": "navigate.txt", "name": "def-number", "edits": ["loc(spare, \"Use\")", "def(1, T)"]}
+{"base": "navigate.txt", "name": "def-nothing-wanted", "edits": ["def(\"T\", T)", "def(\"T\")"]}
+{"base": "navigate.txt", "name": "refs-number", "edits": ["loc(spare, \"Use\")", "refs(\"Use\", 1)"]}
+{"base": "navigate.txt", "name": "refs-nothing", "edits": ["loc(spare, \"Use\")", "refs()"]}
+{"base": "navigate.txt", "name": "typedef-error-not-text", "edits": ["typedef(\"V\", T)", "typedef(\"V\", T, err=1)"]}
+{"base": "navigate.txt", "name": "defloc-too-few", "edits": ["loc(spare, \"Use\")", "defloc(spare)"]}
+{"base": "navigate.txt", "name": "builtin-bound", "edits": ["loc(spare, \"Use\")", "loc(BUILTIN, \"Use\")"]}
+{"base": "navigate.txt", "name": "skip-file", "edits": ["-- go.mod --", "-- skip --\nNot today.\n-- go.mod --"]}
+{"base": "navigate.txt", "name": "skip-min-go", "edits": ["-- go.mod --", "-- flags --\n-min_go=go1.99\n-- go.mod --"]}
+{"base": "navigate.txt", "name": "skip-max-go", "edits": ["-- go.mod --", "-- flags --\n-max_go=go1.20\n-- go.mod --"]}
+{"base": "inspect.txt", "name": "hover-words", "edits": ["\"T\", \"T is a type\")", "\"T\", \"T is a kind\")"]}
+{"base": "inspect.txt", "name": "hover-regex", "edits": ["re\"struct\\\\{\\\\}\"", "re\"struct\\\\{x\\\\}\""]}
+{"base": "inspect.txt", "name": "hover-golden-differs", "edits": ["// size=0", "// size=1"]}
+{"base": "inspect.txt", "name": "hover-golden-absent", "edits": ["hover(\"T\", \"T\", whole)", "hover(\"T\", \"T\", absent)"]}
+{"base": "inspect.txt", "name": "hover-where", "edits": ["hover(\"T\", \"T\", \"T is a type\")", "hover(\"T\", \"struct\", \"T is a type\")"]}
+{"base": "inspect.txt", "name": "hover-nowhere-wanted", "edits": ["hover(\"T\", \"T\", \"T is a type\")", "hover(\"T\", _, \"T is a type\")"]}
+{"base": "inspect.txt", "name": "hover-none-given-where", "edits": ["hover(\"func\", _, \"\")", "hover(\"func\", \"F\", \"\")"]}
+{"base": "inspect.txt", "name": "hover-none-given-words", "edits": ["hover(\"func\", _, \"\")", "hover(\"func\", _, \"words\")"]}
+{"base": "inspect.txt", "name": "hover-empty-words", "edits": ["hover(\"T\", \"T\", \"T is a type\")", "hover(\"T\", \"T\", \"\")"]}
+{"base": "inspect.txt", "name": "hover-number", "edits": ["loc(unused, \"unused\")", "hover(\"unused\", \"unused\", 1)"]}
+{"base": "inspect.txt", "name": "hovererr-words", "edits": ["\"no package data\"", "\"another message\""]}
+{"base": "inspect.txt", "name": "hovererr-regex", "edits": ["\"no package data\"", "re\"no p.ckage\""]}
+{"base": "inspect.txt", "name": "diag-regex", "edits": ["re\"cannot use\"", "re\"cannot abuse\""]}
+{"base": "inspect.txt", "name": "diag-exact-longer", "edits": ["diag(\"unused\", re\"declared and not used\", exact=true)", "diag(re\"unused int\", re\"declared and not used\", exact=true)"]}
+{"base": "inspect.txt", "name": "diag-longer", "edits": ["diag(\"unused\", re\"declared and not used\", exact=true)", "diag(re\"unused int\", re\"declared and not used\")"]}
+{"base": "inspect.txt", "name": "diag-exact-false", "edits": ["exact=true", "exact=false"]}
+{"base": "inspect.txt", "name": "diag-exact-number", "edits": ["exact=true", "exact=1"]}
+{"base": "inspect.txt", "name": "diag-other-named", "edits": ["exact=true", "exactly=true"]}
+{"base": "inspect.txt", "name": "diag-not-claimed", "edits": [" //@diag(re\"\\\"s\\\"\", re\"cannot use\")", ""]}
+{"base": "inspect.txt", "name": "diag-claimed-twice", "edits": ["loc(unused, \"unused\")", "diag(\"unused\", re\"declared and not used\")"]}
+{"base": "inspect.txt", "name": "diag-words", "edits": ["loc(unused, \"unused\")", "diag(\"unused\", \"declared and not used\")"]}
+{"base": "inspect.txt", "name": "diag-elsewhere", "edits": ["loc(unused, \"unused\")", "diag(\"int\", re\"declared and not used\")"]}
+{"base": "inspect.txt", "name": "golden-not-used-last", "edits": ["#T)\n", "#T)\n-- @extra --\nwords\n"]}
+{"base": "inspect.txt", "name": "golden-not-used-first", "edits": ["-- @whole --", "-- @extra --\nwords\n-- @whole --"]}
+{"base": "inspect.txt", "name": "extra-diags-ignored", "edits": [" //@diag(re\"\\\"s\\\"\", re\"cannot use\")", "", "-- go.mod --", "-- flags --\n-ignore_extra_diags\n-- go.mod --"]}
+{"base": "inspect.txt", "name": "extra-diags-flag-alone", "edits": ["-- go.mod --", "-- flags --\n-ignore_extra_diags\n-- go.mod --"]}
+{"base": "inspect.txt", "name": "errors-ok", "edits": ["-- go.mod --", "-- flags --\n-errors_ok\n-- go.mod --"]}
+{"base": "navigate.txt", "name": "diag-name-not-regex", "edits": ["loc(spare, \"Use\")", "diag(\"Use\", nosuch)"]}
+{"base": "navigate.txt", "name": "diag-location-not-regex", "edits": ["loc(spare, \"Use\")", "diag(\"Use\", V)"]}
+{"base": "navigate.txt", "name": "typedef-error-bool", "edits": ["typedef(\"V\", T)", "typedef(\"V\", T, err=true)"]}
+{"base": "navigate.txt", "name": "typedef-error-nil", "edits": ["typedef(\"V\", T)", "typedef(\"V\", T, err=nil)"]}
+{"base": "navigate.txt", "name": "typedef-error-backquote", "edits": ["err=re\"cannot find type name\"", "err=re\"some `other` words\""]}
+{"base": "navigate.txt", "name": "loc-float", "edits": ["loc(spare, \"Use\")", "loc(spare, 1.5)"]}
+{"base": "navigate.txt", "name": "loc-nil", "edits": ["loc(spare, \"Use\")", "loc(spare, nil)"]}
+{"base": "navigate.txt", "name": "loc-bool", "edits": ["loc(spare, \"Use\")", "loc(spare, true)"]}
+{"base": "navigate.txt", "name": "loc-blank", "edits": ["loc(spare, \"Use\")", "loc(spare, _)"]}
+{"base": "navigate.txt", "name": "unknown-markers", "edits": ["loc(spare, \"Use\")", "mystery(spare, \"Use\"), mystery(1), other()"]}
+{"base": "navigate.txt", "name": "def-blank-wanted", "edits": ["def(\"T\", T)", "def(\"T\", _)"]}
+{"base": "navigate.txt", "name": "def-blank-source", "edits": ["loc(spare, \"Use\")", "def(_, T)"]}
+{"base": "navigate.txt", "name": "value-named", "edits": ["loc(M, \"M\")", "loc(M, \"M\", exact=true)"]}
+{"base": "inspect.txt", "name": "hover-nil", "edits": ["loc(unused, \"unused\")", "hover(\"unused\", \"unused\", nil)"]}
+{"base": "inspect.txt", "name": "hover-too-few", "edits": ["loc(unused, \"unused\")", "hover(\"unused\", \"unused\")"]}
+{"base": "inspect.txt", "name": "hover-too-many", "edits": ["loc(unused, \"unused\")", "hover(\"unused\", \"unused\", \"\", \"\")"]}
+{"base": "inspect.txt", "name": "hovererr-golden-absent", "edits": ["\"no package data\"", "absent"]}
+{"base": "inspect.txt", "name": "diag-blank", "edits": ["loc(unused, \"unused\")", "diag(_, re\"x\")"]}
+{"base": "inspect.txt", "name": "diag-too-many", "edits": ["loc(unused, \"unused\")", "diag(\"unused\", re\"x\", re\"y\")"]}
+{"base": "inspect.txt", "name": "diag-exact-text", "edits": ["exact=true", "exact=\"true\""]}
+{"base": "navigate.txt", "name": "min-go-met", "edits": ["-- go.mod --", "-- flags --\n-min_go=go1.27\n-- go.mod --"]}
+{"base": "navigate.txt", "name": "max-go-met", "edits": ["-- go.mod --", "-- flags --\n-max_go=go1.27\n-- go.mod --"]}
+{"base": "navigate.txt", "name": "skip-min-go-command", "edits": ["-- go.mod --", "-- flags --\n-min_go_command=go1.99\n-- go.mod --"]}
+{"base": "navigate.txt", "name": "skip-max-go-command", "edits": ["-- go.mod --", "-- flags --\n-max_go_command=go1.20\n-- go.mod --"]}
+{"base": "navigate.txt", "name": "go-command-met", "edits": ["-- go.mod --", "-- flags --\n-min_go_command=go1.27 -max_go_command=go1.27\n-- go.mod --"]}
+{"base": "navigate.txt", "name": "skip-other-platforms", "edits": ["-- go.mod --", "-- flags --\n-skip_goos=plan9 -skip_goarch=mips\n-- go.mod --"]}
+{"base": "navigate.txt", "name": "cgo", "edits": ["-- go.mod --", "-- flags --\n-cgo\n-- go.mod --"]}
+{"base": "navigate.txt", "name": "loc-at-the-note", "edits": ["loc(spare, \"Use\")", "loc(spare, \" loc(spare\")"]}
+{"base": "navigate.txt", "name": "typedef-blank-source", "edits": ["loc(spare, \"Use\")", "typedef(_, T)"]}
+{"base": "inspect.txt", "name": "diag-two-lines", "edits": ["loc(unused, \"unused\")", "diag(re\"(?s)unused.*\\\\}\", re\"x\")"]}
+{"base": "inspect.txt", "name": "hovererr-golden-other", "edits": ["\"no package data\"", "whole"]}
+{"base": "navigate.txt", "name": "loc-after-the-note", "edits": ["loc(spare, \"Use\")", "loc(spare, \"loc(spare\")"]}
+{"base": "navigate.txt", "name": "typedef-error-regex-unexpected", "edits": ["typedef(\"V\", T)", "typedef(\"V\", T, err=re\"bo+m\")"]}
+{"base": "navigate.txt", "name": "typedef-error-golden-unexpected", "edits": ["typedef(\"V\", T)", "typedef(\"V\", T, err=nothing)"]}
+{"base": "navigate.txt", "name": "loc-regex-line-start", "edits": ["loc(spare, \"Use\")", "loc(spare, re\"^func\")"]}
+{"base": "pull.txt", "name": "pull-not-claimed", "edits": [" //@diag(\"x\", re\"not used: x\")", ""]}
+{"base": "pull.txt", "name": "pull-claimed-elsewhere", "edits": ["diag(re\"\\\"s\\\"\", re\"cannot use\")", "diag(\"int\", re\"cannot use\")"]}
+{"base": "pull.txt", "name": "pull-other-file", "edits": ["diag(\"x\", re\"not used: x\")", "diag(\"x\", re\"not used: y\")"]}
+{"base": "inspect.txt", "name": "hover-workdir", "edits": ["file://$WORKDIR/a.go#6,6", "file://$WORKDIR/b.go#6,6"]}

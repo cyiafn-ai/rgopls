@@ -2,32 +2,14 @@
 //! sends in the notation of the Go program that recorded upstream's
 //! editor, and sends the editor what a test tells it to.
 
-use std::io::{self, BufReader, PipeReader, PipeWriter};
+use std::io::{self, BufReader, PipeReader, PipeWriter, Write as _};
 use std::thread;
 use std::time::Duration;
 
-use json::{Object, Value};
+use json::Value;
 use jsonrpc::{Call, Frame, Id, Message, Reader, ResponseError};
 
-use crate::tests::scratch;
 use crate::{Config, Editor, Entry, Sandbox, Variable};
-
-/// A copy of `value` with the members of every object in the order of
-/// their keys.
-fn sorted<'a>(value: &Value<'a>) -> Value<'a> {
-    match value {
-        Value::Array(items) => Value::Array(items.iter().map(sorted).collect()),
-        Value::Object(object) => {
-            let mut members = Object::new();
-            for (key, member) in object.iter() {
-                members.insert(key.to_owned(), sorted(member));
-            }
-            members.sort_keys();
-            Value::Object(members)
-        }
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => value.clone(),
-    }
-}
 
 /// JSON as the Go program writes it down: `null` for nothing, and the
 /// keys of every object in order.
@@ -35,7 +17,9 @@ fn canonical(text: &[u8]) -> String {
     if text.is_empty() {
         return "null".to_owned();
     }
-    json::to_string(&sorted(&json::parse(text).unwrap()))
+    let mut value = json::parse(text).unwrap();
+    value.sort_keys();
+    json::to_string(&value)
 }
 
 /// A server that writes down what the editor sends, as the one of the Go
@@ -76,7 +60,9 @@ impl Recorder {
             let params = canonical(note.params);
             self.lines.push(format!("notify {} {params}", note.method));
             if note.method == "exit" {
-                // Returning drops the pipe, which hangs up.
+                // Returning drops the pipe, which hangs up: in the middle
+                // of a message, as gopls sometimes does.
+                self.output.write_all(b"Content-Length: 9\r\n\r\n").unwrap();
                 return self.lines;
             }
         }
@@ -168,7 +154,7 @@ impl Session {
                 }),
             }
         }
-        let sandbox = Sandbox::new(&scratch(), &files, &[]).unwrap();
+        let sandbox = Sandbox::new(&recorded::scratch("fake").unwrap(), &files, &[]).unwrap();
         let config = Config {
             settings: &settings,
             capabilities,

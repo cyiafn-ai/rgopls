@@ -1,0 +1,25 @@
+A test of the runner itself, not of gopls: a server that is asked for
+its diagnostics, and a test with settings.
+
+-- settings.json --
+{
+	"pullDiagnostics": true
+}
+-- go.mod --
+module example.com/pull
+
+go 1.21
+-- a.go --
+package pull
+
+func _() {
+	var x int //@diag("x", re"not used: x")
+}
+-- b.go --
+package pull
+
+func _() {
+	var y int = "s" //@diag("y", re"not used: y"), diag(re"\"s\"", re"cannot use"), loc(spare, "y")
+}
+-- notes.txt --
+Not Go.

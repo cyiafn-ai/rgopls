@@ -5,6 +5,10 @@
 
 use std::env;
 use std::fs;
+use std::io;
+use std::path::PathBuf;
+use std::process;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gosyntax::literal::unquote_bytes;
 
@@ -87,6 +91,20 @@ where
     };
     let recorded = fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     compare(&recorded, answer).map(Some)
+}
+
+/// Makes a new, empty directory for a test under the directory for
+/// temporary files. `label` says in its name which crate made it.
+///
+/// # Errors
+///
+/// When the directory cannot be made.
+pub fn scratch(label: &str) -> io::Result<PathBuf> {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    let root = env::temp_dir().join(format!("rgopls-{label}-{}-{count}", process::id()));
+    fs::create_dir_all(&root)?;
+    Ok(root)
 }
 
 #[cfg(test)]

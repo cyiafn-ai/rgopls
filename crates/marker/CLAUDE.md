@@ -1,23 +1,31 @@
 # crates/marker
 
-The marker tests of gopls, for the runner that proves rgopls with them. The
+The marker tests of gopls, and the runner that proves rgopls with them. The
 408 tests are in `third_party/gopls/marker/testdata`. This crate is a port
-of `gopls/internal/test/marker/marker_test.go`, one part at a time. So far
-it loads a test. The runner itself, the markers and the pass list come next.
+of `gopls/internal/test/marker/marker_test.go`, one part at a time. It
+loads a test and runs it against a server over the test editor of
+`crates/fake`. It has 9 of upstream's 42 markers, which is all that 113 of
+the tests need. The other markers come in later changes.
 
 - `Cargo.toml` inherits everything from the workspace. `txtar` reads the
   archive, `expect` the notes, `json` the settings, and `gounicode` splits
-  words as Go does. `fake` has the sandbox a test runs in, and the type of
-  an environment variable. `gosyntax` is for tests only: it reads and
-  writes Go string literals.
+  words as Go does. `fake` has the sandbox and the editor, `protocol` the
+  positions, `goregexp` the expressions of the notes, and `gosyntax`
+  quotes text as Go does for the reports. `jsonrpc` and `recorded` are for
+  the tests.
 - `src/` holds the code.
+- `examples/` has the command that runs tests against a server.
+- `ported.txt` lists the tests that gopls v0.24.0 passes under this
+  runner. A test counts as ported once it is there.
 - `tools/gofixtures/` records what upstream itself does. `dump.sh` copies
   gopls v0.24.0 out of the module cache, puts the `_test.go` files of a
   directory of this repository into a package of that copy and runs them
   there, which is the only place the unexported functions of the package
   can be called from. `crates/fake` uses the script too.
   `load_dump_test.go` writes what `loadMarkerTest` makes of every vendored
-  test and of small archives.
+  test and of small archives. `transcript_dump_test.go` runs tests as
+  upstream's `Test` does and writes down every message between the editor
+  and the server, and how each test ends.
 
 ## Checking against upstream
 
@@ -32,6 +40,25 @@ cargo test -p marker
 The first run takes a minute to build gopls's test dependencies. The two
 files it writes are committed, so the gate compares without Go.
 
+After changing the runner or a marker, three checks, from the cheapest:
+
+1. The gate replays `src/testdata/cases`: `src/CLAUDE.md` says what is
+   there. After changing an archive or `variants.jsonl` there, record
+   upstream again, with `RGOPLS_CASES_DIR` set to the absolute path of
+   that directory before the `dump.sh` command above. The messages of a
+   run differ each time in tokens, times and order, so the `.jsonl` files
+   beside the archives change whenever they are recorded.
+2. Replay every vendored test. Record upstream once, which takes half a
+   minute and 15 MB, with `RGOPLS_TRANSCRIPT_DIR=/tmp/transcripts` before
+   the `dump.sh` command, then run
+   `RGOPLS_TRANSCRIPTS=/tmp/transcripts cargo test -p marker every_recorded`.
+   Each test the runner supports has to pass, and the editor has to send
+   what upstream's sent, message for message.
+3. Run against the reference gopls, with go1.27.0 first in `PATH`:
+   `RGOPLS_SERVER=/path/to/gopls cargo test -p marker a_real_server`. It
+   has to pass the tests of `ported.txt` and no other. A newly supported
+   test is added to the list by hand once this run passes it.
+
 ## Differences from upstream, on purpose
 
 - Upstream keeps files in Go maps. Here they stay in the order of the
@@ -40,3 +67,12 @@ files it writes are committed, so the gate compares without Go.
   `flag` package calls them bad syntax. Either way the test does not load.
 - Upstream prints a warning for a file with a line that starts with `-- `.
   It is not an error there, and nothing is printed here.
+- Upstream compares `-min_go` and `-max_go` with the Go that built the
+  test binary. Here that is always go1.27, the release the expected
+  output is for, whatever built the runner.
+- A report starts with the same line as upstream's. Where upstream goes on
+  with a diff of two lists or two texts, this runner prints both in full.
+- A test with a marker the runner does not have yet ends as unsupported
+  and does not start a server. Upstream has no such state.
+- Each test gets a server process of its own. Upstream runs all tests in
+  one process against one shared cache.

@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use json::{Object, Value};
+use json::Value;
 use jsonrpc::{Call, Frame, Id, Message, ReadError, Reader, ResponseError};
 
 use crate::config::{self, Config};
@@ -114,15 +114,6 @@ fn pump<R: Read>(input: R, sender: &Sender<Incoming>) {
     }
 }
 
-/// An object with the members `members`.
-fn object<const N: usize>(members: [(&'static str, Value<'static>); N]) -> Value<'static> {
-    let mut object = Object::new();
-    for (key, value) in members {
-        object.insert(key, value);
-    }
-    Value::from(object)
-}
-
 /// Parses the parameters or the result of a message, which are empty for
 /// `null`.
 fn parsed(text: &[u8]) -> Result<Value<'_>, EditorError> {
@@ -169,9 +160,9 @@ impl Editor {
             server: None,
         };
         let root = editor.uri("");
-        let folder = object([("uri", root.clone().into()), ("name", "work".into())]);
-        let info = object([("name", "fake.Editor".into()), ("version", "v1.0.0".into())]);
-        let params = object([
+        let folder = Value::from([("uri", root.clone().into()), ("name", "work".into())]);
+        let info = Value::from([("name", "fake.Editor".into()), ("version", "v1.0.0".into())]);
+        let params = Value::from([
             ("processId", 0.into()),
             ("clientInfo", info),
             ("rootUri", root.into()),
@@ -185,7 +176,7 @@ impl Editor {
             .as_object_mut()
             .and_then(|result| result.remove("capabilities"));
         editor.capabilities = capabilities.unwrap_or_default();
-        editor.notify("initialized", &object([]))?;
+        editor.notify("initialized", &Value::from([]))?;
         Ok(editor)
     }
 
@@ -239,7 +230,7 @@ impl Editor {
             return Ok(());
         }
         let content = fs::read(self.workdir.join(path)).map_err(EditorError::File)?;
-        let document = object([
+        let document = Value::from([
             ("uri", self.uri(path).into()),
             ("languageId", language_id(path).into()),
             ("version", 1.into()),
@@ -251,7 +242,7 @@ impl Editor {
         });
         self.notify(
             "textDocument/didOpen",
-            &object([("textDocument", document)]),
+            &Value::from([("textDocument", document)]),
         )
     }
 
@@ -336,7 +327,9 @@ impl Editor {
         loop {
             match self.next(deadline, "the server to hang up") {
                 Ok(body) => self.take_in(&body, None)?,
-                Err(EditorError::Read(ReadError::Closed)) => return Ok(()),
+                // However the stream ends, the server is gone: gopls can
+                // exit in the middle of a message.
+                Err(EditorError::Read(_)) => return Ok(()),
                 Err(error) => return Err(error),
             };
         }

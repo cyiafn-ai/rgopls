@@ -1,0 +1,40 @@
+A test of the runner itself, not of gopls: the markers that check what
+the server says about the code. `variants.tsv` changes it in ways that
+make it fail.
+
+-- go.mod --
+module example.com/inspect
+
+go 1.21
+-- a.go --
+package inspect
+
+import "example.com/inspect/nonexistent" //@diag("\"example", re"could not import")
+
+// T is a type.
+type T struct{} //@hover("T", "T", "T is a type"), hover("T", "T", re"struct\\{\\}"), hover("T", "T", whole)
+
+var X int = "s" //@diag(re"\"s\"", re"cannot use")
+
+var Y = nonexistent.Value //@hovererr("nonexistent", "no package data")
+
+// U is like [T].
+type U struct{} //@hover("U", "U", "[T](file://$WORKDIR/a.go#6,6)")
+
+func F() { //@hover("func", _, "")
+	var unused int //@diag("unused", re"declared and not used", exact=true), loc(unused, "unused")
+}
+
+-- @whole --
+```go
+type T struct{} // size=0
+```
+
+---
+
+T is a type.
+
+
+---
+
+[`inspect.T` on pkg.go.dev](https://pkg.go.dev/example.com/inspect#T)

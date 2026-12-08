@@ -1,0 +1,48 @@
+//! Positions, ranges and locations as the Language Server Protocol writes
+//! them in JSON.
+
+use json::Value;
+use protocol::{Location, Position, Range};
+
+/// `{"line", "character"}`.
+pub fn position(at: Position) -> Value<'static> {
+    Value::from([("line", at.line.into()), ("character", at.character.into())])
+}
+
+/// `{"start", "end"}`.
+pub fn range(range: Range) -> Value<'static> {
+    Value::from([
+        ("start", position(range.start)),
+        ("end", position(range.end)),
+    ])
+}
+
+/// `{"uri"}`: a text document identifier.
+pub fn document(uri: &str) -> Value<'static> {
+    Value::from([("uri", uri.to_owned().into())])
+}
+
+/// The position a JSON value holds.
+fn position_of(value: &Value<'_>) -> Option<Position> {
+    let number = |key| u32::try_from(value.get(key)?.as_i64()?).ok();
+    Some(Position {
+        line: number("line")?,
+        character: number("character")?,
+    })
+}
+
+/// The range a JSON value holds.
+pub fn range_of(value: &Value<'_>) -> Option<Range> {
+    Some(Range {
+        start: position_of(value.get("start")?)?,
+        end: position_of(value.get("end")?)?,
+    })
+}
+
+/// The location a JSON value holds: `{"uri", "range"}`.
+pub fn location_of(value: &Value<'_>) -> Option<Location> {
+    Some(Location {
+        uri: value.get("uri")?.as_str()?.to_owned(),
+        range: range_of(value.get("range")?)?,
+    })
+}

@@ -4,7 +4,9 @@
 - `value.rs` is the value tree: `Value`, `Number` and `Object`. An object is
   a vector of members in insertion order. Lookups scan from the end, which is
   faster than hashing for the small objects of LSP and makes the last
-  duplicate key win, as in Go.
+  duplicate key win, as in Go. A value is built from an array of pairs,
+  and `sort_keys` puts the members of every object in order, which is how
+  tests compare two messages whatever order their members came in.
 - `cursor.rs` is the reading position and the syntax the parser and the
   scanner share: white space, separators, keys, literals, numbers, and
   every error with its offset.

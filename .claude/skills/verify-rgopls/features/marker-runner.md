@@ -1,0 +1,69 @@
+# Marker runner
+
+A contributor runs the marker tests of gopls against a language server:
+rgopls, to see what it passes, or a reference gopls, to check the runner.
+
+## Sub-features
+
+- Runs every test under a directory, each against a server process of its
+  own, and prints one line a test: `pass`, `skip` with the reason,
+  `unsupported` with the marker the runner does not have yet, or `FAIL`
+  with the reasons indented under it.
+- Ends with a line of counts, and exits with 1 when a test failed and 0
+  when none did.
+- `RGOPLS_ONLY=<text>` runs only the tests whose name holds the text.
+- Exits with 2 and says why on stderr when it cannot start: no server
+  named, no `go` command, no such directory.
+- Against gopls v0.24.0 with go1.27.0 it passes exactly the tests listed in
+  `crates/marker/ported.txt`.
+
+## How to get to it (user POV)
+
+- `cargo run -p marker --example run -- <directory of tests> <server>
+  [arguments of the server]`, with the `go` the server should use first in
+  `PATH`.
+
+## Driving it with control.sh
+
+Preconditions: the baseline in `README.md`, and a `go` command in `PATH`.
+The last drive also needs the reference gopls and go1.27.0:
+
+```sh
+GOTOOLCHAIN=go1.27.0 GOBIN=$HOME/ref/bin go install golang.org/x/tools/gopls@v0.24.0
+GO127=$(GOTOOLCHAIN=go1.27.0 go env GOROOT)
+```
+
+```sh
+T=third_party/gopls/marker/testdata
+$C capture "$RUN" marker-runner-build-rgopls -- cargo build --quiet --locked -p rgopls
+$C capture "$RUN" marker-runner-build -- cargo build --quiet --locked -p marker --example run
+$C capture "$RUN" marker-runner-usage -- target/debug/examples/run $T
+$C capture "$RUN" marker-runner-no-tests -- target/debug/examples/run no-such-directory target/debug/rgopls
+$C capture "$RUN" marker-runner-rgopls -- target/debug/examples/run $T target/debug/rgopls
+$C capture "$RUN" marker-runner-only -- env RGOPLS_ONLY=hover/basiclit target/debug/examples/run $T target/debug/rgopls
+$C capture "$RUN" marker-runner-gopls -- env PATH="$GO127/bin:$PATH" target/debug/examples/run $T "$HOME/ref/bin/gopls"
+```
+
+- Expected for `build-rgopls` and `build`: exit code 0.
+- Expected for `usage`: exit code 2, stdout empty, stderr is the usage line.
+- Expected for `no-tests`: exit code 2, stdout empty, stderr names the
+  missing directory.
+- Expected for `rgopls`, while rgopls does not serve: exit code 1, no line
+  starts with `pass`, every `FAIL` has one reason, which starts with
+  `connecting:` and says the server sent `rgopls <version>` or hung up, and the last line counts 408 tests in all.
+- Expected for `only`: exit code 1, one `FAIL` line for
+  `hover/basiclit.txt`, and counts of 0, 1, 0 and 0.
+- Expected for `gopls`: exit code 0, no `FAIL` line, and the `pass` lines
+  name exactly the tests of `crates/marker/ported.txt`.
+
+## Gotchas
+
+- `cargo build --example run` builds the example alone, so the `rgopls`
+  binary needs a build of its own.
+- The counts of skipped and failed tests depend on the `go` in `PATH`: a
+  few tests bound the version of the `go` command. With go1.27.0, 6 tests
+  are skipped.
+- The server gets the `PATH` of the runner. gopls v0.24.0 with an older
+  `go` fails tests that need go1.27, so put go1.27.0 first.
+- Once rgopls serves, the `rgopls` drive changes: update its expectation
+  with the change that makes it so.

@@ -9,12 +9,16 @@ publish.workspace = true
 [dependencies]
 expect = { path = "../expect" }
 fake = { path = "../fake" }
+goregexp = { path = "../goregexp" }
+gosyntax = { path = "../gosyntax" }
 gounicode = { path = "../gounicode" }
 json = { path = "../json" }
+protocol = { path = "../protocol" }
 txtar = { path = "../txtar" }
 
 [dev-dependencies]
-gosyntax = { path = "../gosyntax" }
+jsonrpc = { path = "../jsonrpc" }
+recorded = { path = "../recorded" }
 
 [lints]
 workspace = true
