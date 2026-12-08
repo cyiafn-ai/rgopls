@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use gobig::{Float, Int, Mode, Rat, Rounding};
 use gosyntax::token::Token;
+use recorded::unescape;
 
 use super::operator;
 use crate::value::Repr;
@@ -33,18 +34,6 @@ fn escape(bytes: &[u8]) -> String {
         }
     }
     word
-}
-
-/// The bytes that a word stands for: the recorder's `unescape`.
-fn unescape(word: &str) -> Option<Vec<u8>> {
-    let mut pieces = word.split('%');
-    let mut bytes = pieces.next()?.as_bytes().to_vec();
-    for piece in pieces {
-        let (digits, rest) = piece.split_at_checked(2)?;
-        bytes.extend(hexcode::decode(digits)?);
-        bytes.extend_from_slice(rest.as_bytes());
-    }
-    Some(bytes)
 }
 
 /// The value that a word makes which is not an operation. `None` is a

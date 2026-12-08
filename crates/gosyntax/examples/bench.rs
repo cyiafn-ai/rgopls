@@ -20,22 +20,14 @@ use std::env;
 use std::error::Error;
 use std::fs;
 use std::hint::black_box;
-use std::io::{self, Write as _};
+use std::io;
 use std::path::Path;
 
 use gosyntax::ast::Ident;
 use gosyntax::parser::{Mode, Parsed, parse_file};
 use gosyntax::scanner::{self, Scanner};
 use gosyntax::token::Token;
-
-/// One number of the memory the process holds, in bytes, as Linux reports
-/// it under `key`.
-fn memory(key: &str) -> Option<usize> {
-    let status = fs::read_to_string("/proc/self/status").ok()?;
-    let line = status.lines().find_map(|line| line.strip_prefix(key))?;
-    let kilobytes: usize = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
-    Some(kilobytes * 1024)
-}
+use stopwatch::{memory, weigh};
 
 /// The mode gopls parses a file in.
 fn mode() -> Mode {
@@ -60,14 +52,6 @@ fn identifiers(parsed: &Parsed) -> usize {
 /// The bytes of heap that `parsed` holds.
 const fn retained(parsed: &Parsed) -> usize {
     parsed.tree.heap_bytes() + parsed.lines.capacity() * size_of::<u32>()
-}
-
-/// Prints a line whose three numbers are one number of bytes.
-fn weigh(name: &str, bytes: usize, work: usize) -> io::Result<()> {
-    writeln!(
-        io::stdout().lock(),
-        "{name}\t{bytes}\t{bytes}\t{bytes}\t{work}"
-    )
 }
 
 /// Prints how much the peak memory of the process grows while `src` is
