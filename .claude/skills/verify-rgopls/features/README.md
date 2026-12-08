@@ -44,8 +44,8 @@ files beside the code.
 
 ## Features
 
-- [Version banner](./version-banner.md): what the `rgopls` binary prints, its
-  exit codes, the debug and release builds.
+- [Command line](./command-line.md): the commands, flags, help and errors
+  of the `rgopls` binary and its exit codes, in the debug and release builds.
 - [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
   on a tree with one planted violation per check.
 - [Full gate](./full-gate.md): `cargo xtask check`, the hooks-installed rule,

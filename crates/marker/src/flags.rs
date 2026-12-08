@@ -4,6 +4,8 @@
 use std::error::Error;
 use std::fmt;
 
+use gosyntax::literal::parse_bool;
+
 /// A flag whose value is a text. The last one written counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Text {
@@ -82,15 +84,6 @@ fn flag_named(name: &str) -> Option<Flag> {
         "mcp" => Flag::Switch(Switch::Mcp),
         _ => return None,
     })
-}
-
-/// What Go's `strconv.ParseBool` makes of `text`.
-fn parse_bool(text: &str) -> Option<bool> {
-    match text {
-        "1" | "t" | "T" | "true" | "TRUE" | "True" => Some(true),
-        "0" | "f" | "F" | "false" | "FALSE" | "False" => Some(false),
-        _ => None,
-    }
 }
 
 /// Why the words of a `flags` file are not flags.

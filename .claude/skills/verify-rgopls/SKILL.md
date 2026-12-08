@@ -13,7 +13,8 @@ which start the `rgopls` binary, and contributors, who run `cargo xtask` and
 follow the feature file that matches your change. A change that touches no
 mapped feature still runs "Launch" and one drive of the nearest feature.
 
-The language server does not exist yet: `rgopls` prints its version and exits.
+The language server does not exist yet: `rgopls` reads its command line as
+gopls does, prints help and errors, and runs no command.
 When it speaks LSP over stdio, that becomes the primary surface. The change
 that adds it also adds its launch and drive recipe here, a comparison against
 real gopls on the same input, and one feature file per capability.

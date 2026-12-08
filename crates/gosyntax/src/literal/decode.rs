@@ -202,3 +202,14 @@ fn digits(input: &mut &[u8], count: usize, radix: u32) -> Result<u32, UnquoteErr
 fn byte(value: u32) -> Result<u8, UnquoteError> {
     u8::try_from(value).or(Err(UnquoteError::Syntax))
 }
+
+/// The boolean that `text` spells, as `strconv.ParseBool` reads it: `1`,
+/// `t` and `true` in three spellings, and their opposites.
+#[must_use]
+pub fn parse_bool(text: &str) -> Option<bool> {
+    match text {
+        "1" | "t" | "T" | "true" | "TRUE" | "True" => Some(true),
+        "0" | "f" | "F" | "false" | "FALSE" | "False" => Some(false),
+        _ => None,
+    }
+}

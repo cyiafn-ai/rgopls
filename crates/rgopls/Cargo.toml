@@ -6,5 +6,12 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[dependencies]
+gosyntax = { path = "../gosyntax" }
+
+[dev-dependencies]
+goregexp = { path = "../goregexp" }
+recorded = { path = "../recorded" }
+
 [lints]
 workspace = true

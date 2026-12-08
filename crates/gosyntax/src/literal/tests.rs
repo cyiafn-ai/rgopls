@@ -3,7 +3,9 @@
 
 use std::borrow::Cow;
 
-use super::{UnquoteError, is_print, quote, quote_bytes, quote_rune, unquote, unquote_bytes};
+use super::{
+    UnquoteError, is_print, parse_bool, quote, quote_bytes, quote_rune, unquote, unquote_bytes,
+};
 
 /// Bytes and text that belong together: a Go string and its quoted form, or
 /// a literal and its value.
@@ -204,5 +206,19 @@ fn runes_quote_to_the_literal_go_writes() {
         assert_eq!(quote_rune(ch), want, "U+{:04X}", u32::from(ch));
         let printable = want.chars().count() == 3 || ch == '\\' || ch == '\'';
         assert_eq!(is_print(ch), printable, "is_print U+{:04X}", u32::from(ch));
+    }
+}
+
+/// The table of `TestParseBool` in Go's `strconv/atob_test.go`.
+#[test]
+fn booleans_parse_as_go_parses_them() {
+    for yes in ["1", "t", "T", "true", "TRUE", "True"] {
+        assert_eq!(parse_bool(yes), Some(true), "{yes}");
+    }
+    for no in ["0", "f", "F", "false", "FALSE", "False"] {
+        assert_eq!(parse_bool(no), Some(false), "{no}");
+    }
+    for neither in ["", "asdf", "tRUE", "yes", "2", " true"] {
+        assert_eq!(parse_bool(neither), None, "{neither}");
     }
 }

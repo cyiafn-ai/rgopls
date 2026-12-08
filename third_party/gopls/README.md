@@ -12,6 +12,9 @@ tested against them, so they define what "drop-in" means.
 - `marker/testdata/` is upstream's `gopls/internal/test/marker/testdata/`: 408
   marker tests, one txtar archive each. Upstream's
   `gopls/internal/test/marker/doc.go` documents the format.
+- `cmd/usage/` is upstream's `gopls/internal/cmd/usage/`: 31 files with the
+  help of each command, which upstream's `help_test.go` compares with what
+  `gopls <command> -h` prints.
 
 ## Rules
 
