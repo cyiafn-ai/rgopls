@@ -127,6 +127,14 @@ a moment before it sleeps would take most of the rest off this case and
 nothing off a request that arrives alone, which is what an editor sends,
 so it is not done.
 
+The calls that can be cancelled are in a tree by id. They were in a
+list, which every arriving and every answered call searched to its end:
+`rgopls` under callgrind took 93.2 million instructions for 2,000 hover
+requests that arrive before the first is answered, 63% of them in that
+search, and takes 26.6 million with the tree. For 2,000 requests that
+each wait for the answer before, the tree costs 88 instructions a
+request more than the list (24.80 against 24.62 million).
+
 An `encode` case writes a message whose
 parameters or result are already JSON text, so it times the framing and
 not the making of a result: this crate copies the text into the frame,

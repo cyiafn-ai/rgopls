@@ -30,6 +30,9 @@
   client and a server over pipes, and a call cancelled while its handler
   waits. Its threads are not joined, so a queue that never wakes one
   fails a test instead of hanging it.
+- `bursts.rs` sends the queue 40,000 calls before the first is answered
+  and gives it three seconds for all of them. A queue that looks for a
+  call among all that wait needs tens of seconds.
 - `ends.rs` is Go's `jsonrpc2_test.go` (`TestCall`), two ends on threads
   that call each other over pipes, and tests of what Go has no answer
   for: a wait with a limit, calls on a closed end, a handler that closes
