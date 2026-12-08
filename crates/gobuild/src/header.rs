@@ -75,16 +75,27 @@ pub fn wrong_go_build(name: &str, wrong: &ParseError) -> String {
     format!("{name}: parsing //go:build line: {wrong}")
 }
 
-/// The top of a file: its leading comments, as far as build constraints
-/// may be in them.
-struct Top<'a> {
+/// The leading comments of a file, as far as build constraints may be
+/// in them: what Go's `parseFileHeader` finds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Leading<'a> {
     /// The lines up to the last blank line before the first line that is
     /// not a `//` comment. Old `// +build` lines count only here.
-    lines: &'a [u8],
-    /// The `//go:build` line, which may also come after that.
-    go_build: Option<&'a [u8]>,
+    pub lines: &'a [u8],
+    /// The `//go:build` line without the space around it. It may also
+    /// come after `lines`.
+    pub go_build: Option<&'a [u8]>,
     /// Whether a line is `//go:binary-only-package`.
-    binary_only: bool,
+    pub binary_only: bool,
+}
+
+impl<'a> Leading<'a> {
+    /// The `// +build` lines that count, each without the space around
+    /// it.
+    pub fn plus_build(&self) -> impl Iterator<Item = &'a [u8]> + use<'a> {
+        let lines = self.lines.split(|&byte| byte == b'\n').map(trim_space);
+        lines.filter(|line| buildconstraint::is_plus_build(line))
+    }
 }
 
 /// What is left of a line after the comments it starts with.
@@ -127,9 +138,15 @@ fn is_go_build_comment(line: &[u8]) -> bool {
     rest.is_empty() || trim_space(rest).len() < rest.len()
 }
 
-/// Finds the top of `content`: Go's `parseFileHeader`.
-fn top(content: &[u8]) -> Result<Top<'_>, Unread> {
-    let mut top = Top {
+/// Finds the leading comments of `content`: Go's `parseFileHeader`.
+/// gopls runs it on a whole file to see whether an edit changed the
+/// build constraints.
+///
+/// # Errors
+///
+/// When there are two `//go:build` lines.
+pub fn leading(content: &[u8]) -> Result<Leading<'_>, Unread> {
+    let mut top = Leading {
         lines: b"",
         go_build: None,
         binary_only: false,
@@ -193,9 +210,9 @@ impl Header {
     ///
     /// When there are two `//go:build` lines.
     pub fn read(head: &[u8]) -> Result<Self, Unread> {
-        let top = top(head)?;
+        let top = leading(head)?;
         let constraint = top.go_build.map_or_else(
-            || Ok(plus_build(top.lines)),
+            || Ok(plus_build(&top)),
             |line| buildconstraint::parse(line).map(Some),
         );
         Ok(Self {
@@ -238,12 +255,9 @@ pub fn head(kind: Kind, source: &[u8]) -> Result<&[u8], Unread> {
     }
 }
 
-/// What the `// +build` lines among `lines` ask for together.
-fn plus_build(lines: &[u8]) -> Option<Expr> {
-    lines
-        .split(|&byte| byte == b'\n')
-        .map(trim_space)
-        .filter(|line| buildconstraint::is_plus_build(line))
+/// What the `// +build` lines of `top` ask for together.
+fn plus_build(top: &Leading<'_>) -> Option<Expr> {
+    top.plus_build()
         .filter_map(|line| buildconstraint::parse(line).ok())
         .reduce(|all, next| all.and(&next))
 }

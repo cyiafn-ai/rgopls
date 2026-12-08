@@ -6,22 +6,27 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   text as Go does in error messages, `jsonrpc` is the connection to the
   editor, `json` writes what goes over it, `lsptypes` decodes the
   parameters of a request as gopls does and `protocol` has gopls's
-  URIs and positions. For tests only, `recorded`
+  URIs and positions. `gobuild` judges the build constraints of a file,
+  `gomodfile` reads `go.mod` and `go.work` files and `gopath` cleans
+  and joins paths, all three for choosing views. For tests only, `recorded`
   compares with what gopls answered, `goregexp` matches the patterns
-  of gopls's own tests and `marker` runs gopls's marker tests. A dependency from outside the workspace needs
+  of gopls's own tests and `marker` runs gopls's marker tests, and
+  `stopwatch` times the benchmark. A dependency from outside the workspace needs
   the project owner's approval.
 - `src/` holds the code: a library, and a binary that is a thin shell
   around it.
 - `tests/` holds the tests that run the built binary.
+- `examples/` holds the benchmarks.
 - `passing.txt` lists the marker tests of gopls that rgopls passes. Add
   a name with the change that makes its test pass: the gate fails when
   a listed test fails.
 - `tools/gofixtures/` asks gopls itself. `record.sh` installs gopls
   v0.24.0 and builds a recorder inside a copy of the gopls module,
-  because the recorder calls gopls's internal `cmd` package:
-  `tools/gofixtures/cmd/rgopls_decide.go` is added to that package and
-  `tools/gofixtures/dump/` is the program. `record.sh table` writes the tables in `src/cli/table/`,
-  `src/serve/table/` and `src/version/`, `record.sh seeds` the answers the gate compares
+  because the recorder calls gopls's internal `cmd` and `cache`
+  packages: `tools/gofixtures/cmd/rgopls_decide.go` and
+  `tools/gofixtures/cache/rgopls_views.go` are added to those packages
+  and `tools/gofixtures/dump/` is the program. `record.sh table` writes the tables in `src/cli/table/`,
+  `src/serve/table/`, `src/version/` and `src/views/`, `record.sh seeds` the answers the gate compares
   with, `record.sh all > FILE` the answers for 30,000 more argument
   lists, for `RGOPLS_LINES=FILE cargo test -p rgopls lines_agree`,
   `record.sh sessions > FILE` 12,000 sessions of the gopls binary as a
@@ -29,6 +34,12 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   and `record.sh settings > FILE` what gopls's `Options.Set` does with
   100,000 sets of settings, for
   `RGOPLS_SETTINGS=FILE cargo test --release -p rgopls settings_agree`.
+  `record.sh views > FILE` records the views gopls chooses for 200,000
+  made-up workspaces and `record.sh constraints > FILE` what it keeps
+  of 300,000 made-up files, for `RGOPLS_VIEWS=FILE` and
+  `RGOPLS_CONSTRAINTS=FILE` with
+  `cargo test --release -p rgopls views::tests::agree`.
+  `record.sh bench` times gopls on the cases of `examples/views.rs`.
   It needs the `go` command and the module proxy, and nothing in the
   gate runs it.
 

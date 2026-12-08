@@ -229,6 +229,9 @@ dependencies = [
 name = "rgopls"
 version = "0.1.0"
 dependencies = [
+ "gobuild",
+ "gomodfile",
+ "gopath",
  "goregexp",
  "gosyntax",
  "json",
@@ -237,6 +240,7 @@ dependencies = [
  "marker",
  "protocol",
  "recorded",
+ "stopwatch",
 ]
 
 [[package]]

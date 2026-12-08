@@ -20,8 +20,10 @@ directory for a build is cheap and done in `import.rs` on those answers.
   it stops decides which errors a file has.
 - `header.rs` finds the constraint lines in what was read and parses them
   with `buildconstraint`: Go's `parseFileHeader` and the reading half of
-  `shouldBuild`. `Unread` and `Unmatched` are the reasons why a file
-  cannot be read or judged, with Go's wording.
+  `shouldBuild`. `leading` is `parseFileHeader` alone, given out for
+  rgopls, which like gopls keeps only the constraint lines of an open
+  file. `Unread` and `Unmatched` are the reasons why a file cannot be
+  read or judged, with Go's wording.
 - `gofile.rs` reads the start of a Go file with the parser: the package
   name, the imports, the `#cgo` lines above `import "C"`, and for a file
   that imports `embed` the patterns of its `//go:embed` lines. It is the

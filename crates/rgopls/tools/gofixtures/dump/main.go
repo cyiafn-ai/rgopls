@@ -109,9 +109,28 @@ func main() {
 	about := flag.String("about", "", "with -sessions, record the seed sessions of this group alone, one of those in seedGroups")
 	src := flag.String("src", "", "the copy of the gopls module, for -table=methods and -settings")
 	set := flag.Int("settings", -1, "record what Options.Set does with the seeds and this many more inputs, instead of argument lists")
+	chosen := flag.Int("views", -1, "record the views gopls chooses for the seed cases and this many more, instead of argument lists")
+	judged := flag.Int("constraints", -1, "record the build constraints gopls reads off the seed files and this many more, instead of argument lists")
+	timed := flag.Bool("bench", false, "time the choice of views on the cases of examples/views.rs, instead of recording")
 	flag.Parse()
+	if *timed {
+		bench()
+		return
+	}
 	out := bufio.NewWriter(os.Stdout)
 	defer out.Flush()
+	if *chosen >= 0 {
+		views(out, *chosen)
+		return
+	}
+	if *judged >= 0 {
+		constraints(out, *judged)
+		return
+	}
+	if *table == "hosts" {
+		printHosts(out)
+		return
+	}
 	if *table == "defaults" {
 		printDefaults(out)
 		return
