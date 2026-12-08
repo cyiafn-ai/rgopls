@@ -79,6 +79,7 @@ var seeds = []string{
 	"package p\nfunc f() { if _ = [T{}.n]int{}; x {} }\n", "package p\nfunc f() { if _ = [n]int{}; x == T{} {} }\n",
 	"package p\nfunc f() { if _ = func(a [T{}.n]int) {}; x {} }\n", "package p\nfunc f() { if _ = func(a [n]int) {}; x == T{} {} }\n",
 	"package p\ntype T struct { *(*E) }\n", "package p\nimport ( {} \"a\" )\n", "package p\nimport (\n\t\"a\"}\n)\n", "package p; var _ = &]if{1}", "package p\nvar _ = continue\n",
+	"package p\nvar _ = continue\nvar _ = continue\nvar _ = continue\nimport ( {} \"a\" )\n", "package p\nimport ( {} \"a\" )\nimport ( {} \"b\" )\n",
 	"package p\nvar _ = 08\nvar 1; var 2\n", "package p\nvar _ = 08\nfunc f() { a b; c d }\n", "_ /* c\n * `", "package p\nfunc f() { if _ = interface{ E[A, B] }(nil); (T{}) == x {} }\n",
 	"package p\ntype T func[P any]()\n", "package p\nvar x []T[A B]\n", "package p\nfunc f() { if _ = []T[A]{}; y == U{} {} }\n", "package p\nvar x []T[]\n",
 }
