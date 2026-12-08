@@ -1,16 +1,32 @@
 # crates/gomodfile/src
 
-- `lib.rs` declares the modules and exports `parse`, `format` and the
-  tree.
+- `lib.rs` declares the modules and exports `parse`, `format`, the tree,
+  `File`, `WorkFile` and their directives, and `is_directory_path`.
 - `tree.rs` is the tree: `FileSyntax` holds `Stmt`s, which are a
   `CommentBlock`, a `Line` or a `LineBlock` with its two `Paren`s. It also
   has the small types the nodes are made of: `Pos`, `Text`, `Run`,
-  `Comment` and `Comments`, and `Position`, which is Go's.
+  `Comment` and `Comments`, `Position`, which is Go's, and `LineId`, which
+  names the line a directive was read from.
 - `lex.rs` is the lexer, Go's `readToken`.
 - `parse.rs` is `parse`: the statements, and then the pass that gives each
   end-of-line comment to a node.
 - `print.rs` is `format`, Go's `Format`.
-- `fault.rs` is `ParseError`, which prints as Go's `modfile.Error` does.
+- `fault.rs` is `ParseError`, which prints as Go's `modfile.Error` does,
+  and `ParseErrors`, Go's `ErrorList`.
+- `rule.rs` is the directives as values: `File` and `WorkFile` with
+  their `parse`, the small types of their fields, and the two texts Go
+  makes of comments, the rationale and the deprecation.
+- `collect.rs` reads the directives off the tree: Go's `parseToFile`,
+  `ParseWork` and the two `add` methods as one, with a `Verb` and a `Kind`
+  of file in place of two copies.
+- `replace.rs` is the two directives with a grammar: `replace` and the
+  version interval of `retract`.
+- `word.rs` reads one token as a value: Go's `parseString`,
+  `parseVersion` and `MustQuote`, the forms of a `go` version and a
+  toolchain name, and `is_directory_path`.
+- `modpath.rs` is the three functions of Go's `x/mod/module` that the
+  directives need: `CanonicalVersion`, the major version at the end of a
+  module path, and `CheckPathMajor`.
 - `tests/` holds the tests.
 
 ## Decisions
@@ -64,3 +80,38 @@ because the comparison with Go is exact:
 `format` trims a comment with Go's `strings.TrimSpace`, which is
 `gounicode::trim_space`: a comment may end in a carriage return or a
 no-break space.
+
+## Directives
+
+`File::parse` and `WorkFile::parse` are Go's `Parse` and `ParseWork` as
+gopls calls them: with no version fixer, and never lax. Lax mode and
+fixers are not ported, because nothing in gopls uses them.
+
+A directive holds `Text`s and a `LineId`, not strings and a pointer: 28
+bytes for a requirement. Read a value with `FileSyntax::text` of the
+file's tree. A value is bytes, as in Go, where a path may hold any byte.
+
+Go rewrites tokens while it reads directives, and `format` shows it: a
+path loses quotes it does not need, a version is completed. Here a token
+is a `Text`, so a rewrite points the token somewhere else. Mostly that is
+a part of the old token, such as the inside of the quotes, and costs
+nothing. A value that is not in the file, such as `v1.2.0` for `v1.2`, is
+added after the file in the tree's bytes. Positions are not disturbed,
+because a `Pos` is always inside the file itself.
+
+Go's quirks are kept, because the comparison is exact:
+
+- A `retract` version is not checked or completed, and its token becomes
+  the bare value even when that needs quotes.
+- A `module` line with no path still counts, so a second one is
+  "repeated".
+- A wrong `go` line does not count, so a second one is read.
+- The message for a bad version carries the verb and the path inside it.
+  The message for a version with the wrong major has them outside. gopls
+  shows the inside only, which is `ParseError::message`.
+- `module.Deprecated` and `Retract.Rationale` are not stored. `File`
+  works them out from the comments when asked.
+
+A message that names a token with bytes that are not UTF-8 has U+FFFD for
+each such byte, which is what gopls sends, since Go's JSON encoder does
+that to the message.

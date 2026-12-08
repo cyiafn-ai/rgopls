@@ -175,6 +175,11 @@ pub fn next_folding(from: u32) -> Option<char> {
 /// decodes as U+FFFD with length 1. `None` when `bytes` is empty.
 #[must_use]
 pub fn decode_first(bytes: &[u8]) -> Option<(char, usize)> {
+    if let Some(&byte) = bytes.first()
+        && byte.is_ascii()
+    {
+        return Some((char::from(byte), 1));
+    }
     let head = bytes.get(..4).unwrap_or(bytes);
     let chunk = head.utf8_chunks().next()?;
     let decoded = chunk

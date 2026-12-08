@@ -3,8 +3,9 @@
 //
 //	(cd crates/gomodfile/tools/gobench && GOTOOLCHAIN=go1.27.0 go run .)
 //
-// The last line, retained/huge, is the bytes of heap that the tree of a
-// file with 200,000 requirements holds.
+// The last two lines are bytes of heap: retained/huge is what the tree of
+// a file with 200,000 requirements holds, and retained/rules what a File
+// of the same text holds, tree and directives.
 //
 // The package does not export its syntax-only parser, which is what the
 // Rust crate has, so this program reaches it by name.
@@ -71,25 +72,48 @@ func measure(size string, requirements int) {
 		}
 		return lines(file)
 	})
+	stopwatch.Report("rules/"+size, func() int {
+		file, err := modfile.Parse("go.mod", text, nil)
+		if err != nil {
+			return 0
+		}
+		return len(file.Require) + len(file.Replace)
+	})
 	stopwatch.Report("format/"+size, func() int { return len(modfile.Format(file)) })
 }
 
+// heap is the bytes of heap in use after a collection.
+func heap() uint64 {
+	var stats runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&stats)
+	return stats.HeapAlloc
+}
+
 // weigh prints how much the heap grows when the tree of a huge file is
-// built and kept.
+// built and kept, and then how much more when a File of the same text is.
 func weigh() {
 	text := goMod(200_000)
-	var before, after runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	file, err := parse("go.mod", text)
+	before := heap()
+	tree, err := parse("go.mod", text)
 	if err != nil {
 		panic(err)
 	}
-	runtime.GC()
-	runtime.ReadMemStats(&after)
-	bytes := after.HeapAlloc - before.HeapAlloc
-	fmt.Printf("retained/huge\t%d\t%d\t%d\t%d\n", bytes, bytes, bytes, lines(file))
+	between := heap()
+	file, err := modfile.Parse("go.mod", text, nil)
+	if err != nil {
+		panic(err)
+	}
+	after := heap()
+	bytes := between - before
+	fmt.Printf("retained/huge\t%d\t%d\t%d\t%d\n", bytes, bytes, bytes, lines(tree))
+	bytes = after - between
+	fmt.Printf("retained/rules\t%d\t%d\t%d\t%d\n", bytes, bytes, bytes, len(file.Require)+len(file.Replace))
+	runtime.KeepAlive(tree)
 	runtime.KeepAlive(file)
+	// The text must outlive the last measurement, or the collector takes
+	// it and its bytes are subtracted from what the trees hold.
+	runtime.KeepAlive(text)
 }
 
 func main() {

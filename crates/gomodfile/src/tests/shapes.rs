@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use super::super::{Comments, FileSyntax, LineBlock, Run, Stmt, parse};
+use super::super::{Comments, FileSyntax, LineBlock, ParseError, Position, Run, Stmt, parse};
 use super::dump;
 
 /// From Go's `TestParsePunctuation`: a text and its tokens.
@@ -172,12 +172,14 @@ fn an_error_has_the_message_and_place_of_go() {
 
 #[test]
 fn an_error_without_a_line_names_only_the_file() {
-    let mut error = parse("go.work", b"x \"").unwrap_err();
+    let error = parse("go.work", b"x \"").unwrap_err();
     assert_eq!(error.to_string(), "go.work:1:3: unexpected EOF in string");
-    error.pos = super::super::Position::default();
-    assert_eq!(error.to_string(), "go.work: unexpected EOF in string");
-    error.filename = "".into();
-    assert_eq!(error.to_string(), "unexpected EOF in string");
+    assert_eq!(error.filename(), "go.work");
+    assert_eq!(error.message(), "unexpected EOF in string");
+    let nowhere = ParseError::new("go.work", Position::default(), error.message());
+    assert_eq!(nowhere.to_string(), "go.work: unexpected EOF in string");
+    let unnamed = ParseError::new("", Position::default(), error.message());
+    assert_eq!(unnamed.to_string(), "unexpected EOF in string");
 }
 
 /// Texts where Go's rules are easy to get wrong, and what Go 1.27.0

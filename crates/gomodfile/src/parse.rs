@@ -44,16 +44,14 @@ pub fn parse(name: &str, data: &[u8]) -> Result<FileSyntax, ParseError> {
     })
 }
 
-/// Refuses a file whose offsets the tree cannot hold.
-fn check_size(name: &str, len: usize) -> Result<(), ParseError> {
+/// Refuses a file whose offsets the tree cannot hold: one of `len` bytes
+/// or more than 4 GiB.
+pub fn check_size(name: &str, len: usize) -> Result<(), ParseError> {
     if fits(len) {
         return Ok(());
     }
-    Err(ParseError {
-        filename: name.into(),
-        pos: Position::default(),
-        message: format!("file of {len} bytes is too large: the limit is 4 GiB").into(),
-    })
+    let message = format!("file of {len} bytes is too large: the limit is 4 GiB");
+    Err(ParseError::new(name, Position::default(), &message))
 }
 
 /// A whole-line comment as the tree keeps it.

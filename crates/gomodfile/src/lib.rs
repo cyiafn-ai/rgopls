@@ -12,19 +12,26 @@
 //! assert_eq!(gomodfile::format(&file), b"module m // why\n");
 //! ```
 
+mod collect;
 mod fault;
 mod lex;
+mod modpath;
 mod parse;
 mod print;
+mod replace;
+mod rule;
 mod tree;
+mod word;
 
 #[cfg(test)]
 mod tests;
 
-pub use fault::ParseError;
+pub use fault::{ParseError, ParseErrors};
 pub use parse::parse;
 pub use print::format;
+pub use rule::{Entry, Exclude, File, Godebug, ModVersion, Replace, Require, Retract, WorkFile};
 pub use tree::{
-    Comment, CommentBlock, Comments, FileSyntax, Line, LineBlock, Paren, Pos, Position, Run, Stmt,
-    Text,
+    Comment, CommentBlock, Comments, FileSyntax, Line, LineBlock, LineId, Paren, Pos, Position,
+    Run, Stmt, Text,
 };
+pub use word::is_directory_path;

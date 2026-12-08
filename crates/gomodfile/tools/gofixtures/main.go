@@ -1,23 +1,37 @@
 // Command gofixtures records what golang.org/x/mod/modfile makes of many
-// go.mod and go.work texts, one tab-separated record per line, for the test
-// in src/tests/fixtures.rs to compare with.
+// go.mod and go.work texts, one tab-separated record per line, for the
+// tests in src/tests to compare with.
+//
+// Without a flag it records the syntax tree, for src/tests/fixtures.rs:
 //
 //	(cd crates/gomodfile/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . \
 //	    ../../../../third_party/xmod/modfile/testdata > /tmp/modfile.tsv)
 //	GOMODFILE_FIXTURES=/tmp/modfile.tsv cargo test --release -p gomodfile fixtures
 //
+// With -rules it records the directives, for src/tests/rules.rs:
+//
+//	(cd crates/gomodfile/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -rules \
+//	    ../../../../third_party/xmod/modfile/testdata > /tmp/modrules.tsv)
+//	GOMODFILE_RULES=/tmp/modrules.tsv cargo test --release -p gomodfile rules
+//
 // The texts are the files under the directory named on the command line,
-// the seeds below, and all of those after a few random edits.
+// the seeds of the mode, and all of those after a few random edits. With
+// -seeds they are the seeds alone, which is how src/tests/rules.tsv, the
+// file the gate compares with, is made:
+//
+//	(cd crates/gomodfile/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -rules -seeds \
+//	    > ../../src/tests/rules.tsv)
 //
 // A record is the text and Go's answer, each quoted by strconv.Quote. The
-// answer is the error and its position, or the syntax tree with every
-// position, token and comment, one node per line, and then the formatted
-// file. The package does not export its syntax-only parser, so this program
-// reaches it by name.
+// syntax answer is the error and its position, or the syntax tree with
+// every position, token and comment, one node per line, and then the
+// formatted file. The package does not export its syntax-only parser, so
+// this program reaches it by name. The rules answer is in rules.go.
 package main
 
 import (
 	"bufio"
+	"flag"
 	"fmt"
 	"io/fs"
 	"math/rand"
@@ -52,8 +66,30 @@ var seeds = []string{
 	"x // a\u00a0\n", "x // a \t\r\n", "\t x \t y \t\n", "x (\t\n\t)\t\n", "x ( // a\n\ty ( // b\n\t)\n)\n",
 }
 
-// plain holds insertions that mostly leave a text well formed, and odd
-// holds the ones that mostly do not.
+// A mode is one kind of record: the texts it starts from, the edits it
+// makes, and the answer it writes.
+type mode struct {
+	seeds []string
+	// plain holds insertions that mostly leave a text well formed, and odd
+	// holds the ones that mostly do not.
+	plain, odd []string
+	// lines, when there are any, are whole lines that an edit may put at
+	// the start of a line, in place of the edit that moves the tail of
+	// the text to the front.
+	lines []string
+	// sound reports whether a text is worth editing further.
+	sound  func(text string) bool
+	answer func(text string) string
+}
+
+var syntaxMode = mode{
+	seeds: seeds, plain: plain, odd: odd, answer: answer,
+	sound: func(text string) bool {
+		_, err := parse("go.mod", []byte(text))
+		return err == nil
+	},
+}
+
 var (
 	plain = []string{
 		" ", "\t", "\n", "\r", "\r\n", "(", ")", "[", "]", "{", "}", ",", "/", "x", "v1.2.3", "// c", " // c\n", "é", "世",
@@ -66,15 +102,15 @@ var (
 )
 
 // mutate applies a few random edits to text.
-func mutate(random *rand.Rand, text string) string {
+func (m *mode) mutate(random *rand.Rand, text string) string {
 	out := []byte(text)
 	for range 1 + random.Intn(3) {
 		at := random.Intn(len(out) + 1)
 		switch random.Intn(4) {
 		case 0, 1:
-			insert := plain[random.Intn(len(plain))]
+			insert := m.plain[random.Intn(len(m.plain))]
 			if random.Intn(8) == 0 {
-				insert = odd[random.Intn(len(odd))]
+				insert = m.odd[random.Intn(len(m.odd))]
 			}
 			out = append(out[:at:at], append([]byte(insert), out[at:]...)...)
 		case 2:
@@ -82,6 +118,14 @@ func mutate(random *rand.Rand, text string) string {
 				out = append(out[:at:at], out[at+1:]...)
 			}
 		case 3:
+			if len(m.lines) > 0 {
+				for at > 0 && out[at-1] != '\n' {
+					at--
+				}
+				insert := m.lines[random.Intn(len(m.lines))] + "\n"
+				out = append(out[:at:at], append([]byte(insert), out[at:]...)...)
+				continue
+			}
 			// Move the tail of the text in front of its head.
 			out = append(append([]byte{}, out[at:]...), out[:at]...)
 		}
@@ -155,8 +199,21 @@ func answer(text string) string {
 }
 
 func main() {
-	texts := append([]string{}, seeds...)
-	err := filepath.WalkDir(os.Args[1], func(path string, entry fs.DirEntry, err error) error {
+	rules := flag.Bool("rules", false, "record directives instead of the syntax tree")
+	seedsOnly := flag.Bool("seeds", false, "record the seeds alone")
+	flag.Parse()
+	m := &syntaxMode
+	if *rules {
+		m = &rulesMode
+	}
+	texts := append([]string{}, m.seeds...)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	if *seedsOnly {
+		m.write(out, texts)
+		return
+	}
+	err := filepath.WalkDir(flag.Arg(0), func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
@@ -173,11 +230,11 @@ func main() {
 	for _, text := range texts {
 		seen[text] = true
 	}
-	// Most edits start from a text that parses, or nearly every text
-	// would stop at an early error.
+	// Most edits start from a sound text, or nearly every text would stop
+	// at an early error.
 	var sound []string
 	for _, text := range texts {
-		if _, err := parse("go.mod", []byte(text)); err == nil {
+		if m.sound(text) {
 			sound = append(sound, text)
 		}
 	}
@@ -186,19 +243,22 @@ func main() {
 		if random.Intn(6) == 0 {
 			from = texts
 		}
-		made := mutate(random, from[random.Intn(len(from))])
+		made := m.mutate(random, from[random.Intn(len(from))])
 		if seen[made] || len(made) > 600 {
 			continue
 		}
 		seen[made] = true
 		texts = append(texts, made)
-		if _, err := parse("go.mod", []byte(made)); err == nil {
+		if m.sound(made) {
 			sound = append(sound, made)
 		}
 	}
-	out := bufio.NewWriter(os.Stdout)
-	defer out.Flush()
+	m.write(out, texts)
+}
+
+// write writes one record for each text.
+func (m *mode) write(out *bufio.Writer, texts []string) {
 	for _, text := range texts {
-		fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(text), strconv.Quote(answer(text)))
+		fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(text), strconv.Quote(m.answer(text)))
 	}
 }

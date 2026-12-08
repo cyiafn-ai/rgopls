@@ -98,6 +98,19 @@ impl Text {
     pub const fn is_empty(self) -> bool {
         self.start == self.end
     }
+
+    /// How many bytes the text has.
+    #[must_use]
+    pub fn len(self) -> usize {
+        widen(self.end.saturating_sub(self.start))
+    }
+
+    /// The bytes `from..to` of the text, cut to fit it.
+    pub(crate) fn part(self, from: usize, to: usize) -> Self {
+        let to = self.start.saturating_add(narrow(to)).min(self.end);
+        let start = self.start.saturating_add(narrow(from)).min(to);
+        Self { start, end: to }
+    }
 }
 
 /// Some tokens or some comments in a row: a range of one of the two lists
@@ -128,6 +141,25 @@ impl Run {
     #[must_use]
     pub const fn is_empty(self) -> bool {
         self.len == 0
+    }
+
+    /// Where the first element is in its list, when there is one.
+    pub(crate) fn first(self) -> Option<usize> {
+        (!self.is_empty()).then(|| widen(self.start))
+    }
+
+    /// Where the element `index` of the run is in its list.
+    pub(crate) fn at(self, index: usize) -> usize {
+        widen(self.start) + index
+    }
+
+    /// The run without its first `count` elements.
+    pub(crate) fn skip(self, count: usize) -> Self {
+        let count = narrow(count).min(self.len);
+        Self {
+            start: self.start + count,
+            len: self.len - count,
+        }
     }
 
     /// The elements of the run in `list`.
@@ -272,6 +304,36 @@ impl Stmt {
     }
 }
 
+/// Which [`Line`] of a tree a directive was read from: Go's `Syntax`
+/// pointer. [`FileSyntax::line`] finds the line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineId {
+    stmt: u32,
+    /// The line of a block, or [`Self::ALONE`].
+    line: u32,
+}
+
+impl LineId {
+    /// What `line` is for a statement that is a line itself.
+    const ALONE: u32 = u32::MAX;
+
+    /// The line that is the statement `stmt`.
+    pub(crate) fn alone(stmt: usize) -> Self {
+        Self {
+            stmt: narrow(stmt),
+            line: Self::ALONE,
+        }
+    }
+
+    /// The line `line` of the block that is the statement `stmt`.
+    pub(crate) fn in_block(stmt: usize, line: usize) -> Self {
+        Self {
+            stmt: narrow(stmt),
+            line: narrow(line),
+        }
+    }
+}
+
 /// A whole `go.mod` or `go.work` file.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileSyntax {
@@ -279,7 +341,8 @@ pub struct FileSyntax {
     /// The end-of-line comments that no node took.
     pub(crate) before: Run,
     pub(crate) stmts: Vec<Stmt>,
-    /// The bytes that every [`Text`] of the tree is a range of: the file.
+    /// The bytes that every [`Text`] of the tree is a range of: the file,
+    /// and after it the tokens that reading the directives rewrote.
     pub(crate) bytes: Vec<u8>,
     /// The tokens of every line, one line after the other.
     pub(crate) tokens: Vec<Text>,
@@ -325,6 +388,45 @@ impl FileSyntax {
     #[must_use]
     pub fn comments(&self, run: Run) -> &[Comment] {
         run.of(&self.comments)
+    }
+
+    /// The line a directive of this tree was read from.
+    #[must_use]
+    pub fn line(&self, id: LineId) -> Option<&Line> {
+        match self.stmts.get(widen(id.stmt))? {
+            Stmt::Line(line) => (id.line == LineId::ALONE).then_some(line),
+            Stmt::Block(block) => block.lines.get(widen(id.line)),
+            Stmt::Comments(_) => None,
+        }
+    }
+
+    /// The block that the line of a directive is in, when it is in one.
+    #[must_use]
+    pub fn block(&self, id: LineId) -> Option<&LineBlock> {
+        match self.stmts.get(widen(id.stmt))? {
+            Stmt::Block(block) => Some(block),
+            Stmt::Line(_) | Stmt::Comments(_) => None,
+        }
+    }
+
+    /// Adds `bytes` after the text the tree holds, for a token to be.
+    pub(crate) fn add_text(&mut self, bytes: &[u8]) -> Text {
+        let start = self.bytes.len();
+        self.bytes.extend_from_slice(bytes);
+        Text::new(start, self.bytes.len())
+    }
+
+    /// The token at `index` of the list that every [`Run`] of tokens is a
+    /// range of.
+    pub(crate) fn token(&self, index: usize) -> Text {
+        self.tokens.get(index).copied().unwrap_or_default()
+    }
+
+    /// Makes `text` the token at `index` of that list.
+    pub(crate) fn set_token(&mut self, index: usize, text: Text) {
+        if let Some(token) = self.tokens.get_mut(index) {
+            *token = text;
+        }
     }
 
     /// The line, character and byte of a place in this tree, as Go
