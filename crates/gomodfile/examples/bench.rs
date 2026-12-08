@@ -1,11 +1,14 @@
-//! Times `parse` and `format` on `go.mod` files of two sizes, and prints
-//! one line per case in the form of the `stopwatch` crate. The work of a
-//! `parse` case is the lines of the tree, and of a `format` case the bytes
-//! printed.
+//! Times `parse`, `File::parse` and `format` on `go.mod` files of two
+//! sizes, and prints one line per case in the form of the `stopwatch`
+//! crate. The work of a `parse` case is the lines of the tree, of a
+//! `rules` case the requirements and replacements read, and of a `format`
+//! case the bytes printed.
 //!
-//! The last line, `retained/huge`, is not a time: its three numbers are
-//! the bytes of memory that the tree of a file with 200,000 requirements
-//! holds, and its work is the lines of that tree.
+//! The last two lines are not times. The three numbers of `retained/huge`
+//! are the bytes of memory that the tree of a file with 200,000
+//! requirements holds, and its work is the lines of that tree. Those of
+//! `retained/rules` are the bytes that a `File` of the same text holds,
+//! tree and directives, and its work is the directives.
 //!
 //! `tools/gobench` is the same program for Go's `modfile`, with the same
 //! files and the same output.
@@ -16,7 +19,7 @@ use std::fs;
 use std::hint::black_box;
 use std::io::{self, Write as _};
 
-use gomodfile::{FileSyntax, Stmt, format, parse};
+use gomodfile::{File, FileSyntax, Stmt, format, parse};
 
 /// The requirements of a module of ordinary size.
 const SMALL: usize = 24;
@@ -60,12 +63,20 @@ fn lines(file: &FileSyntax) -> usize {
     per_stmt.sum()
 }
 
-/// Times both functions on a file with `requirements` requirements.
+/// How many requirements and replacements a file has.
+const fn directives(file: &File) -> usize {
+    file.requires.len() + file.replaces.len()
+}
+
+/// Times the three functions on a file with `requirements` requirements.
 fn measure(size: &str, requirements: usize) -> Result<(), Box<dyn Error>> {
     let text = go_mod(requirements)?;
     let file = parse("go.mod", &text)?;
     stopwatch::report(&format!("parse/{size}"), || {
         parse("go.mod", black_box(&text)).map_or(0, |file| lines(&file))
+    })?;
+    stopwatch::report(&format!("rules/{size}"), || {
+        File::parse("go.mod", black_box(&text)).map_or(0, |file| directives(&file))
     })?;
     stopwatch::report(&format!("format/{size}"), || format(black_box(&file)).len())?;
     Ok(())
@@ -82,17 +93,23 @@ fn resident() -> Option<usize> {
 }
 
 /// Prints how much the memory of the process grows when the tree of a
-/// huge file is built and kept. Prints nothing where the system does not
-/// report its memory.
+/// huge file is built and kept, and then how much more when a `File` of
+/// the same text is. Prints nothing where the system does not report its
+/// memory.
 fn weigh() -> Result<(), Box<dyn Error>> {
     let text = go_mod(HUGE)?;
     let before = resident();
-    let file = parse("go.mod", &text)?;
+    let tree = parse("go.mod", &text)?;
+    let between = resident();
+    let file = File::parse("go.mod", &text)?;
     let after = resident();
-    let count = lines(black_box(&file));
-    if let Some(bytes) = after.zip(before).map(|(after, before)| after - before) {
-        let mut out = io::stdout().lock();
-        writeln!(out, "retained/huge\t{bytes}\t{bytes}\t{bytes}\t{count}")?;
+    let counts = [lines(black_box(&tree)), directives(black_box(&file))];
+    let marks = [before.zip(between), between.zip(after)];
+    let mut out = io::stdout().lock();
+    for ((name, count), mark) in ["huge", "rules"].into_iter().zip(counts).zip(marks) {
+        if let Some(bytes) = mark.map(|(before, after)| after - before) {
+            writeln!(out, "retained/{name}\t{bytes}\t{bytes}\t{bytes}\t{count}")?;
+        }
     }
     Ok(())
 }

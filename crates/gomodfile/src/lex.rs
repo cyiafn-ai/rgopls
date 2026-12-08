@@ -128,11 +128,7 @@ impl<'a> Lexer<'a> {
 
     /// An error at the byte `at`.
     fn fail_at<T>(&self, at: usize, message: &str) -> Result<T, ParseError> {
-        Err(ParseError {
-            filename: self.name.into(),
-            pos: self.position(at),
-            message: message.into(),
-        })
+        Err(ParseError::new(self.name, self.position(at), message))
     }
 
     /// The input that is not read yet.
