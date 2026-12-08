@@ -59,13 +59,25 @@ func signature() *types.Signature {
 
 var fieldNames = [...]string{"f0", "f1", "f2", "f3", "f4", "f5", "f6", "f7"}
 
-// strukt is a struct of eight fields of type int.
-func strukt(pkg *types.Package) *types.Struct {
+// record is a struct of the fields f0 to f7 of these types.
+func record(pkg *types.Package, typs [8]types.Type) *types.Struct {
 	fields := make([]*types.Var, len(fieldNames))
 	for at, name := range fieldNames {
-		fields[at] = types.NewField(token.NoPos, pkg, name, intType, false)
+		fields[at] = types.NewField(token.NoPos, pkg, name, typs[at], false)
 	}
 	return types.NewStruct(fields, nil)
+}
+
+// strukt is a struct of eight fields of type int.
+func strukt(pkg *types.Package) *types.Struct {
+	return record(pkg, [8]types.Type{intType, intType, intType, intType, intType, intType, intType, intType})
+}
+
+// mixed is a struct of seven fields of different sizes and of last.
+func mixed(pkg *types.Package, last types.Type) *types.Struct {
+	return record(pkg, [8]types.Type{types.Typ[types.Bool], types.Typ[types.Int64], types.Typ[types.String],
+		types.NewSlice(intType), types.NewArray(types.Typ[types.Int32], 4), types.NewPointer(intType),
+		types.Universe.Lookup("any").Type(), last})
 }
 
 var methodNames = [...]string{"m0", "m1", "m2", "m3", "m4"}
@@ -275,6 +287,36 @@ func comparing() {
 	})
 }
 
+// measuring measures a struct of eight int, one of fields of different
+// sizes, that one four deep in its last field, and the same with a
+// defined type at each level.
+func measuring() {
+	pkg, _ := declared(nil)
+	ints, flat := strukt(pkg), mixed(pkg, types.Typ[types.Int8])
+	nested, defined := flat, flat
+	for range 3 {
+		nested = mixed(pkg, nested)
+		defined = mixed(pkg, types.NewNamed(types.NewTypeName(token.NoPos, pkg, "N", nil), defined, nil))
+	}
+	sizes := types.SizesFor("gc", "amd64")
+	cases := []struct {
+		name string
+		typ  types.Type
+	}{{"size/struct", ints}, {"size/mixed", flat}, {"size/nested", nested}, {"size/defined", defined}}
+	for _, c := range cases {
+		stopwatch.Report(c.name, func() int { return int(sizes.Sizeof(c.typ)) })
+	}
+	stopwatch.Report("size/align", func() int { return int(sizes.Alignof(nested)) })
+	fields := make([]*types.Var, nested.NumFields())
+	for at := range fields {
+		fields[at] = nested.Field(at)
+	}
+	stopwatch.Report("size/offsets", func() int {
+		offsets := sizes.Offsetsof(fields)
+		return int(offsets[len(offsets)-1])
+	})
+}
+
 func holding() {
 	names := texts("name", many)
 	before := stopwatch.Heap()
@@ -298,4 +340,5 @@ func main() {
 	looking(names)
 	writing()
 	comparing()
+	measuring()
 }

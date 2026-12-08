@@ -18,6 +18,7 @@ mod objstring;
 mod package;
 mod predicates;
 mod scope;
+mod sizes;
 mod store;
 mod terms;
 #[cfg(test)]
@@ -51,6 +52,7 @@ pub use predicates::{
     is_type_lit, is_type_param, is_typed, is_untyped_numeric, is_valid, max_type,
 };
 pub use scope::{Scope, Scopes};
+pub use sizes::Sizes;
 pub use store::{Store, Universe};
 pub use terms::{Terms, Typed};
 pub use types::{

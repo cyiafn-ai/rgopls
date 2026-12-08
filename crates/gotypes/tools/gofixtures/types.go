@@ -21,6 +21,8 @@ func newMachine() *machine {
 		types.NewPackage("example.com/a", "a"),
 		types.NewPackage("example.com/long/b", "b"),
 		types.NewPackage("", "c"),
+		types.NewPackage("sync/atomic", "atomic"),
+		types.NewPackage("internal/runtime/atomic", "atomic"),
 	}}
 }
 
