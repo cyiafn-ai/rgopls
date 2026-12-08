@@ -1,0 +1,75 @@
+""	E
+"only a comment\n"	E
+"x\n-- bad\nA comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n"	E
+"-- bad\nA comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-cgo\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 cgo=true
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-cgo=false\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n--cgo=T\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 cgo=true
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-cgo=maybe\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-cgo true\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-min_go go1.22\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 min_go="go1.22"
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-min_go=go1.22 -max_go go1.30\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 min_go="go1.22" max_go="go1.30"
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-min_go\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-min_go= -cgo\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 cgo=true
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-min_go -cgo\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 min_go="-cgo"
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-min_go_command=go1.23\n-max_go_command=go1.25\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 min_go_command="go1.23" max_go_command="go1.25"
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-min_go=a -min_go=b\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 min_go="b"
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-write_sumfile=a,b -write_sumfile=c\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 write_sumfile=["a" "b" "c"]
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-write_sumfile=\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-write_sumfile=a,,b\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 write_sumfile=["a" "" "b"]
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-skip_goos=plan9,windows -skip_goarch=386,arm -skip_goarch wasm\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 skip_goos=["plan9" "windows"] skip_goarch=["386" "arm" "wasm"]
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-- extra\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n--\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n---x\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-=x\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n--=x\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-unknown\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-h\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-help\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-filter_builtins=false -filter_keywords=0\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 filter_builtins=false filter_keywords=false
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-filter_builtins=F -filter_builtins=TRUE\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-errors_ok -mcp -ignore_extra_diags\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 ignore_extra_diags=true errors_ok=true mcp=true
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\nx -cgo\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-cgo -- -mcp\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-cgo --\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 cgo=true
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-errors_ok=1 -mcp=t -cgo=True\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 cgo=true errors_ok=true mcp=true
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-cgo=tRUE\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-cgo=\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-min_go=go1.22=x\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 min_go="go1.22=x"
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- env --\nA=b C= D=e=f\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 env="A=b,C=,D=e=f"
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- env --\nA\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- env --\n=d A=1 A=2\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 env="=d,A=2"
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- env --\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- settings.json --\n{\"a\": 1, \"b\": {\"c\": [true]}}\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 settings="a,b"
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- settings.json --\n[1]\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- settings.json --\nnull\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- settings.json --\n{\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- settings.json --\n\"x\"\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- settings.json --\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- settings.json --\n{} x\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- settings.json --\n{\"a\":1,\"a\":2}\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 settings="a"
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- capabilities.json --\n{\"x\": 1}\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 capabilities=9
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- capabilities.json --\nnot json\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 capabilities=9
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- skip --\nfirst line\nsecond line\n\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1 skip="first line second line"
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- skip --\n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- skip --\n  \n"	files=1/25 proxy=0/0 golden=0/0/0 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- b.go --\npackage b // @loc(x, \"b\")\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- b.go --\npackage b\n\nvar s = \"// @\"\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- b.go --\npackage b //@loc(\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- b.go --\npackage b //@loc(x, \"b\"), diag(\"b\", re\"x\")\n"	files=2/68 proxy=0/0 golden=0/0/0 notes=3
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- go.mod --\nmodule testdata\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- sub/go.mod --\nmodule testdata/x\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- sub/go.mod --\nmodule example.com //@loc(m, \"example\")\n"	files=2/65 proxy=0/0 golden=0/0/0 notes=2
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- go.modx --\nmodule testdata\n"	files=2/41 proxy=0/0 golden=0/0/0 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- @new/a.go --\ndata\n"	files=1/25 proxy=0/0 golden=1/1/5 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- @new --\ndata\n-- @new/ --\nmuch more\n"	files=1/25 proxy=0/0 golden=1/1/10 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- @ --\ndata\n"	files=1/25 proxy=0/0 golden=1/1/5 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- proxy/example.com@v1.0.0/go.mod --\nmodule example.com\n"	files=1/25 proxy=1/19 golden=0/0/0 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- proxy --\nx\n"	files=2/27 proxy=0/0 golden=0/0/0 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- a.go --\npackage a\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- flags --\n-cgo\n-- flags --\n-mcp\n"	E
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- notes.txt --\n//@loc(a, \"b\")\n"	files=2/40 proxy=0/0 golden=0/0/0 notes=1
+"A comment.\n-- a.go --\npackage a //@loc(a, \"a\")\n-- c.go --\npackage c\n-- oops\n"	files=2/43 proxy=0/0 golden=0/0/0 notes=1
