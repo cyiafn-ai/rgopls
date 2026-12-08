@@ -10,9 +10,6 @@ pub enum Outcome {
     /// The test does not run here, as upstream would not run it. This
     /// says why.
     Skipped(String),
-    /// The test needs something this runner does not have yet. This names
-    /// it.
-    Unsupported(String),
     /// The test failed. These are the reasons, in the order found.
     Failed(Vec<String>),
 }

@@ -13,6 +13,7 @@ goregexp = { path = "../goregexp" }
 gosyntax = { path = "../gosyntax" }
 gounicode = { path = "../gounicode" }
 json = { path = "../json" }
+mcp = { path = "../mcp" }
 protocol = { path = "../protocol" }
 txtar = { path = "../txtar" }
 

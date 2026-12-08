@@ -256,6 +256,50 @@ fn an_editor_waits_for_what_the_server_tells() {
     session.sandbox.remove().unwrap();
 }
 
+/// Two questions of a server, each asked once the one before is
+/// answered.
+const ASKED: [[&str; 2]; 2] = [
+    [
+        "workspace/applyEdit",
+        r#"{"edit":{"documentChanges":[{"kind":"create","uri":"$WORK/one.go"}]}}"#,
+    ],
+    [
+        "workspace/applyEdit",
+        r#"{"edit":{"documentChanges":[{"kind":"create","uri":"$WORK/two.go"}]}}"#,
+    ],
+];
+
+#[test]
+fn an_editor_takes_in_what_has_come_without_waiting() {
+    let mut session = Session::start(ONE_FILE, &ASKED, Duration::from_secs(30));
+    let editor = &mut session.editor;
+    let before = Instant::now();
+    editor.attend().unwrap();
+    assert!(before.elapsed() < Duration::from_secs(10), "nothing came");
+    editor.notify("rgopls/ask", &Value::Null).unwrap();
+    let mut edits = Vec::new();
+    while edits.len() < 2 {
+        assert!(before.elapsed() < Duration::from_secs(20), "{edits:?}");
+        editor.attend().unwrap();
+        edits.extend(editor.take_edits());
+    }
+    let hung = editor.call("rgopls/quit", &Value::Null);
+    assert!(matches!(hung, Err(EditorError::Read(_))), "{hung:?}");
+    // The thread that reads from the server ends a moment later.
+    let hung = loop {
+        let attended = editor.attend();
+        if attended.is_err() {
+            break attended;
+        }
+        assert!(before.elapsed() < Duration::from_secs(20), "never gone");
+    };
+    assert!(matches!(hung, Err(EditorError::Read(_))), "{hung:?}");
+    let lines = session.server.join().unwrap();
+    let answers = lines.iter().filter(|line| line.starts_with("answer"));
+    assert_eq!(answers.count(), 2, "{lines:?}");
+    session.sandbox.remove().unwrap();
+}
+
 #[test]
 fn an_unsound_configuration_is_refused() {
     let sandbox = Sandbox::new(&recorded::scratch("fake").unwrap(), &[], &[]).unwrap();

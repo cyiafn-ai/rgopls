@@ -42,7 +42,9 @@
   waits for the answer it answers what the server asks and takes the
   notifications in, so `State` is as new as the last wait. `jsonrpc::Conn`
   pairs answers with calls for a caller on several threads; the editor has
-  one thread and keeps its own loop.
+  one thread and keeps its own loop. `Editor::attend` is for a caller
+  that waits for something else than the server, such as the answer of
+  an MCP tool: it takes in what has come and does not wait.
 - After `exit`, `Editor::close` takes any end of the stream as the server
   having gone, not only a clean one: gopls can exit in the middle of a
   message. The test server hangs up that way.

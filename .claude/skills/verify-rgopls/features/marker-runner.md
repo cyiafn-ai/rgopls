@@ -6,9 +6,8 @@ rgopls, to see what it passes, or a reference gopls, to check the runner.
 ## Sub-features
 
 - Runs every test under a directory, each against a server process of its
-  own, and prints one line a test: `pass`, `skip` with the reason,
-  `unsupported` with the marker the runner does not have yet, or `FAIL`
-  with the reasons indented under it.
+  own, and prints one line a test: `pass`, `skip` with the reason, or
+  `FAIL` with the reasons indented under it.
 - Ends with a line of counts, and exits with 1 when a test failed and 0
   when none did.
 - `RGOPLS_ONLY=<text>` runs only the tests whose name holds the text.
@@ -23,10 +22,14 @@ rgopls, to see what it passes, or a reference gopls, to check the runner.
   `highlightall`, `token`, `signature`, `foldingrange`,
   `selectionrange`, `incomingcalls`, `outgoingcalls`, `subtypes`,
   `supertypes`, `preparerename`, `symbol`, `workspacesymbol`,
-  `inlayhints`, `documentlink`, `codelenses`, `target` and
-  `resolvetarget`. Only `mcptool` and the tests with the `-mcp` flag are
-  left as `unsupported`. A failed `rename` shows the diff the server's
-  changes make.
+  `inlayhints`, `documentlink`, `codelenses`, `target`,
+  `resolvetarget` and `mcptool`: all 40 of upstream's. A failed `rename`
+  shows the diff the server's changes make.
+- A test with the flag `-mcp` gets its server started with
+  `-mcp.listen=localhost:0` after the other arguments. The runner reads
+  the address the server logs to stderr, connects an MCP client once the
+  workspace is loaded, and `mcptool` calls a tool and compares the text
+  it answers with expected output.
 - `codeaction`, `quickfix` and `quickfixerr` take the one code action of a
   kind, ask for its edit or run its command, answer the questions the
   command asks, and check the changes against diffs or whole files. A
@@ -73,6 +76,7 @@ $C capture "$RUN" marker-runner-build -- cargo build --quiet --locked -p marker 
 $C capture "$RUN" marker-runner-usage -- target/debug/examples/run $T
 $C capture "$RUN" marker-runner-no-tests -- target/debug/examples/run no-such-directory target/debug/rgopls
 $C capture "$RUN" marker-runner-only -- env RGOPLS_ONLY=hover/basiclit target/debug/examples/run $T target/debug/rgopls
+$C capture "$RUN" marker-runner-mcp-rgopls -- env RGOPLS_ONLY=mcptools/workspace.txt target/debug/examples/run $T target/debug/rgopls
 $C capture "$RUN" marker-runner-gopls -- env PATH="$GO127/bin:$PATH" target/debug/examples/run $T "$HOME/ref/bin/gopls"
 ```
 
@@ -83,9 +87,14 @@ $C capture "$RUN" marker-runner-gopls -- env PATH="$GO127/bin:$PATH" target/debu
 - Expected for `only`, while rgopls loads no workspace: after two minutes
   exit code 1, one `FAIL` line for `hover/basiclit.txt` with the reason
   `timed out waiting for diagnosing initial workspace load`, and counts
-  of 0, 1, 0 and 0.
-- Expected for `gopls`: exit code 0, no `FAIL` line, and the `pass` lines
-  name exactly the tests of `crates/marker/ported.txt`.
+  of 0 passed, 1 failed and 0 skipped.
+- Expected for `mcp-rgopls`, while rgopls refuses `-mcp.listen`: at once
+  exit code 1, one `FAIL` line for `mcptools/workspace.txt` with the
+  reason `connecting: reading from the server: failed reading header
+  line: EOF`, and counts of 0 passed, 1 failed and 0 skipped.
+- Expected for `gopls`: exit code 0, no `FAIL` line, the `pass` lines
+  name exactly the tests of `crates/marker/ported.txt`, 12 of them under
+  `mcptools/`, and the counts are 402 passed, 0 failed and 6 skipped.
 
 ## Gotchas
 
@@ -102,3 +111,9 @@ $C capture "$RUN" marker-runner-gopls -- env PATH="$GO127/bin:$PATH" target/debu
   out the runner's limit of two minutes for the first diagnostics. That
   is why no drive runs all 408 tests against rgopls. Bring that drive
   back, with the tests it passes, with the change that loads a workspace.
+- rgopls does not serve MCP yet: it ends with `the flag -mcp.listen is
+  not built yet`, which the runner reads as a server that hung up. The
+  runner takes the server's stderr for itself in a test with `-mcp`, so
+  that message is not shown. A server that takes the flag and logs no
+  `MCP server: listening on` line with an address fails the test with
+  `timed out waiting for the address the server answers MCP on`.

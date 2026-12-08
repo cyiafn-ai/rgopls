@@ -49,6 +49,7 @@ fn compared(message: &str) -> &str {
         "foldingRange mismatch:",
         "mismatching PrepareRename result:",
         "unexpected output: got:",
+        "unexpected mcp tools call",
     ];
     if diffs.iter().any(|diff| message.contains(diff)) {
         return message.lines().next().unwrap_or_default();
@@ -83,13 +84,12 @@ fn ending(base: &str, edits: &[&str]) -> String {
     match outcome {
         Outcome::Passed => format!("pass {played:?}"),
         Outcome::Skipped(reason) => format!("skip {:?}", [reason]),
-        Outcome::Unsupported(what) => format!("unsupported {what}"),
         Outcome::Failed(reasons) => format!("fail {played:?} {:?}", heads(&reasons)),
     }
 }
 
 /// The archives of `testdata/cases`.
-const CASES: [&str; 10] = [
+const CASES: [&str; 11] = [
     "navigate.txt",
     "inspect.txt",
     "pull.txt",
@@ -100,6 +100,7 @@ const CASES: [&str; 10] = [
     "ranges.txt",
     "walk.txt",
     "outline.txt",
+    "tools.txt",
 ];
 
 #[test]

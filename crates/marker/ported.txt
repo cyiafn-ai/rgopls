@@ -1,6 +1,6 @@
 # The marker tests that gopls v0.24.0 passes under this runner, one name a
-# line. The other tests need markers the runner does not have yet, or do
-# not run with go1.27. `src/CLAUDE.md` says how the list is checked.
+# line. The other tests are skipped, as upstream skips them. The crate's
+# `CLAUDE.md` says how the list is checked.
 callhierarchy/callhierarchy.txt
 callhierarchy/issue64451.txt
 callhierarchy/issue66923.txt
@@ -268,6 +268,18 @@ inlayhints/inlayhints.txt
 inlayhints/issue67142.txt
 inlayhints/nested-struct-lit.txt
 links/links.txt
+mcptools/context.txt
+mcptools/file_context.txt
+mcptools/file_diagnostics.txt
+mcptools/file_metadata.txt
+mcptools/package_api.txt
+mcptools/references.txt
+mcptools/rename_symbol.txt
+mcptools/search.txt
+mcptools/symbol_references.txt
+mcptools/workspace.txt
+mcptools/workspace_diagnostics.txt
+mcptools/workspace_diagnostics_empty.txt
 modfile/godebug.txt
 modfile/godebug_bad.txt
 quickfix/embeddirective.txt

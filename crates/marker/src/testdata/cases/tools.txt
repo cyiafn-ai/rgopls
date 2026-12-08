@@ -1,0 +1,99 @@
+The tool marker of the runner, which calls the tools of the MCP server.
+
+-- flags --
+-mcp
+-ignore_extra_diags
+
+-- settings.json --
+{
+    "mcpTools": {
+        "go_references": true,
+        "go_file_metadata": true
+    }
+}
+
+-- go.mod --
+module example.com/tools
+
+go 1.21
+
+-- a/a.go --
+package a
+
+func Foo() {} //@loc(foo, "Foo")
+
+func callFoo() {
+	Foo()
+}
+
+var untouched = 1 //@loc(spare, "untouched")
+
+//@mcptool("go_workspace", `{}`, output=workspace)
+//@mcptool("go_references", `{}`, location=foo, output=refs)
+//@mcptool("go_search", `{"query": "callfoo"}`, output=found)
+//@mcptool("go_file_metadata", `{"file":"$WORKDIR/b/b.go"}`, output=metadata)
+//@mcptool("go_diagnostics", `{"files":["$WORKDIR/b/b.go", "$WORKDIR/c/c.go"]}`, output=diagnostics)
+//@mcptool("go_rename_symbol", `{"file":"$WORKDIR/a/a.go","symbol":"Nope", "new_name": "Bar"}`, output=norename)
+
+-- b/b.go --
+package b
+
+import "example.com/tools/a"
+
+func _() int { a.Foo() }
+
+-- c/c.go --
+package c
+
+func _() {
+	var x interface{}
+	_ = x
+}
+
+-- @workspace --
+The `$WORKDIR` directory uses Go modules, with the following main modules:
+	$WORKDIR/go.mod (module example.com/tools)
+
+-- @refs --
+The object has 3 references. Their locations are listed below
+Reference 1
+Located in the file: $WORKDIR/a/a.go
+The reference is located on line 3, which has content `func Foo() {} //@loc(foo, "Foo")`
+
+Reference 2
+Located in the file: $WORKDIR/a/a.go
+The reference is located on line 6, which has content `Foo()`
+
+Reference 3
+Located in the file: $WORKDIR/b/b.go
+The reference is located on line 5, which has content `func _() int { a.Foo() }`
+
+-- @found --
+Top symbol matches:
+	callFoo (Function in `$WORKDIR/a/a.go`)
+-- @metadata --
+File `$WORKDIR/b/b.go` is in package "example.com/tools/b", which has the following files:
+	$WORKDIR/b/b.go
+-- @diagnostics --
+File `$WORKDIR/b/b.go` has the following diagnostics:
+4:23-4:24: [Error] missing return
+
+File `$WORKDIR/c/c.go` has the following diagnostics:
+3:7-3:18: [Hint] interface{} can be replaced by any
+Fix:
+--- $WORKDIR/c/c.go
++++ $WORKDIR/c/c.go
+@@ -1,7 +1,7 @@
+ package c
+ 
+ func _() {
+-	var x interface{}
++	var x any
+ 	_ = x
+ }
+ 
+
+
+
+-- @norename --
+failed to resolve name "Nope"

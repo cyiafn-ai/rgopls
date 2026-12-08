@@ -3,17 +3,17 @@
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use fake::Editor;
+use fake::{Config, Editor, EditorError, Sandbox};
 
 use crate::archive::Test;
 use crate::outcome::Outcome;
-use crate::play::{self, Setup};
+use crate::play::{self, Server, Setup};
 use crate::skip::Host;
 
 /// The names of the tests under `dir`: its `.txt` files, each as its path
@@ -88,8 +88,37 @@ where
         host: suite.host,
         timeout: suite.timeout,
     };
-    play::run(&test, &setup, |sandbox, config| {
-        Editor::launch(sandbox, config, &mut server())
+    play::run(&test, &setup, |sandbox, config, mcp| {
+        launch(sandbox, config, &mut server(), mcp)
+    })
+}
+
+/// What tells gopls to answer the Model Context Protocol on a free port
+/// of this machine. It logs the port.
+const LISTEN: &str = "-mcp.listen=localhost:0";
+
+/// Starts the server `command` and connects an editor to it. With `mcp`
+/// the server is told to answer the Model Context Protocol too, and
+/// has to log where it does within the time the editor waits.
+fn launch(
+    sandbox: &Sandbox,
+    config: &Config<'_>,
+    command: &mut Command,
+    mcp: bool,
+) -> Result<Server, EditorError> {
+    if !mcp {
+        let editor = Editor::launch(sandbox, config, command)?;
+        return Ok(Server { editor, mcp: None });
+    }
+    command.arg(LISTEN).stderr(Stdio::piped());
+    let mut editor = Editor::launch(sandbox, config, command)?;
+    let addresses = editor.take_stderr().map(mcp::watch);
+    let address = addresses.and_then(|addresses| addresses.recv_timeout(config.timeout).ok());
+    let address = address
+        .ok_or_else(|| EditorError::Timeout("the address the server answers MCP on".into()))?;
+    Ok(Server {
+        editor,
+        mcp: Some(address),
     })
 }
 
@@ -159,13 +188,7 @@ pub fn against_list(list: &str, ended: &[Ended]) -> Vec<String> {
                     errors.join("\n  ")
                 ));
             }
-            Outcome::Unsupported(what) if is_listed => {
-                wrong.push(format!("{name} is listed and needs {what}"));
-            }
-            Outcome::Passed
-            | Outcome::Failed(_)
-            | Outcome::Unsupported(_)
-            | Outcome::Skipped(_) => {}
+            Outcome::Passed | Outcome::Failed(_) | Outcome::Skipped(_) => {}
         }
     }
     wrong
@@ -198,19 +221,13 @@ mod tests {
             ended("listed-fail.txt", failed),
             ended("skip.txt", Outcome::Skipped("no".to_owned())),
             ended("listed-skip.txt", Outcome::Skipped("no".to_owned())),
-            ended("later.txt", Outcome::Unsupported("@mcptool".to_owned())),
-            ended(
-                "listed-later.txt",
-                Outcome::Unsupported("@mcptool".to_owned()),
-            ),
         ];
         let list = "# The tests that pass.\n\n  dir/pass.txt  # a comment\nlisted-fail.txt\n\
-                    listed-skip.txt\nlisted-later.txt\ngone.txt\n";
+                    listed-skip.txt\ngone.txt\n";
         let wrong = [
             "gone.txt is listed and is no test",
             "pass.txt passes and is not listed",
             "listed-fail.txt is listed and fails:\n  one\n  two",
-            "listed-later.txt is listed and needs @mcptool",
         ];
         assert_eq!(against_list(list, &all), wrong);
         assert_eq!(
@@ -292,9 +309,9 @@ mod tests {
             panic!("{all:?}");
         };
         assert_eq!(skipped.outcome, Outcome::Skipped("No.".to_owned()));
-        assert_eq!(later.outcome, Outcome::Unsupported("@mcptool".to_owned()));
-        assert_eq!(mcp.outcome, Outcome::Unsupported("-mcp".to_owned()));
-        assert!(reason(connects).starts_with("connecting: "), "{connects:?}");
+        for connects in [connects, later, mcp] {
+            assert!(reason(connects).starts_with("connecting: "), "{connects:?}");
+        }
         assert!(reason(broken).contains("nonsense"), "{broken:?}");
         let left = fs::read_dir(&scratch).unwrap().filter_map(Result::ok);
         let full = |entry: &fs::DirEntry| {
@@ -307,7 +324,75 @@ mod tests {
             ..suite
         };
         let some = run_all(&suite, || Command::new("true")).unwrap();
-        assert_eq!(some, all.split_at(2).1);
+        // How a program that is no server fails to connect differs.
+        let some: Vec<&str> = some.iter().map(|ended| &*ended.name).collect();
+        assert_eq!(some, names.split_at(2).1);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A server in the shell, for a test that fails once the workspace
+    /// is loaded: it answers `initialize`, reports the load, and reads
+    /// the six lines of `initialize`, `initialized` and the head of
+    /// `shutdown` before it answers that and reads `exit`. `LOG` is
+    /// where it says it listens when it is started with the flag for
+    /// MCP, which the shell has as `$0`.
+    const SERVER: &str = r#"
+reply() { printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"; }
+case "$0" in -mcp.listen=localhost:0) LOG;; esac
+exec 2>&-
+reply '{"jsonrpc":"2.0","id":1,"result":{"capabilities":{}}}'
+reply '{"jsonrpc":"2.0","method":"$/progress","params":{"token":1,"value":{"kind":"begin","title":"diagnosing initial workspace load"}}}'
+reply '{"jsonrpc":"2.0","method":"$/progress","params":{"token":1,"value":{"kind":"end"}}}'
+for line in 1 2 3 4 5 6; do read -r line; done
+reply '{"jsonrpc":"2.0","id":2,"result":null}'
+read -r line
+"#;
+
+    /// A test with the flag for MCP starts its server with the flag
+    /// that makes gopls listen, and connects where the server logs
+    /// that it does.
+    #[test]
+    fn a_test_with_mcp_connects_where_its_server_listens() {
+        let dir = five_tests();
+        let (tests, scratch) = (dir.join("tests"), dir.join("scratch"));
+        let suite = Suite {
+            tests: &tests,
+            scratch: &scratch,
+            only: "sub/mcp",
+            jobs: 1,
+            host: Host {
+                go_command: GO_MINOR,
+                cgo: true,
+            },
+            timeout: Duration::from_secs(20),
+        };
+        // Nothing listens on the port.
+        let logs = [
+            "echo 'mcp.go:71: Gopls MCP server: listening on 127.0.0.1:1' >&2",
+            "true",
+        ];
+        let ends = logs.map(|log| {
+            let script = SERVER.replace("LOG", log);
+            let server = || {
+                let mut command = Command::new("sh");
+                command.args(["-c", &script]);
+                command
+            };
+            let all = run_all(&suite, server).unwrap();
+            let [Ended { outcome, .. }] = &*all else {
+                panic!("{all:?}");
+            };
+            let Outcome::Failed(reasons) = outcome else {
+                panic!("{outcome:?}");
+            };
+            reasons.join("\n")
+        });
+        let refused = "fail to connect to mcp server: connecting: ";
+        assert!(ends[0].starts_with(refused), "{ends:?}");
+        assert_eq!(
+            ends[1],
+            "connecting: timed out waiting for the address the server answers MCP on"
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 }

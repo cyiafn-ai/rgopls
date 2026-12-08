@@ -10,7 +10,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -37,27 +39,84 @@ import (
 	"golang.org/x/tools/txtar"
 )
 
-// transcript is the stream of the editor's end, which writes down what
-// passes: "> " before a message of the editor, "< " before one of the
-// server.
-type transcript struct {
-	jsonrpc2.Stream
+// lines is the file of a transcript: one message a line, after a word
+// that says who sent it, with $ROOT for the directory of the sandbox.
+type lines struct {
 	root string
 	mu   sync.Mutex
 	out  *os.File
 }
 
-func (s *transcript) add(direction string, msg jsonrpc2.Message) {
+func (l *lines) add(sender string, data []byte) {
+	line := sender + " " + strings.ReplaceAll(string(data), l.root, "$ROOT") + "\n"
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, err := l.out.WriteString(line); err != nil {
+		panic(err)
+	}
+}
+
+// transcript is the stream of the editor's end, which writes down what
+// passes: ">" before a message of the editor, "<" before one of the
+// server.
+type transcript struct {
+	jsonrpc2.Stream
+	*lines
+}
+
+func (s *transcript) add(sender string, msg jsonrpc2.Message) {
 	data, err := json.Marshal(msg)
 	if err != nil {
 		panic(err)
 	}
-	line := direction + " " + strings.ReplaceAll(string(data), s.root, "$ROOT") + "\n"
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, err := s.out.WriteString(line); err != nil {
-		panic(err)
+	s.lines.add(sender, data)
+}
+
+// mcpTap is the handler of the MCP server, which writes down what
+// passes: "mcp>" before a message that the client posts, "mcp<" before
+// one that the server sends as an event.
+type mcpTap struct {
+	http.Handler
+	*lines
+}
+
+func (m mcpTap) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			panic(err)
+		}
+		m.add("mcp>", body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+	} else {
+		w = &eventTap{ResponseWriter: w, lines: m.lines}
 	}
+	m.Handler.ServeHTTP(w, r)
+}
+
+// eventTap is the answer to the request that the events of an MCP
+// session come on.
+type eventTap struct {
+	http.ResponseWriter
+	*lines
+	pending []byte
+}
+
+func (w *eventTap) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *eventTap) Write(data []byte) (int, error) {
+	w.pending = append(w.pending, data...)
+	for {
+		event, rest, found := bytes.Cut(w.pending, []byte("\n\n"))
+		if !found {
+			break
+		}
+		if message, ok := bytes.CutPrefix(event, []byte("event: message\ndata: ")); ok {
+			w.add("mcp<", message)
+		}
+		w.pending = bytes.Clone(rest)
+	}
+	return w.ResponseWriter.Write(data)
 }
 
 func (s *transcript) Read(ctx context.Context) (jsonrpc2.Message, int64, error) {
@@ -96,9 +155,10 @@ func transcriptEnv(t testing.TB, cache *cache.Cache, test *markerTest, config fa
 	ctx := debug.WithInstance(context.Background(), "")
 	awaiter := integration.NewAwaiter(sandbox.Workdir)
 	ss := lsprpc.NewStreamServer(cache, false, nil)
+	written := &lines{root: root, out: out}
 	var mcpServer *httptest.Server
 	if test.mcp {
-		mcpServer = httptest.NewServer(internalmcp.HTTPHandler(ss, false, nil))
+		mcpServer = httptest.NewServer(mcpTap{internalmcp.HTTPHandler(ss, false, nil), written})
 	}
 	// The pipe server frames the server's end first, then the editor's.
 	ends := 0
@@ -106,7 +166,7 @@ func transcriptEnv(t testing.TB, cache *cache.Cache, test *markerTest, config fa
 		ends++
 		stream := jsonrpc2.NewRawStream(conn)
 		if ends == 2 {
-			return &transcript{Stream: stream, root: root, out: out}
+			return &transcript{Stream: stream, lines: written}
 		}
 		return stream
 	}

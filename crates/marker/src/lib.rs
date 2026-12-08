@@ -22,6 +22,8 @@ mod crafted_outline;
 #[cfg(test)]
 mod crafted_ranges;
 #[cfg(test)]
+mod crafted_tools;
+#[cfg(test)]
 mod crafted_walk;
 mod fault;
 mod flags;
@@ -49,12 +51,13 @@ mod targets;
 #[cfg(test)]
 mod tests;
 mod tokens;
+mod tools;
 mod wire;
 
 pub use archive::{Kind, Placed, Test};
 pub use fault::LoadError;
 pub use flags::{FlagError, Flags, List, Switch, Text};
 pub use outcome::Outcome;
-pub use play::{Setup, run};
+pub use play::{Server, Setup, run};
 pub use skip::{GO_MINOR, Host};
 pub use suite::{Ended, Suite, against_list, names, run_all};

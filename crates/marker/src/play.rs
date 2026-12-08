@@ -34,15 +34,18 @@ pub struct Setup<'a> {
 const LOADED: &str = "diagnosing initial workspace load";
 const OPENED: &str = "diagnosing opened files";
 
-/// The first marker of the test that this runner does not have yet.
-fn missing(test: &Test<'_>) -> Option<String> {
-    if test.flags.is_on(Switch::Mcp) {
-        return Some("-mcp".to_owned());
-    }
-    let later = |name: &&str| matches!(markers::find(name), Marker::Later);
-    let mut names = test.notes.iter().map(|placed| &*placed.note.name);
-    names.find(later).map(|name| format!("@{name}"))
+/// A server that a test runs against.
+#[derive(Debug)]
+pub struct Server {
+    /// The editor that is connected to it.
+    pub editor: Editor,
+    /// The host and port it answers the Model Context Protocol on, when
+    /// the test asks for that.
+    pub mcp: Option<String>,
 }
+
+/// Who upstream's test says it is when it connects to the MCP server.
+const CLIENT: [&str; 2] = ["test", "v1.0.0"];
 
 /// The files of one kind, named without `prefix`.
 fn entries<'a>(test: &'a Test<'_>, kind: Kind, prefix: &str) -> Vec<Entry<'a>> {
@@ -95,15 +98,14 @@ fn settings(test: &Test<'_>) -> Value<'static> {
 }
 
 /// Runs `test` against the server that `connect` connects an editor to.
+/// `connect` is told whether the test has the flag `-mcp`, and then the
+/// server has to answer the Model Context Protocol too.
 pub fn run<F>(test: &Test<'_>, setup: &Setup<'_>, connect: F) -> Outcome
 where
-    F: FnOnce(&Sandbox, &Config<'_>) -> Result<Editor, EditorError>,
+    F: FnOnce(&Sandbox, &Config<'_>, bool) -> Result<Server, EditorError>,
 {
     if let Some(reason) = skip::reason(test, setup.host) {
         return Outcome::Skipped(reason);
-    }
-    if let Some(name) = missing(test) {
-        return Outcome::Unsupported(name);
     }
     let sandbox = match sandbox(test, setup.root) {
         Ok(sandbox) => sandbox,
@@ -116,8 +118,8 @@ where
         env: &test.env,
         timeout: setup.timeout,
     };
-    let mut errors = match connect(&sandbox, &config) {
-        Ok(editor) => session(test, &sandbox, editor),
+    let mut errors = match connect(&sandbox, &config, test.flags.is_on(Switch::Mcp)) {
+        Ok(server) => session(test, &sandbox, server, setup.timeout),
         Err(error) => vec![format!("connecting: {error}")],
     };
     if let Err(error) = sandbox.remove() {
@@ -132,11 +134,13 @@ where
 
 /// Plays the test in a connected editor and closes it. This returns why
 /// the test fails.
-fn session(test: &Test<'_>, sandbox: &Sandbox, editor: Editor) -> Vec<String> {
+fn session(test: &Test<'_>, sandbox: &Sandbox, server: Server, timeout: Duration) -> Vec<String> {
+    let Server { editor, mcp } = server;
     let mut run = Run {
         test,
         workdir: sandbox.workdir().to_string_lossy().into_owned(),
         editor,
+        tools: None,
         values: Vec::new(),
         diagnostics: Vec::new(),
         extra: Vec::new(),
@@ -151,7 +155,14 @@ fn session(test: &Test<'_>, sandbox: &Sandbox, editor: Editor) -> Vec<String> {
         run.values
             .push((name.to_uppercase(), Bound::Location(pseudo)));
     }
-    if let Err(Halt::Error(error) | Halt::Fatal(error)) = play(&mut run) {
+    let [name, version] = CLIENT;
+    let client = mcp::Client {
+        name,
+        version,
+        timeout,
+    };
+    let tools = mcp.as_deref().map(|address| (client, address));
+    if let Err(Halt::Error(error) | Halt::Fatal(error)) = play(&mut run, tools) {
         run.errors.push(error);
     }
     let Run {
@@ -163,12 +174,21 @@ fn session(test: &Test<'_>, sandbox: &Sandbox, editor: Editor) -> Vec<String> {
     errors
 }
 
-/// The steps of a test, up to the first that stops it.
-fn play(run: &mut Run<'_>) -> Result<(), Halt> {
+/// The steps of a test, up to the first that stops it. `tools` is who
+/// connects to the server's MCP tools and where, in a test that asks
+/// for them. Upstream connects once the server has loaded the
+/// workspace.
+fn play(run: &mut Run<'_>, tools: Option<(mcp::Client<'_>, &str)>) -> Result<(), Halt> {
     run.editor
         .wait_until(LOADED, |state| state.completed(LOADED) == 1)?;
     if let Some(shown) = run.editor.state().shown_messages().first() {
         return Err(Halt::Fatal(format!("the server showed: {}", shown.message)));
+    }
+    if let Some((client, address)) = tools {
+        let session = client.connect(address);
+        let session = session
+            .map_err(|error| Halt::Fatal(format!("fail to connect to mcp server: {error}")))?;
+        run.tools = Some(session);
     }
     let mut names: Vec<&str> = run
         .test
@@ -192,7 +212,7 @@ fn play(run: &mut Run<'_>) -> Result<(), Halt> {
         match markers::find(&mark.note.name) {
             Marker::Value(binding) => bind(run, &mark, binding)?,
             Marker::Action(action, allowed) => actions.push((mark, action, allowed)),
-            Marker::Later | Marker::Extra => run.extra.push(mark),
+            Marker::Extra => run.extra.push(mark),
         }
     }
     for (mark, action, allowed) in actions {

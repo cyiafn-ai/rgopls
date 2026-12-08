@@ -114,6 +114,7 @@ dependencies = [
  "gounicode",
  "json",
  "jsonrpc",
+ "mcp",
  "protocol",
  "recorded",
  "txtar",

@@ -6,7 +6,7 @@ use std::fs;
 use std::io::{BufReader, ErrorKind, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStderr, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -332,6 +332,25 @@ impl Editor {
             self.take_in(&body, None)?;
         }
         Ok(())
+    }
+
+    /// Takes in what the server has sent so far, without waiting for
+    /// more. A caller that waits for something else than the server calls
+    /// this now and then, so that the server gets its answers.
+    ///
+    /// # Errors
+    ///
+    /// When the server has hung up or sent what is no message.
+    pub fn attend(&mut self) -> Result<(), EditorError> {
+        loop {
+            match self.incoming.try_recv() {
+                Ok(read) => self.take_in(&read.map_err(EditorError::Read)?, None)?,
+                Err(TryRecvError::Empty) => return Ok(()),
+                Err(TryRecvError::Disconnected) => {
+                    return Err(EditorError::Read(ReadError::Closed));
+                }
+            };
+        }
     }
 
     /// Shuts the server down and waits for it to hang up.

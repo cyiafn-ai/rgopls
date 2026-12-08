@@ -175,6 +175,9 @@ pub struct Run<'t> {
     /// The path of the working directory.
     pub workdir: String,
     pub editor: Editor,
+    /// The session with the server's MCP tools, in a test that asks for
+    /// one: upstream's `MCPSession`.
+    pub tools: Option<mcp::Session>,
     /// The names that value markers have bound, in the order bound.
     pub values: Vec<(String, Bound)>,
     pub diagnostics: Vec<Diagnostic>,
