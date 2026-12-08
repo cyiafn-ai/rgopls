@@ -7,13 +7,15 @@ it loads a test. The runner itself, the markers and the pass list come next.
 
 - `Cargo.toml` inherits everything from the workspace. `txtar` reads the
   archive, `expect` the notes, `json` the settings, and `gounicode` splits
-  words as Go does. `gosyntax` is for tests only: it reads and writes Go
-  string literals.
+  words as Go does. `fake` has the sandbox a test runs in, and the type of
+  an environment variable. `gosyntax` is for tests only: it reads and
+  writes Go string literals.
 - `src/` holds the code.
 - `tools/gofixtures/` records what upstream itself does. `dump.sh` copies
-  gopls v0.24.0 out of the module cache, puts the `_test.go` files of this
-  directory beside upstream's `marker_test.go` and runs them there, which
-  is the only place their unexported functions can be called from.
+  gopls v0.24.0 out of the module cache, puts the `_test.go` files of a
+  directory of this repository into a package of that copy and runs them
+  there, which is the only place the unexported functions of the package
+  can be called from. `crates/fake` uses the script too.
   `load_dump_test.go` writes what `loadMarkerTest` makes of every vendored
   test and of small archives.
 
@@ -22,7 +24,8 @@ it loads a test. The runner itself, the markers and the pass list come next.
 After changing the loader, or the cases in `load_dump_test.go`:
 
 ```sh
-crates/marker/tools/gofixtures/dump.sh crates/marker/src/testdata
+crates/marker/tools/gofixtures/dump.sh crates/marker/tools/gofixtures \
+    internal/test/marker crates/marker/src/testdata
 cargo test -p marker
 ```
 

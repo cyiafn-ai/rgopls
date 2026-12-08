@@ -1,11 +1,15 @@
 #!/bin/sh
-# Runs the Go tests in this directory inside a copy of gopls v0.24.0, so
-# that they can call the unexported code of the upstream marker runner.
-# Usage: dump.sh <directory for the answers> [test name pattern]
+# Runs Go tests of this repository inside a copy of gopls v0.24.0, so that
+# they can call the unexported code of an upstream package.
+#
+# Usage: dump.sh <directory of _test.go files> <gopls package> <directory for the answers>
+# For example, from the root of the repository:
+#   crates/marker/tools/gofixtures/dump.sh crates/marker/tools/gofixtures \
+#       internal/test/marker crates/marker/src/testdata
 set -eu
-out=$(mkdir -p "$1" && cd "$1" && pwd)
-pattern=${2:-TestRgoplsDump}
-here=$(cd "$(dirname "$0")" && pwd)
+tests=$(cd "$1" && pwd)
+package=$2
+out=$(mkdir -p "$3" && cd "$3" && pwd)
 export GOTOOLCHAIN=go1.27.0
 go mod download golang.org/x/tools/gopls@v0.24.0 2>/dev/null || true
 source=$(go env GOMODCACHE)/golang.org/x/tools/gopls@v0.24.0
@@ -14,6 +18,6 @@ if [ ! -d "$copy" ]; then
     cp -R "$source" "$copy"
     chmod -R u+w "$copy"
 fi
-cp "$here"/*_test.go "$copy/internal/test/marker/"
+cp "$tests"/*_test.go "$copy/$package/"
 cd "$copy"
-RGOPLS_DUMP_DIR=$out go test ./internal/test/marker -run "$pattern" -count=1
+RGOPLS_DUMP_DIR=$out go test "./$package" -run TestRgoplsDump -count=1

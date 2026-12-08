@@ -1,0 +1,15 @@
+[package]
+name = "fake"
+description = "The test editor of gopls's tests: a sandbox of files, a Go proxy and a client that drives a language server."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+gosyntax = { path = "../gosyntax" }
+recorded = { path = "../recorded" }
+txtar = { path = "../txtar" }
+
+[lints]
+workspace = true

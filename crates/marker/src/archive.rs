@@ -1,6 +1,7 @@
 //! What a test archive holds: upstream's `loadMarkerTest`.
 
 use expect::Note;
+use fake::Variable;
 use json::Value;
 use txtar::{Archive, File};
 
@@ -48,15 +49,6 @@ impl Kind {
 
 /// What the name of every proxy file starts with.
 const PROXY: &str = "proxy/";
-
-/// One variable of the `env` file.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Variable {
-    /// The name.
-    pub name: String,
-    /// The value.
-    pub value: String,
-}
 
 /// A note and the file it is in.
 #[derive(Clone, Debug)]
