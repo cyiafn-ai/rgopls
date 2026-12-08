@@ -41,6 +41,9 @@ import (
 type recorder struct {
 	out    *bufio.Writer
 	random *rand.Rand
+	// sizes makes the random programs of sizes, so that they do not
+	// change the others.
+	sizes *rand.Rand
 }
 
 // longest is the length of the longest answer that is recorded as it is.
@@ -113,6 +116,7 @@ func (r *recorder) types(program []string) {
 		r.record(what, program, observe)
 	}
 	r.record("set", program, observeSet)
+	r.record("size", program, observeSize)
 }
 
 func main() {
@@ -130,6 +134,10 @@ func main() {
 			answer = observeSet
 		case "same":
 			answer = observeSame
+		case "size":
+			answer = observeSize
+		case "sizesfor":
+			answer = observeSizesFor
 		}
 		fmt.Println(answer(what, strings.Fields(program)))
 		return
@@ -137,7 +145,8 @@ func main() {
 	if *gate {
 		*count = 1500
 	}
-	r := &recorder{out: bufio.NewWriter(os.Stdout), random: rand.New(rand.NewPCG(*seed, 27))}
+	r := &recorder{out: bufio.NewWriter(os.Stdout), random: rand.New(rand.NewPCG(*seed, 27)),
+		sizes: rand.New(rand.NewPCG(*seed, 28))}
 	defer r.out.Flush()
 	for _, program := range fixed() {
 		r.types(program)
@@ -148,10 +157,14 @@ func main() {
 	for _, program := range fixedPairs() {
 		r.record("same", program, observeSame)
 	}
+	r.fixedSizes()
 	for _, program := range fixedScopes {
 		r.record("scopes", strings.Fields(program), scopes)
 	}
 	for i := 0; i < *count; i++ {
+		if i%4 == 0 {
+			r.record("size", r.sized(1+r.sizes.IntN(4)), observeSize)
+		}
 		if i%8 == 7 {
 			r.record("scopes", r.scopeProgram(), scopes)
 		} else if i%8 >= 4 {

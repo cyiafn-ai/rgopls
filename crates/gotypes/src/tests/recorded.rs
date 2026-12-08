@@ -7,7 +7,7 @@ use gosyntax::literal::quote;
 use gosyntax::token::is_exported;
 
 use super::machine::{Item, Machine};
-use super::{scopes, sets};
+use super::{scopes, sets, sizes};
 use crate::{
     Basic, ObjId, ObjKind, Qualifier, Type, TypeId, TypeParam, full_name, id, is_alias, name,
     object_string, path, type_string, unalias, under,
@@ -131,6 +131,9 @@ fn answer(input: &[u8]) -> String {
     if what == "scopes" {
         return recorded::shorten(scopes::answer(program));
     }
+    if what == "sizesfor" {
+        return sizes::of_compiler(program).unwrap_or_else(|| "panic".to_owned());
+    }
     let mut machine = Machine::new();
     let top = machine.run(program);
     let answer = match (what, top) {
@@ -138,6 +141,7 @@ fn answer(input: &[u8]) -> String {
         ("same", Some(top)) => sets::of_pair(&mut machine, top),
         (_, Some(Item::Type(None))) => Some("nil".to_owned()),
         ("set", Some(Item::Type(Some(typ)))) => sets::of_type(&machine, typ),
+        ("size", Some(Item::Type(Some(typ)))) => Some(sizes::of_type(&machine, typ)),
         (_, Some(item)) => observe(&machine, what, item),
     };
     let answer = answer.unwrap_or_else(|| "panic".to_owned());

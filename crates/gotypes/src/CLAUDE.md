@@ -45,6 +45,9 @@
   what kind a type is.
 - `objstring.rs` is the text of an object and `is_alias`: Go's
   `ObjectString`.
+- `sizes.rs` is `Sizes`, the size and the alignment of a type and the
+  offsets of fields for a compiler and an architecture: Go's
+  `sizes.go`, `gcsizes.go` and `gccgosizes.go`.
 - `tests/` holds the comparison with Go and the unit tests.
 
 ## The store
@@ -166,6 +169,33 @@ by the pairs of interfaces the comparison is inside (`Pair` in
 `identical.rs`). On any other type that `Types::set` put inside itself
 without a defined type on the way, they do not return.
 
+## Sizes
+
+`Sizes` is the size of a word, the largest alignment and whether the
+gc compiler lays the types out. `Sizes::of` is Go's `SizesFor` and
+the only way to one besides `Sizes::DEFAULT`, the gc compiler on
+amd64, which Go measures with when it is told nothing. So an alignment
+is always 1, 2, 4 or 8, which Go's rounding asserts.
+
+Go's `StdSizes` and `gcSizes` are two copies of three methods that
+differ in two places: the gc compiler multiplies the size of an element
+by the length of an array where the standard sizes round every element
+but the last, and it gives the last field of a struct a byte at least
+and rounds the struct up to its alignment. Here one walk measures a
+type for both, and it finds the alignment and the size together: the
+`Room` of a type. Either is `None` where Go panics for it, and Go can
+panic for one and answer the other: the type of an untyped string
+constant is aligned and has no size, and `[0]P` of a type parameter
+`P` has the size 0 and no alignment.
+
+Go's `Sizeof` of a struct measures every field in `Offsetsof`, then
+the last field again, and the gc compiler then every field once more
+for the alignment. Its time doubles with every struct in a last
+field. Here every field is measured once.
+
+A type that is not declared is measured from its 16 bytes. Only a
+defined type or an alias is asked what it stands for.
+
 ## Differences from Go
 
 - Where Go panics a constructor returns `None` or `false`:
@@ -186,6 +216,13 @@ without a defined type on the way, they do not return.
   parameters of the first function type into the second, so a second
   type that names a type parameter of the first as a free type can be
   identical one way round only.
+- `alignof`, `sizeof` and `offsetsof` are `None` where Go panics: for
+  a type parameter, a union, the type of an untyped constant, a field
+  without a type. There is no `Sizes` with other numbers than Go's
+  tables have, where Go lets a caller fill in a `StdSizes`.
+- A defined type that is inside itself without a pointer on the way
+  has no size. Go's checker reports it before it measures, and
+  `Sizeof` does not return for it, here as in Go.
 - A channel direction has three values. Go's is an int and prints a
   fourth value as a channel without a text.
 - A type inside a type is never nil, except where the field is an
@@ -225,8 +262,9 @@ without a defined type on the way, they do not return.
 
 ## Not here yet
 
-Method sets and the lookup of fields and methods, sizes, instances,
+Method sets and the lookup of fields and methods, instances,
 substitution that makes types, unification, core types
-(`commonUnder`), and the checker. `Identical` with a `Context`, and
+(`commonUnder`), and the checker. Go's `sizes_test.go` checks sources
+and is ported with the checker. `Identical` with a `Context`, and
 the `ignoreInvalids` mode of the comparer that unification uses, come
 with those.

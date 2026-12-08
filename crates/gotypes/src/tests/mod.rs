@@ -70,5 +70,6 @@ mod recorded;
 mod same;
 mod scopes;
 mod sets;
+mod sizes;
 mod text;
 mod words;
