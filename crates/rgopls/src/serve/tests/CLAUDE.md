@@ -13,8 +13,9 @@
   requests that pile up behind one that waits for the editor, one of
   them cancelled before its turn, the parameters gopls dies of, a
   closed output, what follows `exit`, that the threads end with the
-  input, and that broken input decides the exit code also while a
-  request waits for the editor.
+  input, that broken input decides the exit code also while a
+  request waits for the editor, and that the files of a session take
+  an edit past the end of a text, which no range gives.
 - `views.rs` tests what no recording holds of folders: how the `go`
   command is looked for in `PATH`, with directories it makes for the
   purpose, and the order in which folders without a view are listed.
