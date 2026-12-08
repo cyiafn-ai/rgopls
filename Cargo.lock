@@ -18,6 +18,10 @@ name = "fake"
 version = "0.1.0"
 dependencies = [
  "gosyntax",
+ "gounicode",
+ "json",
+ "jsonrpc",
+ "protocol",
  "recorded",
  "txtar",
 ]
