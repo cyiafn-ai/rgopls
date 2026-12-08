@@ -36,12 +36,10 @@ fn out_of_turn(method: &str, state: State) -> ResponseError<'static> {
     ResponseError::invalid_request(&detail)
 }
 
-/// The settings an editor sent with `params`, those of its `initialize`.
-/// Nothing when it sent none, or `null`.
-fn wishes<'a>(params: Option<Value<'_, 'a>>) -> Option<json::Value<'a>> {
-    let text = params?.field("initializationOptions")?.raw()?;
-    // The decoder of the parameters has read the text as JSON already.
-    json::parse(text).ok()
+/// The settings an editor sent with `params`, those of its `initialize`,
+/// as JSON text. Nothing when it sent none, or `null`.
+fn wishes<'a>(params: Option<Value<'_, 'a>>) -> Option<&'a [u8]> {
+    params?.field("initializationOptions")?.raw()
 }
 
 /// `initialize`: the editor says with `params` what it can do and what
@@ -52,8 +50,9 @@ pub fn initialize<W: Write>(server: &mut Server<W>, params: Option<Value<'_, '_>
         return Err(out_of_turn("initialize", server.state));
     }
     server.state = State::Initializing;
-    let refused = wishes(params).and_then(|wishes| server.settings.set(&wishes));
-    server.notices.extend(refused);
+    if let Some(wishes) = wishes(params) {
+        server.configure(wishes);
+    }
     server.options = Options::of(params);
     let (options, settings) = (server.options, &server.settings);
     Ok(capabilities::result(params, options, settings))

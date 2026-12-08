@@ -11,7 +11,8 @@
 // named by -gopls says it was built from.
 //
 // With -sessions=N it records what the gopls binary does as a server:
-// the seed sessions of sessions.go and N more built at random. A record
+// the seed sessions and N more built at random. -about=NAME keeps the
+// seeds to one group of them, which is one file of the gate. A record
 // is the steps an editor takes, each with the number of messages gopls
 // sent after it, and those messages with the exit code and the standard
 // error.
@@ -99,6 +100,7 @@ func main() {
 	gopls := flag.String("gopls", "", "the gopls binary to run")
 	only := flag.Bool("seeds", false, "record the seeds alone")
 	played := flag.Int("sessions", -1, "record the seed sessions and this many more, instead of argument lists")
+	about := flag.String("about", "", "with -sessions, record the seed sessions of this group alone: sessions or settings")
 	src := flag.String("src", "", "the copy of the gopls module, for -table=methods and -settings")
 	set := flag.Int("settings", -1, "record what Options.Set does with the seeds and this many more inputs, instead of argument lists")
 	flag.Parse()
@@ -121,7 +123,7 @@ func main() {
 		return
 	}
 	if *played >= 0 {
-		sessions(out, *gopls, *played)
+		sessions(out, *gopls, *about, *played)
 		return
 	}
 	root := cmd.Describe(false)

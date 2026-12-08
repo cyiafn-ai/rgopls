@@ -7,7 +7,12 @@ before it looks at anything else, and answers -32700 with the error of
 editor sees that text, so the server here must decode the same way:
 `decode` gives the tree of values Go would hold, or the text of Go's
 error. The cancel handler of `crates/jsonrpc` reads its parameters with
-it, and the server will read those of every method.
+it, and the server reads those of every method. gopls decodes the
+editor's answer to a call of its own the same way, into the result
+type of the method of its `protocol.Client`, and the table has those
+five types too, each under `Client.` and the name of the method:
+`Client.Configuration` is the `[]any` that answers
+`workspace/configuration`.
 
 - `Cargo.toml` inherits everything from the workspace. `json` reads the
   text, `protocol` reads a document URI as gopls does, `gosyntax` quotes
@@ -36,9 +41,10 @@ LSPTYPES_GO_FIXTURES=/tmp/lsptypes.tsv cargo test --release -p lsptypes fixtures
 ```
 
 The test passes without the variable, so the gate does not need Go for
-it. `-records N` writes N parameter sets for each of the 70 types, and
+it. `-records N` writes N parameter sets for each of the 75 types, and
 `-seed S` makes other ones. On 2026-12-08 every answer agreed for 42,000
-records of seed 1 and 210,000 of seed 7. Of the 210,000, 117,567 are
+records of seed 1 and 210,000 of seed 7, and with the five types of
+answers for 225,000 of seed 11. Of the 210,000, 117,567 are
 values compared field by field, 92,146 errors compared by their text,
 and 287 inputs on which gopls panics.
 

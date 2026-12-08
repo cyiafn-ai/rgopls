@@ -33,7 +33,7 @@ fn answer(input: &[u8]) -> String {
 #[test]
 fn the_seeds_decode_as_in_go() {
     let recorded = include_bytes!("seeds.tsv");
-    assert_eq!(recorded::compare(recorded, answer), Ok(157));
+    assert_eq!(recorded::compare(recorded, answer), Ok(181));
 }
 
 #[test]
@@ -47,10 +47,20 @@ fn every_place_in_the_table_holds_a_type() {
     let mut open = Vec::new();
     for (name, kind) in roots() {
         assert_eq!(TypeId::named(name), Some(kind));
-        assert_eq!(kind.get().short(), name);
+        // The type of parameters has the name it is found by. The type
+        // of an answer is a slice or a pointer, which Go gives none.
+        let short = kind.get().short();
+        assert_eq!(
+            short,
+            if name.starts_with("Client.") {
+                ""
+            } else {
+                name
+            }
+        );
         open.push(kind);
     }
-    assert_eq!(open.len(), 70);
+    assert_eq!(open.len(), 75);
     assert_eq!(TypeId::named("NoSuchParams"), None);
     let mut seen = HashSet::new();
     while let Some(kind) = open.pop() {
@@ -60,7 +70,7 @@ fn every_place_in_the_table_holds_a_type() {
         assert_ne!(kind.get().name, "", "{kind:?}");
         open.extend(parts(kind));
     }
-    assert_eq!(seen.len(), 407);
+    assert_eq!(seen.len(), 414);
 }
 
 /// The types that the type `kind` is made of.

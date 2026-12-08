@@ -95,6 +95,27 @@ func serverRoots() map[string]reflect.Type {
 	return roots
 }
 
+// clientRoots adds the types gopls decodes the answers of an editor
+// into: the results of the methods of its client, each under "Client."
+// and the name of the method. gopls decodes an answer with a plain
+// json.Unmarshal, which differs from protocol.UnmarshalJSON only for
+// null, and each of these types is nil for null either way.
+func clientRoots(roots map[string]reflect.Type) map[string]reflect.Type {
+	client := reflect.TypeFor[protocol.Client]()
+	for i := range client.NumMethod() {
+		method := client.Method(i)
+		if method.Type.NumOut() != 2 {
+			continue
+		}
+		result := method.Type.Out(0)
+		if kind := result.Kind(); kind != reflect.Pointer && kind != reflect.Slice {
+			panic(fmt.Sprintf("%s returns %v", method.Name, result))
+		}
+		roots["Client."+method.Name] = result
+	}
+	return roots
+}
+
 func newSchema(roots map[string]reflect.Type) *schema {
 	s := &schema{byTyp: map[reflect.Type]*node{}, roots: roots}
 	names := make([]string, 0, len(roots))

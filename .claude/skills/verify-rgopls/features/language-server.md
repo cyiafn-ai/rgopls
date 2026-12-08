@@ -25,6 +25,14 @@ questions about Go code yet.
   `Invalid settings: <refusal>; <refusal>`, when `initialized` comes
   and before it registers anything. The other settings are kept and
   change nothing yet.
+- `workspace/didChangeConfiguration` makes rgopls ask an editor with
+  `workspace.configuration` for its settings: one
+  `workspace/configuration` call with
+  `{"items":[{"section":"gopls"}]}`. It reads each element of the
+  answer as settings and shows what it refuses of them at once. When
+  the editor answers with an error, the change is answered with code 0,
+  `failed to get workspace configuration from client (): <the error>`.
+  An editor without `workspace.configuration` is not asked.
 - `initialized` asks the editor to register for changes to `go.mod` and
   `go.work` files and then for changes to the settings, one
   `client/registerCapability` after the other, each when the one before
@@ -91,6 +99,7 @@ $C capture "$RUN" language-server-unprepared -- $V/scripts/lsp.sh $V/sessions/un
 $C capture "$RUN" language-server-handshake -- $V/scripts/lsp.sh $V/sessions/handshake.jsonl target/release/rgopls
 $C capture "$RUN" language-server-editor -- $V/scripts/lsp.sh $V/sessions/editor.jsonl target/release/rgopls
 $C capture "$RUN" language-server-settings -- $V/scripts/lsp.sh $V/sessions/settings.jsonl target/release/rgopls
+$C capture "$RUN" language-server-changed -- $V/scripts/lsp.sh $V/sessions/changed.jsonl target/release/rgopls
 $C capture "$RUN" language-server-misfits -- $V/scripts/lsp.sh $V/sessions/misfits.jsonl target/release/rgopls
 $C capture "$RUN" language-server-one-range -- $V/scripts/lsp.sh $V/sessions/one-range.jsonl target/release/rgopls
 $C capture "$RUN" language-server-no-message -- sh -c 'printf "hello\r\n\r\n" | target/release/rgopls'
@@ -102,6 +111,7 @@ $C capture "$RUN" language-server-same-unprepared -- $V/scripts/lsp-same.sh $V/s
 $C capture "$RUN" language-server-same-misfits -- $V/scripts/lsp-same.sh $V/sessions/misfits.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 $C capture "$RUN" language-server-same-editor -- $V/scripts/lsp-same.sh $V/sessions/editor.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 $C capture "$RUN" language-server-same-settings -- $V/scripts/lsp-same.sh $V/sessions/settings.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
+$C capture "$RUN" language-server-same-changed -- $V/scripts/lsp-same.sh $V/sessions/changed.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 ```
 
 - Expected for `build`: exit code 0.
@@ -150,6 +160,14 @@ $C capture "$RUN" language-server-same-settings -- $V/scripts/lsp-same.sh $V/ses
   the log message `Shutdown session` and `null` for id 2. With
   `lifecycle.jsonl`, which sends no settings, the result has neither
   provider and nothing is shown.
+- Expected for `changed`: exit code 0 and seven lines: the result for
+  id 10, the call `workspace/configuration` with id 1 and
+  `"params":{"items":[{"section":"gopls"}]}`, a `window/showMessage`
+  with `Invalid settings: setting option \"hoverKind\": invalid option
+  \"Fancy\" for enum`, the same call with id 2,
+  `{"jsonrpc":"2.0","error":{"code":0,"message":"failed to get workspace
+  configuration from client (): no settings"},"id":11}`, the log message
+  `Shutdown session` and `null` for id 12.
 - Expected for `misfits`: exit code 0 and ten lines. Six are errors
   with code -32700, for ids 1 to 6 in turn: `cannot unmarshal string
   into Go struct field
@@ -176,9 +194,9 @@ $C capture "$RUN" language-server-same-settings -- $V/scripts/lsp-same.sh $V/ses
   `gopls: server does not take arguments, got [extra]`.
 - Expected for `flag`: exit code 1, stdout empty, stderr is
   `rgopls: the flag -rpc.trace is not built yet`.
-- Expected for the six `same` drives: exit code 0 and one line that
+- Expected for the seven `same` drives: exit code 0 and one line that
   starts with `same:` and ends with the exit code both servers ended
-  with: 0, 0, 1, 0, 0 and 0.
+  with: 0, 0, 1, 0, 0, 0 and 0.
 
 The sessions that both servers answer the same are compared by the
 thousand in `crates/rgopls/src/serve/tests/`, from recordings of gopls.

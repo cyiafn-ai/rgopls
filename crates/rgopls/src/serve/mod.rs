@@ -17,6 +17,7 @@ mod table;
 #[cfg(test)]
 mod tests;
 mod version;
+mod workspace;
 
 use std::io::{BufReader, Read, Write};
 use std::sync::Arc;

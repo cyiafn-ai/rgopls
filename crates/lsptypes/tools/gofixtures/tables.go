@@ -74,7 +74,7 @@ func (s *schema) tables(dir string) {
 	for i := range fieldFiles {
 		fmt.Fprintf(&mod, "&fields_%d::PART, ", i)
 	}
-	mod.WriteString("];\n\n/// The types that parameters are decoded into, sorted by the name Go\n/// gives them, each with its place in [`TYPES`].\n")
+	mod.WriteString("];\n\n/// The types that parameters and answers are decoded into, sorted by\n/// the name they are found by, each with its place in [`TYPES`].\n")
 	fmt.Fprintf(&mod, "pub const ROOTS: [(&str, u16); %d] = [\n", len(s.roots))
 	roots := make([]string, 0, len(s.roots))
 	for name := range s.roots {
