@@ -1,0 +1,267 @@
+//! Whole sessions, and what gopls does in them, as
+//! `../../../tools/gofixtures` records it: the steps an editor takes,
+//! each with the number of messages that come back after it, and those
+//! messages with the exit code and the standard error.
+
+use std::io::{self, Read};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+use std::time::{Duration, UNIX_EPOCH};
+
+use gosyntax::literal::{quote, unquote};
+use json::Value;
+use recorded::Wire;
+
+use super::super::{Setup, run};
+use crate::cli::Exit;
+
+/// How long the server gets to send a message or to end. It is far more
+/// than it needs, so that a server that sends too little fails a test
+/// instead of stopping it.
+const LIMIT: Duration = Duration::from_secs(5);
+
+/// The time of every log message of a session here, which is the time
+/// the recorder puts in place of gopls's.
+const NOW: Duration = Duration::from_secs(1_136_214_245);
+
+/// The editor's end of the server's input: the server reads what was
+/// sent here, and the end of it once this end is dropped.
+struct Input {
+    sent: Receiver<Vec<u8>>,
+    /// What was sent and not read yet.
+    held: Vec<u8>,
+}
+
+impl Read for Input {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.held.is_empty() {
+            self.held = self.sent.recv().unwrap_or_default();
+        }
+        let count = self.held.len().min(buf.len());
+        for (to, from) in buf.iter_mut().zip(self.held.drain(..count)) {
+            *to = from;
+        }
+        Ok(count)
+    }
+}
+
+/// `body` behind its header.
+fn framed(body: &str) -> Vec<u8> {
+    format!("Content-Length: {}\r\n\r\n{body}", body.len()).into_bytes()
+}
+
+/// The member `name` of the message `body`.
+fn member<'a>(body: &'a Value<'_>, name: &str) -> Option<&'a Value<'a>> {
+    body.get(name).filter(|value| **value != Value::Null)
+}
+
+/// What the server sent after the step `sent`, in the order of the
+/// recorder: the answer to the step if it is a cancellation, then
+/// everything that is no log message, then the log messages.
+fn ordered(sent: &str, got: Vec<String>) -> Vec<String> {
+    let step = json::parse(sent.as_bytes()).unwrap_or_default();
+    let cancels = member(&step, "method").and_then(Value::as_str) == Some("$/cancelRequest");
+    let (mut early, mut first, mut logs) = (Vec::new(), Vec::new(), Vec::new());
+    for body in got {
+        let message = json::parse(body.as_bytes()).unwrap_or_default();
+        let method = member(&message, "method").and_then(Value::as_str);
+        let answers = cancels && method.is_none() && message.get("id") == step.get("id");
+        let place = match method {
+            Some("window/logMessage") => &mut logs,
+            _ if answers => &mut early,
+            _ => &mut first,
+        };
+        place.push(quote(&body));
+    }
+    early.append(&mut first);
+    early.append(&mut logs);
+    early
+}
+
+/// The next `count` messages of the server, without their headers.
+fn take(from: &Receiver<Vec<u8>>, count: usize) -> Vec<String> {
+    let mut got = Vec::new();
+    for _ in 0..count {
+        let Ok(frame) = from.recv_timeout(LIMIT) else {
+            got.push("nothing came".into());
+            break;
+        };
+        let text = String::from_utf8_lossy(&frame);
+        let body = text
+            .split_once("\r\n\r\n")
+            .map_or("no header", |(_, body)| body);
+        got.push(body.to_owned());
+    }
+    got
+}
+
+/// A server, and the editor's ends of it.
+struct Session {
+    /// Where the server reads from, until the editor closes it.
+    to_server: Option<Sender<Vec<u8>>>,
+    from_server: Receiver<Vec<u8>>,
+    /// How the server ended, once it has.
+    verdict: Receiver<Exit>,
+}
+
+impl Session {
+    /// Starts a server.
+    fn start() -> Self {
+        let (to_server, sent) = mpsc::channel();
+        // The server writes a message behind its header with one call,
+        // so every buffer from this writer is one message.
+        let (output, from_server) = Wire::new();
+        let (done, verdict) = mpsc::channel();
+        let setup = Setup {
+            executable: "$GOPLS".into(),
+            now: || UNIX_EPOCH + NOW,
+        };
+        let held = Vec::new();
+        thread::spawn(move || done.send(run(Input { sent, held }, output, setup)));
+        Self {
+            to_server: Some(to_server),
+            from_server,
+            verdict,
+        }
+    }
+
+    /// Sends `bytes` to the server and returns its next `count`
+    /// messages.
+    fn step(&self, bytes: Vec<u8>, count: usize) -> Vec<String> {
+        let sent = self.to_server.as_ref().map(|to| to.send(bytes));
+        assert_eq!(sent, Some(Ok(())));
+        take(&self.from_server, count)
+    }
+
+    /// How the server ends, with its input closed first if `closes`.
+    fn end(&mut self, closes: bool) -> Exit {
+        if closes {
+            self.to_server = None;
+        }
+        self.verdict.recv_timeout(LIMIT).unwrap_or_else(|_| Exit {
+            code: u8::MAX,
+            out: String::new(),
+            err: "the server did not end".into(),
+        })
+    }
+}
+
+/// Plays the session in `input` to a server and returns what it did, in
+/// the form the recorder writes for gopls.
+fn answer(input: &[u8]) -> String {
+    let input = str::from_utf8(input).unwrap();
+    let mut session = Session::start();
+    let mut lines = Vec::new();
+    let mut closes = false;
+    for line in input.lines() {
+        let mut words = line.splitn(3, ' ');
+        let (kind, count, body) = (words.next(), words.next(), words.next());
+        let (Some(count), Some(body)) = (count, body) else {
+            closes = kind == Some("close");
+            break;
+        };
+        let body = unquote(body).unwrap();
+        let bytes = if kind == Some("raw") {
+            body.as_bytes().to_vec()
+        } else {
+            framed(&body)
+        };
+        let got = session.step(bytes, count.parse().unwrap());
+        lines.push(ordered(&body, got).join(" "));
+    }
+    let exit = session.end(closes);
+    let more = session.from_server.try_iter().map(|_| "more came".into());
+    lines.extend(more.collect::<Vec<String>>());
+    lines.push(format!("exit {}\nerr {}", exit.code, quote(&exit.err)));
+    lines.join("\n")
+}
+
+/// Every seed of the recorder gets the answer of gopls. `record.sh seeds`
+/// writes the file.
+#[test]
+fn the_seeds_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("sessions.tsv");
+    assert_eq!(recorded::compare(recorded, answer), Ok(63));
+}
+
+/// With `RGOPLS_SESSIONS` naming the file that `record.sh sessions`
+/// writes, every session there goes as it went with gopls.
+#[test]
+fn sessions_agree_with_gopls() {
+    let count = recorded::compare_file("RGOPLS_SESSIONS", answer).unwrap();
+    assert!(count.is_none_or(|count| count > 12_000), "{count:?}");
+}
+
+/// A message with the method `method`, as a call if it has an `id`.
+fn request(id: Option<i64>, method: &str) -> String {
+    let id = id.map_or_else(String::new, |id| format!("\"id\":{id},"));
+    format!("{{\"jsonrpc\":\"2.0\",{id}\"method\":\"{method}\"}}")
+}
+
+/// The editor's answer `null` to the call `id` of the server.
+fn done(id: i64) -> Vec<u8> {
+    framed(&format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":null}}"
+    ))
+}
+
+/// The recorder sends gopls nothing while it waits for an answer,
+/// because gopls answers what has piled up in an order of its own
+/// choosing. Here the order is that of arrival.
+#[test]
+fn requests_wait_behind_one_that_waits_for_the_editor() {
+    let mut session = Session::start();
+    let registers = session.step(framed(&request(None, "initialized")), 1);
+    assert!(
+        registers.concat().contains("didChangeWatchedFiles"),
+        "{registers:?}"
+    );
+    for (id, method) in [(7, "x"), (8, "shutdown"), (9, "initialize")] {
+        assert_eq!(session.step(framed(&request(Some(id), method)), 0), [""; 0]);
+    }
+    let registers = session.step(done(1), 1);
+    assert!(
+        registers.concat().contains("didChangeConfiguration"),
+        "{registers:?}"
+    );
+    let answers = session.step(done(2), 4);
+    let want = [
+        r#"{"jsonrpc":"2.0","error":{"code":-32601,"message":"JSON RPC method not found: \"x\""},"id":7}"#,
+        r#"{"jsonrpc":"2.0","method":"window/logMessage","params":{"type":3,"message":"2006/01/02 15:04:05 Shutdown session\n\tshutdown_session=1\n"}}"#,
+        r#"{"jsonrpc":"2.0","result":null,"id":8}"#,
+        r#"{"jsonrpc":"2.0","error":{"code":-32600,"message":"JSON RPC invalid request: initialize called while server in shutDown state"},"id":9}"#,
+    ];
+    assert_eq!(answers, want);
+    assert_eq!(session.end(true).code, 0);
+}
+
+/// gopls dies of a signal when its output is a closed pipe. Here the
+/// server ends with the error.
+#[test]
+fn a_closed_output_ends_the_server() {
+    let mut session = Session::start();
+    session.from_server = mpsc::channel().1;
+    let sent = session
+        .to_server
+        .as_ref()
+        .map(|to| to.send(framed(&request(Some(1), "x"))));
+    assert_eq!(sent, Some(Ok(())));
+    let exit = session.end(false);
+    assert_eq!((exit.code, &*exit.err), (2, "gopls: broken pipe\n"));
+}
+
+/// `exit` is the last thing a server does: what comes after it is
+/// neither answered nor does it change how the server ends.
+#[test]
+fn nothing_is_handled_after_exit() {
+    let mut session = Session::start();
+    assert_eq!(session.step(framed(&request(Some(1), "exit")), 0), [""; 0]);
+    assert_eq!(session.end(false).code, 1);
+    let later = [request(Some(2), "shutdown"), request(Some(3), "x")];
+    for body in later {
+        let sent = session.to_server.as_ref().map(|to| to.send(framed(&body)));
+        assert_eq!(sent, Some(Ok(())));
+    }
+    thread::sleep(Duration::from_millis(20));
+    assert_eq!(session.from_server.try_iter().count(), 0);
+}

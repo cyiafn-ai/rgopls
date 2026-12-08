@@ -12,6 +12,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gosyntax::literal::unquote_bytes;
 
+mod wire;
+
+pub use wire::Wire;
+
 /// How many differing records a report shows.
 const SHOWN: usize = 5;
 

@@ -33,7 +33,7 @@ pub fn named(params: &[u8]) -> Result<Id<'_>, String> {
         }
     });
     if let Ok(found @ (Shape::Bool | Shape::Number | Shape::String | Shape::Array)) = shape {
-        return Err(Mismatch::new(found, Place::Cancel, "").to_string());
+        return Err(Mismatch::new(found, Place::CANCEL, "").to_string());
     }
     if let Some(beyond) = beyond {
         return Err(beyond);

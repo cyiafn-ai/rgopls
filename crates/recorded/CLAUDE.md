@@ -5,7 +5,8 @@ a crate's `tools/gofixtures` writes one record per line: an input and Go's
 answer for it, each quoted by `strconv.Quote`, with a tab between them.
 This crate reads such records and compares each answer with the one the
 Rust code gives, so that every crate reports a difference the same way.
-It also makes the scratch directory of a test that writes files.
+It also makes the scratch directory of a test that writes files, and
+the writer of a test that reads what a connection sends.
 
 - `Cargo.toml` inherits everything from the workspace. `gosyntax` unquotes
   the records. Other crates take this one as a dev-dependency.

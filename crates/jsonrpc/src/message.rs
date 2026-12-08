@@ -78,6 +78,8 @@ pub struct ResponseError<'a> {
 }
 
 impl<'a> ResponseError<'a> {
+    /// The code of Go's `ErrInvalidRequest`.
+    pub const INVALID_REQUEST: i64 = -32600;
     /// The code of Go's `ErrMethodNotFound`.
     pub const METHOD_NOT_FOUND: i64 = -32601;
     /// The code of Go's `ErrParse`.
@@ -106,6 +108,15 @@ impl<'a> ResponseError<'a> {
         let method = quote(method);
         let message = format!("JSON RPC method not found: {method}");
         Self::new(Self::METHOD_NOT_FOUND, message)
+    }
+
+    /// The error gopls answers a request with that it does not take in the
+    /// state it is in, which is Go's `ErrInvalidRequest` around the reason
+    /// `detail`.
+    #[must_use]
+    pub fn invalid_request(detail: &str) -> Self {
+        let message = format!("JSON RPC invalid request: {detail}");
+        Self::new(Self::INVALID_REQUEST, message)
     }
 
     /// The error gopls answers a message with that it cannot read, which

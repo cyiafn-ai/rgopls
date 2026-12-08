@@ -136,6 +136,15 @@ impl<W: Write> Conn<W> {
         Ok(pending)
     }
 
+    /// Takes the id of the next call and makes none. Go's `Call` does
+    /// this when it is cancelled before it has written anything: the id
+    /// is used up, and gopls then cancels it by that id all the same.
+    pub fn skip(&self) -> i64 {
+        let mut calls = locked(&self.calls);
+        calls.last = calls.last.wrapping_add(1);
+        calls.last
+    }
+
     /// Sends a call and waits for its answer, which another thread must
     /// be serving this end to receive. `params` is as for
     /// [`Conn::notify`].
@@ -318,5 +327,19 @@ mod tests {
         drop(first);
         let left: Vec<i64> = locked(&conn.calls).waiting.iter().map(|c| c.id).collect();
         assert_eq!(left, [2]);
+    }
+
+    #[test]
+    fn a_skipped_id_is_not_used_again() {
+        let conn = Conn::new(Vec::new());
+        assert_eq!(conn.skip(), 1);
+        assert_eq!(conn.begin("a", |_| ()).unwrap().id(), 2);
+        assert_eq!(conn.skip(), 3);
+        assert!(
+            locked(&conn.out)
+                .to
+                .windows(6)
+                .any(|part| part == b"\"id\":2")
+        );
     }
 }

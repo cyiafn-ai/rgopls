@@ -1,0 +1,605 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math/rand"
+	"os"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// A step is one thing the editor sends: a message, or bytes that are no
+// message and end the session.
+type step struct {
+	raw  bool
+	body string
+}
+
+// A session is what was sent, how much came back after each step, and
+// how gopls ended.
+type session struct {
+	steps []step
+	// frames holds what gopls sent after each step and before the next:
+	// first everything that is no log message, then the log messages.
+	frames [][]string
+	// closed says that gopls ended because its input did, and not by
+	// itself.
+	closed bool
+	code   int
+	stderr string
+}
+
+func call(id any, method string, params ...string) step {
+	return request(id, method, params)
+}
+
+func note(method string, params ...string) step {
+	return request(nil, method, params)
+}
+
+func request(id any, method string, params []string) step {
+	var body strings.Builder
+	body.WriteString(`{"jsonrpc":"2.0"`)
+	if id != nil {
+		text, _ := json.Marshal(id)
+		fmt.Fprintf(&body, `,"id":%s`, text)
+	}
+	fmt.Fprintf(&body, `,"method":%s`, strconv.Quote(method))
+	if len(params) > 0 {
+		body.WriteString(`,"params":` + params[0])
+	}
+	body.WriteString("}")
+	return step{body: body.String()}
+}
+
+func result(id any, value string) step {
+	text, _ := json.Marshal(id)
+	return step{body: fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":%s}`, text, value)}
+}
+
+func refusal(id any, code int, message string) step {
+	text, _ := json.Marshal(id)
+	return step{body: fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"error":{"code":%d,"message":%s}}`, text, code, strconv.Quote(message))}
+}
+
+func raw(bytes string) step { return step{raw: true, body: bytes} }
+
+var (
+	initialize  = call(1, "initialize", "{}")
+	initialized = note("initialized", "{}")
+	shutdown    = call(2, "shutdown")
+	exit        = note("exit")
+)
+
+// sessionSeeds are sessions that each show one thing gopls does.
+var sessionSeeds = [][]step{
+	{},
+	{initialize},
+	{initialize, initialized, shutdown, exit},
+	{exit},
+	{initialize, exit},
+	{initialize, initialized, exit},
+	{call(1, "shutdown"), exit},
+	{initialize, shutdown, exit},
+	{initialize, shutdown, call(3, "shutdown"), exit},
+	{initialize, initialized, shutdown, call(3, "shutdown"), call(4, "exit")},
+	{initialize, call(2, "initialize", "{}")},
+	{initialize, initialized, call(2, "initialize")},
+	{call(1, "shutdown"), initialize, call(3, "initialize")},
+	{initialize, initialized, initialized, call(5, "x")},
+	{initialize, call(2, "initialized", "{}"), call(3, "initialized", "{}"), call(4, "initialized")},
+	{initialize, initialized, shutdown, call(3, "initialized", "{}")},
+	{call(1, "foo/bar"), note("foo/baz"), call(2, "$/x"), call("s", "x", `[1,{"a":null}]`)},
+	{call(1, "$/setTrace", `{"value":"off"}`), call(2, "$/progress", `{"token":1,"value":2}`), note("$/setTrace", `{"value":"off"}`)},
+	{call(1, "$/setTrace", "5"), call(2, "$/progress", "[]"), call(3, "textDocument/willSave", `"x"`), call(4, "textDocument/willSave")},
+	{call(1, "textDocument/declaration", "{}"), call(2, "workspace/willRenameFiles", "true"), call(3, "textDocument/moniker", "null")},
+	{initialize, shutdown, call(3, "exit"), call(4, "x")},
+	{initialize, call(3, "exit")},
+	{call("a", "exit")},
+	{call(1, "gopls/handshake", "{}"), call(2, "gopls/sessions"), call(3, "gopls/sessions", "7")},
+	{call(1, "gopls/handshake", "5"), call(2, "gopls/handshake", "[]"), call(3, "gopls/handshake", `"x"`), call(4, "gopls/handshake", "true"), call(5, "gopls/handshake")},
+	{call(1, "gopls/handshake", `{"logfile":"a","debugAddr":"b","goplsPath":"c","serverID":"7"}`), call(2, "gopls/sessions"), call(3, "gopls/handshake", `{"logfile":"<&>"}`), call(4, "gopls/sessions")},
+	{call(1, "gopls/handshake", `{"logfile":5}`), call(2, "gopls/handshake", `{"LOGFILE":"l","debugaddr":[],"goplsPath":{}}`), call(3, "gopls/sessions")},
+	{call(1, "gopls/handshake", `{"serverID":null,"logfile":null,"debugAddr":"d","other":5}`), call(2, "gopls/sessions")},
+	{note("gopls/handshake", `{"logfile":"n \"q\" \t\u00e9\u2028"}`), note("gopls/sessions"), call(1, "gopls/sessions")},
+	{call(1, "gopls/handshake", `{"logfile":"a","logfile":"b","debugAddr":"x","debugAddr":true}`), call(2, "gopls/sessions")},
+	{call(1, "initialize", "5"), call(2, "initialize", "[]"), call(3, "initialize", `"x"`), call(4, "initialize", "null"), call(5, "initialize", "true")},
+	{call(6, "initialized", "5"), call(7, "initialized", "null"), call(8, "shutdown", "5"), call(9, "initialize")},
+	{call(1, "shutdown", "[]"), call(2, "initialize", "5"), call(3, "initialized", "[]"), call(4, "exit", "5")},
+	{note("initialize", "{}"), call(1, "initialize", "{}"), note("shutdown"), call(2, "shutdown")},
+	{note("initialize", "5"), note("initialized", "5"), note("shutdown", "5"), call(1, "initialized")},
+	{initialized},
+	{initialized, result(1, "null")},
+	{initialized, result(1, "null"), result(2, "null"), initialize, initialized, call(5, "x"), call(6, "shutdown")},
+	{initialized, refusal(1, -32601, "nope"), result(2, `{"a":1}`), initialize, call(5, "x"), call(6, "shutdown"), exit},
+	{call(9, "initialized", "{}"), result(1, "null"), refusal(2, 7, "no <config> & \"more\""), call(10, "initialized"), call(6, "shutdown")},
+	{initialized, result(1, "null"), refusal(2, 7, "no"), call(10, "initialized"), exit},
+	{call(9, "initialized"), refusal(1, 0, ""), refusal(2, -32603, "second"), call(10, "shutdown"), call(11, "shutdown")},
+	{initialized, result("1", "null"), result(2, "null"), result(7, "null"), call(1, "x"), result(1, "5")},
+	{initialized, call(1, "x"), call(2, "shutdown"), result(1, "null"), exit, result(2, "null")},
+	{initialized, exit},
+	{initialized, result(1, "null"), exit},
+	{call(1, "initialized"), note("$/cancelRequest", `{"id":1}`), result(1, "null"), result(2, "null")},
+	{call(1, "initialized"), call("c1", "$/cancelRequest", `{"id":1}`), result(1, "null"), result(2, "null"), call(3, "x")},
+	{call(1, "x"), call("c1", "$/cancelRequest", `{"id":1}`), call("c2", "$/cancelRequest", "5"), note("$/cancelRequest", "[]")},
+	{initialize, result(1, "null"), refusal(1, 1, "x"), initialized, shutdown, exit},
+	{initialize, initialized, shutdown, exit, call(4, "x")},
+	{raw("Content-Length: x\r\n\r\n")},
+	{call(1, "x"), raw("hello\r\n\r\n")},
+	{call(1, "x"), raw("Content-Length: 3\r\n\r\n{{{")},
+	{initialize, raw("Content-Len")},
+	{initialize, raw("Content-Length: 10\r\n\r\n")},
+	{initialize, raw("Content-Length: 10\r\n\r\n{\"a")},
+	{raw("Content-Length: 10\r\n")},
+	{raw("Foo: 1\r\n\r\n")},
+	{raw("Content-Length: 0\r\n\r\n")},
+	{raw("Content-Length: 2\r\n\r\n{}")},
+	{initialized, raw("Content-Length: 2\r\n\r\n[]")},
+	{initialize, shutdown, raw("Content-Length: 4\r\n\r\nnull")},
+}
+
+// unimplemented are some of the methods gopls knows and does not have.
+var unimplemented = []string{
+	"$/progress", "$/setTrace", "textDocument/colorPresentation", "textDocument/declaration", "workspace/diagnostic",
+	"notebookDocument/didChange", "workspace/didDeleteFiles", "textDocument/documentColor", "textDocument/inlineValue",
+	"textDocument/linkedEditingRange", "textDocument/moniker", "textDocument/onTypeFormatting",
+	"textDocument/rangeFormatting", "inlayHint/resolve", "codeLens/resolve", "completionItem/resolve",
+	"documentLink/resolve", "workspaceSymbol/resolve", "textDocument/semanticTokens/full/delta",
+	"workspace/willCreateFiles", "textDocument/willSave", "textDocument/willSaveWaitUntil",
+	"workspace/textDocumentContent", "textDocument/inlineCompletion", "textDocument/rangesFormatting",
+}
+
+var (
+	shapes       = []string{"5", "[]", `"x"`, "true", "null", "{}", "{}", "{}"}
+	unknown     = []string{"x", "$/x", "textDocument/nosuch", "gopls/nosuch", "Initialize", "exit ", "shutDown"}
+	handshakes  = []string{"{}", "{}", `{"logfile":"a"}`, `{"debugAddr":"b"}`, `{"logfile":"l","debugAddr":"d","serverID":"s","goplsPath":"p"}`, `{"logfile":5}`, `{"DebugAddr":"B","LogFile":null}`, `{"goplsPath":[]}`, "5", "[]", "null"}
+	cancels     = []string{`{"id":1}`, `{"id":2}`, `{"id":"3"}`, "5", `{"id":null}`, "{}"}
+	initParams  = []string{"{}", "{}", "{}", "null", `{"processId":1,"capabilities":{}}`, `{"capabilities":{},"clientInfo":{"name":"x"}}`, "5", "[]"}
+	rawEndings  = []string{"Content-Length: x\r\n\r\n", "hello\r\n\r\n", "Content-Length: 3\r\n\r\n{{{", "Content-Len", "Content-Length: 9\r\n\r\n{", "Content-Length: 2\r\n\r\n{}", "\r\n"}
+	answerTexts = []string{"null", "{}", "5", `"x"`}
+)
+
+// randomSession builds a session out of the things the seeds are made
+// of, in any order: the four lifecycle methods most often, then the
+// methods gopls does not have, handshakes, cancellations and answers to
+// what gopls asks.
+func randomSession(rng *rand.Rand) []step {
+	var steps []step
+	next, cancelled := 1, 0
+	pick := func(from []string) string { return from[rng.Intn(len(from))] }
+	send := func(method string, params ...string) {
+		if rng.Intn(5) == 0 {
+			steps = append(steps, request(nil, method, params))
+			return
+		}
+		var id any = next
+		if rng.Intn(12) == 0 {
+			id = strconv.Itoa(next)
+		}
+		next++
+		steps = append(steps, request(id, method, params))
+	}
+	maybe := func(from []string) []string {
+		if rng.Intn(3) == 0 {
+			return nil
+		}
+		return []string{pick(from)}
+	}
+	for n := 1 + rng.Intn(9); n > 0; n-- {
+		switch roll := rng.Intn(100); {
+		case roll < 16:
+			send("initialize", maybe(initParams)...)
+		case roll < 32:
+			send("initialized", maybe(shapes)...)
+		case roll < 46:
+			send("shutdown", maybe(shapes)...)
+		case roll < 52:
+			send("exit", maybe(shapes)...)
+		case roll < 60:
+			send(pick(unknown), maybe(shapes)...)
+		case roll < 70:
+			send(pick(unimplemented), maybe(shapes)...)
+		case roll < 78:
+			send("gopls/handshake", maybe(handshakes)...)
+		case roll < 83:
+			send("gopls/sessions", maybe(shapes)...)
+		case roll < 87:
+			cancelled++
+			steps = append(steps, call("c"+strconv.Itoa(cancelled), "$/cancelRequest", pick(cancels)))
+		case roll < 89:
+			steps = append(steps, note("$/cancelRequest", pick(cancels)))
+		case roll < 96:
+			steps = append(steps, result(1+rng.Intn(3), pick(answerTexts)))
+		default:
+			steps = append(steps, refusal(1+rng.Intn(3), rng.Intn(3)-32601, pick([]string{"no", "", "a <b>"})))
+		}
+	}
+	if rng.Intn(12) == 0 {
+		steps = append(steps, raw(pick(rawEndings)))
+	}
+	return steps
+}
+
+// message is the members of a message that the recorder looks at.
+type message struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params"`
+}
+
+func (m message) isCall() bool     { return m.Method != "" && m.ID != nil }
+func (m message) isResponse() bool { return m.Method == "" && m.ID != nil }
+
+// client is the editor's side of one running gopls.
+type client struct {
+	stdin  io.WriteCloser
+	frames chan string
+	// logfile and debugAddr are what the last handshake that gopls
+	// accepted said, which a sentinel repeats so that it changes nothing.
+	logfile, debugAddr string
+	// pending says that a sentinel is on its way and not answered.
+	pending          bool
+	sawReply, sawLog bool
+	// awaiting holds the ids of the calls sent that have no answer yet.
+	awaiting []string
+	// blocked is the id of a call from gopls that has no answer yet.
+	blocked json.RawMessage
+	// running is the id of the last request sent, if it is a call. It
+	// is the one that asked when gopls waits for an answer, because
+	// nothing else is sent to it until it has one.
+	running json.RawMessage
+	// ended says that gopls has closed its output.
+	ended bool
+}
+
+const sentinel = "$sync"
+
+// stamp is the time at the start of a log message.
+var stamp = regexp.MustCompile(`"message":"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d `)
+
+func frame(body string) string {
+	return fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(body), body)
+}
+
+// read sends every message of gopls's output down frames, and closes it
+// at the end of the output.
+func read(out io.Reader, frames chan<- string) {
+	defer close(frames)
+	in := bufio.NewReader(out)
+	for {
+		length := 0
+		for {
+			line, err := in.ReadString('\n')
+			if err != nil {
+				return
+			}
+			line = strings.TrimSpace(line)
+			if line == "" {
+				break
+			}
+			if value, ok := strings.CutPrefix(line, "Content-Length: "); ok {
+				length, _ = strconv.Atoi(value)
+			}
+		}
+		body := make([]byte, length)
+		if _, err := io.ReadFull(in, body); err != nil {
+			return
+		}
+		frames <- string(body)
+	}
+}
+
+// sync sends a sentinel unless one is on its way. A sentinel is a
+// handshake, which gopls answers with a result and a log message. Log
+// messages go out in order, so once both have come back gopls has sent
+// every log message that the steps so far make it send. It may still be
+// writing the answer to the step before the sentinel, because it lets
+// the next request start first: answers are waited for one by one.
+func (c *client) sync() {
+	if c.pending {
+		return
+	}
+	params, _ := json.Marshal(map[string]string{"serverID": sentinel, "logfile": c.logfile, "debugAddr": c.debugAddr})
+	io.WriteString(c.stdin, frame(call(sentinel, "gopls/handshake", string(params)).body))
+	c.pending, c.sawReply, c.sawLog = true, false, false
+}
+
+// take waits for the next message of gopls and adds it to got, unless
+// it answers a sentinel.
+func (c *client) take(got []string) []string {
+	var body string
+	var open bool
+	select {
+	case body, open = <-c.frames:
+	case <-time.After(10 * time.Second):
+		panic(fmt.Sprintf("gopls sent nothing for 10 seconds; awaiting %v, so far: %s", c.awaiting, strings.Join(got, "\n")))
+	}
+	if !open {
+		c.ended = true
+		return got
+	}
+	var m message
+	json.Unmarshal([]byte(body), &m)
+	switch {
+	case m.isResponse() && string(m.ID) == strconv.Quote(sentinel):
+		c.sawReply = true
+	case m.Method == "window/logMessage" && strings.Contains(string(m.Params), `server=\"`+sentinel+`\"`):
+		c.sawLog = true
+	default:
+		if m.isCall() {
+			c.blocked = m.ID
+		}
+		if at := slices.Index(c.awaiting, string(m.ID)); m.isResponse() && at >= 0 {
+			c.awaiting = slices.Delete(c.awaiting, at, at+1)
+		}
+		got = append(got, body)
+	}
+	if c.sawReply && c.sawLog {
+		c.pending = false
+	}
+	return got
+}
+
+// settle collects what gopls sends until every call and the sentinel
+// are answered, or until gopls asks something and waits for the answer.
+// No sentinel gets through then, so the log messages that gopls may
+// still be sending are waited for by the clock.
+func (c *client) settle(got []string) []string {
+	for (c.pending || len(c.awaiting) > 0) && c.blocked == nil && !c.ended {
+		got = c.take(got)
+	}
+	for c.blocked != nil && !c.ended {
+		select {
+		case body, open := <-c.frames:
+			if !open {
+				c.ended = true
+			} else if !strings.Contains(body, `"method":"window/logMessage"`) {
+				panic("gopls sent this while it waited for an answer: " + body)
+			}
+			got = append(got, body)
+		case <-time.After(200 * time.Millisecond):
+			return got
+		}
+	}
+	return got
+}
+
+// await collects what gopls sends up to the answer to the call id, which
+// gopls gives without waiting for its turn.
+func (c *client) await(id json.RawMessage, got []string) []string {
+	for slices.Contains(c.awaiting, string(id)) && !c.ended {
+		got = c.take(got)
+	}
+	return got
+}
+
+// cancelled collects what gopls sends after the editor has cancelled a
+// request while gopls waits for an answer. If the request is the one
+// that asked, gopls gives the call up and says so with a cancellation
+// of its own, and goes on. If it is another one, nothing comes.
+func (c *client) cancelled(sent message, got []string) []string {
+	var named struct {
+		ID json.RawMessage `json:"id"`
+	}
+	if json.Unmarshal(sent.Params, &named) != nil || c.running == nil || !bytes.Equal(named.ID, c.running) {
+		return got
+	}
+	want := fmt.Sprintf(`{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":%s}}`, c.blocked)
+	for len(got) == 0 || got[len(got)-1] != want {
+		if got = c.take(got); c.ended {
+			return got
+		}
+	}
+	c.blocked = nil
+	return c.settle(got)
+}
+
+// drain collects what gopls sends until its output ends.
+func (c *client) drain(got []string) []string {
+	for !c.ended {
+		got = c.take(got)
+	}
+	return got
+}
+
+// noted keeps what a handshake in body leaves behind, if gopls accepts
+// it: it decodes the parameters into a struct of the same shape.
+func (c *client) noted(m message) {
+	if m.Method != "gopls/handshake" {
+		return
+	}
+	var said struct{ ServerID, Logfile, DebugAddr, GoplsPath string }
+	// gopls has no parameters to decode when they are null.
+	if string(m.Params) != "null" && json.Unmarshal(m.Params, &said) == nil {
+		c.logfile, c.debugAddr = said.Logfile, said.DebugAddr
+	}
+}
+
+// ordered puts what gopls sent after one step in an order that does not
+// change from run to run: the answer to the step if it is a
+// cancellation, which gopls gives while a request may be running, then
+// everything that is no log message, then the log messages, which gopls
+// sends from a goroutine of their own. It takes out the time and the
+// path of the binary.
+func ordered(got []string, gopls string, sent message) []string {
+	var early, first, logs []string
+	path, _ := json.Marshal(gopls)
+	for _, body := range got {
+		body = strings.ReplaceAll(body, string(path), `"$GOPLS"`)
+		var m message
+		json.Unmarshal([]byte(body), &m)
+		switch {
+		case m.Method == "window/logMessage":
+			logs = append(logs, stamp.ReplaceAllString(body, `"message":"2006/01/02 15:04:05 `))
+		case sent.Method == "$/cancelRequest" && m.isResponse() && bytes.Equal(m.ID, sent.ID):
+			early = append(early, body)
+		default:
+			first = append(first, body)
+		}
+	}
+	return append(append(early, first...), logs...)
+}
+
+// record plays steps to a new gopls and returns what it did.
+func record(gopls, dir string, steps []step) session {
+	home, err := os.MkdirTemp(dir, "home")
+	if err != nil {
+		panic(err)
+	}
+	cmd := exec.Command(gopls)
+	cmd.Dir = home
+	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+home)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdin, _ := cmd.StdinPipe()
+	stdout, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		panic(err)
+	}
+	c := &client{stdin: stdin, frames: make(chan string, 64)}
+	go read(stdout, c.frames)
+	var s session
+	for _, st := range steps {
+		var got []string
+		if st.raw {
+			s.steps = append(s.steps, st)
+			io.WriteString(stdin, st.body)
+			s.frames = append(s.frames, got)
+			break
+		}
+		var m message
+		json.Unmarshal([]byte(st.body), &m)
+		if c.blocked != nil && !m.isResponse() && m.Method != "$/cancelRequest" {
+			// Requests that pile up behind the one that waits are
+			// answered in a burst, in an order that differs from run
+			// to run. The tests of the queue cover them.
+			continue
+		}
+		s.steps = append(s.steps, st)
+		io.WriteString(stdin, frame(st.body))
+		c.noted(m)
+		if m.isCall() && m.Method != "exit" {
+			c.awaiting = append(c.awaiting, string(m.ID))
+		}
+		switch {
+		case m.isResponse() && bytes.Equal(m.ID, c.blocked):
+			c.blocked = nil
+			got = c.settle(got)
+		case c.blocked != nil && m.Method == "$/cancelRequest":
+			got = c.cancelled(m, c.await(m.ID, got))
+		case c.blocked != nil:
+			// An answer to nothing.
+		case m.Method == "exit":
+			got = c.drain(got)
+		default:
+			if !m.isResponse() {
+				c.running = m.ID
+			}
+			c.sync()
+			got = c.settle(got)
+		}
+		s.frames = append(s.frames, ordered(got, gopls, m))
+		if c.ended {
+			break
+		}
+	}
+	s.closed = !c.ended
+	stdin.Close()
+	rest := ordered(c.drain(nil), gopls, message{})
+	if len(rest) > 0 {
+		if len(s.frames) == 0 {
+			panic("gopls spoke first: " + strings.Join(rest, "\n"))
+		}
+		last := len(s.frames) - 1
+		s.frames[last] = append(s.frames[last], rest...)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if exit, ok := err.(*exec.ExitError); ok {
+			s.code = exit.ExitCode()
+		} else if err != nil {
+			panic(err)
+		}
+	case <-time.After(20 * time.Second):
+		cmd.Process.Kill()
+		panic("gopls did not end")
+	}
+	s.stderr = stderr.String()
+	return s
+}
+
+// input is the part of a record that the test plays: one line a step,
+// with the number of messages to wait for after it, then how the
+// session ends.
+func (s session) input() string {
+	var text strings.Builder
+	for i, st := range s.steps {
+		kind := "msg"
+		if st.raw {
+			kind = "raw"
+		}
+		fmt.Fprintf(&text, "%s %d %s\n", kind, len(s.frames[i]), strconv.Quote(st.body))
+	}
+	if s.closed {
+		text.WriteString("close")
+	} else {
+		text.WriteString("wait")
+	}
+	return text.String()
+}
+
+// answer is the part of a record that the test compares: one line a
+// step with what gopls sent, then the exit code and the standard error.
+func (s session) answer() string {
+	var text strings.Builder
+	for _, got := range s.frames {
+		text.WriteString(quoted(got) + "\n")
+	}
+	fmt.Fprintf(&text, "exit %d\nerr %s", s.code, strconv.Quote(s.stderr))
+	return text.String()
+}
+
+// sessions records the seeds, and count sessions built at random.
+func sessions(out *bufio.Writer, gopls string, count int) {
+	scripts := append([][]step{}, sessionSeeds...)
+	rng := rand.New(rand.NewSource(1))
+	for n := 0; n < count; n++ {
+		scripts = append(scripts, randomSession(rng))
+	}
+	dir, err := os.MkdirTemp("", "rgopls-sessions")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(dir)
+	records := make([]session, len(scripts))
+	var wg sync.WaitGroup
+	next := make(chan int)
+	for worker := 0; worker < 8; worker++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				records[i] = record(gopls, dir, scripts[i])
+			}
+		}()
+	}
+	for i := range scripts {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	for _, s := range records {
+		fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(s.input()), strconv.Quote(s.answer()))
+	}
+}

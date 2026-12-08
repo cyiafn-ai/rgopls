@@ -23,8 +23,9 @@
 - `workers.rs` is the queue with threads, for what a script on one
   thread cannot show: a thread that waits for its turn is woken, a
   handler sees its call cancelled while it runs, a released request runs
-  beside the next one, a closed queue hands out nothing, and a writer
-  that fails stops the work. It also has gopls's
+  beside the next one, a closed queue hands out nothing, a writer
+  that fails stops the work, and a handler that returns nothing ends
+  it with the turn taken. It also has gopls's
   `TestRequestCancellation` (`lsprpc_test.go`) without the forwarder: a
   client and a server over pipes, and a call cancelled while its handler
   waits. Its threads are not joined, so a queue that never wakes one

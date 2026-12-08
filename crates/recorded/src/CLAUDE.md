@@ -1,6 +1,8 @@
 # crates/recorded/src
 
-- `lib.rs` is the whole crate: `compare` checks records held in memory,
+- `wire.rs` is `Wire`, a writer whose writes a test reads from a
+  channel, for a test that is the other end of a connection.
+- `lib.rs` is the rest of the crate: `compare` checks records held in memory,
   which is how a test reads the seed answers committed beside it, and
   `compare_file` checks the file an environment variable names, which is
   how a test reads the 100,000 answers a Go program writes outside the

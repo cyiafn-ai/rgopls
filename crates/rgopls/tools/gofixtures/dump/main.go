@@ -5,6 +5,16 @@
 //
 // With -table=commands or -table=flags it prints the Rust source of
 // src/cli/table: every command gopls has, with its help text and flags.
+// With -table=methods it prints src/serve/table/methods.rs: every method
+// gopls's server dispatches, read from the source under -src. With
+// -table=modules it prints src/serve/table/modules.rs: what the binary
+// named by -gopls says it was built from.
+//
+// With -sessions=N it records what the gopls binary does as a server:
+// the seed sessions of sessions.go and N more built at random. A record
+// is the steps an editor takes, each with the number of messages gopls
+// sent after it, and those messages with the exit code and the standard
+// error.
 //
 // Otherwise it records what gopls makes of argument lists: the seeds, and
 // 30,000 lists built at random. Half of those look like a command line,
@@ -83,9 +93,23 @@ func main() {
 	table := flag.String("table", "", "print this file of src/cli/table: commands or flags")
 	gopls := flag.String("gopls", "", "the gopls binary to run")
 	only := flag.Bool("seeds", false, "record the seeds alone")
+	played := flag.Int("sessions", -1, "record the seed sessions and this many more, instead of argument lists")
+	src := flag.String("src", "", "the copy of the gopls module, for -table=methods")
 	flag.Parse()
 	out := bufio.NewWriter(os.Stdout)
 	defer out.Flush()
+	if *table == "methods" {
+		printMethods(out, *src)
+		return
+	}
+	if *table == "modules" {
+		printModules(out, *gopls)
+		return
+	}
+	if *played >= 0 {
+		sessions(out, *gopls, *played)
+		return
+	}
 	root := cmd.Describe(false)
 	if *table != "" {
 		printTable(out, *table, root)

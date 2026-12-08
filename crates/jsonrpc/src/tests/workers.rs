@@ -7,7 +7,7 @@
 //! No test waits without a limit. The threads are not joined, so that a
 //! queue that never wakes one fails a test instead of hanging it.
 
-use std::io::{self, BufReader, Write};
+use std::io::{self, BufReader};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::thread;
@@ -15,25 +15,10 @@ use std::time::{Duration, Instant};
 
 use super::super::{CallError, Conn, Job, Queue, Reader, Reply, ResponseError};
 use super::framed;
+use recorded::Wire;
 
 /// How long a test waits for what must happen.
 const LIMIT: Duration = Duration::from_secs(3);
-
-/// A writer that hands every write to the test. A frame is one write.
-struct Wire(Sender<Vec<u8>>);
-
-impl Write for Wire {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if self.0.send(buf.to_vec()).is_err() {
-            return Err(io::ErrorKind::BrokenPipe.into());
-        }
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
 
 /// A server end, its queue, and what the end sends.
 struct Server {
@@ -44,8 +29,8 @@ struct Server {
 
 impl Server {
     fn new() -> Self {
-        let (wire, sent) = mpsc::channel();
-        let conn = Arc::new(Conn::new(Wire(wire)));
+        let (wire, sent) = Wire::new();
+        let conn = Arc::new(Conn::new(wire));
         let queue = Arc::new(Queue::new());
         Self { conn, queue, sent }
     }
@@ -62,14 +47,23 @@ impl Server {
     }
 
     /// Starts a thread that handles requests with `handler` until the
-    /// queue closes, and returns where it reports how that ended.
-    fn work<H>(&self, handler: H) -> Receiver<io::Result<()>>
+    /// queue closes, and returns where it reports how that ended. A
+    /// request that was cancelled before its turn is answered as gopls's
+    /// `protocol.ServerHandler` answers it, and `handler` does not see
+    /// it.
+    fn work<H>(&self, mut handler: H) -> Receiver<io::Result<()>>
     where
         H: FnMut(&mut Job) -> Reply + Send + 'static,
     {
         let (conn, queue) = (Arc::clone(&self.conn), Arc::clone(&self.queue));
         let (report, ended) = mpsc::channel();
-        thread::spawn(move || report.send(queue.work(&conn, handler)));
+        let served = move |job: &mut Job| {
+            if job.is_cancelled() {
+                return Some(Err(ResponseError::cancelled()));
+            }
+            Some(handler(job))
+        };
+        thread::spawn(move || report.send(queue.work(&conn, served)));
         ended
     }
 
@@ -252,14 +246,33 @@ fn a_closed_queue_hands_out_nothing() {
     assert_eq!(server.sent.try_recv(), Err(TryRecvError::Empty));
 }
 
+/// gopls's `exit` ends the server without an answer, and nothing that
+/// waits behind it is handled.
+#[test]
+fn a_handler_that_returns_nothing_ends_the_work() {
+    let server = Server::new();
+    for body in [call(1, "first"), call(2, "exit"), call(3, "never")] {
+        server.arrive(&body).unwrap();
+    }
+    let (conn, queue) = (Arc::clone(&server.conn), Arc::clone(&server.queue));
+    let work = queue.work(&conn, |job| {
+        (job.method() != "exit").then(|| Ok("1".into()))
+    });
+    work.unwrap();
+    assert_eq!(server.sent(), result(1, "1"));
+    assert_eq!(server.sent.try_recv(), Err(TryRecvError::Empty));
+    // The turn stays taken.
+    assert!(queue.next_within(Duration::from_millis(20)).is_none());
+}
+
 #[test]
 fn a_writer_that_fails_stops_the_work() {
     let server = Server::new();
     server.arrive(&call(1, "lost")).unwrap();
-    let (wire, gone) = mpsc::channel();
+    let (wire, gone) = Wire::new();
     drop(gone);
-    let broken = Conn::new(Wire(wire));
-    let work = server.queue.work(&broken, |_| Ok(String::new()));
+    let broken = Conn::new(wire);
+    let work = server.queue.work(&broken, |_| Some(Ok(String::new())));
     assert_eq!(work.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
     // The answer to a `$/cancelRequest` that is a call fails the same
     // way, and a notification has no answer to fail.
@@ -311,7 +324,7 @@ fn a_client_cancels_a_call_that_a_server_is_handling() {
         let mut from = Reader::new(BufReader::new(server_in));
         end.serve(&mut from, |request| requests.accept(&end, request).unwrap())
     });
-    thread::spawn(move || queue.work(&server, |job| hover(&started, job)));
+    thread::spawn(move || queue.work(&server, |job| Some(hover(&started, job))));
     let hover = client.begin("textDocument/hover", |out| out.push_str("{}"));
     let hover = hover.unwrap();
     starts.recv_timeout(LIMIT).unwrap();

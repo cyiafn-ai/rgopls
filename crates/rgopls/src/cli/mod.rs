@@ -51,6 +51,13 @@ fn refused(prefix: &str, command: &Command, message: &str) -> Exit {
     }
 }
 
+/// The exit when `command` was chosen and then refuses its arguments
+/// with `message`, which is what gopls's `commandLineErrorf` leads to.
+#[must_use]
+pub fn refuse(command: &Command, message: &str) -> Exit {
+    refused("gopls", command, message)
+}
+
 /// What gopls says about a flag that a command does not have, where
 /// `wrong` is the error of Go's `flag` package. A flag of one of the
 /// commands `above` it, the root first, gets a hint where it goes.

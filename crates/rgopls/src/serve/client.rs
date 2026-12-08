@@ -1,0 +1,125 @@
+//! The editor, as the server reaches it: log messages, and calls that
+//! the request being handled can give up.
+
+use std::io::Write;
+use std::time::{Duration, SystemTime};
+
+use jsonrpc::{CallError, Conn, Job, Queue, ResponseError};
+
+use super::stamp::stamp;
+
+/// How long a request that waits for the editor's answer goes without
+/// looking whether it was cancelled.
+const LOOK: Duration = Duration::from_millis(2);
+
+/// The connection to the editor, with the requests that came over it.
+#[derive(Debug)]
+pub struct Link<W> {
+    /// The connection.
+    pub conn: Conn<W>,
+    /// The requests that have arrived and are not answered yet.
+    pub queue: Queue,
+    /// The clock that log messages are stamped by.
+    pub now: fn() -> SystemTime,
+}
+
+/// The type of a `window/logMessage`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    /// What gopls logs with `event.Error`.
+    Error,
+    /// What it logs with `event.Log`.
+    Info,
+}
+
+/// Why a call to the editor has no result.
+#[derive(Debug)]
+pub enum Refusal {
+    /// The request that made the call was cancelled. The error of Go's
+    /// cancelled context.
+    Cancelled,
+    /// The connection ended, so nothing can be said to the editor any
+    /// more.
+    Gone,
+    /// The editor answered with this error.
+    Refused(Box<ResponseError<'static>>),
+}
+
+impl Refusal {
+    /// The error that a request which gives up for this reason is
+    /// answered with: the editor's own, or that of Go's context.
+    #[must_use]
+    pub fn into_error(self) -> ResponseError<'static> {
+        match self {
+            Self::Refused(error) => *error,
+            Self::Cancelled | Self::Gone => ResponseError::new(0, "context canceled"),
+        }
+    }
+}
+
+impl<W: Write> Link<W> {
+    /// Sends a `window/logMessage` with `text` behind the time, as
+    /// gopls's `protocol.LogEvent` does. gopls sends it from a thread of
+    /// its own, so the message can come after the answer it belongs to;
+    /// here it comes before.
+    pub fn log(&self, level: Level, text: &str) {
+        let kind = match level {
+            Level::Error => "1",
+            Level::Info => "3",
+        };
+        let message = format!("{}{text}\n", stamp((self.now)()));
+        let sent = self.conn.notify("window/logMessage", |out| {
+            out.push_str("{\"type\":");
+            out.push_str(kind);
+            out.push_str(",\"message\":");
+            json::write_str(out, &message);
+            out.push('}');
+        });
+        // gopls does not look at whether a log message was written.
+        drop(sent);
+    }
+
+    /// Calls `method` of the editor with the JSON text `params`, on
+    /// behalf of the request `job`, and waits for the result, as gopls's
+    /// `protocol.Call` does.
+    ///
+    /// # Errors
+    ///
+    /// Returns the editor's error, and [`Refusal::Cancelled`] when `job`
+    /// is cancelled first. The editor is then told to cancel the call. A
+    /// call that is cancelled before it starts is not sent, and is
+    /// cancelled by its id all the same.
+    pub fn ask(&self, job: &Job, method: &str, params: &str) -> Result<Vec<u8>, Refusal> {
+        if job.is_cancelled() {
+            self.cancel(self.conn.skip());
+            return Err(Refusal::Cancelled);
+        }
+        let Ok(pending) = self.conn.begin(method, |out| out.push_str(params)) else {
+            return Err(Refusal::Gone);
+        };
+        loop {
+            let outcome = pending.wait_for(LOOK);
+            if job.is_cancelled() {
+                self.cancel(pending.id());
+            }
+            return match outcome {
+                Some(Ok(result)) => Ok(result),
+                Some(Err(CallError::Refused(error))) => Err(Refusal::Refused(error)),
+                Some(Err(CallError::Closed | CallError::Send(_))) => Err(Refusal::Gone),
+                None if job.is_cancelled() => Err(Refusal::Cancelled),
+                None => continue,
+            };
+        }
+    }
+
+    /// Tells the editor to cancel the call `id`.
+    fn cancel(&self, id: i64) {
+        let sent = self.conn.notify("$/cancelRequest", |out| {
+            out.push_str("{\"id\":");
+            json::write_int(out, id);
+            out.push('}');
+        });
+        // gopls does not look at whether the notification was written.
+        drop(sent);
+    }
+}
