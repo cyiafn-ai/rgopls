@@ -10,6 +10,7 @@ package stopwatch
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -50,4 +51,16 @@ func Report(name string, operation func() int) {
 	}
 	slices.Sort(times)
 	fmt.Printf("%s\t%.0f\t%.0f\t%.0f\t%d\n", name, times[samples/2], times[0], times[samples-1], work)
+}
+
+// GoFile is the text of a Go file with the given number of functions of
+// two lines each, the same text as go_file of the Rust crate makes.
+func GoFile(functions int) string {
+	var source strings.Builder
+	source.WriteString("package a\n\nimport \"fmt\"\n\n")
+	for index := range functions {
+		fmt.Fprintf(&source, "func F%d(x int) string {\n", index)
+		fmt.Fprintf(&source, "\treturn fmt.Sprintf(\"%%d: %%q\", x, \"v%d\")\n}\n\n", index)
+	}
+	return source.String()
 }

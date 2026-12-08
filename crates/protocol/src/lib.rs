@@ -16,4 +16,4 @@ mod uri;
 pub use edit::{Edit, EditError, TextEdit, apply, apply_text_edits};
 pub use mapper::{MapError, Mapper};
 pub use place::{Location, Position, Range};
-pub use uri::{UriError, path_of, uri_from_path};
+pub use uri::{ParseError, UriError, parse_document_uri, path_of, uri_from_path};

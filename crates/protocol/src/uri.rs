@@ -1,9 +1,12 @@
-//! File URIs: gopls's `protocol.URIFromPath` and `DocumentURI.Path`.
+//! File URIs: gopls's `protocol.URIFromPath`, `DocumentURI.Path` and
+//! `ParseDocumentURI`.
 
 use std::borrow::Cow;
 use std::env;
 use std::error::Error;
 use std::fmt;
+
+use gosyntax::literal::quote_bytes;
 
 /// What starts every document URI.
 const SCHEME: &str = "file://";
@@ -52,15 +55,7 @@ pub fn uri_from_path(path: &str) -> String {
     };
     let mut uri = String::with_capacity(SCHEME.len() + path.len());
     uri.push_str(SCHEME);
-    for &byte in path.as_bytes() {
-        if is_path_byte(byte) {
-            uri.push(char::from(byte));
-        } else {
-            uri.push('%');
-            uri.push(hex_digit(byte >> 4));
-            uri.push(hex_digit(byte & 0xf));
-        }
-    }
+    escape_into(&mut uri, path.as_bytes());
     uri
 }
 
@@ -96,25 +91,131 @@ fn unescaped(path: &str) -> Result<Cow<'_, str>, UriError> {
     if !path.contains('%') {
         return Ok(Cow::Borrowed(path));
     }
-    let mut bytes = Vec::with_capacity(path.len());
-    let mut rest = path.as_bytes();
-    while let Some((&byte, after)) = rest.split_first() {
-        rest = after;
-        if byte != b'%' {
-            bytes.push(byte);
-            continue;
-        }
-        let Some((&[high, low], after)) = rest.split_first_chunk() else {
-            return Err(UriError::BadEscape);
-        };
-        rest = after;
-        let digits = hex_value(high).zip(hex_value(low));
-        let (high, low) = digits.ok_or(UriError::BadEscape)?;
-        bytes.push(high << 4 | low);
-    }
+    let bytes = unescaped_bytes(path.as_bytes()).or(Err(UriError::BadEscape))?;
     String::from_utf8(bytes)
         .map(Cow::Owned)
         .or(Err(UriError::BadEscape))
+}
+
+/// `path` with every `%XX` replaced by the byte it stands for, as Go's
+/// `url.PathUnescape`, or what stands where an escape should: the `%`
+/// and up to two bytes after it.
+fn unescaped_bytes(path: &[u8]) -> Result<Vec<u8>, &[u8]> {
+    let mut bytes = Vec::with_capacity(path.len());
+    let mut rest = path;
+    while let Some((&byte, after)) = rest.split_first() {
+        if byte != b'%' {
+            bytes.push(byte);
+            rest = after;
+            continue;
+        }
+        let digits = after
+            .split_first_chunk()
+            .and_then(|(&[high, low], after)| Some((hex_value(high)?, hex_value(low)?, after)));
+        let Some((high, low, after)) = digits else {
+            return Err(rest.get(..3).unwrap_or(rest));
+        };
+        bytes.push(high << 4 | low);
+        rest = after;
+    }
+    Ok(bytes)
+}
+
+/// Why a string an editor sent is no document URI. It is shown as Go
+/// shows the error of gopls's `ParseDocumentURI`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParseError<'a> {
+    /// The string does not start with `file://`.
+    Scheme(&'a str),
+    /// These bytes stand where an escape should.
+    Escape(&'a [u8]),
+}
+
+impl fmt::Display for ParseError<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Scheme(text) => write!(f, "DocumentURI scheme is not 'file': {text}"),
+            Self::Escape(bytes) => write!(f, "invalid URL escape {}", quote_bytes(bytes)),
+        }
+    }
+}
+
+impl Error for ParseError<'_> {}
+
+/// The document URI that the string `text` of an editor names, as
+/// gopls's `ParseDocumentURI` writes it.
+///
+/// That is with three slashes, a drive letter in upper case, and each
+/// byte of the path escaped exactly when Go's `net/url` escapes it. An
+/// empty string stays empty. The URI borrows `text` when it is written
+/// that way already.
+///
+/// # Errors
+///
+/// When `text` does not start with `file://` or an escape in it is
+/// malformed.
+pub fn parse_document_uri(text: &str) -> Result<Cow<'_, str>, ParseError<'_>> {
+    if text.is_empty() {
+        return Ok(Cow::Borrowed(text));
+    }
+    let Some(rest) = text.strip_prefix(SCHEME) else {
+        return Err(ParseError::Scheme(text));
+    };
+    let plain = |path: &str| path.bytes().all(is_path_byte);
+    if rest.starts_with('/') && plain(rest) && !lower_drive(rest.as_bytes()) {
+        return Ok(Cow::Borrowed(text));
+    }
+    let mut path = if rest.starts_with('/') {
+        Vec::new()
+    } else {
+        vec![b'/']
+    };
+    path.append(&mut unescaped_bytes(rest.as_bytes()).map_err(ParseError::Escape)?);
+    let mut uri = String::with_capacity(SCHEME.len() + path.len());
+    uri.push_str(SCHEME);
+    match *path.as_slice() {
+        // Go takes the byte after the slash for a character, and
+        // writes the character in upper case.
+        [b'/', drive, b':', _, ..] if gounicode::is_letter(char::from(drive)) => {
+            uri.push('/');
+            let mut upper = [0; 4];
+            let upper = simple_upper(char::from(drive)).encode_utf8(&mut upper);
+            escape_into(&mut uri, upper.as_bytes());
+            escape_into(&mut uri, path.get(2..).unwrap_or_default());
+        }
+        _ => escape_into(&mut uri, &path),
+    }
+    Ok(Cow::Owned(uri))
+}
+
+/// Whether the path of a URI names a drive with a letter that
+/// [`parse_document_uri`] would change.
+const fn lower_drive(path: &[u8]) -> bool {
+    matches!(path, [b'/', drive, b':', _, ..] if drive.is_ascii_lowercase())
+}
+
+/// `ch` in upper case as Go's `unicode.ToUpper` maps it: to one
+/// character, or to itself.
+fn simple_upper(ch: char) -> char {
+    let mut upper = ch.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(upper), None) => upper,
+        _ => ch,
+    }
+}
+
+/// Appends `path` with every byte that Go's `net/url` escapes in a path
+/// written as `%XX`.
+fn escape_into(uri: &mut String, path: &[u8]) {
+    for &byte in path {
+        if is_path_byte(byte) {
+            uri.push(char::from(byte));
+        } else {
+            uri.push('%');
+            uri.push(hex_digit(byte >> 4));
+            uri.push(hex_digit(byte & 0xf));
+        }
+    }
 }
 
 /// Whether `path` starts with a drive letter and a colon, as gopls's

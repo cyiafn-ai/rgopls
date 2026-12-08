@@ -7,7 +7,8 @@ and edit code of `golang.org/x/tools/gopls/internal/protocol`, and of
 `diff.Apply` from `golang.org/x/tools/internal/diff`.
 
 - `Cargo.toml` inherits everything from the workspace. `gounicode` decodes
-  UTF-8 as Go does.
+  UTF-8 as Go does and knows Go's letters, `gosyntax` quotes the bytes of
+  a broken escape in an error as Go does.
 - `src/` holds the code.
 - `tools/gofixtures/` is a Go program that records gopls's answers. Its
   module path sits under `golang.org/x/tools/gopls`, which is what lets it
@@ -24,11 +25,12 @@ PROTOCOL_GO_FIXTURES=/tmp/protocol.tsv cargo test -p protocol fixtures
 ```
 
 The test passes without the variable, so the gate does not need Go for it.
-On 2026-12-08 all 53,436 answers agreed. The table in `src/tests.rs` is 260
-lines of that output, picked so that each kind of question and each error
-is in the gate, and so that the gate fails when a line of the code is
-broken on purpose. When a break survives the gate, find a line of the Go
-output that catches it and add it to the table.
+On 2026-12-08 all 59,450 answers agreed, 6,014 of them for
+`ParseDocumentURI`. `src/cases.tsv` is 388 lines of that output, picked so
+that each kind of question and each error is in the gate, and so that the
+gate fails when a line of the code is broken on purpose. When a break
+survives the gate, find a line of the Go output that catches it and add
+it to that file.
 
 ## Differences from Go, on purpose
 
@@ -42,5 +44,4 @@ output that catches it and add it to the table.
 
 ## Not here yet
 
-`ParseDocumentURI`, which the server needs for the URIs an editor sends,
-and the diff algorithm that makes edits. Add them here when they are used.
+The diff algorithm that makes edits. Add it here when it is used.

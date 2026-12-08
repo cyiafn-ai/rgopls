@@ -1,0 +1,19 @@
+[package]
+name = "lsptypes"
+description = "The types gopls decodes request parameters into, and Go's decoding of JSON into them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gosyntax = { path = "../gosyntax" }
+json = { path = "../json" }
+protocol = { path = "../protocol" }
+
+[dev-dependencies]
+recorded = { path = "../recorded" }
+stopwatch = { path = "../stopwatch" }
+
+[lints]
+workspace = true

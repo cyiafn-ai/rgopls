@@ -13,8 +13,8 @@ and the two outputs are joined line by line.
   `rgopls.local/stopwatch` with a `replace` directive that points there.
 
 Change the two together: the sample time, the number of samples, the way a
-sample is sized and the line format must stay the same in Rust and Go, or
-the numbers stop being comparable.
+sample is sized, the line format and the text of `go_file` must stay the
+same in Rust and Go, or the numbers stop being comparable.
 
 ## Reading the numbers
 

@@ -87,6 +87,18 @@ dependencies = [
  "gosyntax",
  "gounicode",
  "json",
+ "lsptypes",
+ "recorded",
+ "stopwatch",
+]
+
+[[package]]
+name = "lsptypes"
+version = "0.1.0"
+dependencies = [
+ "gosyntax",
+ "json",
+ "protocol",
  "recorded",
  "stopwatch",
 ]
@@ -111,6 +123,7 @@ dependencies = [
 name = "protocol"
 version = "0.1.0"
 dependencies = [
+ "gosyntax",
  "gounicode",
  "hexcode",
 ]

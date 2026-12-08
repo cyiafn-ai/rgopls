@@ -62,19 +62,19 @@ struct Wire<'a> {
 impl<'a> Wire<'a> {
     /// Reads the member `name`, whose value has the JSON text `text`.
     fn member(&mut self, name: &str, text: &'a [u8]) -> Result<(), DecodeError> {
-        if is_name(name, "jsonrpc") {
+        if json::is_field(name, "jsonrpc") {
             return version(text);
-        } else if is_name(name, "id") {
+        } else if json::is_field(name, "id") {
             self.id = id(text)?;
-        } else if is_name(name, "method") {
+        } else if json::is_field(name, "method") {
             if let Some(method) = string(text, Place::STRING, name)? {
                 self.method = method;
             }
-        } else if is_name(name, "params") {
+        } else if json::is_field(name, "params") {
             self.params = unless_null(text);
-        } else if is_name(name, "result") {
+        } else if json::is_field(name, "result") {
             self.result = unless_null(text);
-        } else if is_name(name, "error") {
+        } else if json::is_field(name, "error") {
             match shape(text) {
                 Shape::Null => self.error = None,
                 Shape::Object => fill(self.error.get_or_insert_default(), name, text)?,
@@ -115,13 +115,13 @@ fn error_member<'a>(
     text: &'a [u8],
 ) -> Result<(), DecodeError> {
     let written = || format!("{}.{}", path.outer, path.name);
-    if is_name(path.name, "code") {
+    if json::is_field(path.name, "code") {
         error.code = code(text, error.code).map_err(|wrong| wrong.at(&written()))?;
-    } else if is_name(path.name, "message") {
+    } else if json::is_field(path.name, "message") {
         if let Some(message) = string(text, Place::STRING, &written())? {
             error.message = message;
         }
-    } else if is_name(path.name, "data") {
+    } else if json::is_field(path.name, "data") {
         error.data = Cow::Borrowed(unless_null(text));
     }
     Ok(())
@@ -141,25 +141,6 @@ fn code(text: &[u8], current: i64) -> Result<i64, Mismatch> {
         }
         Shape::Bool | Shape::String | Shape::Array | Shape::Object => Err(wrong),
     }
-}
-
-/// Whether the member name `written` is the field `field`.
-///
-/// `field` is a lower-case ASCII word. Case does not count, and U+017F,
-/// the long s, is an `s`. This is the `strings.EqualFold` that Go's
-/// `encoding/json` matches a member to a field with. The only other
-/// letter outside ASCII that folds to an ASCII one is U+212A, the kelvin
-/// sign, so a field with a `k` cannot be asked for here.
-#[must_use]
-pub fn is_name(written: &str, field: &str) -> bool {
-    let folded = || {
-        written.chars().map(|ch| match ch {
-            '\u{17f}' => 's',
-            other => other.to_ascii_lowercase(),
-        })
-    };
-    // Almost every message spells its members as the fields are spelled.
-    written == field || folded().eq(field.chars())
 }
 
 /// The shape of the value with the JSON text `text`.

@@ -37,21 +37,14 @@ const HOVERED: &str = r#"{"contents":{"kind":"markdown","value":"```go\nfunc F(x
 
 /// The notification an editor sends for an edit of a file with 1,500
 /// functions, when it sends whole files.
-fn change() -> Result<String, fmt::Error> {
-    let mut source = String::from("package a\n\nimport \"fmt\"\n\n");
-    for index in 0..1500 {
-        writeln!(source, "func F{index}(x int) string {{")?;
-        writeln!(
-            source,
-            "\treturn fmt.Sprintf(\"%d: %q\", x, \"v{index}\")\n}}\n"
-        )?;
-    }
+fn change() -> String {
+    let source = stopwatch::go_file(1500);
     let mut text = String::from(
         r#"{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///w/a.go","version":7},"contentChanges":[{"text":"#,
     );
     json::write_str(&mut text, &source);
     text.push_str("}]}}");
-    Ok(text)
+    text
 }
 
 /// The response to a completion request, with 500 items.
@@ -189,7 +182,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     measure("hover", HOVER)?;
     serve()?;
     queue()?;
-    measure("change", &change()?)?;
+    measure("change", &change())?;
     measure("list", &list()?)?;
     Ok(())
 }

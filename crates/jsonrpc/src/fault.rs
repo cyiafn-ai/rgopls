@@ -87,8 +87,6 @@ impl Place {
     pub(crate) const ERROR: Self = Self::field("wireCombined", "jsonrpc2.WireError");
     /// The `code` member of the error, an integer.
     pub(crate) const CODE: Self = Self::field("wireCombined", "int64");
-    /// The parameters of a `$/cancelRequest`, which must be an object.
-    pub(crate) const CANCEL: Self = Self::value("protocol.CancelParams");
 
     /// A value that is read as a whole into the Go type `kind`.
     #[must_use]

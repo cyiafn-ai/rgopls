@@ -1,7 +1,9 @@
 # crates/stopwatch/src
 
-- `lib.rs` is the whole crate: `time` measures an operation and returns a
+- `lib.rs` is the timing: `time` measures an operation and returns a
   `Timing`, and `report` prints it as one line under a name.
+- `sample.rs` is input that benchmarks of more than one crate share:
+  `go_file`, the text of a Go file with a given number of functions.
 
 An operation returns the work it did, such as matches found or bytes
 printed, and the line ends with it. The result also goes through

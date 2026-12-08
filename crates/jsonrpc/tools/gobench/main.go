@@ -32,13 +32,7 @@ const hovered = `{"contents":{"kind":"markdown","value":"` + "```go\\nfunc F(x i
 
 // change is the message of the same name in examples/bench.rs.
 func change() string {
-	var source strings.Builder
-	source.WriteString("package a\n\nimport \"fmt\"\n\n")
-	for index := range 1500 {
-		fmt.Fprintf(&source, "func F%d(x int) string {\n", index)
-		fmt.Fprintf(&source, "\treturn fmt.Sprintf(\"%%d: %%q\", x, \"v%d\")\n}\n\n", index)
-	}
-	quoted, err := json.Marshal(source.String())
+	quoted, err := json.Marshal(stopwatch.GoFile(1500))
 	if err != nil {
 		panic(err)
 	}
