@@ -1,0 +1,184 @@
+//! The quoting tables of `strconv`'s `quote_test.go`: `quotetests`,
+//! `unquotetests`, `misquoted` and the cases of `TestUnquoteInvalidUTF8`.
+
+use std::borrow::Cow;
+
+use super::{UnquoteError, quote, quote_bytes, unquote, unquote_bytes};
+
+/// Bytes and text that belong together: a Go string and its quoted form, or
+/// a literal and its value.
+type Quoted = (&'static [u8], &'static str);
+
+/// `quotetests`: a string and what `strconv.Quote` makes of it.
+const QUOTED: &[Quoted] = &[
+    (b"\x07\x08\x0c\r\n\t\x0b", r#""\a\b\f\r\n\t\v""#),
+    (b"\\", r#""\\""#),
+    (b"abc\xffdef", r#""abc\xffdef""#),
+    ("\u{263a}".as_bytes(), "\"☺\""),
+    ("\u{10ffff}".as_bytes(), r#""\U0010ffff""#),
+    (b"\x04", r#""\x04""#),
+    // Spaces that are not printable.
+    (
+        "!\u{a0}!\u{2000}!\u{3000}!".as_bytes(),
+        r#""!\u00a0!\u2000!\u3000!""#,
+    ),
+    (b"\x7f", r#""\x7f""#),
+];
+
+/// A literal and its value as a Go string.
+type Unquoted = (&'static str, &'static [u8]);
+
+/// `unquotetests`: a literal and its value.
+const UNQUOTED: &[Unquoted] = &[
+    (r#""""#, b""),
+    (r#""a""#, b"a"),
+    (r#""abc""#, b"abc"),
+    ("\"☺\"", "☺".as_bytes()),
+    (r#""hello world""#, b"hello world"),
+    (r#""\xFF""#, b"\xFF"),
+    (r#""\377""#, b"\xFF"),
+    (r#""\u1234""#, "\u{1234}".as_bytes()),
+    (r#""\U00010111""#, "\u{10111}".as_bytes()),
+    (r#""\U0001011111""#, "\u{10111}11".as_bytes()),
+    (r#""\a\b\f\n\r\t\v\\\"""#, b"\x07\x08\x0c\n\r\t\x0b\\\""),
+    (r#""'""#, b"'"),
+    ("'a'", b"a"),
+    ("'☹'", "☹".as_bytes()),
+    (r"'\a'", b"\x07"),
+    (r"'\x10'", b"\x10"),
+    (r"'\377'", b"\xFF"),
+    (r"'\u1234'", "\u{1234}".as_bytes()),
+    (r"'\U00010111'", "\u{10111}".as_bytes()),
+    (r"'\t'", b"\t"),
+    ("' '", b" "),
+    (r"'\''", b"'"),
+    ("'\"'", b"\""),
+    ("``", b""),
+    ("`a`", b"a"),
+    ("`abc`", b"abc"),
+    ("`☺`", "☺".as_bytes()),
+    ("`hello world`", b"hello world"),
+    (r"`\xFF`", br"\xFF"),
+    (r"`\377`", br"\377"),
+    (r"`\`", b"\\"),
+    ("`\n`", b"\n"),
+    ("`\t`", b"\t"),
+    ("` `", b" "),
+    ("`a\rb`", b"ab"),
+];
+
+/// `misquoted`: texts that are no literal.
+const MISQUOTED: &[&str] = &[
+    "",
+    "\"",
+    "\"a",
+    "\"'",
+    "b\"",
+    r#""\""#,
+    r#""\9""#,
+    r#""\19""#,
+    r#""\129""#,
+    r"'\'",
+    r"'\9'",
+    r"'\19'",
+    r"'\129'",
+    "'ab'",
+    r#""\x1!""#,
+    r#""\U12345678""#,
+    r#""\z""#,
+    "`",
+    "`xxx",
+    "``x\r",
+    "`\"",
+    r#""\'""#,
+    r#"'\"'"#,
+    "\"\n\"",
+    "\"\\n\n\"",
+    "'\n'",
+    r#""\udead""#,
+    r#""\ud83d\ude4f""#,
+];
+
+/// `bytes` as printable text, for failure messages.
+fn show(bytes: &[u8]) -> String {
+    bytes.escape_ascii().to_string()
+}
+
+/// Checks both ways of unquoting `literal` against the Go value `want`.
+fn assert_unquotes(literal: &str, want: &[u8]) {
+    let bytes = unquote_bytes(literal.as_bytes()).map(|value| show(&value));
+    assert_eq!(bytes, Ok(show(want)), "unquote_bytes({literal})");
+    // As text, a value that is not UTF-8 is an error of its own.
+    let text = unquote(literal).map(Cow::into_owned);
+    let want = String::from_utf8(want.to_vec()).or(Err(UnquoteError::NotUtf8));
+    assert_eq!(text, want, "unquote({literal})");
+}
+
+#[test]
+fn literals_unquote_to_the_value_go_gives_them() {
+    for &(literal, want) in UNQUOTED {
+        assert_unquotes(literal, want);
+    }
+    for &(want, literal) in QUOTED {
+        assert_unquotes(literal, want);
+    }
+}
+
+#[test]
+fn text_that_is_no_literal_is_a_syntax_error() {
+    for &text in MISQUOTED {
+        let name = show(text.as_bytes());
+        assert_eq!(unquote(text), Err(UnquoteError::Syntax), "unquote({name})");
+        let bytes = unquote_bytes(text.as_bytes());
+        assert_eq!(bytes, Err(UnquoteError::Syntax), "unquote_bytes({name})");
+    }
+    assert_eq!(
+        UnquoteError::Syntax.to_string(),
+        "invalid syntax",
+        "Go's text"
+    );
+}
+
+/// `TestUnquoteInvalidUTF8`: a byte that is not UTF-8 becomes U+FFFD.
+#[test]
+fn invalid_utf8_in_a_literal_is_replaced_as_go_replaces_it() {
+    let cases: [Quoted; 4] = [
+        (b"\"foo\"", "foo"),
+        (b"\"\xc0\"", "\u{fffd}"),
+        (b"\"a\xc0\"", "a\u{fffd}"),
+        (b"\"\\t\xc0\"", "\t\u{fffd}"),
+    ];
+    for (literal, want) in cases {
+        let got = unquote_bytes(literal).map(|value| show(&value));
+        assert_eq!(got, Ok(show(want.as_bytes())), "{}", show(literal));
+    }
+    assert_eq!(unquote_bytes(b"\"foo"), Err(UnquoteError::Syntax), "open");
+}
+
+#[test]
+fn a_value_that_needs_no_decoding_borrows_from_the_literal() {
+    for literal in ["\"abc\"", "'☺'", "`a\\b`", "\"\""] {
+        let borrowed = matches!(unquote(literal), Ok(Cow::Borrowed(_)));
+        assert!(borrowed, "unquote({literal}) allocates");
+        let borrowed = matches!(unquote_bytes(literal.as_bytes()), Ok(Cow::Borrowed(_)));
+        assert!(borrowed, "unquote_bytes({literal}) allocates");
+    }
+    let decoded = matches!(unquote("\"a\\n\""), Ok(Cow::Owned(_)));
+    assert!(decoded, "an escape is decoded into a new string");
+}
+
+#[test]
+fn strings_quote_to_the_literal_go_writes() {
+    for &(text, want) in QUOTED {
+        assert_eq!(quote_bytes(text), want, "quote_bytes({})", show(text));
+        if let Ok(text) = str::from_utf8(text) {
+            assert_eq!(quote(text), want, "quote({})", show(text.as_bytes()));
+        }
+    }
+    assert_eq!(
+        quote("a \"b\" 世界\u{feff}"),
+        r#""a \"b\" 世界\ufeff""#,
+        "mixed"
+    );
+    assert_eq!(quote_bytes(b"\xe4\xb8"), r#""\xe4\xb8""#, "a cut character");
+}

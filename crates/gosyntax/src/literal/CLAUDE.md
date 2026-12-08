@@ -1,0 +1,22 @@
+# crates/gosyntax/src/literal
+
+`strconv.Unquote` and `strconv.Quote`, which read and write the text of Go
+string and rune literals.
+
+- `mod.rs` re-exports the public functions.
+- `decode.rs` is `Unquote`: `unquote`, `unquote_bytes` and `UnquoteError`.
+- `encode.rs` is `Quote`: `quote` and `quote_bytes`.
+- `tests.rs` holds the tables of upstream's `quote_test.go`: `quotetests`,
+  `unquotetests`, `misquoted` and the cases of `TestUnquoteInvalidUTF8`.
+
+A Go string is bytes, not UTF-8: the literal `"\xff"` has a value of one byte.
+The `_bytes` functions are the exact ports. `unquote` and `quote` are the same
+code for callers that hold `str`, and `unquote` reports a value that is not
+UTF-8 as `UnquoteError::NotUtf8`, an error Go does not have.
+
+`unquote` borrows the text between the quotes when the literal has no escape,
+and allocates only to decode.
+
+Not ported, because nothing needs them yet: `QuoteToASCII`, `QuoteToGraphic`,
+the `QuoteRune` family, `CanBackquote`, `QuotedPrefix` and the `Append`
+variants.
