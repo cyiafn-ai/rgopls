@@ -1,0 +1,408 @@
+callhierarchy/callhierarchy.txt	files=4/1402 proxy=0/0 golden=0/0/0 notes=19 ignore_extra_diags=true
+callhierarchy/issue64451.txt	files=2/636 proxy=0/0 golden=0/0/0 notes=16
+callhierarchy/issue66923.txt	files=2/151 proxy=0/0 golden=0/0/0 notes=2
+callhierarchy/issue75230.txt	files=2/122 proxy=0/0 golden=0/0/0 notes=2
+codeaction/add_struct_tags.txt	files=1/266 proxy=0/0 golden=3/3/1046 notes=3 ignore_extra_diags=true
+codeaction/addtest.txt	files=23/9803 proxy=0/0 golden=46/46/31155 notes=46 ignore_extra_diags=true
+codeaction/addtest_pre124.txt	files=3/186 proxy=0/0 golden=1/1/381 notes=1 ignore_extra_diags=true
+codeaction/change_quote.txt	files=2/1109 proxy=0/0 golden=8/8/1378 notes=11 ignore_extra_diags=true
+codeaction/dialog_add_tags.txt	files=1/425 proxy=0/0 golden=3/3/1676 notes=3 ignore_extra_diags=true capabilities=93
+codeaction/dialog_dragon_slayer.txt	files=2/452 proxy=0/0 golden=0/0/0 notes=4 ignore_extra_diags=true capabilities=68
+codeaction/dialog_implement_interface.txt	files=12/5942 proxy=0/0 golden=12/12/6028 notes=26 ignore_extra_diags=true errors_ok=true capabilities=70
+codeaction/dialog_move_decl.txt	files=8/3689 proxy=0/0 golden=0/0/0 notes=16 ignore_extra_diags=true settings="moveDeclaration" capabilities=70
+codeaction/dialog_move_decl_edits.txt	files=17/3270 proxy=0/0 golden=12/25/3660 notes=12 ignore_extra_diags=true settings="moveDeclaration" capabilities=70
+codeaction/dialog_move_decl_imports.txt	files=8/1454 proxy=0/0 golden=5/10/1504 notes=5 ignore_extra_diags=true settings="moveDeclaration" capabilities=70
+codeaction/dialog_move_decl_refs.txt	files=13/1906 proxy=0/0 golden=5/16/2623 notes=5 ignore_extra_diags=true settings="moveDeclaration" capabilities=70
+codeaction/dialog_remove_tags.txt	files=1/404 proxy=0/0 golden=3/3/1460 notes=3 ignore_extra_diags=true capabilities=81
+codeaction/eliminate_dot_import.txt	files=2/422 proxy=0/0 golden=3/3/683 notes=3
+codeaction/extract-variadic-63287.txt	files=2/191 proxy=0/0 golden=1/1/180 notes=2
+codeaction/extract_anonymous_struct.txt	files=11/2145 proxy=0/0 golden=7/7/1767 notes=20
+codeaction/extract_control.txt	files=2/1861 proxy=0/0 golden=8/8/3639 notes=16
+codeaction/extract_control_label.txt	files=2/480 proxy=0/0 golden=2/2/1061 notes=4 ignore_extra_diags=true
+codeaction/extract_method.txt	files=2/2463 proxy=0/0 golden=18/18/3850 notes=28 ignore_extra_diags=true
+codeaction/extract_return_err.txt	files=2/1745 proxy=0/0 golden=5/5/1311 notes=10
+codeaction/extract_variable-67905.txt	files=2/231 proxy=0/0 golden=1/1/245 notes=1
+codeaction/extract_variable-70563.txt	files=4/1168 proxy=0/0 golden=0/0/0 notes=8 ignore_extra_diags=true
+codeaction/extract_variable-if.txt	files=1/268 proxy=0/0 golden=2/2/467 notes=2 ignore_extra_diags=true
+codeaction/extract_variable-inexact.txt	files=1/370 proxy=0/0 golden=4/4/823 notes=4
+codeaction/extract_variable-toplevel.txt	files=2/692 proxy=0/0 golden=5/5/1145 notes=5 settings="analyses"
+codeaction/extract_variable.txt	files=3/743 proxy=0/0 golden=6/6/1391 notes=6 ignore_extra_diags=true capabilities=98
+codeaction/extract_variable_all.txt	files=11/3396 proxy=0/0 golden=11/11/5068 notes=25 ignore_extra_diags=true capabilities=98
+codeaction/extract_variable_all_resolve.txt	files=11/3396 proxy=0/0 golden=11/11/5068 notes=25 ignore_extra_diags=true capabilities=127
+codeaction/extract_variable_resolve.txt	files=3/743 proxy=0/0 golden=6/6/1391 notes=6 ignore_extra_diags=true
+codeaction/extracttofile.txt	files=13/2568 proxy=0/0 golden=17/34/5484 notes=19 ignore_extra_diags=true errors_ok=true
+codeaction/failedresolve.txt	files=3/377 proxy=0/0 golden=1/1/453 notes=2 ignore_extra_diags=true
+codeaction/fill_struct.txt	files=20/10376 proxy=0/0 golden=49/49/11482 notes=49 ignore_extra_diags=true capabilities=98
+codeaction/fill_struct_go126.txt	files=4/1053 proxy=0/0 golden=3/3/132 notes=3 min_go_command="go1.26" ignore_extra_diags=true
+codeaction/fill_struct_go127.txt	files=3/977 proxy=0/0 golden=3/3/648 notes=6 min_go_command="go1.27" ignore_extra_diags=true
+codeaction/fill_struct_resolve.txt	files=17/8363 proxy=0/0 golden=40/40/9409 notes=40 ignore_extra_diags=true
+codeaction/fill_switch.txt	files=4/1255 proxy=0/0 golden=6/6/916 notes=6 ignore_extra_diags=true capabilities=97
+codeaction/fill_switch_resolve.txt	files=3/1055 proxy=0/0 golden=5/5/791 notes=5 ignore_extra_diags=true
+codeaction/functionextraction.txt	files=18/4240 proxy=0/0 golden=21/21/7311 notes=39
+codeaction/functionextraction_issue44813.txt	files=2/265 proxy=0/0 golden=1/1/292 notes=2
+codeaction/functionextraction_issue50851.txt	files=1/258 proxy=0/0 golden=1/1/297 notes=2
+codeaction/functionextraction_issue66289.txt	files=2/611 proxy=0/0 golden=2/2/925 notes=4
+codeaction/functionextraction_issue73972.txt	files=2/297 proxy=0/0 golden=1/1/394 notes=2
+codeaction/functionextraction_issue78142.txt	files=2/233 proxy=0/0 golden=1/1/345 notes=2 ignore_extra_diags=true
+codeaction/grouplines.txt	files=11/1855 proxy=0/0 golden=10/10/1723 notes=10
+codeaction/import-shadows-builtin.txt	files=4/363 proxy=0/0 golden=1/1/295 notes=3
+codeaction/imports-generated.txt	files=2/201 proxy=0/0 golden=1/1/187 notes=2
+codeaction/imports.txt	files=9/1409 proxy=0/0 golden=6/6/1045 notes=15
+codeaction/inline-lhs-var-method.txt	files=2/1046 proxy=0/0 golden=3/3/3050 notes=5
+codeaction/inline-lhs-var.txt	files=2/1133 proxy=0/0 golden=0/0/0 notes=9
+codeaction/inline-var-74347.txt	files=2/177 proxy=0/0 golden=1/1/179 notes=1
+codeaction/inline-var-74347b.txt	files=2/159 proxy=0/0 golden=1/1/135 notes=1
+codeaction/inline-var-76144.txt	files=1/182 proxy=0/0 golden=1/1/195 notes=1
+codeaction/inline-var-77543.txt	files=2/310 proxy=0/0 golden=0/0/0 notes=1
+codeaction/inline-var-parens.txt	files=2/208 proxy=0/0 golden=2/2/366 notes=2
+codeaction/inline-var.txt	files=3/380 proxy=0/0 golden=1/1/167 notes=2
+codeaction/inline-version.txt	files=5/319 proxy=0/0 golden=0/0/0 notes=1
+codeaction/inline.txt	files=2/194 proxy=0/0 golden=1/1/151 notes=1 capabilities=98
+codeaction/inline_issue67336.txt	files=6/628 proxy=0/0 golden=1/1/301 notes=1
+codeaction/inline_issue68554.txt	files=1/266 proxy=0/0 golden=1/1/276 notes=1
+codeaction/inline_issue74653.txt	files=3/224 proxy=0/0 golden=1/1/145 notes=1
+codeaction/inline_resolve.txt	files=2/194 proxy=0/0 golden=1/1/151 notes=1
+codeaction/invertif.txt	files=1/2348 proxy=0/0 golden=11/11/3327 notes=11
+codeaction/issue64558.txt	files=2/253 proxy=0/0 golden=0/0/0 notes=2
+codeaction/issue70268.txt	files=3/270 proxy=0/0 golden=1/1/116 notes=2
+codeaction/moveparam.txt	files=8/1836 proxy=0/0 golden=5/7/1762 notes=9
+codeaction/moveparam_issue70599.txt	files=4/1018 proxy=0/0 golden=2/2/660 notes=4
+codeaction/movetype.txt	files=3/391 proxy=0/0 golden=2/4/747 notes=2 ignore_extra_diags=true settings="moveType"
+codeaction/movetype_comments.txt	files=3/372 proxy=0/0 golden=2/4/704 notes=2 ignore_extra_diags=true settings="moveType"
+codeaction/remove_struct_tags.txt	files=1/311 proxy=0/0 golden=3/3/1082 notes=3 ignore_extra_diags=true
+codeaction/removeparam.txt	files=12/1763 proxy=0/0 golden=6/10/1521 notes=8 capabilities=98
+codeaction/removeparam_formatting.txt	files=2/458 proxy=0/0 golden=1/1/341 notes=1
+codeaction/removeparam_funcvalue.txt	files=3/522 proxy=0/0 golden=0/0/0 notes=2
+codeaction/removeparam_imports.txt	files=8/834 proxy=0/0 golden=2/6/707 notes=2
+codeaction/removeparam_issue65217.txt	files=2/367 proxy=0/0 golden=1/1/319 notes=2
+codeaction/removeparam_method.txt	files=5/969 proxy=0/0 golden=2/4/892 notes=2
+codeaction/removeparam_paren.txt	files=2/402 proxy=0/0 golden=3/3/736 notes=3
+codeaction/removeparam_resolve.txt	files=12/1762 proxy=0/0 golden=6/10/1520 notes=8
+codeaction/removeparam_satisfies.txt	files=3/285 proxy=0/0 golden=1/2/248 notes=1
+codeaction/removeparam_witherrs.txt	files=1/168 proxy=0/0 golden=0/0/0 notes=2
+codeaction/splitlines-variadic.txt	files=2/268 proxy=0/0 golden=2/2/481 notes=2
+codeaction/splitlines.txt	files=12/1872 proxy=0/0 golden=11/11/1938 notes=11
+codelens/generate.txt	files=1/202 proxy=0/0 golden=0/0/0 notes=3
+codelens/test.txt	files=1/601 proxy=0/0 golden=0/0/0 notes=5 settings="codelenses"
+completion/address.txt	files=2/2513 proxy=0/0 golden=0/0/0 notes=33 ignore_extra_diags=true
+completion/alias.txt	files=1/1093 proxy=0/0 golden=0/0/0 notes=17 ignore_extra_diags=true
+completion/aliasedfunclit.txt	files=2/403 proxy=0/0 golden=0/0/0 notes=3 ignore_extra_diags=true
+completion/anon.txt	files=1/607 proxy=0/0 golden=0/0/0 notes=10 ignore_extra_diags=true settings="deepCompletion"
+completion/append.txt	files=3/2050 proxy=0/0 golden=0/0/0 notes=25 ignore_extra_diags=true
+completion/assign.txt	files=3/715 proxy=0/0 golden=0/0/0 notes=9 ignore_extra_diags=true settings="completeUnimported"
+completion/bad.txt	files=3/2717 proxy=0/0 golden=0/0/0 notes=41 settings="completeUnimported"
+completion/basic_lit.txt	files=1/218 proxy=0/0 golden=0/0/0 notes=4 ignore_extra_diags=true
+completion/builtins.txt	files=4/4366 proxy=0/0 golden=0/0/0 notes=68 ignore_extra_diags=true filter_builtins=false
+completion/casesensitive.txt	files=1/278 proxy=0/0 golden=0/0/0 notes=6 ignore_extra_diags=true settings="completeUnimported,matcher"
+completion/cast.txt	files=1/236 proxy=0/0 golden=0/0/0 notes=3 ignore_extra_diags=true
+completion/channel.txt	files=1/599 proxy=0/0 golden=0/0/0 notes=8 ignore_extra_diags=true settings="completeUnimported"
+completion/comment.txt	files=2/3313 proxy=0/0 golden=0/0/0 notes=40 ignore_extra_diags=true
+completion/complit.txt	files=1/2493 proxy=0/0 golden=0/0/0 notes=38 ignore_extra_diags=true settings="completeUnimported"
+completion/constant.txt	files=1/373 proxy=0/0 golden=0/0/0 notes=6 ignore_extra_diags=true
+completion/danglingstmt.txt	files=14/2422 proxy=0/0 golden=0/0/0 notes=24 ignore_extra_diags=true settings="completeUnimported,deepCompletion"
+completion/deep.txt	files=2/2532 proxy=0/0 golden=0/0/0 notes=26 ignore_extra_diags=true settings="completeUnimported,matcher"
+completion/deep2.txt	files=2/1052 proxy=0/0 golden=0/0/0 notes=7 ignore_extra_diags=true
+completion/errors.txt	files=3/301 proxy=0/0 golden=0/0/0 notes=3 ignore_extra_diags=true settings="deepCompletion"
+completion/field_list.txt	files=1/770 proxy=0/0 golden=0/0/0 notes=17 ignore_extra_diags=true settings="completeUnimported"
+completion/foobarbaz.txt	files=11/12865 proxy=0/0 golden=0/0/0 notes=158 ignore_extra_diags=true settings="completeUnimported,deepCompletion,experimentalPostfixCompletions"
+completion/func_rank.txt	files=1/2605 proxy=0/0 golden=0/0/0 notes=32 ignore_extra_diags=true settings="completeUnimported,deepCompletion"
+completion/func_sig.txt	files=1/266 proxy=0/0 golden=0/0/0 notes=4 ignore_extra_diags=true
+completion/func_snippets.txt	files=2/490 proxy=0/0 golden=0/0/0 notes=4 ignore_extra_diags=true settings="usePlaceholders"
+completion/func_value.txt	files=2/1130 proxy=0/0 golden=0/0/0 notes=11 ignore_extra_diags=true
+completion/fuzzy.txt	files=2/1173 proxy=0/0 golden=0/0/0 notes=12 ignore_extra_diags=true
+completion/imported-std.txt	files=3/952 proxy=0/0 golden=0/0/0 notes=12 min_go_command="go1.22" ignore_extra_diags=true
+completion/index.txt	files=1/651 proxy=0/0 golden=0/0/0 notes=10 ignore_extra_diags=true settings="completeUnimported"
+completion/interfacerank.txt	files=1/410 proxy=0/0 golden=0/0/0 notes=5 ignore_extra_diags=true settings="completeUnimported,deepCompletion"
+completion/issue4025.txt	files=3/310 proxy=0/0 golden=2/2/296 notes=2 ignore_extra_diags=true
+completion/issue51783.txt	files=1/1343 proxy=0/0 golden=0/0/0 notes=9 ignore_extra_diags=true
+completion/issue56505.txt	files=1/75 proxy=0/0 golden=0/0/0 notes=1 ignore_extra_diags=true
+completion/issue59096.txt	files=3/209 proxy=0/0 golden=0/0/0 notes=3
+completion/issue60545.txt	files=3/531 proxy=0/0 golden=0/0/0 notes=5
+completion/issue62141.txt	files=1/461 proxy=0/0 golden=2/2/937 notes=7
+completion/issue62560.txt	files=3/182 proxy=0/0 golden=0/0/0 notes=2
+completion/issue62676.txt	files=3/373 proxy=0/0 golden=2/2/582 notes=2 ignore_extra_diags=true settings="usePlaceholders"
+completion/issue65529.txt	files=5/595 proxy=0/0 golden=4/4/588 notes=4 ignore_extra_diags=true
+completion/issue65529_dot.txt	files=3/363 proxy=0/0 golden=2/2/353 notes=4 ignore_extra_diags=true
+completion/issue70636.txt	files=2/152 proxy=0/0 golden=0/0/0 notes=1 ignore_extra_diags=true
+completion/issue72753.txt	files=6/570 proxy=0/0 golden=5/5/559 notes=5 ignore_extra_diags=true settings="usePlaceholders"
+completion/issue77481.txt	files=3/450 proxy=0/0 golden=2/2/427 notes=2 ignore_extra_diags=true
+completion/issue78553.txt	files=2/848 proxy=0/0 golden=0/0/0 notes=12 min_go_command="go1.27"
+completion/issue78553_before127.txt	files=2/486 proxy=0/0 golden=0/0/0 notes=8
+completion/issue79325.txt	files=1/126 proxy=0/0 golden=0/0/0 notes=1 ignore_extra_diags=true
+completion/issue80929.txt	files=4/383 proxy=0/0 golden=0/0/0 notes=5 min_go_command="go1.26" ignore_extra_diags=true
+completion/keywords.txt	files=6/5937 proxy=0/0 golden=0/0/0 notes=97 ignore_extra_diags=true filter_keywords=false settings="completeUnimported,experimentalPostfixCompletions,matcher"
+completion/labels.txt	files=1/977 proxy=0/0 golden=0/0/0 notes=16 ignore_extra_diags=true
+completion/lit.txt	files=4/1081 proxy=0/0 golden=0/0/0 notes=10 ignore_extra_diags=true
+completion/maps.txt	files=1/576 proxy=0/0 golden=0/0/0 notes=8 ignore_extra_diags=true settings="completeUnimported"
+completion/multi_return.txt	files=1/1813 proxy=0/0 golden=0/0/0 notes=29 ignore_extra_diags=true
+completion/nested_complit.txt	files=1/436 proxy=0/0 golden=0/0/0 notes=5 ignore_extra_diags=true
+completion/postfix.txt	files=2/6629 proxy=0/0 golden=0/0/0 notes=65 ignore_extra_diags=true
+completion/postfix_placeholder.txt	files=2/3231 proxy=0/0 golden=0/0/0 notes=28 ignore_extra_diags=true settings="usePlaceholders"
+completion/printf.txt	files=1/1469 proxy=0/0 golden=0/0/0 notes=21 ignore_extra_diags=true
+completion/randv2.txt	files=2/607 proxy=0/0 golden=0/0/0 notes=7 min_go_command="go1.22"
+completion/range_func.txt	files=1/534 proxy=0/0 golden=0/0/0 notes=9 ignore_extra_diags=true
+completion/rank.txt	files=9/5332 proxy=0/0 golden=0/0/0 notes=65 ignore_extra_diags=true settings="completeUnimported,deepCompletion"
+completion/snippet.txt	files=2/2327 proxy=0/0 golden=0/0/0 notes=29 ignore_extra_diags=true
+completion/snippet_placeholder.txt	files=2/2291 proxy=0/0 golden=0/0/0 notes=29 ignore_extra_diags=true settings="usePlaceholders"
+completion/statements.txt	files=7/4110 proxy=0/0 golden=0/0/0 notes=34 ignore_extra_diags=true settings="usePlaceholders"
+completion/testy.txt	files=6/875 proxy=0/0 golden=0/0/0 notes=8 ignore_extra_diags=true
+completion/type_assert.txt	files=1/740 proxy=0/0 golden=0/0/0 notes=8 ignore_extra_diags=true
+completion/type_mods.txt	files=1/356 proxy=0/0 golden=0/0/0 notes=3 ignore_extra_diags=true
+completion/type_params.txt	files=1/2129 proxy=0/0 golden=0/0/0 notes=31 ignore_extra_diags=true
+completion/type_params_reverse_infer.txt	files=5/582 proxy=0/0 golden=4/4/361 notes=4 ignore_extra_diags=true
+completion/unimported-std.txt	files=3/738 proxy=0/0 golden=0/0/0 notes=8 ignore_extra_diags=true
+completion/unimported.txt	files=8/2962 proxy=0/0 golden=0/0/0 notes=22 ignore_extra_diags=true
+completion/unresolved.txt	files=1/82 proxy=0/0 golden=0/0/0 notes=1 ignore_extra_diags=true settings="completeUnimported"
+completion/unsafe.txt	files=1/266 proxy=0/0 golden=0/0/0 notes=2 ignore_extra_diags=true settings="matcher"
+completion/variadic.txt	files=2/1529 proxy=0/0 golden=0/0/0 notes=24 ignore_extra_diags=true
+configuration/static.txt	files=3/330 proxy=0/0 golden=0/0/0 notes=3 settings="analyses,usePlaceholders" capabilities=29
+definition/asm.txt	files=5/974 proxy=0/0 golden=0/0/0 notes=15
+definition/branch.txt	files=2/2438 proxy=0/0 golden=0/0/0 notes=28 settings="staticcheck"
+definition/branch_issue73797.txt	files=2/191 proxy=0/0 golden=0/0/0 notes=2 ignore_extra_diags=true
+definition/branch_issue73797_go124.txt	files=2/167 proxy=0/0 golden=0/0/0 notes=1 max_go="go1.24" ignore_extra_diags=true
+definition/cgo.txt	files=3/694 proxy=0/0 golden=2/2/208 notes=8 cgo=true
+definition/comment.txt	files=3/1247 proxy=0/0 golden=0/0/0 notes=18
+definition/embed.txt	files=4/2207 proxy=0/0 golden=17/17/2566 notes=62 skip_goarch=["386" "arm"]
+definition/import.txt	files=4/415 proxy=0/0 golden=3/3/253 notes=6
+definition/issue78553.txt	files=2/160 proxy=0/0 golden=0/0/0 notes=2 min_go_command="go1.27"
+definition/misc.txt	files=4/2099 proxy=0/0 golden=18/18/1328 notes=37 skip_goarch=["386" "arm"] settings="analyses"
+definition/nearby.txt	files=2/89 proxy=0/0 golden=0/0/0 notes=2
+definition/return.txt	files=2/387 proxy=0/0 golden=0/0/0 notes=6
+definition/standalone.txt	files=5/502 proxy=0/0 golden=0/0/0 notes=6
+definition/standalone_issue64557.txt	files=3/220 proxy=0/0 golden=0/0/0 notes=4 cgo=true
+diagnostics/addgowork.txt	files=6/490 proxy=0/0 golden=0/0/0 notes=6 skip="These diagnostics are no longer produced, because in golang/go#57979 (zero-config gopls) we made gopls function independent of a go.work file. Preserving this test as we may want to re-enable the code actions go manage a go.work file.  Note that in go.dev/issue/60584#issuecomment-1622238115, this test was flaky. However, critical error logic has since been rewritten."
+diagnostics/analyzers.txt	files=7/2755 proxy=0/0 golden=0/0/0 notes=15 min_go_command="go1.23" cgo=true settings="pullDiagnostics"
+diagnostics/excludedfile.txt	files=7/292 proxy=0/0 golden=0/0/0 notes=1
+diagnostics/generated.txt	files=3/256 proxy=0/0 golden=0/0/0 notes=2 settings="pullDiagnostics"
+diagnostics/initcycle.txt	files=1/160 proxy=0/0 golden=0/0/0 notes=3 ignore_extra_diags=true
+diagnostics/issue56943.txt	files=1/303 proxy=0/0 golden=0/0/0 notes=2 settings="pullDiagnostics"
+diagnostics/issue59005.txt	files=3/168 proxy=0/0 golden=0/0/0 notes=1
+diagnostics/issue60544.txt	files=1/115 proxy=0/0 golden=0/0/0 notes=1
+diagnostics/issue60605.txt	files=2/112 proxy=0/0 golden=0/0/0 notes=1
+diagnostics/issue64547.txt	files=1/229 proxy=0/0 golden=0/0/0 notes=2
+diagnostics/issue67360.txt	files=1/175 proxy=0/0 golden=0/0/0 notes=2
+diagnostics/issue69505.txt	files=3/239 proxy=0/0 golden=0/0/0 notes=2
+diagnostics/issue70791.txt	files=3/181 proxy=0/0 golden=0/0/0 notes=1 settings="analyses"
+diagnostics/issue71812.txt	files=2/71 proxy=0/0 golden=0/0/0 notes=0 ignore_extra_diags=true
+diagnostics/issue78553_before127.txt	files=2/158 proxy=0/0 golden=0/0/0 notes=1 max_go_command="go1.26"
+diagnostics/issue81590.txt	files=1/94 proxy=0/0 golden=0/0/0 notes=0 min_go="go1.27" ignore_extra_diags=true
+diagnostics/osarch_suffix.txt	files=6/371 proxy=0/0 golden=0/0/0 notes=4 skip_goos=["openbsd"] skip_goarch=["riscv64"]
+diagnostics/parseerr.txt	files=3/262 proxy=0/0 golden=0/0/0 notes=2
+diagnostics/rundespiteerrors.txt	files=2/375 proxy=0/0 golden=0/0/0 notes=1
+diagnostics/stdversion.txt	files=5/1635 proxy=0/0 golden=0/0/0 notes=6 min_go_command="go1.22"
+diagnostics/stdversion_jsonv2.txt	files=2/177 proxy=0/0 golden=0/0/0 notes=0 min_go_command="go1.25" max_go_command="go1.26" env="GOEXPERIMENT=jsonv2"
+diagnostics/stdversion_synctest.txt	files=2/178 proxy=0/0 golden=0/0/0 notes=0 min_go_command="go1.24" max_go_command="go1.25" env="GOEXPERIMENT=synctest"
+diagnostics/strangefiles.txt	files=3/90 proxy=0/0 golden=0/0/0 notes=1 ignore_extra_diags=true errors_ok=true
+diagnostics/typeerr.txt	files=2/200 proxy=0/0 golden=1/1/213 notes=3
+diagnostics/useinternal.txt	files=3/373 proxy=0/0 golden=0/0/0 notes=2
+diagnostics/usemodule.txt	files=7/429 proxy=0/0 golden=0/0/0 notes=3 skip="Temporary skip due to golang/go#57979, with zero-config gopls, these modules are no longer orphaned."
+fixedbugs/issue59318.txt	files=2/152 proxy=0/0 golden=0/0/0 notes=2
+fixedbugs/issue59944.txt	files=2/333 proxy=0/0 golden=0/0/0 notes=0 cgo=true ignore_extra_diags=true
+fixedbugs/issue61543.txt	files=2/161 proxy=0/0 golden=0/0/0 notes=2 errors_ok=true
+fixedbugs/issue66109.txt	files=3/178 proxy=0/0 golden=0/0/0 notes=1 min_go_command="go1.22"
+fixedbugs/issue66250.txt	files=2/43 proxy=0/0 golden=0/0/0 notes=1 ignore_extra_diags=true
+fixedbugs/issue66876.txt	files=2/267 proxy=0/0 golden=0/0/0 notes=2 min_go_command="go1.22"
+fixedbugs/issue71044.txt	files=2/117 proxy=0/0 golden=0/0/0 notes=1 ignore_extra_diags=true
+fixedbugs/issue74581.txt	files=2/264 proxy=0/0 golden=0/0/0 notes=4 cgo=true
+foldingrange/a.txt	files=1/1686 proxy=0/0 golden=1/1/2636 notes=1
+foldingrange/a_lineonly.txt	files=1/1653 proxy=0/0 golden=1/1/2263 notes=1 capabilities=77
+foldingrange/bad.txt	files=1/295 proxy=0/0 golden=1/1/414 notes=1
+foldingrange/parse_errors.txt	files=1/104 proxy=0/0 golden=1/1/104 notes=1 ignore_extra_diags=true
+format/format.txt	files=5/410 proxy=0/0 golden=4/4/388 notes=5
+format/generated.txt	files=2/146 proxy=0/0 golden=1/1/117 notes=1 ignore_extra_diags=true
+format/issue59554.txt	files=1/112 proxy=0/0 golden=1/1/109 notes=1 settings="formatting.gofumpt"
+format/noparse.txt	files=2/315 proxy=0/0 golden=2/2/147 notes=4
+highlight/asm.txt	files=24/3220 proxy=0/0 golden=0/0/0 notes=64
+highlight/controlflow.txt	files=5/2258 proxy=0/0 golden=0/0/0 notes=47
+highlight/highlight.txt	files=1/6466 proxy=0/0 golden=0/0/0 notes=127
+highlight/highlight_kind.txt	files=1/3627 proxy=0/0 golden=0/0/0 notes=60
+highlight/highlight_printf.txt	files=1/3635 proxy=0/0 golden=0/0/0 notes=73 ignore_extra_diags=true
+highlight/issue60435.txt	files=1/276 proxy=0/0 golden=0/0/0 notes=4
+highlight/issue68918.txt	files=1/127 proxy=0/0 golden=0/0/0 notes=4 ignore_extra_diags=true
+highlight/issue79335.txt	files=2/147 proxy=0/0 golden=0/0/0 notes=3
+highlight/switchbreak.txt	files=1/357 proxy=0/0 golden=0/0/0 notes=6 settings="staticcheck"
+hover/aliaspointer.txt	files=2/440 proxy=0/0 golden=4/4/436 notes=4
+hover/asm.txt	files=4/787 proxy=0/0 golden=4/4/264 notes=5
+hover/basiclit.txt	files=1/2328 proxy=0/0 golden=13/13/311 notes=41 skip_goarch=["ppc64"]
+hover/comment.txt	files=5/1546 proxy=0/0 golden=5/5/1324 notes=9
+hover/const.txt	files=2/2057 proxy=0/0 golden=15/15/1210 notes=15
+hover/embed.txt	files=3/978 proxy=0/0 golden=8/8/928 notes=8
+hover/embeddedmethods.txt	files=2/365 proxy=0/0 golden=4/4/456 notes=4
+hover/expression.txt	files=1/1804 proxy=0/0 golden=0/0/0 notes=19
+hover/fileuri.txt	files=5/891 proxy=0/0 golden=2/2/1318 notes=4 ignore_extra_diags=true settings="hoverKind"
+hover/genericmethods.txt	files=2/367 proxy=0/0 golden=4/4/575 notes=4 min_go="go1.27" settings="analyses"
+hover/generics.txt	files=4/1104 proxy=0/0 golden=11/11/778 notes=15 skip_goarch=["386" "arm"] settings="analyses"
+hover/godef.txt	files=7/6161 proxy=0/0 golden=20/20/1686 notes=100
+hover/goprivate.txt	files=3/208 proxy=0/0 golden=2/2/171 notes=2 env="GOPRIVATE=mod.com"
+hover/hover-74351.txt	files=2/80 proxy=0/0 golden=1/1/217 notes=1 skip_goarch=["386" "arm"]
+hover/hover.txt	files=5/1010 proxy=0/0 golden=10/10/913 notes=11 min_go_command="go1.21" settings="analyses"
+hover/hover_alias.txt	files=5/739 proxy=0/0 golden=4/4/782 notes=4 skip_goarch=["386" "arm"]
+hover/issue74361.txt	files=2/204 proxy=0/0 golden=2/2/133 notes=2 skip_goarch=["386" "arm"] settings="analyses"
+hover/issue75975.txt	files=2/334 proxy=0/0 golden=0/0/0 notes=2 skip_goarch=["386" "arm"]
+hover/issue78553.txt	files=2/203 proxy=0/0 golden=1/1/91 notes=2 min_go="go1.27"
+hover/issues.txt	files=4/642 proxy=0/0 golden=0/0/0 notes=5
+hover/json.txt	files=2/275 proxy=0/0 golden=2/2/547 notes=2 skip_goarch=["386" "arm"] settings="hoverKind"
+hover/linkable.txt	files=2/1075 proxy=0/0 golden=7/7/1182 notes=8
+hover/linkable_generics.txt	files=3/801 proxy=0/0 golden=13/13/1788 notes=13
+hover/linkname.txt	files=3/274 proxy=0/0 golden=1/1/48 notes=1
+hover/methods.txt	files=3/348 proxy=0/0 golden=3/3/417 notes=3
+hover/pointerdoclink.txt	files=2/218 proxy=0/0 golden=2/2/310 notes=2
+hover/return.txt	files=1/186 proxy=0/0 golden=0/0/0 notes=2
+hover/sizeoffset.txt	files=2/642 proxy=0/0 golden=11/11/1130 notes=11 skip_goarch=["386" "arm"] settings="analyses"
+hover/std.txt	files=2/480 proxy=0/0 golden=5/5/992 notes=7 settings="hoverKind"
+hover/structfield.txt	files=2/228 proxy=0/0 golden=1/1/163 notes=1
+hover/typeswitch.txt	files=4/2331 proxy=0/0 golden=2/2/328 notes=11
+implementation/basic.txt	files=3/2004 proxy=0/0 golden=0/0/0 notes=37
+implementation/embed-crosspkg-variants.txt	files=5/1412 proxy=0/0 golden=0/0/0 notes=12
+implementation/embed-crosspkg.txt	files=5/797 proxy=0/0 golden=0/0/0 notes=13
+implementation/genericmethods-mixed.txt	files=3/417 proxy=0/0 golden=0/0/0 notes=4 min_go="go1.27"
+implementation/genericmethods.txt	files=3/227 proxy=0/0 golden=0/0/0 notes=2 min_go="go1.27"
+implementation/generics-basicalias.txt	files=3/435 proxy=0/0 golden=0/0/0 notes=8
+implementation/generics.txt	files=3/1113 proxy=0/0 golden=0/0/0 notes=20
+implementation/issue43655.txt	files=2/494 proxy=0/0 golden=0/0/0 notes=5
+implementation/issue67041.txt	files=4/402 proxy=0/0 golden=0/0/0 notes=5
+implementation/issue68641.txt	files=3/997 proxy=0/0 golden=0/0/0 notes=21
+implementation/issue70418.txt	files=2/133 proxy=0/0 golden=0/0/0 notes=1
+implementation/issue74305.txt	files=2/153 proxy=0/0 golden=0/0/0 notes=2
+implementation/signature.txt	files=2/2396 proxy=0/0 golden=0/0/0 notes=39
+inlayhints/generic_methods.txt	files=2/372 proxy=0/0 golden=1/1/448 notes=1 min_go="go1.27" ignore_extra_diags=true settings="hints"
+inlayhints/ignored-error.txt	files=1/430 proxy=0/0 golden=1/1/484 notes=1 settings="hints"
+inlayhints/inlayhints.txt	files=7/3273 proxy=0/0 golden=5/5/4077 notes=5 ignore_extra_diags=true settings="hints"
+inlayhints/issue67142.txt	files=2/75 proxy=0/0 golden=1/1/69 notes=1 ignore_extra_diags=true settings="hints"
+inlayhints/nested-struct-lit.txt	files=1/338 proxy=0/0 golden=1/1/412 notes=1 min_go="go1.27" ignore_extra_diags=true settings="hints"
+links/links.txt	files=3/520 proxy=0/0 golden=1/1/411 notes=2
+mcptools/context.txt	files=17/3610 proxy=0/0 golden=6/6/3660 notes=6 ignore_extra_diags=true mcp=true settings="mcpTools"
+mcptools/file_context.txt	files=3/368 proxy=0/0 golden=1/1/328 notes=1 ignore_extra_diags=true mcp=true
+mcptools/file_diagnostics.txt	files=3/527 proxy=0/0 golden=2/2/730 notes=6 min_go_command="go1.24" mcp=true settings="mcpTools"
+mcptools/file_metadata.txt	files=2/144 proxy=0/0 golden=1/1/106 notes=1 mcp=true settings="mcpTools"
+mcptools/package_api.txt	files=4/324 proxy=0/0 golden=1/1/102 notes=1 mcp=true
+mcptools/references.txt	files=3/228 proxy=0/0 golden=1/1/427 notes=2 ignore_extra_diags=true mcp=true settings="mcpTools"
+mcptools/rename_symbol.txt	files=2/301 proxy=0/0 golden=2/2/243 notes=2 ignore_extra_diags=true mcp=true
+mcptools/search.txt	files=4/447 proxy=0/0 golden=3/3/354 notes=3 ignore_extra_diags=true mcp=true
+mcptools/symbol_references.txt	files=3/602 proxy=0/0 golden=2/2/595 notes=4 ignore_extra_diags=true mcp=true
+mcptools/workspace.txt	files=5/170 proxy=0/0 golden=1/1/197 notes=1 min_go_command="go1.23" mcp=true
+mcptools/workspace_diagnostics.txt	files=6/848 proxy=0/0 golden=2/2/902 notes=6 ignore_extra_diags=true mcp=true
+mcptools/workspace_diagnostics_empty.txt	files=2/288 proxy=0/0 golden=1/1/16 notes=3 mcp=true
+modfile/godebug.txt	files=4/279 proxy=0/0 golden=1/1/94 notes=3 min_go_command="go1.23"
+modfile/godebug_bad.txt	files=1/140 proxy=0/0 golden=0/0/0 notes=1 min_go_command="go1.23" errors_ok=true
+quickfix/embeddirective.txt	files=2/190 proxy=0/0 golden=1/1/24 notes=1
+quickfix/infertypeargs.txt	files=2/300 proxy=0/0 golden=1/1/189 notes=1
+quickfix/issue65024.txt	files=7/768 proxy=0/0 golden=2/2/261 notes=2
+quickfix/noresultvalues.txt	files=1/164 proxy=0/0 golden=2/2/297 notes=2
+quickfix/self_assignment.txt	files=1/136 proxy=0/0 golden=1/1/67 notes=1
+quickfix/stub.txt	files=18/3866 proxy=0/0 golden=16/16/2547 notes=16
+quickfix/stubmethods/anoniface.txt	files=2/130 proxy=0/0 golden=1/1/104 notes=1
+quickfix/stubmethods/basic.txt	files=2/124 proxy=0/0 golden=1/1/103 notes=1 capabilities=98
+quickfix/stubmethods/basic_resolve.txt	files=2/124 proxy=0/0 golden=1/1/103 notes=1
+quickfix/stubmethods/fromcall_basic.txt	files=5/732 proxy=0/0 golden=4/4/330 notes=4
+quickfix/stubmethods/fromcall_params.txt	files=5/1088 proxy=0/0 golden=5/5/537 notes=6
+quickfix/stubmethods/fromcall_returns.txt	files=13/3731 proxy=0/0 golden=21/21/1712 notes=28
+quickfix/stubmethods/genericmethods.txt	files=2/249 proxy=0/0 golden=0/0/0 notes=1 min_go="go1.27"
+quickfix/stubmethods/issue61693.txt	files=2/167 proxy=0/0 golden=1/1/103 notes=1
+quickfix/stubmethods/issue61830.txt	files=1/162 proxy=0/0 golden=1/1/99 notes=1
+quickfix/stubmethods/issue64078.txt	files=1/216 proxy=0/0 golden=1/1/261 notes=1
+quickfix/stubmethods/issue64114.txt	files=1/420 proxy=0/0 golden=1/1/111 notes=1
+quickfix/stubmethods/issue70666.txt	files=2/373 proxy=0/0 golden=0/0/0 notes=4
+quickfix/stubmethods/issue79399.txt	files=1/633 proxy=0/0 golden=1/1/121 notes=3
+quickfix/stubmethods/issue79845.txt	files=2/268 proxy=0/0 golden=1/1/576 notes=1
+quickfix/stubmethods/issue81814.txt	files=3/332 proxy=0/0 golden=0/0/0 notes=2 ignore_extra_diags=true
+quickfix/stubmethods/localiface.txt	files=2/361 proxy=0/0 golden=1/1/88 notes=2
+quickfix/stubmethods/shadowedmethods.txt	files=2/397 proxy=0/0 golden=1/1/107 notes=1
+quickfix/stubmethods/stuberrors.txt	files=3/666 proxy=0/0 golden=0/0/0 notes=2
+quickfix/undeclared/diag.txt	files=10/2051 proxy=0/0 golden=0/0/0 notes=13
+quickfix/undeclared/missingfunction.txt	files=11/1861 proxy=0/0 golden=11/11/951 notes=11
+quickfix/undeclared/undeclared_type.txt	files=1/106 proxy=0/0 golden=0/0/0 notes=1
+quickfix/undeclared/undeclared_variable.txt	files=12/1646 proxy=0/0 golden=12/12/443 notes=13 ignore_extra_diags=true
+quickfix/undeclared/undeclaredfunc.txt	files=1/101 proxy=0/0 golden=1/1/267 notes=1
+quickfix/unusedrequire.txt	files=2/121 proxy=1/25 golden=1/1/86 notes=1 write_sumfile=["a"]
+quickfix/unusedrequire_gowork.txt	files=5/274 proxy=1/25 golden=2/2/172 notes=2
+references/asm.txt	files=9/3297 proxy=0/0 golden=0/0/0 notes=52
+references/asm_cross_pkg.txt	files=5/668 proxy=0/0 golden=0/0/0 notes=8
+references/asm_go.txt	files=5/970 proxy=0/0 golden=0/0/0 notes=12
+references/crosspackage.txt	files=4/772 proxy=0/0 golden=0/0/0 notes=16
+references/genericmethods.txt	files=3/249 proxy=0/0 golden=0/0/0 notes=6 min_go="go1.27"
+references/imports.txt	files=2/260 proxy=0/0 golden=0/0/0 notes=6
+references/interfaces.txt	files=2/1545 proxy=0/0 golden=0/0/0 notes=28
+references/intrapackage.txt	files=2/571 proxy=0/0 golden=0/0/0 notes=13
+references/issue58506.txt	files=5/467 proxy=0/0 golden=0/0/0 notes=4
+references/issue59851.txt	files=3/513 proxy=0/0 golden=0/0/0 notes=8
+references/issue60369.txt	files=3/365 proxy=0/0 golden=0/0/0 notes=9
+references/issue60622.txt	files=3/210 proxy=0/0 golden=0/0/0 notes=3
+references/issue60676.txt	files=4/673 proxy=0/0 golden=0/0/0 notes=11
+references/issue61618.txt	files=2/699 proxy=0/0 golden=0/0/0 notes=6
+references/issue67978.txt	files=1/199 proxy=0/0 golden=0/0/0 notes=5
+references/issue75810.txt	files=9/646 proxy=0/0 golden=0/0/0 notes=7
+references/issue75810A.txt	files=11/856 proxy=0/0 golden=0/0/0 notes=9
+references/issue76872.txt	files=1/199 proxy=0/0 golden=0/0/0 notes=3
+references/shadow.txt	files=2/209 proxy=0/0 golden=0/0/0 notes=6
+references/test.txt	files=3/477 proxy=0/0 golden=0/0/0 notes=9
+references/typeswitch.txt	files=2/258 proxy=0/0 golden=0/0/0 notes=5
+rename/bad.txt	files=7/1129 proxy=0/0 golden=1/1/150 notes=7
+rename/basic.txt	files=3/548 proxy=0/0 golden=2/2/266 notes=7
+rename/conflict.txt	files=6/519 proxy=0/0 golden=4/4/560 notes=4 settings="analyses"
+rename/crosspkg.txt	files=4/512 proxy=0/0 golden=4/7/904 notes=5
+rename/doclink.txt	files=3/897 proxy=0/0 golden=10/19/4167 notes=10
+rename/embed.txt	files=3/287 proxy=0/0 golden=4/6/875 notes=4
+rename/func.txt	files=2/528 proxy=0/0 golden=5/5/576 notes=9
+rename/generics.txt	files=7/1134 proxy=0/0 golden=11/11/3022 notes=11
+rename/generics_basic.txt	files=3/513 proxy=0/0 golden=7/7/1310 notes=7
+rename/issue39614.txt	files=1/119 proxy=0/0 golden=1/1/110 notes=1 ignore_extra_diags=true
+rename/issue42134.txt	files=4/643 proxy=0/0 golden=4/4/844 notes=4
+rename/issue42301.txt	files=5/496 proxy=0/0 golden=3/4/826 notes=4
+rename/issue43616.txt	files=1/240 proxy=0/0 golden=2/2/956 notes=4
+rename/issue57479.txt	files=2/272 proxy=0/0 golden=3/3/419 notes=3
+rename/issue60752.txt	files=7/357 proxy=0/0 golden=3/3/328 notes=4
+rename/issue60789.txt	files=3/290 proxy=0/0 golden=1/1/178 notes=1
+rename/issue61294.txt	files=3/145 proxy=0/0 golden=1/1/128 notes=1
+rename/issue61640.txt	files=1/373 proxy=0/0 golden=1/1/239 notes=1
+rename/issue61813.txt	files=1/88 proxy=0/0 golden=1/1/98 notes=1
+rename/issue65098.txt	files=4/232 proxy=0/0 golden=1/2/126 notes=1
+rename/issue67069.txt	files=5/330 proxy=0/0 golden=4/5/477 notes=4 settings="analyses"
+rename/issue70968.txt	files=2/177 proxy=0/0 golden=1/1/174 notes=3
+rename/issue80542.txt	files=4/399 proxy=0/0 golden=2/3/482 notes=2 ignore_extra_diags=true
+rename/methods.txt	files=5/383 proxy=0/0 golden=3/4/590 notes=3
+rename/packagedecl.txt	files=20/2444 proxy=0/0 golden=8/23/3660 notes=16 ignore_extra_diags=true
+rename/pkgpath.txt	files=4/200 proxy=0/0 golden=2/2/318 notes=2
+rename/prepare.txt	files=4/1442 proxy=0/0 golden=0/0/0 notes=17 settings="deepCompletion"
+rename/prepare_func.txt	files=2/1004 proxy=0/0 golden=0/0/0 notes=12 settings="deepCompletion"
+rename/prepare_move.txt	files=3/311 proxy=0/0 golden=0/0/0 notes=2
+rename/random.txt	files=5/1429 proxy=0/0 golden=18/19/5992 notes=20 ignore_extra_diags=true
+rename/recv.txt	files=2/382 proxy=0/0 golden=5/5/1376 notes=5
+rename/shadow.txt	files=1/304 proxy=0/0 golden=2/2/692 notes=4
+rename/testy.txt	files=2/284 proxy=0/0 golden=4/5/474 notes=4 ignore_extra_diags=true
+rename/typeswitch.txt	files=1/181 proxy=0/0 golden=1/1/290 notes=3
+rename/unexported.txt	files=3/146 proxy=0/0 golden=1/1/139 notes=1
+resolvetarget/multimodule.txt	files=7/658 proxy=0/0 golden=0/0/0 notes=6 ignore_extra_diags=true
+resolvetarget/resolvetarget.txt	files=5/2299 proxy=0/0 golden=0/0/0 notes=21 ignore_extra_diags=true
+selectionrange/selectionrange.txt	files=1/235 proxy=0/0 golden=3/3/829 notes=3
+signature/generic.txt	files=1/397 proxy=0/0 golden=0/0/0 notes=2
+signature/issue63804.txt	files=2/83 proxy=0/0 golden=0/0/0 notes=1
+signature/issue69552.txt	files=2/112 proxy=0/0 golden=0/0/0 notes=1
+signature/signature.txt	files=8/8438 proxy=0/0 golden=0/0/0 notes=80 ignore_extra_diags=true
+symbol/basic.txt	files=1/744 proxy=0/0 golden=1/1/790 notes=1 settings="analyses"
+symbol/generic.txt	files=1/133 proxy=0/0 golden=1/1/169 notes=1
+token/comment.txt	files=2/1139 proxy=0/0 golden=0/0/0 notes=15 settings="semanticTokens"
+token/format.txt	files=1/1059 proxy=0/0 golden=0/0/0 notes=21 ignore_extra_diags=true settings="semanticTokens" capabilities=85
+token/illformed.txt	files=1/93 proxy=0/0 golden=0/0/0 notes=2 ignore_extra_diags=true settings="semanticTokens"
+token/issue66809.txt	files=1/250 proxy=0/0 golden=0/0/0 notes=3 settings="semanticTokens"
+token/issue70251.txt	files=1/141 proxy=0/0 golden=0/0/0 notes=2 settings="semanticTokens"
+token/issue75925.txt	files=1/84 proxy=0/0 golden=0/0/0 notes=1 settings="semanticTokens"
+token/modifiers.txt	files=2/2096 proxy=0/0 golden=0/0/0 notes=30 ignore_extra_diags=true settings="semanticTokens"
+token/range.txt	files=1/667 proxy=0/0 golden=0/0/0 notes=13 settings="semanticTokens"
+token/shadowing.txt	files=7/3795 proxy=0/0 golden=0/0/0 notes=41 settings="analyses,semanticTokens" capabilities=157
+typedef/expression.txt	files=3/280 proxy=0/0 golden=0/0/0 notes=3
+typedef/issue60544.txt	files=2/101 proxy=0/0 golden=0/0/0 notes=1
+typedef/typedef.txt	files=1/2892 proxy=0/0 golden=0/0/0 notes=29
+typehierarchy/basic.txt	files=3/676 proxy=0/0 golden=0/0/0 notes=18
+workfile/godebug.txt	files=7/333 proxy=0/0 golden=1/1/81 notes=3 min_go_command="go1.23"
+workfile/godebug_bad.txt	files=2/156 proxy=0/0 golden=0/0/0 notes=1 min_go_command="go1.23" errors_ok=true
+workspacesymbol/allscope.txt	files=3/165 proxy=0/0 golden=1/1/88 notes=1 settings="symbolMatcher,symbolScope,symbolStyle"
+workspacesymbol/caseinsensitive.txt	files=2/300 proxy=0/0 golden=2/2/86 notes=2 settings="symbolMatcher"
+workspacesymbol/casesensitive.txt	files=3/1565 proxy=0/0 golden=15/15/813 notes=15 settings="analyses,symbolMatcher"
+workspacesymbol/issue44806.txt	files=2/267 proxy=0/0 golden=1/1/185 notes=1
+workspacesymbol/workspacesymbol.txt	files=6/476 proxy=0/0 golden=3/3/1042 notes=3 ignore_extra_diags=true
+workspacesymbol/wsscope.txt	files=3/165 proxy=0/0 golden=1/1/56 notes=1 settings="symbolMatcher,symbolScope,symbolStyle"
+zeroconfig/adhoc.txt	files=6/604 proxy=0/0 golden=0/0/0 notes=9
+zeroconfig/dynamicports.txt	files=11/2028 proxy=0/0 golden=0/0/0 notes=27
+zeroconfig/nested.txt	files=8/1049 proxy=0/0 golden=0/0/0 notes=9
+zeroconfig/nonworkspacemodule.txt	files=10/837 proxy=0/0 golden=0/0/0 notes=9

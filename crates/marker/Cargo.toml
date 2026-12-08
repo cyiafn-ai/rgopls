@@ -1,0 +1,19 @@
+[package]
+name = "marker"
+description = "The marker tests of gopls: what a test archive holds, as upstream's marker runner loads it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+expect = { path = "../expect" }
+gounicode = { path = "../gounicode" }
+json = { path = "../json" }
+txtar = { path = "../txtar" }
+
+[dev-dependencies]
+gosyntax = { path = "../gosyntax" }
+
+[lints]
+workspace = true
