@@ -7,7 +7,9 @@
 //! still handled. Other threads take the requests with [`Queue::next`],
 //! one at a time and in the order they arrived.
 
-use std::collections::VecDeque;
+use std::borrow::Borrow;
+use std::cmp::Ordering as Order;
+use std::collections::{BTreeSet, VecDeque};
 use std::io::{self, Write};
 use std::mem;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -40,9 +42,10 @@ struct State {
     /// The requests that have not started, oldest first.
     waiting: VecDeque<Job>,
     /// The calls that a `$/cancelRequest` can still reach: from arrival
-    /// to answer. There are few at a time, so a list is searched faster
-    /// than a map.
-    calls: Vec<Arc<Call>>,
+    /// to answer, one for an id. There are few at a time, until an
+    /// editor sends thousands at once. A tree finds one among few as
+    /// fast as a list does, and one among thousands in a few steps.
+    calls: BTreeSet<Held>,
     /// Whether a request has started and has neither been answered nor
     /// released. The next one waits for it.
     busy: bool,
@@ -58,6 +61,37 @@ struct State {
 struct Call {
     id: Id<'static>,
     cancelled: AtomicBool,
+}
+
+/// A call that can still be cancelled. It is found by its id alone, so
+/// two calls with the same id are the same entry, as in Go's map.
+#[derive(Debug)]
+struct Held(Arc<Call>);
+
+impl<'a> Borrow<Id<'a>> for Held {
+    fn borrow(&self) -> &Id<'a> {
+        &self.0.id
+    }
+}
+
+impl PartialEq for Held {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Order::Equal
+    }
+}
+
+impl Eq for Held {}
+
+impl PartialOrd for Held {
+    fn partial_cmp(&self, other: &Self) -> Option<Order> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Held {
+    fn cmp(&self, other: &Self) -> Order {
+        self.0.id.cmp(&other.0.id)
+    }
 }
 
 /// One request, from its arrival to its answer.
@@ -117,13 +151,6 @@ impl State {
         self.busy = true;
         Some(job)
     }
-
-    /// Forgets the call with the id of `call`, which need not be `call`
-    /// itself: Go keeps one entry for an id, the last call that came with
-    /// it, and the answer to any call with that id removes it.
-    fn forget(&mut self, call: &Call) {
-        self.calls.retain(|held| held.id != call.id);
-    }
 }
 
 impl Queue {
@@ -132,7 +159,7 @@ impl Queue {
     pub const fn new() -> Self {
         let state = State {
             waiting: VecDeque::new(),
-            calls: Vec::new(),
+            calls: BTreeSet::new(),
             busy: false,
             idle: 0,
             closed: false,
@@ -184,8 +211,9 @@ impl Queue {
         };
         let mut state = locked(&self.state);
         if let Some(call) = call {
-            state.forget(&call);
-            state.calls.push(call);
+            // Go keeps one entry for an id: the last call that came
+            // with it.
+            state.calls.replace(Held(call));
         }
         state.waiting.push_back(job);
         self.wake(state);
@@ -194,7 +222,7 @@ impl Queue {
     /// Marks the call `id` as cancelled, if it is not answered yet.
     fn cancel(&self, id: &Id<'_>) {
         let state = locked(&self.state);
-        if let Some(call) = state.calls.iter().find(|call| call.id == *id) {
+        if let Some(Held(call)) = state.calls.get(id) {
             call.cancelled.store(true, Ordering::Relaxed);
         }
     }
@@ -256,11 +284,13 @@ impl Queue {
 
     /// Ends the turn of `job`, unless it has ended already. If the job
     /// is `answered`, its call is also forgotten: after this no
-    /// `$/cancelRequest` reaches it, so its mark is final.
+    /// `$/cancelRequest` reaches it, so its mark is final. What is
+    /// forgotten is the entry for its id, which need not be this call:
+    /// in Go the answer to any call with an id removes the entry.
     fn settle(&self, job: &mut Job, answered: bool) {
         let mut state = locked(&self.state);
         if let (true, Some(call)) = (answered, &job.call) {
-            state.forget(call);
+            state.calls.remove(&call.id);
         }
         if !mem::replace(&mut job.released, true) {
             state.busy = false;

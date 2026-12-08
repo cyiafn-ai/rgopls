@@ -151,6 +151,10 @@ an id, which is why no parser is written here.
   into their end, so header and body are one slice and one write.
 - `Queue` has one lock, and never holds it while it writes to the
   connection or while a handler runs.
+- The calls that can still be cancelled are kept in a tree by id, one
+  for an id, so a call is added, found and forgotten in a few steps
+  however many wait. An editor can send thousands before the first is
+  answered. A list cost a search through all of them for each.
 - At most one request that has started holds the turn: `State::busy`.
   A `Job` knows whether it has given the turn up, so `Queue::finish`
   after `Queue::release` does not take the turn from a later request.

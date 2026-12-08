@@ -1,6 +1,7 @@
 //! The tests of Go's `wire_test.go`, and the comparison with the Go
 //! package itself on recorded answers.
 
+mod bursts;
 mod ends;
 mod frames;
 mod messages;

@@ -9,10 +9,13 @@ use gosyntax::literal::quote;
 ///
 /// As in Go, the empty name is the number zero: `"id":""` reads as `0`, and
 /// is answered with `"id":0`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+///
+/// Ids have an order, numbers before names, so that they can be the keys
+/// of a tree. The order means nothing else.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Id<'a>(Kind<'a>);
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Kind<'a> {
     Number(i64),
     Name(Cow<'a, str>),
