@@ -54,20 +54,21 @@ holds, which Rust reads from the growth of the process and Go from the
 growth of its heap after a collection.
 
 Lowest medians of five runs on 2026-12-08, in nanoseconds, with the factor
-by which this crate is better than x/mod v0.41.0 on Go 1.27:
+by which this crate is better than x/mod v0.41.0 on Go 1.27. "Before" is
+the first tree, which had a vector of tokens and two vectors of comments
+in every line and kept the line and character of every position:
 
-| Case | This crate | Go | Factor |
-| --- | --- | --- | --- |
-| `parse/small` | 7,844 | 36,828 | 4.7 |
-| `format/small` | 1,100 | 13,075 | 11.9 |
-| `parse/large` | 596,604 | 2,280,991 | 3.8 |
-| `format/large` | 76,945 | 968,050 | 12.6 |
-| `retained/huge`, bytes | 80,257,024 | 52,634,896 | 0.66 |
+| Case | Before | Now | Go | Factor |
+| --- | --- | --- | --- | --- |
+| `parse/small` | 7,844 | 4,563 | 26,118 | 5.7 |
+| `format/small` | 1,100 | 1,127 | 12,441 | 11.0 |
+| `parse/large` | 596,604 | 348,992 | 2,268,272 | 6.5 |
+| `format/large` | 76,945 | 65,114 | 926,789 | 14.2 |
+| `retained/huge`, bytes | 80,257,024 | 23,621,632 | 52,634,896 | 2.2 |
 
-The tree holds half as much memory again as Go's: 365 bytes for each line
-of the file against 239. Each line has a vector of tokens and up to two
-vectors of comments, a vector that holds one element has room for four,
-and a position is three words, in every line twice and in every comment.
+The tree holds 107 bytes for each line of that file, against 365 before
+and Go's 239. Of the 107, 45 are the copy of the file, 36 the line, 17 its
+tokens and 10 its comments.
 
 ## What is left out
 
@@ -76,5 +77,6 @@ and a position is three words, in every line twice and in every comment.
   has `before` and `suffix` only.
 - The edits (`addLine`, `updateLine`, `Cleanup`). gopls makes three of
   them, to drop a requirement, add a replacement and set the requirements.
-  The tree is ready for them: a token is a range of one buffer that the
-  tree owns, so an edit can append new text to it.
+  The tree is ready for them: the text, the tokens and the comments are
+  ranges of lists that the tree owns, so an edit can append to a list and
+  point a node at the new range.

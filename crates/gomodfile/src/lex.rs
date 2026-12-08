@@ -3,7 +3,7 @@
 use gosyntax::literal;
 
 use crate::fault::ParseError;
-use crate::tree::{Comment, Position, Text};
+use crate::tree::{Comment, Pos, Position, Text};
 
 const BLOCK_COMMENT: &str = "mod files must use // comments (not /* */ comments)";
 const EOF_IN_STRING: &str = "unexpected EOF in string";
@@ -38,26 +38,36 @@ impl Kind {
 #[derive(Clone, Copy, Debug)]
 pub struct Token {
     pub kind: Kind,
-    /// Where the token starts.
-    pub pos: Position,
-    /// Where it ends. For a comment that is after its line ending.
-    pub end: Position,
+    /// The byte where the token starts.
+    pub start: usize,
+    /// The byte where it ends. For a comment that is after its line
+    /// ending.
+    pub end: usize,
     /// Its bytes. A comment's leave out the line ending.
     pub text: Text,
 }
 
-/// Whether `ch` can be part of an identifier: any printable character
-/// except the space and the punctuation that is a token of its own.
-fn is_ident(ch: char) -> bool {
-    !matches!(ch, ' ' | '(' | ')' | '[' | ']' | '{' | '}' | ',') && gounicode::is_print(ch)
+/// How many bytes the character at the start of `rest` takes, if it can
+/// be part of an identifier: any printable character except the space
+/// and the punctuation that is a token of its own. A byte that is not
+/// UTF-8 is U+FFFD to Go, which is printable.
+fn ident_len(rest: &[u8]) -> Option<usize> {
+    let &first = rest.first()?;
+    if first.is_ascii() {
+        let punctuation = matches!(first, b'(' | b')' | b'[' | b']' | b'{' | b'}' | b',');
+        return (first.is_ascii_graphic() && !punctuation).then_some(1);
+    }
+    let (ch, size) = gounicode::decode_first(rest)?;
+    gounicode::is_print(ch).then_some(size)
 }
 
-/// The lexer. It always holds the next token, so its position, which an
+/// The lexer. It always holds the next token, so its place, which an
 /// error reports, is one token ahead of the parser.
 pub struct Lexer<'a> {
     name: &'a str,
     input: &'a [u8],
-    pos: Position,
+    /// The byte of the input that is read next.
+    at: usize,
     token: Token,
     /// The end-of-line comments seen so far, for the parser to hand to the
     /// nodes they follow.
@@ -69,14 +79,14 @@ impl<'a> Lexer<'a> {
     pub fn new(name: &'a str, input: &'a [u8]) -> Result<Self, ParseError> {
         let token = Token {
             kind: Kind::Eof,
-            pos: Position::START,
-            end: Position::START,
+            start: 0,
+            end: 0,
             text: Text::default(),
         };
         let mut lexer = Self {
             name,
             input,
-            pos: Position::START,
+            at: 0,
             token,
             comments: Vec::new(),
         };
@@ -106,112 +116,83 @@ impl<'a> Lexer<'a> {
         self.comments
     }
 
-    /// An error at the lexer's position.
+    /// The line, character and byte of the byte `at` of the input.
+    pub fn position(&self, at: usize) -> Position {
+        Position::of(self.input, at)
+    }
+
+    /// An error where the lexer is.
     pub fn fail<T>(&self, message: &str) -> Result<T, ParseError> {
+        self.fail_at(self.at, message)
+    }
+
+    /// An error at the byte `at`.
+    fn fail_at<T>(&self, at: usize, message: &str) -> Result<T, ParseError> {
         Err(ParseError {
             filename: self.name.into(),
-            pos: self.pos,
+            pos: self.position(at),
             message: message.into(),
         })
     }
 
     /// The input that is not read yet.
     fn rest(&self) -> &'a [u8] {
-        self.input.get(self.pos.byte..).unwrap_or_default()
-    }
-
-    /// The next character and its length. A byte that is not UTF-8 is
-    /// U+FFFD, which is printable, so it can be part of an identifier.
-    fn peek_rune(&self) -> Option<(char, usize)> {
-        let rest = self.rest();
-        match rest.first() {
-            Some(&byte) if byte.is_ascii() => Some((char::from(byte), 1)),
-            _ => gounicode::decode_first(rest),
-        }
-    }
-
-    /// Reads one character.
-    fn read_rune(&mut self) -> Option<char> {
-        let (ch, size) = self.peek_rune()?;
-        self.pos.byte += size;
-        if ch == '\n' {
-            self.pos.line += 1;
-            self.pos.rune = 1;
-        } else {
-            self.pos.rune += 1;
-        }
-        Some(ch)
-    }
-
-    /// Makes the token that started at `start` and ends here.
-    const fn finish(&mut self, kind: Kind, start: Position) {
-        let text = Text {
-            start: start.byte,
-            end: self.pos.byte,
-        };
-        self.token = Token {
-            kind,
-            pos: start,
-            end: self.pos,
-            text,
-        };
+        self.input.get(self.at..).unwrap_or_default()
     }
 
     /// Reads the next token into `self.token`.
     fn read_token(&mut self) -> Result<(), ParseError> {
-        while let Some(&byte) = self.rest().first() {
-            if matches!(byte, b' ' | b'\t' | b'\r') {
-                self.read_rune();
-            } else if self.rest().starts_with(b"//") {
-                self.comment();
-                return Ok(());
-            } else if self.rest().starts_with(b"/*") {
-                return self.fail(BLOCK_COMMENT);
-            } else {
-                break;
-            }
+        let spaces = self.rest().iter();
+        self.at += spaces
+            .take_while(|&&byte| matches!(byte, b' ' | b'\t' | b'\r'))
+            .count();
+        if self.rest().starts_with(b"//") {
+            self.comment();
+            return Ok(());
         }
-        let start = self.pos;
+        if self.rest().starts_with(b"/*") {
+            return self.fail(BLOCK_COMMENT);
+        }
+        let start = self.at;
         let kind = match self.rest().first() {
             None => Kind::Eof,
             Some(b'\n') => self.punctuation(Kind::Newline),
             Some(b'(') => self.punctuation(Kind::Open),
             Some(b')') => self.punctuation(Kind::Close),
             Some(b'[' | b']' | b'{' | b'}' | b',') => self.punctuation(Kind::Word),
-            Some(&quote @ (b'"' | b'`')) => self.string(start, char::from(quote))?,
+            Some(&quote @ (b'"' | b'`')) => self.string(quote)?,
             Some(_) => self.ident()?,
         };
-        self.finish(kind, start);
+        self.token = Token {
+            kind,
+            start,
+            end: self.at,
+            text: Text::new(start, self.at),
+        };
         Ok(())
     }
 
-    /// Reads a token of one character.
-    fn punctuation(&mut self, kind: Kind) -> Kind {
-        self.read_rune();
+    /// Reads a token of one byte.
+    const fn punctuation(&mut self, kind: Kind) -> Kind {
+        self.at += 1;
         kind
     }
 
     /// Reads a comment to the end of its line. A comment with a token
     /// before it on the line is also kept for the nodes of the tree.
     fn comment(&mut self) {
-        let start = self.pos;
-        let before = self.input.get(..start.byte).unwrap_or_default();
+        let start = self.at;
+        let before = self.input.get(..start).unwrap_or_default();
         let mut line = before.iter().rev().take_while(|&&byte| byte != b'\n');
         let suffix = line.any(|&byte| !matches!(byte, b' ' | b'\t' | b'\r'));
-        while self.read_rune().is_some_and(|ch| ch != '\n') {}
-        let whole = self
-            .input
-            .get(start.byte..self.pos.byte)
-            .unwrap_or_default();
-        let ending = if whole.ends_with(b"\r\n") {
-            2
-        } else {
-            usize::from(whole.ends_with(b"\n"))
-        };
-        let text = Text {
-            start: start.byte,
-            end: self.pos.byte - ending,
-        };
+        let rest = self.rest();
+        let ending = rest.iter().position(|&byte| byte == b'\n');
+        let (whole, end) = ending.map_or((rest, self.input.len()), |index| {
+            (rest.get(..index).unwrap_or_default(), start + index + 1)
+        });
+        let body = whole.strip_suffix(b"\r").filter(|_| ending.is_some());
+        let text = Text::new(start, start + body.unwrap_or(whole).len());
+        self.at = end;
         let kind = if suffix {
             Kind::EolComment
         } else {
@@ -219,13 +200,13 @@ impl<'a> Lexer<'a> {
         };
         self.token = Token {
             kind,
-            pos: start,
-            end: self.pos,
+            start,
+            end,
             text,
         };
         if suffix {
             let comment = Comment {
-                start,
+                start: Pos::at(start),
                 token: text,
                 suffix,
             };
@@ -235,46 +216,42 @@ impl<'a> Lexer<'a> {
 
     /// Reads a string in `"` or backquotes. It may not hold a line feed,
     /// except after a backslash in a `"` string.
-    fn string(&mut self, start: Position, quote: char) -> Result<Kind, ParseError> {
-        self.read_rune();
+    fn string(&mut self, quote: u8) -> Result<Kind, ParseError> {
+        let start = self.at;
+        self.at += 1;
         loop {
-            match self.rest().first() {
+            let byte = match self.rest().first() {
                 None => return self.fail_at(start, EOF_IN_STRING),
                 Some(b'\n') => return self.fail("unexpected newline in string"),
-                Some(_) => {}
-            }
-            let ch = self.read_rune();
-            if ch == Some(quote) {
+                Some(&byte) => byte,
+            };
+            self.at += 1;
+            if byte == quote {
                 return Ok(Kind::Word);
             }
-            if ch == Some('\\') && quote != '`' && self.read_rune().is_none() {
+            let escape = byte == b'\\' && quote != b'`';
+            if escape && self.rest().is_empty() {
                 return self.fail_at(start, EOF_IN_STRING);
             }
+            self.at += usize::from(escape);
         }
-    }
-
-    /// An error at `pos`, where the lexer stays.
-    fn fail_at<T>(&mut self, pos: Position, message: &str) -> Result<T, ParseError> {
-        self.pos = pos;
-        self.fail(message)
     }
 
     /// Reads an identifier, which ends before a comment.
     fn ident(&mut self) -> Result<Kind, ParseError> {
-        if let Some((ch, _)) = self.peek_rune()
-            && !is_ident(ch)
-        {
-            let quoted = literal::quote_rune(ch);
+        if ident_len(self.rest()).is_none() {
+            let odd = gounicode::decode_first(self.rest()).map_or('\0', |(ch, _)| ch);
+            let quoted = literal::quote_rune(odd);
             return self.fail(&format!("unexpected input character {quoted}"));
         }
-        while self.peek_rune().is_some_and(|(ch, _)| is_ident(ch)) {
+        while let Some(size) = ident_len(self.rest()) {
             if self.rest().starts_with(b"//") {
                 break;
             }
             if self.rest().starts_with(b"/*") {
                 return self.fail(BLOCK_COMMENT);
             }
-            self.read_rune();
+            self.at += size;
         }
         Ok(Kind::Word)
     }
