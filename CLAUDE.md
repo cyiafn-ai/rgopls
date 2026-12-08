@@ -6,6 +6,21 @@ same command line, same LSP behaviour, same configuration.
 
 These rules bind every agent and every human. `AGENTS.md` points here.
 
+## Working style
+
+Run every non-trivial task under the `poteto-mode` skill. Load it before you
+start, restate the goal, follow the playbook it matches to the task, and
+report with evidence. The rules below add to the skill and win where they are
+stricter:
+
+- `cargo xtask check` is part of the verification step of every playbook that
+  changes a file.
+- The skill's "Opening a PR" playbook ends with rule 8 here: you merge the
+  pull request yourself, with a squash merge.
+
+If your harness does not have the skill, follow this file alone and say so in
+your report.
+
 ## Rules
 
 1. **The gate decides.** `cargo xtask check` must pass before every commit.
