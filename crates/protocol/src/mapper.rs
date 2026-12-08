@@ -1,9 +1,11 @@
 //! Conversion between byte offsets and positions: gopls's
 //! `protocol.Mapper`.
 
+use std::borrow::Cow;
 use std::error::Error;
 use std::fmt;
 
+use crate::lines::Lines;
 use crate::place::{Position, Range};
 
 /// Why an offset or a position has no counterpart in a file.
@@ -104,18 +106,15 @@ struct Line {
 /// A file's bytes and where its lines start, for converting between byte
 /// offsets and positions.
 ///
-/// Building one reads the file once. A conversion allocates nothing: an
-/// offset finds its line by binary search, and only the text of that line
-/// is read to count UTF-16 code units.
+/// [`Mapper::new`] reads the file once, and [`Mapper::with_lines`] reads
+/// nothing. A conversion allocates nothing: an offset finds its line by
+/// binary search, and only the text of that line is read to count UTF-16
+/// code units.
 #[derive(Clone, Debug)]
 pub struct Mapper<'a> {
     content: &'a [u8],
-    /// The offset of the first byte of each line. The first is 0, and the
-    /// text after the last `\n` is a line even when it is empty.
-    line_starts: Vec<u32>,
-    /// Whether any byte is outside ASCII. If none is, a column is a byte
-    /// count.
-    non_ascii: bool,
+    /// Where the lines of `content` start.
+    lines: Cow<'a, Lines>,
 }
 
 impl<'a> Mapper<'a> {
@@ -125,19 +124,19 @@ impl<'a> Mapper<'a> {
     /// 4 GiB are not found.
     #[must_use]
     pub fn new(content: &'a [u8]) -> Self {
-        let mut line_starts = vec![0];
-        let mut non_ascii = false;
-        for (offset, &byte) in content.iter().enumerate() {
-            if byte == b'\n' {
-                line_starts.push(u32::try_from(offset + 1).unwrap_or(u32::MAX));
-            } else if !byte.is_ascii() {
-                non_ascii = true;
-            }
-        }
         Self {
             content,
-            line_starts,
-            non_ascii,
+            lines: Cow::Owned(Lines::of(content)),
+        }
+    }
+
+    /// The mapper of a file with the bytes `content`, whose lines start
+    /// where `lines` says: the table of that very text.
+    #[must_use]
+    pub const fn with_lines(content: &'a [u8], lines: &'a Lines) -> Self {
+        Self {
+            content,
+            lines: Cow::Borrowed(lines),
         }
     }
 
@@ -159,10 +158,10 @@ impl<'a> Mapper<'a> {
         }
         let line = self.line(offset);
         let text = self.content.get(line.start..offset).unwrap_or_default();
-        let units = if self.non_ascii {
-            utf16_len(text)
-        } else {
+        let units = if self.lines.is_ascii() {
             text.len()
+        } else {
+            utf16_len(text)
         };
         Ok(Position {
             line: narrow(line.number),
@@ -210,7 +209,8 @@ impl<'a> Mapper<'a> {
     /// When the file has no such line, the line is shorter, or the text
     /// before the position on its line is not UTF-8.
     pub fn position_offset(&self, position: Position) -> Result<usize, MapError> {
-        let lines = self.line_starts.len();
+        let starts = self.lines.starts();
+        let lines = starts.len();
         let line = usize::try_from(position.line).unwrap_or(usize::MAX);
         if line > lines {
             return Err(MapError::Line {
@@ -218,7 +218,7 @@ impl<'a> Mapper<'a> {
                 lines,
             });
         }
-        let Some(&start) = self.line_starts.get(line) else {
+        let Some(&start) = starts.get(line) else {
             if position.character == 0 {
                 return Ok(self.content.len());
             }
@@ -245,18 +245,16 @@ impl<'a> Mapper<'a> {
 
     /// The line that holds `offset`.
     fn line(&self, offset: usize) -> Line {
-        let next = self
-            .line_starts
-            .partition_point(|&start| widen(start) <= offset);
-        let end_of_line = self
-            .line_starts
+        let starts = self.lines.starts();
+        let next = starts.partition_point(|&start| widen(start) <= offset);
+        let end_of_line = starts
             .get(next)
             .map_or(self.content.len(), |&start| widen(start) - 1);
         let before = offset.checked_sub(1).and_then(|at| self.content.get(at));
         let number = next.saturating_sub(1);
         Line {
             number,
-            start: self.line_starts.get(number).copied().map_or(0, widen),
+            start: starts.get(number).copied().map_or(0, widen),
             after_cr: offset == end_of_line && before == Some(&b'\r'),
         }
     }

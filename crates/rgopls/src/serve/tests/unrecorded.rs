@@ -1,13 +1,16 @@
 //! What no recording holds of a session: requests that pile up behind
 //! one that waits for the editor, the parameters gopls dies of, a
-//! closed output, what follows `exit`, and input that breaks while a
-//! request waits.
+//! closed output, what follows `exit`, input that breaks while a
+//! request waits, and an edit that no range of a text gives.
 
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
+use protocol::{Position, Range};
+
 use super::sessions::{LIMIT, Session, done, framed, request};
+use crate::serve::session::{self as files, Action, Modification, Splice};
 
 /// The recorder sends gopls nothing while it waits for an answer,
 /// because gopls answers what has piled up in an order of its own
@@ -163,5 +166,35 @@ fn broken_input_decides_the_end_while_a_request_waits() {
             let want = (2, "gopls: invalid header line \"hello\"\n");
             assert_eq!((code, &*err), want, "{method}");
         }
+    }
+}
+
+/// A range of a text never gives an edit past its end. The files of a
+/// session take one all the same, and keep their lines right.
+#[test]
+fn an_edit_past_the_end_of_a_text_ends_there() {
+    let uri = "file:///a.txt";
+    let at = |line, character| Position { line, character };
+    let last_line = Range {
+        start: at(3, 0),
+        end: at(3, 1),
+    };
+    for (start, end, want) in [(5, 99, "one\nt+\n\nX"), (99, 7, "one\ntwo+\n\nX\n")] {
+        let mut session = files::Session::default();
+        let mut made = |action| session.modify(&mut [Modification { uri, action }]);
+        assert_eq!(made(Action::Open(1, b"one\ntwo\n".to_vec())), Ok(()));
+        // A look for a range makes the files keep the lines of the text.
+        assert!(matches!(session.splice(uri, last_line, ""), Some(Err(_))));
+        let mut made = |action| session.modify(&mut [Modification { uri, action }]);
+        assert_eq!(
+            made(Action::Edit(2, Splice::at(start, end, "+\n\nx"))),
+            Ok(())
+        );
+        let Some(Ok(upper)) = session.splice(uri, last_line, "X") else {
+            panic!("no fourth line after the edit at {start}");
+        };
+        let mut made = |action| session.modify(&mut [Modification { uri, action }]);
+        assert_eq!(made(Action::Edit(3, upper)), Ok(()));
+        assert_eq!(session.text(uri).as_deref(), Ok(want.as_bytes()), "{start}");
     }
 }

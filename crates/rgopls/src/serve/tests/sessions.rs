@@ -307,7 +307,7 @@ fn the_seeds_with_progress_get_the_answers_of_gopls() {
 #[test]
 fn the_seeds_with_documents_get_the_answers_of_gopls() {
     let recorded = include_bytes!("documents.tsv");
-    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(47));
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(48));
 }
 
 /// And every seed about the folders an editor names.

@@ -7,7 +7,7 @@ use std::io::Write;
 
 use jsonrpc::{Job, Reply, ResponseError};
 use lsptypes::Value;
-use protocol::{Mapper, Position, Range};
+use protocol::{Lines, Mapper, Position, Range};
 
 use super::client::Level;
 use super::progress::DONE;
@@ -114,39 +114,65 @@ pub fn did_open<W: Write>(
     modify(server, job, Cause::Open, &mut changes)
 }
 
-/// The text of the file `uri` after the content changes `changes`, of
-/// which there is one at least: gopls's `changedText`. One change
-/// without a range is the whole text. Any others are made one after
-/// the other to the text the editor has, or to the file on disk if it
-/// is not open.
-fn changed<W>(
+/// The range the content change `change` names, if it names one.
+fn range_of(change: Value<'_, '_>) -> Option<Range> {
+    let range = change.field("range").and_then(Value::pointee)?;
+    Some(Range {
+        start: position(range.field("start")),
+        end: position(range.field("end")),
+    })
+}
+
+/// What the content changes `changes`, of which there is one at least,
+/// make of the file `uri` in its version `version`: gopls's
+/// `changedText`. One change without a range is the whole text. One
+/// change of a range in an open file is an edit, which is made in
+/// place. Any others are made one after the other to a copy of the
+/// text the editor has, or to the file on disk if it is not open.
+fn changed<'t, W>(
+    server: &Server<W>,
+    uri: &str,
+    version: i32,
+    changes: Value<'t, '_>,
+) -> Result<Action<'t>, ResponseError<'static>> {
+    let mut items = changes.items();
+    let is_nil = |change: Value<'_, '_>, name| change.field(name).is_none_or(Value::is_nil);
+    if let (1, Some(only)) = (items.len(), items.next()) {
+        let new = text(Some(only), &["text"]);
+        if is_nil(only, "range") && is_nil(only, "rangeLength") {
+            return Ok(Action::Change(version, new.into()));
+        }
+        let edit = range_of(only).and_then(|range| server.session.splice(uri, range, new));
+        if let Some(edit) = edit {
+            let edit = edit.map_err(|error| failed(error.to_string()))?;
+            return Ok(Action::Edit(version, edit));
+        }
+    }
+    rewritten(server, uri, changes).map(|content| Action::Change(version, content))
+}
+
+/// The text of the file `uri` after the content changes `changes`,
+/// each of a range, are made to it one after the other.
+fn rewritten<W>(
     server: &Server<W>,
     uri: &str,
     changes: Value<'_, '_>,
 ) -> Result<Vec<u8>, ResponseError<'static>> {
-    let mut items = changes.items();
-    let is_nil = |change: Value<'_, '_>, name| change.field(name).is_none_or(Value::is_nil);
-    if let (1, Some(whole)) = (items.len(), items.next())
-        && is_nil(whole, "range")
-        && is_nil(whole, "rangeLength")
-    {
-        return Ok(text(Some(whole), &["text"]).into());
-    }
     let found = server.session.text(uri);
     let mut content =
         found.map_err(|error| ResponseError::internal(&format!("file not found ({error})")))?;
+    // The text is read for its lines once, and each change reads its
+    // own new bytes.
+    let mut lines = Lines::of(&content);
     for change in changes.items() {
-        let Some(range) = change.field("range").and_then(Value::pointee) else {
+        let Some(range) = range_of(change) else {
             return Err(ResponseError::internal("unexpected nil range for change"));
         };
-        let range = Range {
-            start: position(range.field("start")),
-            end: position(range.field("end")),
-        };
-        let offsets = Mapper::new(&content).range_offsets(range);
+        let offsets = Mapper::with_lines(&content, &lines).range_offsets(range);
         let (start, end) = offsets.map_err(|error| failed(error.to_string()))?;
-        let new = text(Some(change), &["text"]).bytes();
-        content.to_mut().splice(start..end, new);
+        let new = text(Some(change), &["text"]);
+        content.to_mut().splice(start..end, new.bytes());
+        lines.replaced(&content, start, end, new.len());
     }
     Ok(content.into_owned())
 }
@@ -164,11 +190,11 @@ pub fn did_change<W: Write>(
         let error = ResponseError::internal("no content changes provided");
         return Some(Err(error));
     };
-    let content = match changed(server, uri, changes) {
-        Ok(content) => content,
+    let version = version(params, &["textDocument", "version"]);
+    let action = match changed(server, uri, version, changes) {
+        Ok(action) => action,
         Err(error) => return Some(Err(error)),
     };
-    let action = Action::Change(version(params, &["textDocument", "version"]), content);
     modify(
         server,
         job,

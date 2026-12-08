@@ -5,6 +5,12 @@
   gopls's `ComparePosition` and `CompareRange`.
 - `mapper.rs` is `Mapper`, gopls's `protocol.Mapper`: byte offset to
   position and back, and `MapError` with gopls's messages.
+- `lines.rs` is `Lines`, where the lines of a file start: the table a
+  `Mapper` converts with. `of` reads a text for it eight bytes at a
+  time, and `replaced` brings it up to date after an edit.
+- `lines_tests.rs` tests `Lines`: a scan against a reading byte by
+  byte, and a table kept through 20,000 edits against a scan of the
+  edited text.
 - `uri.rs` is `uri_from_path`, `path_of` and `parse_document_uri`, with
   the path escaping of Go's `net/url`, and what gopls asks of a URI:
   `cleaned`, `dir_path`, and `base` for the name of a folder. Paths are
@@ -37,6 +43,15 @@
   and it writes that character in upper case.
 - `cleaned` is the key gopls remembers a file under. It and `dir_path`
   give a URI without a path the working directory, as gopls does.
-- A `Mapper` borrows the file and owns one `u32` per line. Converting
+- A `Mapper` borrows the file and has one `u32` per line. Converting
   allocates nothing, which matters because the server converts every
   position it sends.
+- `Mapper::new` reads the whole file for its lines, 180 microseconds
+  per MiB (a loop over the bytes took 894). A file that is open and
+  edited keeps its `Lines` instead and hands them to
+  `Mapper::with_lines`: `Lines::replaced` reads only the new bytes of
+  an edit and moves the starts of the lines after it. Go has nothing
+  like it: gopls reads the file again after every change.
+- `Lines::replaced` may leave a text marked as having bytes outside
+  ASCII after the last of them is gone. That only costs the slower
+  count of columns, and a scan clears it.

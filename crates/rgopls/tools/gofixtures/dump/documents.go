@@ -171,7 +171,7 @@ func documentSeeds() [][]step {
 		plain(opened(1, "go.work", "go.work", 1, ""), onDisk(2, "sub"), saved(3, "go.work"), opened(4, "sub/a.go", "go", 1, a)),
 		// Nothing else makes it forget: a file that is saved, changed,
 		// or changed on disk, and the end of the session does.
-		plain(opened(1, "a.go", "go", 1, a), onDisk(2, "sub"), saved(3, "a.go"), edited(4, "a.go", 2, whole(a)), edited(5, "a.go", 3, whole(a)),
+		plain(opened(1, "a.go", "go", 1, a), onDisk(2, "sub"), saved(3, "a.go"), edited(4, "a.go", 2, whole(a)), edited(5, "a.go", 3, span(0, 8, 0, 9, "b")),
 			onDisk(6, "sub/x.go", "a.go"), opened(7, "sub/a.go", "go", 1, a)),
 		plain(onDisk(1, "sub"), stop, opened(2, "sub/a.go", "go", 1, a)),
 		// A file is a go.mod by the last element of its path, which
@@ -198,6 +198,13 @@ func documentSeeds() [][]step {
 		// a view first.
 		plain(opened(1, "a.go", "go", 1, a), stop, opened(2, "b.go", "go", 1, a), edited(3, "a.go", 2, whole(a)), edited(4, "a.go", 2),
 			saved(5, "a.go"), shut(6, "a.go"), onDisk(7, "a.go"), edited(8, "b.txt", 2, span(9, 0, 9, 0, ""))),
+		// Each change finds its range in the text that the changes
+		// before it left, whether they came one by one or in one
+		// message, and a column counts UTF-16 code units. The save
+		// tells what the text is in the end.
+		plain(opened(1, "a.go", "go", 1, a), edited(2, "a.go", 2, span(0, 0, 0, 0, "// \xc3\xa9\xf0\x9f\x98\x80\n\n")), edited(3, "a.go", 3, span(2, 8, 2, 9, "bc")),
+			edited(4, "a.go", 4, span(0, 4, 0, 6, "\nX\r\n")), edited(5, "a.go", 5, span(4, 8, 4, 10, "d"), span(1, 0, 2, 0, ""), span(3, 8, 3, 9, "\xc3\xa9")),
+			edited(6, "a.go", 6, span(3, 8, 3, 9, "e\nvar x int")), saved(7, "a.go", "// \xc3\xa9\n\n\npackage e\nvar x int\n"), edited(8, "a.go", 7, span(5, 0, 5, 1, ""))),
 		// The first of several changes needs a range too. A saved text
 		// is compared with the open one byte for byte.
 		plain(opened(1, "a.go", "go", 1, a), edited(2, "a.go", 2, whole("x"), span(0, 0, 0, 0, "y")), edited(3, "a.go", 3, whole("x"), whole("y")),

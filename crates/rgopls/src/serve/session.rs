@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use std::{fs, mem};
 
 use gosyntax::parser::{self, Mode};
-use protocol::{Mapper, Range};
+use protocol::{Lines, MapError, Mapper, Range};
 
 /// A file the editor has open: gopls's `overlay`.
 #[derive(Debug)]
@@ -23,6 +23,10 @@ pub struct Overlay {
     place: Box<str>,
     /// Where the name of the package is, once it was looked for.
     name: OnceLock<Option<Range>>,
+    /// Where the lines of the text start, once a range was looked for
+    /// in it. An edit of a range keeps the table up to date, so a text
+    /// is read for it once and not again after every change.
+    lines: OnceLock<Lines>,
 }
 
 impl Overlay {
@@ -37,6 +41,40 @@ impl Overlay {
     /// The text is parsed once for each version of it.
     pub fn package_name(&self) -> Option<Range> {
         *self.name.get_or_init(|| named(&self.text))
+    }
+
+    /// Makes `edit` in place: the bytes after the edit move, and
+    /// nothing is copied or read again but the new bytes. An edit past
+    /// the end of the text ends there.
+    fn edit(&mut self, edit: &Splice<'_>) {
+        let end = edit.end.min(self.text.len());
+        let start = edit.start.min(end);
+        self.text.splice(start..end, edit.new.bytes());
+        if let Some(lines) = self.lines.get_mut() {
+            lines.replaced(&self.text, start, end, edit.new.len());
+        }
+        self.name = OnceLock::new();
+    }
+}
+
+/// An edit of an open file: new text in place of a range of its bytes.
+/// [`Session::splice`] finds the bytes of a range in the text as it is
+/// then.
+#[derive(Debug)]
+pub struct Splice<'a> {
+    /// The offset of the first byte that goes.
+    start: usize,
+    /// The offset after the last byte that goes.
+    end: usize,
+    /// What comes in their place.
+    new: &'a str,
+}
+
+impl<'a> Splice<'a> {
+    /// The edit that puts `new` in place of the bytes from `start` up to
+    /// `end`.
+    pub const fn at(start: usize, end: usize, new: &'a str) -> Self {
+        Self { start, end, new }
     }
 }
 
@@ -61,6 +99,8 @@ pub enum Action<'a> {
     Open(i32, Vec<u8>),
     /// The editor changed it to this version and text.
     Change(i32, Vec<u8>),
+    /// The editor changed it to this version with one edit.
+    Edit(i32, Splice<'a>),
     /// The editor saved it, and may say with what text.
     Save(Option<&'a str>),
     /// The editor closed it.
@@ -162,6 +202,24 @@ impl Session {
         read(&path).map(Cow::Owned)
     }
 
+    /// The edit that puts `new` in place of `range` in the open file
+    /// `uri`, or nothing if the file is not open.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the text has no such range.
+    pub fn splice<'a>(
+        &self,
+        uri: &str,
+        range: Range,
+        new: &'a str,
+    ) -> Option<Result<Splice<'a>, MapError>> {
+        let open = self.overlays.get(uri)?;
+        let lines = open.lines.get_or_init(|| Lines::of(&open.text));
+        let offsets = Mapper::with_lines(&open.text, lines).range_offsets(range);
+        Some(offsets.map(|(start, end)| Splice::at(start, end, new)))
+    }
+
     /// Whether gopls takes the folder `uri` for one it has a view of:
     /// it does for every URI it remembers, also for one that it
     /// remembers because no view holds it. gopls's `HasView`.
@@ -211,7 +269,7 @@ impl Session {
             Action::Save(_) | Action::OnDisk => is_module_file(change.uri),
             // gopls also does when the build constraints of an open
             // file change, which is not built: see `CLAUDE.md`.
-            Action::Change(..) => false,
+            Action::Change(..) | Action::Edit(..) => false,
         };
         if changes.iter().any(regroups) {
             self.sought.clear();
@@ -234,6 +292,7 @@ impl Session {
                     text: mem::take(text),
                     place: place.into(),
                     name: OnceLock::new(),
+                    lines: OnceLock::new(),
                 };
                 self.overlays.insert(uri.into(), overlay);
             }
@@ -246,6 +305,11 @@ impl Session {
                 open.version = *version;
                 open.text = mem::take(text);
                 open.name = OnceLock::new();
+                open.lines = OnceLock::new();
+            }
+            (Action::Edit(version, edit), Some(open)) => {
+                open.version = *version;
+                open.edit(edit);
             }
             (Action::Save(Some(text)), Some(open)) if text.as_bytes() != open.text.as_slice() => {
                 return Err(format!("updateOverlays: overlay {uri} changed on save"));
