@@ -62,8 +62,10 @@ const fn case(name: &'static str, call: Call, pattern: &'static str) -> Case {
 }
 
 /// Searches of one line, as gopls makes for each comment, name or message.
-const ON_LINE: [Case; 8] = [
+const ON_LINE: [Case; 10] = [
     case("compile", Call::Compile, r"func \((\w+) \*?(\w+)\) (\w+)\("),
+    case("compile/fold", Call::Compile, r"(?i)[\x{80}-\x{10FFFF}]"),
+    case("compile/unicode", Call::Compile, r"(?i)[\p{L}\p{M}\p{N}]+"),
     case("line/literal", Call::Find, "didOpen"),
     case("line/fold", Call::Find, "(?i)DIDOPEN"),
     case(

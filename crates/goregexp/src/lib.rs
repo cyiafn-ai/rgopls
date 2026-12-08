@@ -10,9 +10,6 @@
 //!
 //! The haystack is bytes. Like Go, the engine reads it as UTF-8 and treats
 //! each byte that is not part of a valid encoding as U+FFFD.
-//!
-//! One part of Go's syntax is missing: the Unicode classes `\p{...}` and
-//! `\P{...}`. A pattern that uses one does not compile.
 
 mod ast;
 mod backtrack;
@@ -101,8 +98,7 @@ impl Regex {
     ///
     /// # Errors
     ///
-    /// Returns the syntax error Go reports for a pattern it rejects, and
-    /// [`Code::UnsupportedUnicodeClass`] for a `\p` or `\P` class.
+    /// Returns the syntax error Go reports for a pattern it rejects.
     pub fn new(pattern: &str) -> Result<Self, SyntaxError> {
         let parse::Parsed { node, names } = parse::parse(pattern)?;
         let program = compile::compile(&node, names.len());

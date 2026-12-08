@@ -169,6 +169,42 @@ const FINDS: [Find; 88] = [
     ),
 ];
 
+/// Unicode classes, among them the patterns gopls finds doc links and the
+/// hosts of URLs with. The offsets are what Go 1.27 reports.
+const UNICODE: [Find; 11] = [
+    find("\\pL+", "héllo wörld 42".as_bytes(), 2, &[0, 6, 7, 13]),
+    find("\\p{Greek}+", "abc αβγ δ".as_bytes(), 2, &[4, 10, 11, 13]),
+    find("(?i)\\p{Lu}+", b"12 abc DEF", 2, &[3, 6, 7, 10]),
+    find("\\PL+", b"ab 12 cd", 1, &[2, 6]),
+    find("[^\\pL\\s]+", b"ab 12, cd", 1, &[3, 6]),
+    find(
+        "\\[\\*?([\\pL_][\\pL_0-9]*(\\.[\\pL_][\\pL_0-9]*){0,2})]",
+        "see [*bytes.Buffer] and [Ünï.Cödé.x] or [a.b.c.d]".as_bytes(),
+        2,
+        &[4, 19, 6, 18, 11, 18, 24, 40, 25, 39, 37, 39],
+    ),
+    find(
+        "[\\p{L}\\p{M}\\p{N}](?:[\\p{L}\\p{M}\\p{N}\\-]*[\\p{L}\\p{M}\\p{N}])?",
+        "go.dev exämple-site.org -x-".as_bytes(),
+        5,
+        &[0, 2, 3, 6, 7, 20, 21, 24, 26, 27],
+    ),
+    find(
+        "\\p{Han}\\p{Hiragana}*",
+        "日本語のテキスト".as_bytes(),
+        3,
+        &[0, 3, 3, 6, 6, 12],
+    ),
+    find("(?i)\\p{Ll}", "K\u{212a}".as_bytes(), 2, &[0, 1, 1, 4]),
+    find("\\p{^Lu}\\P{^Lu}", b"aBcD", 2, &[0, 2, 2, 4]),
+    find(
+        "\\p{Nd}+|\\p{Sc}",
+        "€42 ٤٢ $".as_bytes(),
+        4,
+        &[0, 3, 3, 5, 6, 10, 11, 12],
+    ),
+];
+
 /// Every row with its pattern compiled, once for each choice of matcher.
 fn compiled() -> impl Iterator<Item = (&'static Find, Regex)> {
     let each = |row: &'static Find| {
@@ -176,7 +212,7 @@ fn compiled() -> impl Iterator<Item = (&'static Find, Regex)> {
             .into_iter()
             .map(move |regex| (row, regex))
     };
-    FINDS.iter().flat_map(each)
+    FINDS.iter().chain(&UNICODE).flat_map(each)
 }
 
 #[test]

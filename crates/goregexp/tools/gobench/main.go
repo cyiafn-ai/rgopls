@@ -35,6 +35,8 @@ type benchCase struct {
 
 var onLine = []benchCase{
 	{"compile", "compile", `func \((\w+) \*?(\w+)\) (\w+)\(`},
+	{"compile/fold", "compile", `(?i)[\x{80}-\x{10FFFF}]`},
+	{"compile/unicode", "compile", `(?i)[\p{L}\p{M}\p{N}]+`},
 	{"line/literal", "find", "didOpen"},
 	{"line/fold", "find", "(?i)DIDOPEN"},
 	{"line/groups", "captures", `func \((\w+) \*?(\w+)\) (\w+)\(`},

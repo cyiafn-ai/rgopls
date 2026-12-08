@@ -10,6 +10,11 @@ pub const MAX_HEIGHT: u32 = 1000;
 /// instructions.
 pub const MAX_SIZE: u64 = (128 << 20) / 40;
 
+/// The most class ranges Go accepts in one pattern, all classes together:
+/// 128 MiB of the two 4-byte code points it keeps for each range. A class
+/// such as `\pL` has hundreds, so a pattern is far smaller than its tree.
+pub const MAX_RANGES: usize = (128 << 20) / 8;
+
 /// A node with its measures.
 pub struct Tree {
     /// The node.

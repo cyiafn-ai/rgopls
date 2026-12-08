@@ -47,9 +47,8 @@ fn posix(cursor: &mut Cursor<'_>, class: &mut Class, fold: bool) -> Result<bool,
     Ok(true)
 }
 
-/// Reads `\d`, `\D`, `\s`, `\S`, `\w` or `\W` into `class` if one is next,
-/// and reports whether one was. `\p` and `\P` are an error: see
-/// [`Code::UnsupportedUnicodeClass`].
+/// Reads `\d`, `\D`, `\s`, `\S`, `\w`, `\W` or a Unicode class such as
+/// `\pL` into `class` if one is next, and reports whether one was.
 pub fn escaped(
     cursor: &mut Cursor<'_>,
     class: &mut Class,
@@ -63,7 +62,8 @@ pub fn escaped(
         return Ok(false);
     };
     if matches!(letter, b'p' | b'P') {
-        return Err(unicode_class(rest));
+        cursor.pos += unicode(rest, class, fold)?;
+        return Ok(true);
     }
     let Some(group) = class::perl(letter) else {
         return Ok(false);
@@ -73,16 +73,33 @@ pub fn escaped(
     Ok(true)
 }
 
-/// The error for the `\pN` or `\p{Name}` at the start of `rest`.
-fn unicode_class(rest: &str) -> SyntaxError {
-    let name = rest.get(2..).unwrap_or_default();
-    let end = if name.starts_with('{') {
-        rest.find('}').map_or(rest.len(), |close| close + 1)
+/// Reads the Unicode class at the start of `rest` into `class`, such as
+/// `\pL`, `\p{Greek}` or `\P{^Lu}`, and returns its length. A capital `P`
+/// and a `^` before the name each stand for every character outside the
+/// class.
+fn unicode(rest: &str, class: &mut Class, fold: bool) -> Result<usize, SyntaxError> {
+    let after = rest.get(2..).unwrap_or_default();
+    let (name, len) = if after.starts_with('{') {
+        let Some(close) = rest.find('}') else {
+            return Err(SyntaxError::new(Code::InvalidCharRange, rest));
+        };
+        (rest.get(3..close).unwrap_or_default(), close + 1)
     } else {
-        2 + name.chars().next().map_or(0, char::len_utf8)
+        // Without braces the name is one character.
+        let width = after.chars().next().map_or(0, char::len_utf8);
+        (after.get(..width).unwrap_or_default(), 2 + width)
     };
-    let expr = rest.get(..end).unwrap_or_default();
-    SyntaxError::new(Code::UnsupportedUnicodeClass, expr)
+    let capital = rest.as_bytes().get(1) == Some(&b'P');
+    let (name, caret) = name
+        .strip_prefix('^')
+        .map_or((name, false), |name| (name, true));
+    let Some(table) = gounicode::table(name) else {
+        let expr = rest.get(..len).unwrap_or_default();
+        return Err(SyntaxError::new(Code::InvalidCharRange, expr));
+    };
+    let fold = fold && table.folds();
+    class.push_class(&Class::named(table, fold), capital != caret);
+    Ok(len)
 }
 
 /// Reads one character or a range such as `a-z` into `class`. `set` is
