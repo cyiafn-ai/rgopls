@@ -9,7 +9,8 @@
 - `zip.rs` is the zip writer for module zips, and `crc32`.
 - `config.rs` is `Config`, the settings the editor gives the server and
   the capabilities it announces: upstream's `EditorConfig`, `makeSettings`
-  and `clientCapabilities`.
+  and `clientCapabilities`. `resolves_edits` is upstream's
+  `EditResolveSupport`.
 - `editor.rs` is `Editor`: the handshake, open files, calls and
   notifications, the answers to what a server asks, and waiting.
 - `state.rs` is `State`, what the server has told the editor: upstream's

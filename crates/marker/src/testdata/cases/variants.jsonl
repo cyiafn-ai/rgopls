@@ -150,3 +150,115 @@
 {"base": "rewrite.txt", "name": "renameerr-many", "edits": ["loc(spare, \"untouched\")", "renameerr(\"untouched\", \"x\", \"e\", 1)"]}
 {"base": "rewrite.txt", "name": "renameerr-named-argument", "edits": ["renameerr(old, \"Old\", \"old and new names are the same: Old\")", "renameerr(old, \"Old\", \"old and new names are the same: Old\", x=1)"]}
 {"base": "rewrite.txt", "name": "format-named-argument", "edits": ["-- c.go --\npackage rewrite //@format(formatted)", "-- c.go --\npackage rewrite //@format(formatted, x=1)", "-- @formatted --\npackage rewrite //@format(formatted)", "-- @formatted --\npackage rewrite //@format(formatted, x=1)"]}
+{"base": "fix.txt", "name": "codeaction-no-check", "edits": ["loc(spare, \"untouched\")", "codeaction(\"untouched\", \"quickfix\")"]}
+{"base": "fix.txt", "name": "codeaction-two-checks", "edits": ["loc(spare, \"untouched\")", "codeaction(\"untouched\", \"quickfix\", err=\"x\", edit=declared)"]}
+{"base": "fix.txt", "name": "codeaction-all-checks", "edits": ["loc(spare, \"untouched\")", "codeaction(\"untouched\", \"quickfix\", title=\"t\", err=\"x\", result=declared, edit=declared, action=act)"]}
+{"base": "fix.txt", "name": "codeaction-only-other-named", "edits": ["loc(spare, \"untouched\")", "codeaction(\"untouched\", \"quickfix\", end=one, diag=re\"x\", answers=\"{}\")"]}
+{"base": "fix.txt", "name": "codeaction-end-other-file", "edits": ["loc(spare, \"untouched\")", "codeaction(\"untouched\", \"quickfix\", end=product, edit=declared)"]}
+{"base": "fix.txt", "name": "codeaction-diag-none", "edits": ["loc(spare, \"untouched\")", "codeaction(\"untouched\", \"quickfix\", diag=re\"nothing\", edit=declared)"]}
+{"base": "fix.txt", "name": "codeaction-few-arguments", "edits": ["loc(spare, \"untouched\")", "codeaction(\"untouched\")"]}
+{"base": "fix.txt", "name": "codeaction-no-arguments", "edits": ["loc(spare, \"untouched\")", "codeaction()"]}
+{"base": "fix.txt", "name": "codeaction-many-arguments", "edits": ["loc(spare, \"untouched\")", "codeaction(\"untouched\", \"quickfix\", \"x\", edit=declared)"]}
+{"base": "fix.txt", "name": "codeaction-kind-number", "edits": ["loc(spare, \"untouched\")", "codeaction(\"untouched\", 1, edit=declared)"]}
+{"base": "fix.txt", "name": "codeaction-place-missing", "edits": ["loc(spare, \"untouched\")", "codeaction(\"nowhere\", \"quickfix\", edit=declared)"]}
+{"base": "fix.txt", "name": "codeaction-unknown-named", "edits": ["codeaction(two, \"refactor.inline.call\", err=re\"found 0 CodeActions\")", "codeaction(two, \"refactor.inline.call\", err=re\"found 0 CodeActions\", bogus=1)"]}
+{"base": "fix.txt", "name": "codeaction-end-number", "edits": ["codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\")", "codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\", end=5)"]}
+{"base": "fix.txt", "name": "codeaction-end-unbound", "edits": ["codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\")", "codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\", end=nowhere)"]}
+{"base": "fix.txt", "name": "codeaction-end-text-missing", "edits": ["codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\")", "codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\", end=\"zzz\")"]}
+{"base": "fix.txt", "name": "codeaction-diag-text", "edits": ["codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\")", "codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\", diag=\"text\")"]}
+{"base": "fix.txt", "name": "codeaction-diag-number", "edits": ["codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\")", "codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\", diag=1)"]}
+{"base": "fix.txt", "name": "codeaction-diag-place", "edits": ["codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\")", "codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\", diag=one)"]}
+{"base": "fix.txt", "name": "codeaction-edit-text", "edits": ["codeaction(two, \"refactor.inline.call\", err=re\"found 0 CodeActions\")", "codeaction(two, \"refactor.inline.call\", edit=\"text\")"]}
+{"base": "fix.txt", "name": "codeaction-result-number", "edits": ["codeaction(two, \"refactor.inline.call\", err=re\"found 0 CodeActions\")", "codeaction(two, \"refactor.inline.call\", result=1)"]}
+{"base": "fix.txt", "name": "codeaction-action-text", "edits": ["codeaction(two, \"refactor.inline.call\", err=re\"found 0 CodeActions\")", "codeaction(two, \"refactor.inline.call\", action=\"x\")"]}
+{"base": "fix.txt", "name": "codeaction-action-true", "edits": ["codeaction(two, \"refactor.inline.call\", err=re\"found 0 CodeActions\")", "codeaction(two, \"refactor.inline.call\", action=true)"]}
+{"base": "fix.txt", "name": "codeaction-err-number", "edits": ["codeaction(two, \"refactor.inline.call\", err=re\"found 0 CodeActions\")", "codeaction(two, \"refactor.inline.call\", err=1)"]}
+{"base": "fix.txt", "name": "codeaction-title-number", "edits": ["codeaction(two, \"refactor.inline.call\", err=re\"found 0 CodeActions\")", "codeaction(two, \"refactor.inline.call\", title=1.5)"]}
+{"base": "fix.txt", "name": "codeaction-title-on-none", "edits": ["codeaction(two, \"refactor.inline.call\", err=re\"found 0 CodeActions\")", "codeaction(two, \"refactor.inline.call\", title=\"x\")"]}
+{"base": "fix.txt", "name": "codeaction-err-empty", "edits": ["codeaction(two, \"refactor.inline.call\", err=re\"found 0 CodeActions\")", "codeaction(two, \"refactor.inline.call\", err=\"\")"]}
+{"base": "fix.txt", "name": "codeaction-err-wrong-text", "edits": ["codeaction(two, \"refactor.inline.call\", err=re\"found 0 CodeActions\")", "codeaction(two, \"refactor.inline.call\", err=\"found 7\")"]}
+{"base": "fix.txt", "name": "codeaction-err-wrong-regexp", "edits": ["codeaction(two, \"refactor.inline.call\", err=re\"found 0 CodeActions\")", "codeaction(two, \"refactor.inline.call\", err=re\"found 7\")"]}
+{"base": "fix.txt", "name": "codeaction-err-golden-missing", "edits": ["codeaction(two, \"refactor.inline.call\", err=re\"found 0 CodeActions\")", "codeaction(two, \"refactor.inline.call\", err=nogold)"]}
+{"base": "fix.txt", "name": "codeaction-edit-on-none", "edits": ["codeaction(two, \"refactor.inline.call\", err=re\"found 0 CodeActions\")", "codeaction(two, \"refactor.inline.call\", edit=declared)"]}
+{"base": "fix.txt", "name": "codeaction-result-on-none", "edits": ["codeaction(two, \"refactor.inline.call\", err=re\"found 0 CodeActions\")", "codeaction(two, \"refactor.inline.call\", result=whole)"]}
+{"base": "fix.txt", "name": "codeaction-action-on-none", "edits": ["codeaction(two, \"refactor.inline.call\", err=re\"found 0 CodeActions\")", "codeaction(two, \"refactor.inline.call\", action=act)"]}
+{"base": "fix.txt", "name": "codeaction-title-wrong", "edits": ["codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\")", "codeaction(sum, \"refactor.extract.variable\", title=\"Other\")"]}
+{"base": "fix.txt", "name": "codeaction-title-regexp-wrong", "edits": ["codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\")", "codeaction(sum, \"refactor.extract.variable\", title=re\"^Inline\")"]}
+{"base": "fix.txt", "name": "codeaction-title-regexp", "edits": ["codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\")", "codeaction(sum, \"refactor.extract.variable\", title=re\"^Extract\")"]}
+{"base": "fix.txt", "name": "codeaction-action-changed", "edits": ["\"newText\": \"newVar\"", "\"newText\": \"other\""]}
+{"base": "fix.txt", "name": "codeaction-action-no-golden", "edits": ["codeaction(sum, \"refactor.extract.variable\", action=act)", "codeaction(sum, \"refactor.extract.variable\", action=nogold)"]}
+{"base": "fix.txt", "name": "codeaction-action-is-directory", "edits": ["codeaction(sum, \"refactor.extract.variable\", action=act)", "codeaction(sum, \"refactor.extract.variable\", action=declared)"]}
+{"base": "fix.txt", "name": "codeaction-err-succeeds", "edits": ["codeaction(one, \"refactor.extract.variable\", end=two, edit=extracted)", "codeaction(one, \"refactor.extract.variable\", end=two, err=\"x\")"]}
+{"base": "fix.txt", "name": "codeaction-err-regexp-succeeds", "edits": ["codeaction(one, \"refactor.extract.variable\", end=two, edit=extracted)", "codeaction(one, \"refactor.extract.variable\", end=two, err=re\"x\")"]}
+{"base": "fix.txt", "name": "codeaction-edit-wrong-golden", "edits": ["codeaction(one, \"refactor.extract.variable\", end=two, edit=extracted)", "codeaction(one, \"refactor.extract.variable\", end=two, edit=declared)"]}
+{"base": "fix.txt", "name": "codeaction-edit-other-file", "edits": ["codeaction(one, \"refactor.extract.variable\", end=two, edit=extracted)", "codeaction(one, \"refactor.extract.variable\", end=two, edit=whole)"]}
+{"base": "fix.txt", "name": "codeaction-edit-no-golden", "edits": ["codeaction(one, \"refactor.extract.variable\", end=two, edit=extracted)", "codeaction(one, \"refactor.extract.variable\", end=two, edit=nogold)"]}
+{"base": "fix.txt", "name": "codeaction-edit-is-file", "edits": ["codeaction(one, \"refactor.extract.variable\", end=two, edit=extracted)", "codeaction(one, \"refactor.extract.variable\", end=two, edit=act)"]}
+{"base": "fix.txt", "name": "codeaction-result-as-edit", "edits": ["codeaction(one, \"refactor.extract.variable\", end=two, edit=extracted)", "codeaction(one, \"refactor.extract.variable\", end=two, result=extracted)"]}
+{"base": "fix.txt", "name": "codeaction-result-wrong", "edits": ["func product(a, b int) int {\n\tnewVar := a * b", "func product(a, b int) int {\n\tother := a * b"]}
+{"base": "fix.txt", "name": "codeaction-result-other-golden", "edits": ["codeaction(product, \"refactor.extract.variable\", result=whole)", "codeaction(product, \"refactor.extract.variable\", result=extracted)"]}
+{"base": "fix.txt", "name": "codeaction-result-no-golden", "edits": ["codeaction(product, \"refactor.extract.variable\", result=whole)", "codeaction(product, \"refactor.extract.variable\", result=nogold)"]}
+{"base": "fix.txt", "name": "codeaction-result-extra-file", "edits": ["-- @whole/b.go --", "-- @whole/c.go --\nextra\n-- @whole/b.go --"]}
+{"base": "fix.txt", "name": "codeaction-edit-extra-file", "edits": ["-- @extracted/a.go --", "-- @extracted/c.go --\nextra\n-- @extracted/a.go --"]}
+{"base": "fix.txt", "name": "codeaction-stuck-edit", "edits": ["codeaction(stuck, \"refactor.extract.variable\", err=re\"cannot find location to insert\")", "codeaction(stuck, \"refactor.extract.variable\", edit=declared)"]}
+{"base": "fix.txt", "name": "codeaction-stuck-result", "edits": ["codeaction(stuck, \"refactor.extract.variable\", err=re\"cannot find location to insert\")", "codeaction(stuck, \"refactor.extract.variable\", result=whole)"]}
+{"base": "fix.txt", "name": "codeaction-stuck-err-wrong", "edits": ["codeaction(stuck, \"refactor.extract.variable\", err=re\"cannot find location to insert\")", "codeaction(stuck, \"refactor.extract.variable\", err=\"other\")"]}
+{"base": "fix.txt", "name": "quickfix-no-diagnostic", "edits": ["loc(spare, \"untouched\")", "quickfix(\"untouched\", re\"nothing\", declared)"]}
+{"base": "fix.txt", "name": "quickfix-golden-text", "edits": ["loc(spare, \"untouched\")", "quickfix(\"untouched\", re\"x\", \"text\")"]}
+{"base": "fix.txt", "name": "quickfix-regexp-text", "edits": ["loc(spare, \"untouched\")", "quickfix(\"untouched\", \"x\", declared)"]}
+{"base": "fix.txt", "name": "quickfix-few-arguments", "edits": ["loc(spare, \"untouched\")", "quickfix(\"untouched\", re\"x\")"]}
+{"base": "fix.txt", "name": "quickfix-many-arguments", "edits": ["loc(spare, \"untouched\")", "quickfix(\"untouched\", re\"x\", declared, 1)"]}
+{"base": "fix.txt", "name": "quickfix-named-argument", "edits": ["loc(spare, \"untouched\")", "quickfix(\"untouched\", re\"x\", declared, x=1)"]}
+{"base": "fix.txt", "name": "quickfix-place-missing", "edits": ["loc(spare, \"untouched\")", "quickfix(\"nowhere\", re\"x\", declared)"]}
+{"base": "fix.txt", "name": "quickfix-fails", "edits": ["quickfixerr(absent, re\"undefined: absent\", re\"found 0 CodeActions\")", "quickfix(absent, re\"undefined: absent\", declared)"]}
+{"base": "fix.txt", "name": "quickfix-wrong-golden", "edits": ["quickfix(missing, re\"undefined: missing\", declared)", "quickfix(missing, re\"undefined: missing\", lacked)"]}
+{"base": "fix.txt", "name": "quickfix-no-golden", "edits": ["quickfix(missing, re\"undefined: missing\", declared)", "quickfix(missing, re\"undefined: missing\", nogold)"]}
+{"base": "fix.txt", "name": "quickfix-golden-is-file", "edits": ["quickfix(missing, re\"undefined: missing\", declared)", "quickfix(missing, re\"undefined: missing\", act)"]}
+{"base": "fix.txt", "name": "quickfixerr-succeeds", "edits": ["quickfix(missing, re\"undefined: missing\", declared)", "quickfixerr(missing, re\"undefined: missing\", \"boom\")"]}
+{"base": "fix.txt", "name": "quickfixerr-regexp-succeeds", "edits": ["quickfix(missing, re\"undefined: missing\", declared)", "quickfixerr(missing, re\"undefined: missing\", re\"boom\")"]}
+{"base": "fix.txt", "name": "quickfixerr-wrong-text", "edits": ["quickfixerr(absent, re\"undefined: absent\", re\"found 0 CodeActions\")", "quickfixerr(absent, re\"undefined: absent\", \"found 7\")"]}
+{"base": "fix.txt", "name": "quickfixerr-wrong-regexp", "edits": ["quickfixerr(absent, re\"undefined: absent\", re\"found 0 CodeActions\")", "quickfixerr(absent, re\"undefined: absent\", re\"found 7\")"]}
+{"base": "fix.txt", "name": "quickfixerr-text", "edits": ["quickfixerr(absent, re\"undefined: absent\", re\"found 0 CodeActions\")", "quickfixerr(absent, re\"undefined: absent\", \"found 0 CodeActions of kind quickfix\")"]}
+{"base": "fix.txt", "name": "quickfixerr-golden-missing", "edits": ["quickfixerr(absent, re\"undefined: absent\", re\"found 0 CodeActions\")", "quickfixerr(absent, re\"undefined: absent\", nogold)"]}
+{"base": "fix.txt", "name": "quickfixerr-no-diagnostic", "edits": ["loc(spare, \"untouched\")", "quickfixerr(\"untouched\", re\"nothing\", \"x\")"]}
+{"base": "fix.txt", "name": "quickfixerr-few-arguments", "edits": ["loc(spare, \"untouched\")", "quickfixerr(\"untouched\", re\"x\")"]}
+{"base": "fix.txt", "name": "quickfixerr-many-arguments", "edits": ["loc(spare, \"untouched\")", "quickfixerr(\"untouched\", re\"x\", \"e\", 1)"]}
+{"base": "fix.txt", "name": "quickfixerr-matcher-number", "edits": ["loc(spare, \"untouched\")", "quickfixerr(\"untouched\", re\"x\", 1)"]}
+{"base": "fix.txt", "name": "quickfixerr-named-argument", "edits": ["loc(spare, \"untouched\")", "quickfixerr(\"untouched\", re\"x\", \"e\", x=1)"]}
+{"base": "command.txt", "name": "command-inline-wrong-golden", "edits": ["codeaction(call, \"refactor.inline.call\", end=args, edit=inlined)", "codeaction(call, \"refactor.inline.call\", end=args, edit=declared)"]}
+{"base": "command.txt", "name": "command-inline-result", "edits": ["codeaction(call, \"refactor.inline.call\", end=args, edit=inlined)", "codeaction(call, \"refactor.inline.call\", end=args, result=inlined)"]}
+{"base": "command.txt", "name": "command-inline-err", "edits": ["codeaction(call, \"refactor.inline.call\", end=args, edit=inlined)", "codeaction(call, \"refactor.inline.call\", end=args, err=\"x\")"]}
+{"base": "command.txt", "name": "command-quickfix-wrong-golden", "edits": ["quickfix(missing, re\"undefined: missing\", declared)", "quickfix(missing, re\"undefined: missing\", inlined)"]}
+{"base": "command.txt", "name": "command-quickfixerr-succeeds", "edits": ["quickfix(missing, re\"undefined: missing\", declared)", "quickfixerr(missing, re\"undefined: missing\", \"boom\")"]}
+{"base": "command.txt", "name": "command-result-wrong", "edits": ["func gone() int {\n\tvar absent int", "func gone() int {\n\tvar other int"]}
+{"base": "command.txt", "name": "command-result-as-edit", "edits": ["codeaction(absent, \"quickfix\", diag=re\"undefined: absent\", result=whole)", "codeaction(absent, \"quickfix\", diag=re\"undefined: absent\", edit=whole)"]}
+{"base": "command.txt", "name": "command-tags-wrong-golden", "edits": ["codeaction(first, \"refactor.rewrite.addTags\", edit=tagged, answers=`{\"addTags\":\"xml\",\"transform\":\"camelcase\"}`)", "codeaction(first, \"refactor.rewrite.addTags\", edit=declared, answers=`{\"addTags\":\"xml\",\"transform\":\"camelcase\"}`)"]}
+{"base": "command.txt", "name": "command-tags-err", "edits": ["codeaction(first, \"refactor.rewrite.addTags\", edit=tagged, answers=`{\"addTags\":\"xml\",\"transform\":\"camelcase\"}`)", "codeaction(first, \"refactor.rewrite.addTags\", err=\"x\", answers=`{\"addTags\":\"xml\",\"transform\":\"camelcase\"}`)"]}
+{"base": "command.txt", "name": "command-missing-answer-edit", "edits": ["codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{\"addTags\":\"xml\"}`)", "codeaction(second, \"refactor.rewrite.addTags\", edit=tagged, answers=`{\"addTags\":\"xml\"}`)"]}
+{"base": "command.txt", "name": "command-missing-answer-wrong", "edits": ["codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{\"addTags\":\"xml\"}`)", "codeaction(second, \"refactor.rewrite.addTags\", err=\"other\", answers=`{\"addTags\":\"xml\"}`)"]}
+{"base": "command.txt", "name": "command-answers-bad-json", "edits": ["codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{\"addTags\":\"xml\"}`)", "codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{`)"]}
+{"base": "command.txt", "name": "command-answers-array", "edits": ["codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{\"addTags\":\"xml\"}`)", "codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`[1]`)"]}
+{"base": "command.txt", "name": "command-answers-null", "edits": ["codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{\"addTags\":\"xml\"}`)", "codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`null`)"]}
+{"base": "command.txt", "name": "command-answers-number", "edits": ["codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{\"addTags\":\"xml\"}`)", "codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`7`)"]}
+{"base": "command.txt", "name": "command-answers-text", "edits": ["codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{\"addTags\":\"xml\"}`)", "codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`\"x\"`)"]}
+{"base": "command.txt", "name": "command-answers-true", "edits": ["codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{\"addTags\":\"xml\"}`)", "codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`true`)"]}
+{"base": "command.txt", "name": "command-answers-nested", "edits": ["codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{\"addTags\":\"xml\"}`)", "codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{\"addTags\":\"xml\",\"other\":{\"a\":[1]}}`)"]}
+{"base": "command.txt", "name": "command-answers-empty", "edits": ["codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{\"addTags\":\"xml\"}`)", "codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=\"\")"]}
+{"base": "command.txt", "name": "command-answers-none-fit", "edits": ["codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{\"addTags\":\"xml\"}`)", "codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{\"other\":1}`)"]}
+{"base": "command.txt", "name": "command-answers-empty-object", "edits": ["codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{\"addTags\":\"xml\"}`)", "codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{}`)"]}
+{"base": "command.txt", "name": "command-answers-truncated", "edits": ["codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{\"addTags\":\"xml\"}`)", "codeaction(second, \"refactor.rewrite.addTags\", edit=tagged, answers=`{\"addTags\":\"xml\"`)"]}
+{"base": "command.txt", "name": "command-answers-truncated-early", "edits": ["codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{\"addTags\":\"xml\"}`)", "codeaction(second, \"refactor.rewrite.addTags\", edit=tagged, answers=`{\"addTags\":`)"]}
+{"base": "command.txt", "name": "command-answers-dropped", "edits": ["codeaction(second, \"refactor.rewrite.addTags\", err=\"missing answer\", answers=`{\"addTags\":\"xml\"}`)", "codeaction(second, \"refactor.rewrite.addTags\", edit=tagged)"]}
+{"base": "command.txt", "name": "command-answer-type-edit", "edits": ["err=\"has unexpected type float64\"", "edit=tagged"]}
+{"base": "command.txt", "name": "command-answer-type-wrong", "edits": ["err=\"has unexpected type float64\"", "err=\"other\""]}
+{"base": "command.txt", "name": "command-dragon-edit-wrong", "edits": ["codeaction(dragon, \"gopls.dragonSlayer\", edit=nothing", "codeaction(dragon, \"gopls.dragonSlayer\", edit=declared"]}
+{"base": "command.txt", "name": "command-dragon-result", "edits": ["codeaction(dragon, \"gopls.dragonSlayer\", edit=nothing", "codeaction(dragon, \"gopls.dragonSlayer\", result=nothing"]}
+{"base": "command.txt", "name": "command-dragon-result-wrong", "edits": ["codeaction(dragon, \"gopls.dragonSlayer\", edit=nothing", "codeaction(dragon, \"gopls.dragonSlayer\", result=whole"]}
+{"base": "command.txt", "name": "command-dragon-err", "edits": ["codeaction(dragon, \"gopls.dragonSlayer\", edit=nothing", "codeaction(dragon, \"gopls.dragonSlayer\", err=\"x\""]}
+{"base": "command.txt", "name": "command-field-error-edit", "edits": ["err=\"form field \\\"move\\\" error\"", "edit=nothing"]}
+{"base": "command.txt", "name": "command-field-error-wrong", "edits": ["err=\"form field \\\"move\\\" error\"", "err=\"other\""]}
+{"base": "command.txt", "name": "command-rounds-edit", "edits": ["err=re\"after 5 rounds$\"", "edit=nothing"]}
+{"base": "command.txt", "name": "command-rounds-wrong", "edits": ["err=re\"after 5 rounds$\"", "err=\"other\""]}
+{"base": "command.txt", "name": "command-quickfix-apply-fails", "edits": ["quickfixerr(wrong, re\"does not implement\", \"already exists but has the wrong type\")", "quickfix(wrong, re\"does not implement\", declared)"]}
+{"base": "command.txt", "name": "command-quickfixerr-apply-wrong", "edits": ["quickfixerr(wrong, re\"does not implement\", \"already exists but has the wrong type\")", "quickfixerr(wrong, re\"does not implement\", \"other\")"]}
+{"base": "command.txt", "name": "command-codeaction-no-check", "edits": ["loc(spare, \"untouched\")", "codeaction(\"untouched\", \"quickfix\", answers=\"{}\")"]}

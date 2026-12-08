@@ -58,3 +58,14 @@ pub fn text_edits<'v>(value: &'v Value<'_>) -> Vec<TextEdit<'v>> {
     };
     edits.iter().filter_map(edit).collect()
 }
+
+/// The text a JSON object has under `key`, which is empty without one.
+pub fn text<'v>(value: &'v Value<'_>, key: &str) -> &'v str {
+    value.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+/// What a JSON object has under `key`, unless that is `null`: what Go
+/// reads into a pointer that is not nil.
+pub fn member<'v, 'a>(value: &'v Value<'a>, key: &str) -> Option<&'v Value<'a>> {
+    value.get(key).filter(|member| !member.is_null())
+}

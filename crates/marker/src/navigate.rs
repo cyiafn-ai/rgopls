@@ -7,6 +7,7 @@ use protocol::{Location, Mapper, Range};
 
 use crate::args::{self, Args};
 use crate::locate;
+use crate::named;
 use crate::outcome::Halt;
 use crate::run::{Bound, Mark, Run};
 use crate::wire;
@@ -132,7 +133,7 @@ fn ask_places<'t>(
     places: &Places,
 ) -> Result<(), Halt> {
     let Query { source, want } = query(run, mark, args)?;
-    let wanted_error = args::named_matcher(run, mark, "err");
+    let wanted_error = named::matcher(run, mark, "err");
     let open = if places.through_editor {
         in_buffer(run, &source)
     } else {

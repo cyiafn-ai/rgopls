@@ -32,3 +32,13 @@ impl From<EditorError> for Halt {
         Self::Fatal(error.to_string())
     }
 }
+
+/// Tells an error that a marker may expect, which is the inner result,
+/// from one that ends the test.
+pub fn soft<T>(done: Result<T, Halt>) -> Result<Result<T, String>, Halt> {
+    match done {
+        Ok(value) => Ok(Ok(value)),
+        Err(Halt::Error(error)) => Ok(Err(error)),
+        Err(fatal @ Halt::Fatal(_)) => Err(fatal),
+    }
+}

@@ -15,13 +15,13 @@ use crate::replay::{Match, replay};
 use crate::{Outcome, Test};
 
 /// A file of `testdata/cases`.
-fn case_file(name: &str) -> String {
+pub fn case_file(name: &str) -> String {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/testdata/cases");
     fs::read_to_string(dir.join(name)).unwrap()
 }
 
 /// The messages recorded for the archive `base`.
-fn recording(base: &str) -> String {
+pub fn recording(base: &str) -> String {
     case_file(&base.replace(".txt", ".jsonl"))
 }
 
@@ -47,7 +47,8 @@ fn compared(message: &str) -> &str {
     if diffs.iter().any(|diff| message.contains(diff)) {
         return message.lines().next().unwrap_or_default();
     }
-    message
+    let whole = (message, "");
+    message.split_once("\n-- diff --\n").unwrap_or(whole).0
 }
 
 /// What is compared of each of `messages`, in order: upstream reports
@@ -59,12 +60,12 @@ fn heads<S: AsRef<str>>(messages: &[S]) -> Vec<&str> {
     heads
 }
 
-/// How the runner ends on the variant `record` of an archive, in the
-/// words of `verdicts.jsonl`, and what is compared of each thing it reports.
-fn ending(record: &Value<'_>) -> String {
-    let base = text(record, "base");
+/// How the runner ends on the archive `base` with each old text of
+/// `edits` changed to the new text after it, in the words of
+/// `verdicts.jsonl`, and what is compared of each thing it reports.
+fn ending(base: &str, edits: &[&str]) -> String {
     let mut content = case_file(base);
-    for pair in texts(record, "edits").chunks(2) {
+    for pair in edits.chunks(2) {
         let [old, new] = pair else {
             panic!("an odd edit")
         };
@@ -81,9 +82,19 @@ fn ending(record: &Value<'_>) -> String {
     }
 }
 
+/// The archives of `testdata/cases`.
+const CASES: [&str; 6] = [
+    "navigate.txt",
+    "inspect.txt",
+    "pull.txt",
+    "rewrite.txt",
+    "fix.txt",
+    "command.txt",
+];
+
 #[test]
 fn the_cases_pass_and_send_what_upstream_sends() {
-    for base in ["navigate.txt", "inspect.txt", "pull.txt", "rewrite.txt"] {
+    for base in CASES {
         let content = case_file(base);
         let test = Test::load(base, content.as_bytes()).unwrap();
         let ended = replay(&test, &recording(base), Match::Whole);
@@ -105,7 +116,7 @@ fn each_variant_ends_as_it_does_upstream() {
             "pass" => "pass Ok(())".to_owned(),
             other => format!("{other} {:?}", texts(&verdict, "messages")),
         };
-        let got = ending(&variant);
+        let got = ending(text(&variant, "base"), &texts(&variant, "edits"));
         if got != want {
             wrong.push(format!(
                 "{}:\n  got  {got}\n  want {want}",
@@ -207,122 +218,39 @@ fn a_server_that_hangs_up_ends_the_test_there() {
     assert_eq!(reasons.len(), 2, "{reasons:?}");
 }
 
-/// Document changes that gopls does not answer a rename with, and the
-/// first line of what the marker that asked reports. `U` stands for the
-/// address of the working directory, `R0` for the range of nothing at the
-/// start of a file, `R1` for its first byte and `EMPTY` for the path of
-/// an empty directory. `!` ends a rename that failed.
-const CHANGES: [[&str; 2]; 18] = [
+/// Notes that make upstream's runner panic, so that no verdict of it can
+/// be recorded, and what this runner reports for them: an archive, the
+/// text of a note, what takes its place, and the report without the
+/// place of the marker.
+const PANICS: [[&str; 4]; 3] = [
     [
-        r#"[{"kind":"create","uri":"U/a.go"}]"#,
-        "rename failed: CreateFile file://$ROOT/work/a.go: file exists!",
+        "command.txt",
+        r#"err="missing answer", answers=`{"addTags":"xml"}`"#,
+        r#"err="missing answer", answers=7"#,
+        "the answers have to be a string",
     ],
     [
-        r#"[{"kind":"create","uri":"U/n.go"},{"kind":"create","uri":"U/n.go"}]"#,
-        "rename failed: CreateFile file://$ROOT/work/n.go: file exists!",
+        "fix.txt",
+        "end=two, edit=extracted",
+        r#"end=two, err="""#,
+        "the marker checks nothing",
     ],
     [
-        r#"[{"kind":"create","uri":"U/n.go"},{"textDocument":{"uri":"U/n.go"},"edits":[{"range":R0,"newText":"package x\n"}]}]"#,
-        "rename: unexpected change to file n.go; got diff:",
+        "fix.txt",
+        "end=two, edit=extracted",
+        r#"end=two, edit="text""#,
+        "invalid value for \"edit\": could not convert <nil> (<nil>) to expect.Identifier",
     ],
-    [
-        r#"[{"kind":"delete","uri":"U/a.go"},{"textDocument":{"uri":"U/a.go"},"edits":[]}]"#,
-        "rename failed: read: file file://$ROOT/work/a.go was deleted!",
-    ],
-    [
-        r#"[{"kind":"delete","uri":"U/a.go"},{"kind":"create","uri":"U/a.go"}]"#,
-        "rename: got:",
-    ],
-    [
-        r#"[{"textDocument":{"uri":"U/nowhere.go"},"edits":[]}]"#,
-        "rename failed: no mapper for \"nowhere.go\"!",
-    ],
-    [
-        r#"[{"textDocument":{"uri":"U/b.go"},"edits":[{"range":R1,"newText":"x"},{"range":R1,"newText":"y"}]}]"#,
-        "rename failed: diff has overlapping edits!",
-    ],
-    [
-        r#"[{"kind":"rename","oldUri":"U/one","newUri":"U/three"}]"#,
-        "rename: unexpected change to file one/one.go; got diff:",
-    ],
-    [
-        r#"[{"kind":"rename","oldUri":"U/nowhere.go","newUri":"U/x.go"}]"#,
-        "rename failed: stat $ROOT/work/nowhere.go: no such file or directory!",
-    ],
-    [
-        r#"[{"kind":"rename","oldUri":"U/b.go","newUri":"U/z.go"},{"textDocument":{"uri":"U/z.go"},"edits":[{"range":R1,"newText":"P"}]}]"#,
-        "rename: unexpected change to file b.go; got diff:",
-    ],
-    [
-        r#"[{"kind":"delete","uri":"U/one"}]"#,
-        "rename: missing change to file a.go; want:",
-    ],
-    [
-        r#"[{"kind":"delete","uri":"U/one","options":{"recursive":true}}]"#,
-        "rename: unexpected change to file $CRATE/one/one.go; got diff:",
-    ],
-    [
-        r#"[{"kind":"delete","uri":"file://EMPTY"}]"#,
-        "rename failed: DeleteFile file://EMPTY: file does not exist!",
-    ],
-    [
-        r#"[{"kind":"delete","uri":"U/nowhere"}]"#,
-        "lstat $ROOT/work/nowhere: no such file or directory",
-    ],
-    [
-        r#"[{"kind":"copy"}]"#,
-        "rename failed: unmarshaling result: DocumentChanges: unexpected kind: \"copy\"!",
-    ],
-    [
-        "[{}]",
-        "rename failed: unmarshaling result: DocumentChanges: unexpected kind: %!q(<nil>)!",
-    ],
-    ["null", "rename: missing change to file a.go; want:"],
-    ["[]", "rename: missing change to file a.go; want:"],
 ];
 
 #[test]
-fn changes_gopls_does_not_make_are_judged_as_upstream_judges_them() {
-    let content = case_file("rewrite.txt");
-    let test = Test::load("rewrite.txt", content.as_bytes()).unwrap();
-    let recording = recording("rewrite.txt");
-    let answer = recording
-        .lines()
-        .find(|line| line.starts_with("< ") && line.contains(r#""newText":"final""#))
-        .unwrap();
-    let id = answer.rsplit(',').next().unwrap();
-    let empty = recorded::scratch("marker-empty").unwrap();
-    let empty = empty.to_string_lossy();
-    let mut wrong = Vec::new();
-    for [changes, want] in CHANGES {
-        let range = |end: u8| {
-            format!(
-                r#"{{"start":{{"line":0,"character":0}},"end":{{"line":0,"character":{end}}}}}"#
-            )
-        };
-        let changes = changes
-            .replace("U/", "file://$ROOT/work/")
-            .replace("R0", &range(0))
-            .replace("R1", &range(1))
-            .replace("EMPTY", &empty);
-        let other = format!(r#"< {{"jsonrpc":"2.0","result":{{"documentChanges":{changes}}},{id}"#);
-        let (outcome, _) = replay(&test, &recording.replace(answer, &other), Match::Whole);
-        let Outcome::Failed(reasons) = outcome else {
-            panic!("the test did not fail");
-        };
-        // Without the place of the marker, and without the advice that
-        // ends a failed rename.
-        let got = reasons.first().and_then(|reason| reason.lines().next());
-        let got = got
-            .unwrap_or_default()
-            .replace(env!("CARGO_MANIFEST_DIR"), "$CRATE")
-            .replace(&*empty, "EMPTY")
-            .replace("a.go:16:49 (rewrite.txt:28:49): ", "")
-            .replace(". (Use @renameerr for expected errors.)", "!");
-        if got != want {
-            wrong.push(format!("{changes}\n  got  {got:?}\n  want {want:?}"));
-        }
+fn what_upstream_panics_on_is_reported() {
+    for [base, old, new, report] in PANICS {
+        let ended = ending(base, &[old, new]);
+        assert!(ended.starts_with("fail Ok(()) ["), "{ended}");
+        // After the place of the marker, to the end of the report.
+        let report = format!("{report:?}");
+        let report = format!("): {}", report.trim_start_matches('"'));
+        assert!(ended.contains(&report), "{ended}");
     }
-    fs::remove_dir_all(&*empty).unwrap();
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

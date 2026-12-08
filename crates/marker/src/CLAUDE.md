@@ -18,6 +18,8 @@
 - `markers.rs` is the table from the name of a note to its marker.
 - `args.rs` turns the arguments of a note into what a marker takes:
   places, matchers, expressions and names. Upstream's `convertArgs`.
+- `named.rs` does the same for the named arguments: upstream's `namedArg`
+  and `namedArgFunc`.
 - `locate.rs` finds the place a marker names on its line, and shows a
   place in a report as upstream's `fmtLoc` does.
 - `golden.rs` is the expected output: comparing with it, and the check
@@ -28,7 +30,14 @@
 - `inspect.rs` has `diag`, `hover` and `hovererr`.
 - `rewrite.rs` has `rename`, `renameerr` and `format`, and upstream's
   `checkDiffs`: the diffs of the expected output have to make of each
-  file what the server's changes make of it.
+  file what the server's changes make of it. `check_changed_files` is
+  upstream's `checkChangedFiles`, for expected output that holds whole
+  files.
+- `codeaction.rs` has `codeaction`, `quickfix` and `quickfixerr`.
+- `action.rs` is what those three do with a server: upstream's
+  `resolveCodeAction`, which finds the one action of a kind and asks for
+  its edit, and `applyCodeAction`, which takes the changes of the edit or
+  runs the command, with answers to the questions the command asks.
 - `changes.rs` is upstream's `changedFiles`: what a list of document
   changes (edits, and files created, renamed and deleted) leaves in each
   file, without changing anything.
@@ -41,14 +50,19 @@
   recorded run and checks what the editor sends. It also has the two
   checks that need a recording of every test or a real server.
 - `cases.rs` tests the runner on `testdata/cases`.
+- `crafted.rs` tests it on answers that gopls does not give, each put in
+  the place of a recorded one.
 - `testdata/` holds upstream's answers: `vendored.tsv` for the 408
   vendored tests and `cases.tsv` for 75 small archives, 31 of which
   upstream refuses, both for the loader.
-- `testdata/cases/` holds four small tests written for the runner, with
+- `testdata/cases/` holds six small tests written for the runner, with
   every marker it has: `navigate.txt`, `inspect.txt`, `pull.txt` for a
-  server that is asked for its diagnostics, and `rewrite.txt` for the
-  markers that check edits. Beside each are the messages of a run under
-  upstream's runner. `variants.jsonl` lists 152 changes to the four, one
+  server that is asked for its diagnostics, `rewrite.txt` for the
+  markers that check edits, `fix.txt` for the markers that apply a code
+  action, and `command.txt` for the same markers when the editor does
+  not ask for the edit of an action and has to run its command. Beside
+  each are the messages of a run under upstream's runner.
+  `variants.jsonl` lists 264 changes to the six, one
   JSON object a line: the archive, a name, and pairs of old and new text.
   `verdicts.jsonl` says how upstream's runner ends on each and what it
   reports.
@@ -97,14 +111,41 @@
   of one file differ in the check of the archive at the end.
 - A note on a line that a rename changes is part of the diffs. The notes
   of `rewrite.txt` that the variants change are on lines of their own.
+  `fix.txt` and `command.txt` do the same, and their expected output
+  that holds a whole file is of `b.go`, which no variant changes.
+- A code action, a diagnostic and a command go back to the server as
+  the JSON it sent. Upstream reads each into a Go struct and writes it
+  again, which drops members the struct does not know and lists that
+  are empty. gopls sends neither.
+- `capabilities.json` with `"resolveSupport": {}` leaves the editor
+  asking for edits, because Go fills the struct it already has. Only
+  `null` or an empty `properties` list stops it, as in `command.txt`.
+  gopls then still answers `codeAction/resolve` without an edit when the
+  editor says it keeps no `data`, and the command runs.
+- The editor collects what `workspace/applyEdit` asks for and makes no
+  change. Upstream's makes the changes that arrive outside a code action.
+  `action::apply` drops those, and gopls sends none.
+- The questions of a command are answered for five rounds, each a
+  `command/resolve` inside the command `gopls.lsp`, as an editor asks
+  that cannot send a method of its own. `command.txt` plays gopls's
+  dragon game to get three, four and six rounds.
 - What a server would have to send to reach some reports gopls never
   sends: a file created twice, an edit to a deleted file, a directory
-  renamed or deleted with what is in it. `cases.rs` puts such answers in
-  the place of a recorded one. Those reports are upstream's by reading
-  its code, not by running it.
+  renamed or deleted with what is in it, two code actions of one kind,
+  an action with neither edit nor command or with both. `crafted.rs` puts
+  such answers in the place of a recorded one. Those reports are
+  upstream's by reading its code, not by running it.
+- An answer that upstream's editor cannot read into its Go structs, such
+  as a document change of an unknown kind, fails there where the answer
+  arrives. Here it fails where the runner uses it, so the same text can
+  follow another prefix, `changedFiles failed` for `resolveCodeAction
+  failed`.
 - Upstream panics on `nil` where a marker takes text, on `_` where it
   takes expected output, and in `ApplyUnified` on a line that starts
-  with `@` and names no line of the file. The runner reports an error.
+  with `@` and names no line of the file. It also panics when
+  `@codeaction` gets `answers` that are no string, a check whose value
+  does not convert on an action that works, or a command the server
+  resolves to `null`. The runner reports an error.
 - The check of the archive at the end does not add expected output that
   the archive lacks, as upstream does: a marker that names such output
   fails, and then nothing is compared.

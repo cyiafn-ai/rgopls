@@ -105,7 +105,7 @@ const fn go_type(arg: &Arg) -> &'static str {
 }
 
 /// An argument as Go's `%v` writes it.
-fn go_value(arg: &Arg) -> String {
+pub fn go_value(arg: &Arg) -> String {
     match arg {
         Arg::Nil => "<nil>".to_owned(),
         Arg::Bool(value) => value.to_string(),
@@ -140,41 +140,6 @@ pub fn location(run: &Run<'_>, mark: &Mark<'_>, arg: &Arg) -> Result<Location, H
         }
     };
     found.map_err(Halt::Error)
-}
-
-/// The named argument `name` of a marker as a switch, which is off
-/// without one.
-pub fn switch(run: &mut Run<'_>, mark: &Mark<'_>, name: &str) -> bool {
-    match mark.note.named_arg(name) {
-        None => false,
-        Some(Arg::Bool(on)) => *on,
-        Some(_) => {
-            let name = quote(name);
-            // Upstream reports what is left of the value after it failed
-            // to convert it, which is nothing.
-            run.error(
-                mark,
-                &format!("invalid value for {name}: could not convert <nil> (<nil>) to bool"),
-            );
-            false
-        }
-    }
-}
-
-/// The matcher that the named argument `name` of a marker gives, which
-/// is empty without one.
-pub fn named_matcher<'t>(run: &mut Run<'t>, mark: &Mark<'t>, name: &str) -> Matcher<'t> {
-    let Some(arg) = mark.note.named_arg(name) else {
-        return Matcher::Text("");
-    };
-    match matcher(run, arg) {
-        Ok(matcher) => matcher,
-        Err(Halt::Error(error) | Halt::Fatal(error)) => {
-            let (name, value) = (quote(name), go_value(arg));
-            run.error(mark, &format!("invalid value for {name}: {value}: {error}"));
-            Matcher::Text("")
-        }
-    }
 }
 
 /// What a matcher argument is: text, an expression, or the id of expected

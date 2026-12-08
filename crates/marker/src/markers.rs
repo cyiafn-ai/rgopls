@@ -2,6 +2,7 @@
 //! `actionMarkerFuncs`.
 
 use crate::args::Args;
+use crate::codeaction;
 use crate::inspect;
 use crate::navigate;
 use crate::outcome::Halt;
@@ -29,12 +30,11 @@ pub enum Marker {
 }
 
 /// The markers of upstream that this runner does not have yet.
-const LATER: [&str; 30] = [
+const LATER: [&str; 27] = [
     "item",
     "hiloc",
     "target",
     "acceptcompletion",
-    "codeaction",
     "codelenses",
     "complete",
     "documentlink",
@@ -52,8 +52,6 @@ const LATER: [&str; 30] = [
     "snippet",
     "subtypes",
     "supertypes",
-    "quickfix",
-    "quickfixerr",
     "symbol",
     "token",
     "workspacesymbol",
@@ -62,17 +60,25 @@ const LATER: [&str; 30] = [
     "inlayhint",
 ];
 
+/// The named arguments `@codeaction` takes.
+const CODEACTION: [&str; 8] = [
+    "end", "diag", "action", "result", "edit", "err", "answers", "title",
+];
+
 /// The marker named `name`.
 pub fn find(name: &str) -> Marker {
     match name {
         "loc" => Marker::Value(navigate::loc),
         "defloc" => Marker::Value(navigate::defloc),
+        "codeaction" => Marker::Action(codeaction::codeaction, &CODEACTION),
         "def" => Marker::Action(navigate::def, &[]),
         "diag" => Marker::Action(inspect::diag, &["exact"]),
         "format" => Marker::Action(rewrite::format, &[]),
         "hover" => Marker::Action(inspect::hover, &[]),
         "hovererr" => Marker::Action(inspect::hovererr, &[]),
         "implementation" => Marker::Action(navigate::implementation, &["err"]),
+        "quickfix" => Marker::Action(codeaction::quickfix, &[]),
+        "quickfixerr" => Marker::Action(codeaction::quickfixerr, &[]),
         "refs" => Marker::Action(navigate::refs, &[]),
         "rename" => Marker::Action(rewrite::rename, &[]),
         "renameerr" => Marker::Action(rewrite::renameerr, &[]),

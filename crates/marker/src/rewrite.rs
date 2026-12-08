@@ -12,7 +12,7 @@ use crate::args::{self, Args};
 use crate::changes::{self, Changed};
 use crate::golden;
 use crate::navigate::place;
-use crate::outcome::Halt;
+use crate::outcome::{Halt, soft};
 use crate::patch;
 use crate::run::{Mark, Run};
 use crate::wire;
@@ -33,7 +33,7 @@ fn file_content(run: &Run<'_>, name: &str) -> Result<Vec<u8>, Halt> {
 
 /// Reports each file that `@id` expects a change to and that no change
 /// touched.
-pub fn unmet(run: &mut Run<'_>, mark: &Mark<'_>, changed: &[Changed], id: &str) {
+fn unmet(run: &mut Run<'_>, mark: &Mark<'_>, changed: &[Changed], id: &str) {
     let test = run.test;
     for (path, want) in test.goldens(id) {
         if changed.iter().all(|changed| changed.name != path) {
@@ -48,7 +48,7 @@ pub fn unmet(run: &mut Run<'_>, mark: &Mark<'_>, changed: &[Changed], id: &str) 
 /// Checks that the unified diff in `@id/name` makes of each changed file
 /// what the changes made of it: upstream's `checkDiffs`. How the diff is
 /// written is not checked.
-fn check_diffs(
+pub fn check_diffs(
     run: &mut Run<'_>,
     mark: &Mark<'_>,
     changed: &[Changed],
@@ -84,8 +84,36 @@ fn check_diffs(
     Ok(())
 }
 
+/// Checks that each changed file holds what `@id/name` holds: upstream's
+/// `checkChangedFiles`.
+pub fn check_changed_files(run: &mut Run<'_>, mark: &Mark<'_>, changed: &[Changed], id: &str) {
+    let marker = &mark.note.name;
+    for Changed { name, content } in changed {
+        let got = String::from_utf8_lossy(content);
+        let Some(expected) = golden::get(run, id, name, content) else {
+            let message = format!("{marker}: unexpected change to file {name}; got:\n{got}");
+            run.error(mark, &message);
+            continue;
+        };
+        if expected != content {
+            let diff = patch::unified(expected, content);
+            let (want, diff) = (
+                String::from_utf8_lossy(expected),
+                String::from_utf8_lossy(&diff),
+            );
+            run.error(
+                mark,
+                &format!(
+                    "{marker}: wrong file content for {name}:\n-- got --\n{got}\n-- want --\n{want}\n-- diff --\n--- want\n+++ got\n{diff}"
+                ),
+            );
+        }
+    }
+    unmet(run, mark, changed, id);
+}
+
 /// The files a request would change, or why it would not.
-type Rewritten = Result<Vec<Changed>, String>;
+pub type Rewritten = Result<Vec<Changed>, String>;
 
 /// The first two arguments of a marker that renames, a place and a new
 /// name, as the parameters of the request.
@@ -107,11 +135,8 @@ fn renamed(run: &mut Run<'_>, params: &Value<'_>) -> Result<Rewritten, Halt> {
         Ok(result) => result,
         Err(error) => return Ok(Err(error)),
     };
-    match changes::changed_files(run, result.get("documentChanges")) {
-        Ok(changed) => Ok(Ok(changed)),
-        Err(Halt::Error(error)) => Ok(Err(error)),
-        Err(fatal @ Halt::Fatal(_)) => Err(fatal),
-    }
+    let changes = result.get("documentChanges").and_then(Value::as_array);
+    soft(changes::changed_files(run, changes.unwrap_or_default()))
 }
 
 /// `@rename(location, new_name, golden)` checks what a rename changes

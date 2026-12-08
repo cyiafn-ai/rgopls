@@ -35,6 +35,8 @@ pub struct Diagnostic {
     pub uri: String,
     pub range: Range,
     pub message: String,
+    /// The diagnostic as the server sent it.
+    pub raw: Value<'static>,
 }
 
 /// A note and the file it is in.
