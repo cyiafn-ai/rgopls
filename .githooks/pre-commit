@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs the whole quality gate on the tree being committed. See xtask/CLAUDE.md.
+exec cargo run --quiet --locked --package xtask -- hook pre-commit

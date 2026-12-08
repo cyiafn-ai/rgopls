@@ -1,0 +1,7 @@
+# Pinned so that every machine runs the same compiler, clippy and rustfmt.
+# Policy: track the latest stable release. Bump this (and `rust-version` in
+# Cargo.toml) in its own PR and fix every new lint it brings.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

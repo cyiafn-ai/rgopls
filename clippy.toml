@@ -1,0 +1,23 @@
+# Thresholds for the lints enabled in Cargo.toml. Tightening is always fine;
+# loosening needs the project owner's explicit approval.
+cognitive-complexity-threshold = 12
+excessive-nesting-threshold = 4
+too-many-arguments-threshold = 5
+too-many-lines-threshold = 60
+type-complexity-threshold = 120
+max-fn-params-bools = 1
+max-struct-bools = 2
+enum-variant-size-threshold = 128
+pass-by-value-size-limit = 128
+stack-size-threshold = 65536
+array-size-threshold = 16384
+large-error-threshold = 64
+missing-docs-in-crate-items = false
+avoid-breaking-exported-api = false
+
+# Tests fail by panicking, so the panic-family lints are relaxed inside
+# `#[cfg(test)]` code only.
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true
