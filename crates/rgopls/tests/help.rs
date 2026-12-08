@@ -122,10 +122,10 @@ mod tests {
 
     #[test]
     fn a_command_that_would_run_says_it_is_not_built() {
-        let output = rgopls(&["-v", "version", "-json"]).unwrap();
+        let output = rgopls(&["-v", "api-json"]).unwrap();
         assert_eq!(output.status.code(), Some(1));
         assert_eq!(String::from_utf8_lossy(&output.stdout), "");
-        let said = "rgopls: the command 'gopls version' is not built yet\n";
+        let said = "rgopls: the command 'gopls api-json' is not built yet\n";
         assert_eq!(String::from_utf8_lossy(&output.stderr), said);
     }
 }

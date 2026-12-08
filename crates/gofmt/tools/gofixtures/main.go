@@ -12,10 +12,11 @@
 // source text, or " @" and the path of a file that holds the text. The
 // header "source" asks for format.Source of the text. The header
 // "print <mode> <tabwidth> <indent>" asks for what a printer.Config
-// with these values prints for the file that the text parses to. The
-// answer is the output, quoted by strconv.Quote because it need not be
-// UTF-8 and the test answers with a string, or "error" for a text that
-// does not parse. For a text in a file, a long answer is "#", the
+// with these values prints for the file that the text parses to, syntax
+// errors or not: the parser makes a tree of any text, and gopls prints
+// such trees. The answer is the output, quoted by strconv.Quote because
+// it need not be UTF-8 and the test answers with a string, or "error"
+// where format.Source fails. For a text in a file, a long answer is "#", the
 // 64-bit FNV-1a hash of the quoted output and its length. Input and
 // answer are quoted by strconv.Quote.
 //
@@ -27,8 +28,9 @@
 // The seeds are the files of the tests of go/printer and go/format
 // under third_party/go/src, which the paths of the seed records are
 // relative to, the texts of those tests, the texts listed in seeds.go,
-// the lists of sort.go, and then 500 texts that start from the
-// declarations of the tests' files alone. Without -seeds the inputs are -n texts: declarations of
+// the lists of sort.go, the files of sweeps.go, the records of found.go,
+// and then 500 texts that start from the declarations of the tests'
+// files alone. Without -seeds the inputs are -n texts: declarations of
 // the standard library and seeds after random edits, files of random
 // import blocks, and random lists. With -std they are all files of the
 // standard library, by their paths.
@@ -78,13 +80,16 @@ func answer(header string, src []byte) (out []byte, ok bool) {
 		numbers[i] = n
 	}
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "", src, parser.ParseComments|parser.SkipObjectResolution)
-	if err != nil {
+	// A text with syntax errors has a tree too, and the printer prints it.
+	file, _ := parser.ParseFile(fset, "", src, parser.ParseComments|parser.SkipObjectResolution)
+	if file == nil {
 		return nil, false
 	}
 	config := printer.Config{Mode: printer.Mode(numbers[0]), Tabwidth: numbers[1], Indent: numbers[2]}
 	var buf bytes.Buffer
-	check(config.Fprint(&buf, fset, file))
+	if err := config.Fprint(&buf, fset, file); err != nil {
+		return nil, false
+	}
 	return buf.Bytes(), true
 }
 
@@ -216,6 +221,14 @@ func main() {
 		for _, list := range sortSeeds() {
 			r.text("sort", list)
 		}
+		// A sweep is long, and only the settings of gofmt matter for it.
+		for _, text := range sweeps() {
+			r.text("source", text)
+		}
+		for _, input := range found {
+			header, text, _ := strings.Cut(input, "\n")
+			r.text(header, text)
+		}
 		// Whole files of the tests make long records, so the random
 		// texts start from their declarations.
 		var short pools
@@ -235,6 +248,7 @@ func main() {
 	}
 	pool.files = append(pool.files, base...)
 	pool.files = append(pool.files, written...)
+	pool.files = append(pool.files, sweeps()...)
 	for range *n {
 		switch source.Intn(12) {
 		case 0:

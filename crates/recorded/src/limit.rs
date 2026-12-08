@@ -23,12 +23,50 @@ where
     receiver.recv_timeout(limit).ok()
 }
 
+/// Compares as [`compare`](crate::compare) does, and reports work that
+/// has not ended after `limit` as a failure: a mistake in what
+/// `answer` calls may be a loop that never ends.
+///
+/// # Errors
+///
+/// Returns the report of `compare`, or one that names the limit where
+/// the comparison is late or panics.
+pub fn compare_within<F>(
+    limit: Duration,
+    recorded: &'static [u8],
+    answer: F,
+) -> Result<usize, String>
+where
+    F: FnMut(&[u8]) -> String + Send + 'static,
+{
+    within(limit, move || crate::compare(recorded, answer))
+        .unwrap_or_else(|| Err(format!("no result within {limit:?}: a loop, or a panic")))
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    use super::within;
+    use super::{compare_within, within};
+
+    #[test]
+    fn a_comparison_has_its_count_or_is_late() {
+        let record = b"\"a\"\t\"A\"\n";
+        let upper = |input: &[u8]| String::from_utf8_lossy(input).to_uppercase();
+        assert_eq!(
+            compare_within(Duration::from_secs(30), record, upper),
+            Ok(1)
+        );
+        let (gate, waiting) = mpsc::channel::<()>();
+        let stuck = move |_: &[u8]| waiting.recv().is_ok().to_string();
+        let late = compare_within(Duration::from_millis(20), record, stuck);
+        assert_eq!(
+            late,
+            Err("no result within 20ms: a loop, or a panic".to_owned())
+        );
+        drop(gate);
+    }
 
     #[test]
     fn work_has_its_result_or_is_late() {

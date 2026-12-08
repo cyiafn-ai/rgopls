@@ -61,7 +61,7 @@ pub struct Sorted<'src> {
 }
 
 /// What Go compares two import specs by.
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 struct Key<'src> {
     /// The path without its quotes.
     path: Cow<'src, [u8]>,
@@ -71,7 +71,7 @@ struct Key<'src> {
 }
 
 /// A spec of a run while the run is sorted.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Entry<'src> {
     /// Where the spec is in the run in the source.
     index: usize,
@@ -166,12 +166,13 @@ impl<'src> Sorted<'src> {
     }
 
     /// Go's `File.MergeLine`: `line` and the line after it become one.
+    /// Go panics for a line that is not there. No call here names one.
     fn merge_line(&mut self, line: usize) {
-        if line >= 1 && line < self.lines.len() {
-            let lines = self.lines.to_mut();
-            lines.copy_within(line + 1.., line);
-            lines.truncate(lines.len() - 1);
-        }
+        let mut number = 0;
+        self.lines.to_mut().retain(|_| {
+            number += 1;
+            number != line + 1
+        });
     }
 
     /// Go's `CommentGroup.Pos`.
@@ -347,8 +348,8 @@ impl<'src> Sorted<'src> {
                 self.merge_line(line);
             }
         }
-        let mut repeats = repeats.into_iter();
-        entries.retain(|_| !repeats.next().unwrap_or(false));
+        let kept = std::mem::take(entries).into_iter().zip(repeats);
+        entries.extend(kept.filter_map(|(entry, repeated)| (!repeated).then_some(entry)));
     }
 
     /// Moves the comments of a group to the new place of its spec.
@@ -370,9 +371,6 @@ impl<'src> Sorted<'src> {
 
     /// Sorts the comment groups of `range` by their new places.
     fn sort_groups(&mut self, range: std::ops::Range<usize>) {
-        if range.len() < 2 {
-            return;
-        }
         let mut groups: Vec<(Pos, CommentGroup)> = self
             .groups
             .get(range.clone())
@@ -381,6 +379,7 @@ impl<'src> Sorted<'src> {
             .map(|&group| (self.group_pos(group), group))
             .collect();
         if groups.is_sorted_by(|a, b| a.0 <= b.0) {
+            // Nothing moved: the groups of the file stay borrowed.
             return;
         }
         sort_by(&mut groups, |a, b| a.0 < b.0);
@@ -406,14 +405,10 @@ fn import_decl(tree: &Tree, decl: Decl) -> Option<GenDecl> {
 /// spec at `index` of a run.
 fn entry<'src>(src: &'src [u8], tree: &'src Tree, index: usize, spec: SpecId) -> Entry<'src> {
     let Spec::Import(id) = spec.kind() else {
+        // The parser puts nothing else into an import declaration.
         return Entry {
             index,
-            key: Key {
-                path: Cow::Borrowed(&[]),
-                name: &[],
-                comment: Vec::new(),
-            },
-            has_comment: false,
+            ..Entry::default()
         };
     };
     let spec = tree.get(id);

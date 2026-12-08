@@ -1,0 +1,7 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","id":2,"method":"workspace/didChangeWorkspaceFolders","params":{"event":{"added":[{"uri":"file:///nonexistent/ws","name":"ws"},{"uri":"http://x/web","name":"web"}],"removed":[{"uri":"http://x/old","name":"old"}]}}}
+{"jsonrpc":"2.0","id":3,"method":"workspace/didChangeWorkspaceFolders","params":{"event":{"added":[{"uri":"file:///nonexistent/ws/sub","name":"sub"}],"removed":[{"uri":"file:///nonexistent/ws","name":"ws"}]}}}
+{"jsonrpc":"2.0","id":4,"method":"workspace/didChangeWorkspaceFolders","params":{"event":{"added":[],"removed":[{"uri":"file://%zz","name":"bad"}]}}}
+{"jsonrpc":"2.0","id":5,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

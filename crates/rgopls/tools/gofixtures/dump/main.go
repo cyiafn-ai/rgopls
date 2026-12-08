@@ -7,7 +7,7 @@
 // src/cli/table: every command gopls has, with its help text and flags.
 // With -table=methods it prints src/serve/table/methods.rs: every method
 // gopls's server dispatches, read from the source under -src. With
-// -table=modules it prints src/serve/table/modules.rs: what the binary
+// -table=modules it prints src/version/modules.rs: what the binary
 // named by -gopls says it was built from.
 //
 // With -sessions=N it records what the gopls binary does as a server:
@@ -30,7 +30,9 @@
 // both quoted again by strconv.Quote. Where gopls would
 // run a command, the answer is "run", the command, the flags set and the
 // arguments left, and nothing is run. Otherwise it is the exit code and
-// what the real binary named by -gopls printed.
+// what the real binary named by -gopls printed. The version command is
+// run for real, because it only prints: see runs. One list in ten is
+// a command line for it.
 package main
 
 import (
@@ -86,6 +88,10 @@ var seeds = []string{
 	"-v=false -v -h", "-vv=false -v=1 -h", "-otel=a -otel=b help", "-v help serve", "-vv help remote sessions",
 	"-listen=:1 mcp", "-rpc.trace mcp", "-logfile=x mcp -h", "mcp -listen=:1 -rpc.trace", "-debug=:1 mcp",
 	"remote -x", "remote sessions extra", "remote debug -v", "help remote sessions extra", "-remote=a remote -remote=b",
+	"-v version", "-vv version", "-vv version -json", "-v=false -vv version a b", "-v -vv=false version", "-veryverbose=0 -vv version",
+	"-profile.cpu=x version", "-profile.cpu= version", "-profile.cpu= -profile.mem=m -v version", "-profile.trace=t version -json",
+	"-profile.alloc=a version", "-profile.block=b version", "-otel=x version", "-otel=x -remote=auto -remote.debug=d -remote.logfile=l -v version",
+	"version -json=true -json=false", "version -json=0 --json", "-v version -- -json", "-v=1 version -json=F extra",
 }
 
 // words are what a list built at random is made of, besides the names
@@ -100,7 +106,7 @@ func main() {
 	gopls := flag.String("gopls", "", "the gopls binary to run")
 	only := flag.Bool("seeds", false, "record the seeds alone")
 	played := flag.Int("sessions", -1, "record the seed sessions and this many more, instead of argument lists")
-	about := flag.String("about", "", "with -sessions, record the seed sessions of this group alone: sessions or settings")
+	about := flag.String("about", "", "with -sessions, record the seed sessions of this group alone, one of those in seedGroups")
 	src := flag.String("src", "", "the copy of the gopls module, for -table=methods and -settings")
 	set := flag.Int("settings", -1, "record what Options.Set does with the seeds and this many more inputs, instead of argument lists")
 	flag.Parse()
@@ -139,6 +145,10 @@ func main() {
 		all := vocabulary(root, words)
 		rng := rand.New(rand.NewSource(1))
 		for n := 0; n < 30000; n++ {
+			if n%10 == 3 {
+				lists = append(lists, versioned(rng))
+				continue
+			}
 			if n%2 == 1 {
 				lists = append(lists, shaped(rng, root))
 				continue
@@ -218,11 +228,7 @@ func vocabulary(root cmd.CommandInfo, words []string) []string {
 // the whole vocabulary seldom get as far as a command's flags.
 func shaped(rng *rand.Rand, root cmd.CommandInfo) []string {
 	var list []string
-	pick := func(from []string, most int) {
-		for n := rng.Intn(most + 1); n > 0; n-- {
-			list = append(list, from[rng.Intn(len(from))])
-		}
-	}
+	pick := func(from []string, most int) { list = picked(rng, list, from, most) }
 	early := append(flagWords(root), flagWords(root.Children[0])...)
 	pick(append(early, "-h", "-help", "--", "-v", "-vv", "-v=false"), 2)
 	c := root.Children[rng.Intn(len(root.Children))]
@@ -235,6 +241,44 @@ func shaped(rng *rand.Rand, root cmd.CommandInfo) []string {
 	own := append(flagWords(c), "-h", "-help", "-h", "--", "-v", "-x", "a.go", "remote", "sessions", "serve", "nosuch")
 	pick(append(own, flagWords(root)...), 3)
 	return list
+}
+
+// picked adds up to most words of from to list.
+func picked(rng *rand.Rand, list, from []string, most int) []string {
+	for n := rng.Intn(most + 1); n > 0; n-- {
+		list = append(list, from[rng.Intn(len(from))])
+	}
+	return list
+}
+
+// versionEarly are flags of the root that the version command reads or
+// passes over, and versionOwn its own flag and other words.
+var (
+	versionEarly = []string{
+		"-v", "-vv", "-v=false", "-vv=0", "-verbose", "-veryverbose=true", "-v=1", "-remote=x", "-otel=x", "-remote.debug=d",
+		"-remote.logfile=l", "-remote.listen.timeout=1m", "-profile.cpu=", "-profile.cpu=p", "-profile.mem=", "-profile.trace=t",
+		"-profile.alloc=", "-profile.block=b", "-otel=",
+	}
+	versionOwn = []string{"-json", "-json", "-json=false", "-json=true", "--json", "-json=0", "-json=x", "a", "--", "-h", "-x", "-v", "extra"}
+)
+
+// versioned builds a command line for the version command.
+func versioned(rng *rand.Rand) []string {
+	list := picked(rng, nil, versionEarly, 4)
+	return picked(rng, append(list, "version"), versionOwn, 3)
+}
+
+// runs reports whether the recorder lets gopls run the command of d:
+// the version command, which only prints. With a -profile flag that
+// names a file gopls would write a profile of itself there, so that is
+// left as a command that would run.
+func runs(d cmd.Decision) bool {
+	for _, set := range d.Flags {
+		if strings.HasPrefix(set, "-profile.") && !strings.HasSuffix(set, "=") {
+			return false
+		}
+	}
+	return d.Path == "gopls version"
 }
 
 // durationParts are what a duration built at random is made of.
@@ -290,7 +334,7 @@ var notice = regexp.MustCompile(`(?m)^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d To view the
 
 // answer is what gopls does with the arguments in list.
 func answer(gopls, dir string, list []string) string {
-	if d := cmd.Decide(list); d.Run {
+	if d := cmd.Decide(list); d.Run && !runs(d) {
 		return fmt.Sprintf("run %s\nflags %s\nargs %s", d.Path, quoted(d.Flags), quoted(d.Args))
 	}
 	var stdout, stderr bytes.Buffer

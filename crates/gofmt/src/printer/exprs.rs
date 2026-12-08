@@ -2,12 +2,12 @@
 
 use gosyntax::ast::{
     ArrayType, BasicLit, ChanDir, ChanType, Ellipsis, Expr, ExprId, FuncLit, KeyValueExpr, MapType,
-    ParenExpr, StarExpr, UnaryExpr,
+    ParenExpr,
 };
-use gosyntax::token::{LOWEST_PRECEDENCE, Token, UNARY_PRECEDENCE};
+use gosyntax::token::Token;
 
 use super::Printer;
-use super::binary::{binary_expr, cutoff, reduce_depth};
+use super::binary::{binary_expr, reduce_depth};
 use super::calls::{call, composite_lit, index, index_list, selector_expr, slice, type_assert};
 use super::fields::field_list;
 use super::items::{ident, literal, set_pos, space, text, token};
@@ -19,19 +19,18 @@ use crate::Mode;
 
 /// Go's `expr`.
 pub fn expr(p: &mut Printer<'_>, x: ExprId) {
-    expr1(p, x, LOWEST_PRECEDENCE, 1);
+    expr0(p, x, 1);
 }
 
-/// Go's `expr0`.
+/// Go's `expr0` and `expr1`: prints `x`. `depth` is 1 for an expression
+/// of its own and grows inside binary expressions, calls and indexes,
+/// where operators lose their blanks.
+///
+/// Go's `expr1` also takes a precedence, and puts a unary or a pointer
+/// expression in parentheses when it is the operand of something that
+/// binds tighter. The parser makes a parenthesized expression there, so
+/// that never happens for a tree of the parser.
 pub fn expr0(p: &mut Printer<'_>, x: ExprId, depth: usize) {
-    expr1(p, x, LOWEST_PRECEDENCE, depth);
-}
-
-/// Go's `expr1`: prints `x`, in parentheses when it is a unary
-/// expression and `prec1` is above the precedence of such. `depth` is 1
-/// for an expression of its own and grows inside binary expressions,
-/// calls and indexes, where operators lose their blanks.
-pub fn expr1(p: &mut Printer<'_>, x: ExprId, prec1: u8, depth: usize) {
     if p.stack.is_spent() {
         return;
     }
@@ -40,13 +39,17 @@ pub fn expr1(p: &mut Printer<'_>, x: ExprId, prec1: u8, depth: usize) {
     match x.kind() {
         Expr::Bad(_) => text(p, "BadExpr"),
         Expr::Ident(id) => ident(p, id),
-        Expr::Binary(id) => {
-            let binary = tree.get(id);
-            binary_expr(p, binary, cutoff(tree, binary, depth), depth);
-        }
+        Expr::Binary(id) => binary_expr(p, tree.get(id), depth),
         Expr::KeyValue(id) => key_value(p, tree.get(id)),
-        Expr::Star(id) => star(p, tree.get(id), prec1),
-        Expr::Unary(id) => unary(p, tree.get(id), prec1, depth),
+        Expr::Star(id) => {
+            token(p, Token::Mul);
+            expr(p, tree.get(id).x);
+        }
+        Expr::Unary(id) => {
+            let unary = tree.get(id);
+            token(p, unary.op);
+            expr0(p, unary.x, depth);
+        }
         Expr::BasicLit(id) => basic_lit(p, tree.get(id)),
         Expr::FuncLit(id) => func_lit(p, tree.get(id)),
         Expr::Paren(id) => paren(p, tree.get(id), depth),
@@ -84,32 +87,6 @@ fn key_value(p: &mut Printer<'_>, x: KeyValueExpr) {
     expr(p, x.value);
 }
 
-fn star(p: &mut Printer<'_>, x: StarExpr, prec1: u8) {
-    let parens = UNARY_PRECEDENCE < prec1;
-    if parens {
-        token(p, Token::Lparen);
-    }
-    token(p, Token::Mul);
-    expr(p, x.x);
-    if parens {
-        token(p, Token::Rparen);
-    }
-}
-
-fn unary(p: &mut Printer<'_>, x: UnaryExpr, prec1: u8, depth: usize) {
-    if UNARY_PRECEDENCE < prec1 {
-        // In parentheses it is an expression of its own.
-        token(p, Token::Lparen);
-        set_pos(p, x.op_pos);
-        token(p, x.op);
-        expr1(p, x.x, UNARY_PRECEDENCE, 1);
-        token(p, Token::Rparen);
-    } else {
-        token(p, x.op);
-        expr1(p, x.x, UNARY_PRECEDENCE, depth);
-    }
-}
-
 fn basic_lit(p: &mut Printer<'_>, x: BasicLit) {
     let value = x.value(p.source.src);
     if p.config.mode.has(Mode::NORMALIZE_NUMBERS) {
@@ -121,8 +98,8 @@ fn basic_lit(p: &mut Printer<'_>, x: BasicLit) {
 
 fn func_lit(p: &mut Printer<'_>, x: FuncLit) {
     let tree = p.source.tree;
+    // The position is set already: the literal starts with its type.
     let pos = tree.pos(ExprId::from(x.ty));
-    set_pos(p, pos);
     token(p, Token::Func);
     // How the size of the header is taken is told at `func_decl`.
     let start = p.out.column - 4;

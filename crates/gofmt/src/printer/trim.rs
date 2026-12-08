@@ -38,12 +38,17 @@ impl Trimmer {
         self.output
     }
 
-    /// Takes one byte that is not inside an escape.
-    fn plain(&mut self, byte: u8) {
+    /// Takes the bytes at the start of `rest` that are outside an escape
+    /// and belong together: one byte of white space, or text up to the
+    /// next byte that is not text. Returns how many they are.
+    fn plain(&mut self, rest: &[u8]) -> usize {
+        let Some(&byte) = rest.first() else {
+            return 0;
+        };
         match byte {
-            b'\t' | b' ' => {
+            b'\t' | b' ' | 0x0b => {
                 self.state = State::Space;
-                self.space.push(byte);
+                self.space.push(if byte == 0x0b { b'\t' } else { byte });
             }
             b'\n' | 0x0c => {
                 self.state = State::Space;
@@ -55,30 +60,40 @@ impl Trimmer {
                 self.state = State::Escape;
             }
             _ => {
+                let end = rest.iter().position(|&byte| !is_text(byte));
+                let text = rest.get(..end.unwrap_or(rest.len())).unwrap_or_default();
                 self.output.append(&mut self.space);
                 self.state = State::Text;
-                self.output.push(byte);
+                self.output.extend_from_slice(text);
+                return text.len();
             }
         }
+        1
     }
+}
+
+/// Whether the trimmer passes `byte` on as it is when it is outside an
+/// escape.
+const fn is_text(byte: u8) -> bool {
+    !matches!(byte, b'\t' | b' ' | 0x0b | b'\n' | 0x0c | ESCAPE)
 }
 
 impl Sink for Trimmer {
     fn put(&mut self, bytes: &[u8]) {
         let mut rest = bytes;
-        while let Some((&byte, after)) = rest.split_first() {
-            if self.state == State::Escape {
+        while !rest.is_empty() {
+            let taken = if self.state == State::Escape {
                 // Up to the closing escape, or to the end of this write.
                 let end = rest.iter().position(|&byte| byte == ESCAPE);
                 let inside = rest.get(..end.unwrap_or(rest.len())).unwrap_or_default();
                 self.output.extend_from_slice(inside);
                 self.state = State::Space;
                 self.space.clear();
-                rest = rest.get(inside.len() + 1..).unwrap_or_default();
-                continue;
-            }
-            self.plain(if byte == 0x0b { b'\t' } else { byte });
-            rest = after;
+                inside.len() + 1
+            } else {
+                self.plain(rest)
+            };
+            rest = rest.get(taken..).unwrap_or_default();
         }
         if self.state != State::Space {
             // Go's trimmer forgets at the end of a write that it is in

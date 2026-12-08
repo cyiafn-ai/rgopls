@@ -34,6 +34,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"cmd/go/internal/cfg"
+	"cmd/go/internal/imports"
 )
 
 // The directory the records are read from, but for those of recUnsafeDir.
@@ -96,10 +99,23 @@ func TestRgoplsRecord(t *testing.T) {
 		}
 		recordIn(recUnsafeDir, recContexts[0], dir)
 	}
+	for _, dir := range recScanDirs {
+		if os.Getenv("RGOPLS_TREE") != "" {
+			break
+		}
+		for _, context := range recLoaderContexts {
+			record(context, dir)
+		}
+	}
 	random := rand.New(rand.NewSource(seed))
 	for records < count {
 		dir := recMutateDir(random, recDirs[random.Intn(len(recDirs))])
 		record(recContexts[random.Intn(len(recContexts))], dir)
+	}
+	// A quarter more, from the directories about the module loader.
+	for records < count+count/4 {
+		dir := recMutateDir(random, recScanDirs[random.Intn(len(recScanDirs))])
+		record(recLoaderContexts[random.Intn(len(recLoaderContexts))], dir)
 	}
 	if err := errors.Join(out.Flush(), file.Close(), os.RemoveAll(filepath.Dir(recordDir))); err != nil {
 		t.Fatal(err)
@@ -174,24 +190,50 @@ func recContext(line string) build.Context {
 }
 
 // recAnswer is what Go makes of the directory dir, read the way flavour
-// says.
+// says: the package, and then what the module loader finds it to import.
 func recAnswer(flavour, contextLine, dir string) string {
 	context := recContext(contextLine)
-	var p *build.Package
-	var err error
 	if flavour == "build" {
 		// The go command reads a directory with ImportDir and mode 0 in
 		// module mode.
-		p, err = context.ImportDir(dir, 0)
-	} else {
-		raw := importRaw(dir, ".")
-		module, decodeErr := fromBytes(dir, encodeModuleBytes([]*rawPackage{raw}))
-		if decodeErr != nil {
-			return "index: " + decodeErr.Error()
-		}
-		p, err = module.Package(".").Import(context, 0)
+		p, err := context.ImportDir(dir, 0)
+		return recDump(p, err) + recScan(context, func(tags map[string]bool) ([]string, []string, error) {
+			return imports.ScanDir(dir, tags)
+		})
 	}
-	return recDump(p, err)
+	raw := importRaw(dir, ".")
+	module, decodeErr := fromBytes(dir, encodeModuleBytes([]*rawPackage{raw}))
+	if decodeErr != nil {
+		return "index: " + decodeErr.Error()
+	}
+	p, err := module.Package(".").Import(context, 0)
+	return recDump(p, err) + recScan(context, module.Package(".").ScanDir)
+}
+
+// recScan is what scan, one of the two ScanDir functions of the module
+// loader, finds a directory to import in the build of context. The
+// imports are written as they are, also where they are not UTF-8.
+func recScan(context build.Context, scan func(map[string]bool) ([]string, []string, error)) string {
+	// The tags of imports.Tags, which reads them from the go command's
+	// own build.
+	tags := map[string]bool{context.GOOS: true, context.GOARCH: true, context.Compiler: true}
+	if context.CgoEnabled {
+		tags["cgo"] = true
+	}
+	for _, list := range [][]string{context.BuildTags, context.ToolTags, context.ReleaseTags} {
+		for _, tag := range list {
+			tags[tag] = true
+		}
+	}
+	// The tag unix goes by the system of the go command's build.
+	saved := cfg.BuildContext
+	cfg.BuildContext = context
+	defer func() { cfg.BuildContext = saved }()
+	found, test, err := scan(tags)
+	if err != nil {
+		return "ScanError=" + recLossy(err.Error()) + "\n"
+	}
+	return fmt.Sprintf("Scan=%q Test=%q\n", found, test)
 }
 
 // recLossy is text with U+FFFD for each byte that is not UTF-8, which is

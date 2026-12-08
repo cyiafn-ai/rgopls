@@ -5,6 +5,9 @@
   `lines.tsv` in the gate, and with a file of 30,000 more when
   `RGOPLS_LINES` names one. An answer is the command that would run, the
   flags set and the arguments left, or the exit code and the two outputs.
+  The `version` command is run on both sides, because it only prints,
+  so its answers are the output of gopls on the machine that recorded
+  them: linux on amd64.
 - `hints.rs` tests the hint for a misplaced flag on a deeper tree of
   commands than gopls has, where the nearest command above wins.
 - `normalize.rs` is gopls's `TestNormalize`, its 44 cases as a table of

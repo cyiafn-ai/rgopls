@@ -76,13 +76,6 @@ pub fn set_comment(p: &mut Printer<'_>, group: Option<Id<CommentGroup>>) {
         return;
     };
     let group = p.source.tree.get(group);
-    if p.comments.get(p.next.index).is_some() {
-        // A group is still waiting behind the one that is due. Print
-        // what is before this one and forget the rest.
-        let first = p.source.tree.list(group.list).first();
-        let start = first.map_or(Pos::NONE, |&first| p.slash(first));
-        flush(p, p.pos_for(start), Token::Illegal);
-    }
     p.comments = Comments::Node(Some(group));
     p.next.index = 0;
     // A group that is due and not printed yet stays the next one.

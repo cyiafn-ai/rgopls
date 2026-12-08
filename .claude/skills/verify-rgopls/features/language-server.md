@@ -3,7 +3,8 @@
 An editor starts `rgopls` or `rgopls serve` and speaks the Language Server
 Protocol with it over the standard streams. rgopls runs the session as
 gopls v0.24.0 does, from `initialize` to `exit`, and does not answer
-questions about Go code yet.
+questions about Go code yet. What it does with the files and folders
+of an editor is in [Files and folders](./documents.md).
 
 ## Sub-features
 
@@ -157,7 +158,7 @@ $C capture "$RUN" language-server-same-told -- $V/scripts/lsp-same.sh $V/session
   whose `goplsPath` ends in `target/release/rgopls`, a result whose
   `clients` hold `"logfile":"editor.log","debugAddr":"localhost:6060"`,
   and the error `rgopls: the method \"Hover\" is not built yet` with
-  code 0. The `textDocument/didOpen` has no answer.
+  code 0. The `workspace/didCreateFiles` has no answer.
 - Expected for `editor`: exit code 0 and five lines. The result for id
   1 holds `"codeActionProvider":{"codeActionKinds":["gopls.doc.features",`,
   `"renameProvider":{"prepareProvider":true}` and

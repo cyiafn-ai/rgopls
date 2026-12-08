@@ -1,28 +1,31 @@
 # crates/rgopls/src
 
 - `lib.rs` is the library: everything the binary does, so that tests and
-  benchmarks can call it.
+  benchmarks can call it. Its `run` runs a command that is not the
+  server.
 - `main.rs` is the entry point. It hands the arguments to `cli::decide`,
-  serves the editor if they ask for that, prints what is left to print
-  and exits with the code.
+  serves the editor if they ask for that or runs the command they name,
+  prints what is left to print and exits with the code.
 - `cli/` is the command line: which command an argument list runs, and
   the help and the errors that gopls prints instead of running one.
 - `serve/` is the server on the standard streams: the session from
   `initialize` to `exit`.
 - `settings/` is the settings an editor sends: what gopls keeps for
   each, and which it refuses in which words.
+- `version/` is what rgopls says it is, the build of gopls v0.24.0, and
+  the `version` command that prints it.
 - `duration.rs` is Go's `time.ParseDuration`, with its three errors,
   and `Duration.String`. A flag and a setting can be a length of time.
 
 Give each concern its own module directory with its own `CLAUDE.md`, and
 keep `main.rs` to argument handling and wiring.
 
-Differences from gopls, all in `main.rs`:
+Differences from gopls, in `main.rs` and `lib.rs`:
 
-- Only `serve` runs, and with no command the server runs too, as in
-  gopls. Where gopls would run another command, `rgopls` prints
-  `rgopls: the command '<path>' is not built yet` on the standard error
-  and exits with 1. This goes command by command as each is built.
+- Only `serve` and `version` run, and with no command the server runs
+  too, as in gopls. Where gopls would run another command, `rgopls`
+  prints `rgopls: the command '<path>' is not built yet` on the standard
+  error and exits with 1. This goes command by command as each is built.
 - An argument that is not UTF-8 is read with replacement characters. Go
   keeps its bytes. The same goes for the path of the program that a
   handshake reports.

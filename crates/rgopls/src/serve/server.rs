@@ -2,6 +2,8 @@
 //! which method. gopls's `server.server` behind `protocol.ServerHandler`
 //! and the handshaker of `lsprpc`.
 
+use std::collections::{BTreeSet, HashSet};
+use std::ffi::OsString;
 use std::fmt;
 use std::io::Write;
 use std::sync::Arc;
@@ -10,11 +12,14 @@ use gosyntax::literal::quote;
 use jsonrpc::{Job, Reply, ResponseError};
 use lsptypes::Failure;
 
+use super::Setup;
 use super::client::{Level, Link};
+use super::folders::{self, Folder};
 use super::options::{Ability, Options};
 use super::progress::Work;
+use super::session::Session;
 use super::table;
-use super::{handshake, lifecycle, progress, workspace};
+use super::{handshake, lifecycle, progress, sync, workspace};
 use crate::settings::{Flag, Settings};
 
 /// How far the session has come. gopls's `serverState`.
@@ -52,6 +57,14 @@ pub struct Peer {
     pub debug_addr: String,
 }
 
+/// Reads into `settings` the settings in `text`, the JSON that an
+/// editor sent, and returns what is refused of them.
+pub fn heed(settings: &mut Settings, text: &[u8]) -> Option<String> {
+    // Who decoded the message has read the text as JSON already.
+    let wishes = json::parse(text).unwrap_or_default();
+    settings.set(&wishes)
+}
+
 /// The server of one session.
 #[derive(Debug)]
 pub struct Server<W> {
@@ -59,6 +72,8 @@ pub struct Server<W> {
     pub link: Arc<Link<W>>,
     /// The path of this program, which a handshake reports.
     pub executable: Box<str>,
+    /// The value of `PATH`, where the `go` command is looked for.
+    pub path: Option<OsString>,
     /// How far the session has come.
     pub state: State,
     /// What the editor can do.
@@ -69,6 +84,19 @@ pub struct Server<W> {
     /// What the user is shown once `initialized` comes: the settings
     /// that were refused before it. gopls's `notifications`.
     pub notices: Vec<String>,
+    /// The folders the editor named with its `initialize`, which wait
+    /// for `initialized`. gopls's `pendingFolders`.
+    pub pending: Vec<Folder>,
+    /// The files the editor has open.
+    pub session: Session,
+    /// The files whose diagnostics the editor is to get with the next
+    /// diagnosis, changed or not. gopls's `mustPublish`.
+    pub owed: BTreeSet<Box<str>>,
+    /// The files the editor has changed. gopls's `changedFiles`.
+    pub edited: HashSet<Box<str>>,
+    /// Whether the server has asked the editor to watch the files of
+    /// the workspace.
+    pub watching: bool,
     /// What the editor's side said about itself.
     pub peer: Peer,
     /// The exit code, once `exit` was called.
@@ -77,15 +105,21 @@ pub struct Server<W> {
 
 impl<W: Write> Server<W> {
     /// The server of a session that has just connected over `link`, in
-    /// the program at the path `executable`.
-    pub fn new(link: Arc<Link<W>>, executable: Box<str>) -> Self {
+    /// the program that `setup` tells of.
+    pub fn new(link: Arc<Link<W>>, setup: Setup) -> Self {
         Self {
             link,
-            executable,
+            executable: setup.executable,
+            path: setup.path,
             state: State::Created,
             options: Options::DEFAULT,
             settings: Settings::default(),
             notices: Vec::new(),
+            pending: Vec::new(),
+            session: Session::default(),
+            owed: BTreeSet::new(),
+            edited: HashSet::new(),
+            watching: false,
             peer: Peer::default(),
             left: None,
         }
@@ -95,9 +129,7 @@ impl<W: Write> Server<W> {
     /// `initializationOptions` or in answer to `workspace/configuration`,
     /// and tells the user what is refused of them.
     pub fn configure(&mut self, text: &[u8]) {
-        // Who decoded the message has read the text as JSON already.
-        let wishes = json::parse(text).unwrap_or_default();
-        if let Some(refused) = self.settings.set(&wishes) {
+        if let Some(refused) = heed(&mut self.settings, text) {
             self.tell_user(refused);
         }
     }
@@ -105,7 +137,7 @@ impl<W: Write> Server<W> {
     /// Shows the user `text`: at once after `initialized`, when it
     /// comes before it, and never after `shutdown`. gopls's
     /// `eventuallyShowMessage`.
-    fn tell_user(&mut self, text: String) {
+    pub fn tell_user(&mut self, text: String) {
         match self.state {
             State::Created | State::Initializing => self.notices.push(text),
             State::Initialized => self.link.show(Level::Error, &text),
@@ -169,6 +201,12 @@ impl<W: Write + Send + 'static> Server<W> {
             "shutdown" => Some(Ok(lifecycle::shutdown(self))),
             "exit" => lifecycle::exit(self),
             "workspace/didChangeConfiguration" => workspace::did_change_configuration(self, job),
+            "workspace/didChangeWatchedFiles" => sync::did_change_watched_files(self, job, params),
+            "workspace/didChangeWorkspaceFolders" => folders::did_change(self, job, params),
+            "textDocument/didOpen" => sync::did_open(self, job, params),
+            "textDocument/didChange" => sync::did_change(self, job, params),
+            "textDocument/didSave" => sync::did_save(self, job, params),
+            "textDocument/didClose" => sync::did_close(self, job, params),
             "window/workDoneProgress/cancel" => Some(Err(progress::cancel(params))),
             _ if method.implemented => {
                 let message = format!("rgopls: the method {function} is not built yet");

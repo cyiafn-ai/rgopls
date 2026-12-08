@@ -20,6 +20,7 @@ fn served(chosen: &Run<'_>) -> Exit {
     let setup = Setup {
         executable: executable.to_string_lossy().into(),
         now: SystemTime::now,
+        path: env::var_os("PATH"),
     };
     serve::run(io::stdin(), io::stdout(), setup)
 }
@@ -29,15 +30,7 @@ fn served(chosen: &Run<'_>) -> Exit {
 fn answer(args: &[&str]) -> Exit {
     match cli::decide(args) {
         Ok(chosen) if chosen.command.path == "gopls serve" => served(&chosen),
-        Ok(chosen) => {
-            let path = chosen.command.path;
-            let err = format!("rgopls: the command '{path}' is not built yet\n");
-            Exit {
-                code: 1,
-                out: String::new(),
-                err,
-            }
-        }
+        Ok(chosen) => rgopls::run(&chosen),
         Err(exit) => exit,
     }
 }

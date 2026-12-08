@@ -16,26 +16,14 @@
 //! `tools/gobench` is the same program for Go's `go/scanner` and
 //! `go/parser`, with the same output.
 
-use std::env;
 use std::error::Error;
-use std::fs;
 use std::hint::black_box;
-use std::io::{self, Write as _};
-use std::path::Path;
+use std::io;
 
 use gosyntax::ast::Ident;
 use gosyntax::parser::{Mode, Parsed, parse_file};
 use gosyntax::scanner::{self, Scanner};
 use gosyntax::token::Token;
-
-/// One number of the memory the process holds, in bytes, as Linux reports
-/// it under `key`.
-fn memory(key: &str) -> Option<usize> {
-    let status = fs::read_to_string("/proc/self/status").ok()?;
-    let line = status.lines().find_map(|line| line.strip_prefix(key))?;
-    let kilobytes: usize = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
-    Some(kilobytes * 1024)
-}
 
 /// The mode gopls parses a file in.
 fn mode() -> Mode {
@@ -62,27 +50,6 @@ const fn retained(parsed: &Parsed) -> usize {
     parsed.tree.heap_bytes() + parsed.lines.capacity() * size_of::<u32>()
 }
 
-/// Prints a line whose three numbers are one number of bytes.
-fn weigh(name: &str, bytes: usize, work: usize) -> io::Result<()> {
-    writeln!(
-        io::stdout().lock(),
-        "{name}\t{bytes}\t{bytes}\t{bytes}\t{work}"
-    )
-}
-
-/// Prints how much the peak memory of the process grows while `src` is
-/// parsed. Prints nothing where the system does not report its memory.
-fn grow(src: &[u8]) -> io::Result<()> {
-    let before = memory("VmHWM:");
-    let parsed = parse_file(black_box(src), mode());
-    let after = memory("VmHWM:");
-    let work = identifiers(black_box(&parsed));
-    match before.zip(after) {
-        Some((before, after)) => weigh("grown", after - before, work),
-        None => Ok(()),
-    }
-}
-
 /// Times the cases of one file.
 fn measure(name: &str, src: &[u8]) -> io::Result<()> {
     stopwatch::report(&format!("scan/{name}"), || tokens(black_box(src)))?;
@@ -90,7 +57,7 @@ fn measure(name: &str, src: &[u8]) -> io::Result<()> {
         identifiers(&parse_file(black_box(src), mode()))
     })?;
     let parsed = parse_file(src, mode());
-    weigh(
+    stopwatch::weigh(
         &format!("retained/{name}"),
         retained(&parsed),
         identifiers(&parsed),
@@ -98,15 +65,10 @@ fn measure(name: &str, src: &[u8]) -> io::Result<()> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut first = true;
-    for path in env::args_os().skip(1) {
-        let src = fs::read(&path)?;
+    stopwatch::files(|first, name, src| {
         if first {
-            grow(&src)?;
-            first = false;
+            stopwatch::grow(|| identifiers(&parse_file(black_box(src), mode())))?;
         }
-        let name = Path::new(&path).file_name().unwrap_or(path.as_os_str());
-        measure(&name.to_string_lossy(), &src)?;
-    }
-    Ok(())
+        measure(name, src)
+    })
 }

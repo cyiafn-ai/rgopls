@@ -219,7 +219,13 @@ impl<S: Sink> Writer<S> {
 
     /// Counts the characters of the open cell that are not yet counted.
     fn update_width(&mut self) {
-        self.lines.open.width += rune_count(self.lines.buf.get(self.pos..).unwrap_or_default());
+        let text = self.lines.buf.get(self.pos..).unwrap_or_default();
+        // An escape byte is no UTF-8 and counts as one character. Text
+        // between two of them is counted apart from them: text that is
+        // all ASCII, as most is, is counted by its length.
+        let inner = text.strip_prefix(&[ESCAPE]).unwrap_or(text);
+        let inner = inner.strip_suffix(&[ESCAPE]).unwrap_or(inner);
+        self.lines.open.width += rune_count(inner) + (text.len() - inner.len());
         self.pos = self.lines.buf.len();
     }
 

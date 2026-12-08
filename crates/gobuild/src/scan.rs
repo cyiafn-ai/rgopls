@@ -7,7 +7,7 @@
 //! module index is built the same way.
 
 use super::gofile::GoFile;
-use super::header::{Header, Unread, head};
+use super::header::{Header, Unread, comments, go_header};
 use super::list::Kind;
 use super::read::without_mark;
 
@@ -32,19 +32,11 @@ pub struct Scanned {
 }
 
 impl Scanned {
-    /// Reads the top of the file `name`, or answers `None` for a file
-    /// that is no source of a package: one whose name starts with `_` or
-    /// `.`, and one with an extension that no build tool reads.
-    ///
-    /// `read` gives the contents of the file, owned or borrowed. Its
-    /// error is Go's text for a file that cannot be opened, such as
-    /// `open /d/x.go: permission denied`. An object file, `.syso`, is not
-    /// read.
-    pub fn scan<R, B>(name: &str, read: R) -> Option<Self>
-    where
-        R: FnOnce() -> Result<B, Box<str>>,
-        B: AsRef<[u8]>,
-    {
+    /// The file `name` with the top that `read` gives, or `None` for a
+    /// file that is no source of a package: one whose name starts with
+    /// `_` or `.`, and one with an extension that no build tool reads.
+    /// An object file, `.syso`, is not read.
+    fn of(name: &str, read: impl FnOnce(Kind) -> Result<Top, Unread>) -> Option<Self> {
         if name.starts_with(['_', '.']) {
             return None;
         }
@@ -58,9 +50,7 @@ impl Scanned {
                 go: None,
             })
         } else {
-            read()
-                .map_err(Unread::Open)
-                .and_then(|source| top(kind, source.as_ref()))
+            read(kind)
         };
         Some(Self {
             name: name.into(),
@@ -68,12 +58,53 @@ impl Scanned {
             top,
         })
     }
+
+    /// Reads the top of the file `name`, or answers `None` for a file
+    /// that is no source of a package.
+    ///
+    /// `read` gives the contents of the file, owned or borrowed. Its
+    /// error is Go's text for a file that cannot be opened, such as
+    /// `open /d/x.go: permission denied`.
+    pub fn scan<R, B>(name: &str, read: R) -> Option<Self>
+    where
+        R: FnOnce() -> Result<B, Box<str>>,
+        B: AsRef<[u8]>,
+    {
+        Self::of(name, |kind| {
+            let source = read().map_err(Unread::Open)?;
+            top(kind, source.as_ref())
+        })
+    }
+
+    /// The entry `name` of a directory that is no regular file and no
+    /// directory, such as a link to nothing. `text` is Go's error for
+    /// opening it. It answers `None` as [`Self::scan`] does.
+    ///
+    /// Go's readers do not agree on such an entry, so it has to be told
+    /// from a file that cannot be opened: `go/build` and the module index
+    /// try to open it, and `imports.ScanDir` passes it over.
+    #[must_use]
+    pub fn irregular(name: &str, text: Box<str>) -> Option<Self> {
+        Self::of(name, |_| Err(Unread::Irregular(text)))
+    }
 }
 
 /// Reads the top of `source`, a file of kind `kind`.
 fn top(kind: Kind, source: &[u8]) -> Result<Top, Unread> {
-    let head = head(kind, source)?;
-    let header = Header::read(head)?;
-    let go = (kind == Kind::Go).then(|| Box::new(GoFile::read(without_mark(source), head)));
-    Ok(Top { header, go })
+    if kind != Kind::Go {
+        let header = Header::read(comments(source)?)?;
+        return Ok(Top { header, go: None });
+    }
+    let head = go_header(source)?;
+    let header = Header::read(head.text).map_err(|unread| match unread {
+        Unread::MultipleGoBuild { .. } => Unread::MultipleGoBuild {
+            nul_follows: head.nul_follows,
+        },
+        other @ (Unread::Open(_) | Unread::Irregular(_) | Unread::Nul | Unread::Syntax) => other,
+    })?;
+    let go = Box::new(GoFile::read(without_mark(source), &head));
+    Ok(Top {
+        header,
+        go: Some(go),
+    })
 }

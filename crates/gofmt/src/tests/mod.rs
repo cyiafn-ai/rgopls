@@ -5,6 +5,7 @@ mod ported;
 
 use std::borrow::Cow;
 use std::path::Path;
+use std::time::Duration;
 
 use gosyntax::literal::quote_bytes;
 use gosyntax::parser::{Mode as ParseMode, parse_file};
@@ -26,10 +27,8 @@ fn print(numbers: &str, src: &[u8]) -> Option<Vec<u8>> {
     let mode = numbers.next()?.ok()?;
     let tabwidth = usize::try_from(numbers.next()?.ok()?).ok()?;
     let indent = isize::try_from(numbers.next()?.ok()?).ok()?;
+    // A text with syntax errors has a tree too.
     let parsed = parse_file(src, ParseMode::PARSE_COMMENTS);
-    if !parsed.errors.is_empty() {
-        return None;
-    }
     let config = Config {
         mode: Mode::from_bits(mode),
         tabwidth,
@@ -83,9 +82,25 @@ fn answer(input: &[u8]) -> String {
     }
 }
 
+/// How long a test waits for the crate. Each one takes a second at
+/// most, and a wrong loop in the sort, the import sorter or the printer
+/// may never end.
+const LIMIT: Duration = Duration::from_secs(30);
+
+/// What `work` returns. The work runs on a thread of its own, so that
+/// work that never ends fails the test instead of holding the gate.
+pub fn limited<T, F>(work: F) -> T
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    recorded::within(LIMIT, work).expect("the work ends within the limit")
+}
+
 #[test]
 fn the_seeds_come_out_as_go_formats_them() {
-    assert_eq!(recorded::compare(SEEDS, answer), Ok(2672));
+    let compared = limited(|| recorded::compare(SEEDS, answer));
+    assert_eq!(compared, Ok(2940));
 }
 
 #[test]

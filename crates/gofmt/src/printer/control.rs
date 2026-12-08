@@ -13,7 +13,7 @@ use super::exprs::expr;
 use super::items::{set_pos, space, token};
 use super::lists::{Around, ListMode, expr_list};
 use super::space::Space;
-use super::stmts::{block, stmt, stmt_list};
+use super::stmts::{Body, block, stmt, stmt_list};
 
 /// Go's `isTypeName`: whether `x` is a name, or a name with a package
 /// before it.
@@ -123,6 +123,8 @@ pub fn indent_list(p: &Printer<'_>, list: &[ExprId]) -> bool {
     let (Some(&first), Some(&back), true) = (list.first(), list.last(), list.len() >= 2) else {
         return false;
     };
+    // In a tree with syntax errors the last result can end before the
+    // first one starts.
     let mut line = p.line_for(tree.pos(first));
     if line == 0 || line >= p.line_for(tree.end(back)) {
         return false;
@@ -146,7 +148,7 @@ pub fn if_stmt(p: &mut Printer<'_>, s: IfStmt, next_is_rbrace: bool) {
     let tree = p.source.tree;
     token(p, Token::If);
     control_clause(p, false, s.init, Some(s.cond), None);
-    block(p, tree.get(s.body), 1);
+    block(p, tree.get(s.body), Body::Indented);
     let Some(els) = s.els else {
         return;
     };
@@ -184,13 +186,13 @@ pub fn case_clause(p: &mut Printer<'_>, s: CaseClause, next_is_rbrace: bool) {
     }
     set_pos(p, s.colon);
     token(p, Token::Colon);
-    stmt_list(p, tree.list(s.body), 1, next_is_rbrace);
+    stmt_list(p, tree.list(s.body), Body::Indented, next_is_rbrace);
 }
 
 pub fn switch_stmt(p: &mut Printer<'_>, s: SwitchStmt) {
     token(p, Token::Switch);
     control_clause(p, false, s.init, s.tag, None);
-    block(p, p.source.tree.get(s.body), 0);
+    block(p, p.source.tree.get(s.body), Body::Clauses);
 }
 
 pub fn type_switch_stmt(p: &mut Printer<'_>, s: TypeSwitchStmt) {
@@ -203,7 +205,7 @@ pub fn type_switch_stmt(p: &mut Printer<'_>, s: TypeSwitchStmt) {
     space(p, Space::Blank);
     stmt(p, s.assign, false);
     space(p, Space::Blank);
-    block(p, p.source.tree.get(s.body), 0);
+    block(p, p.source.tree.get(s.body), Body::Clauses);
 }
 
 pub fn comm_clause(p: &mut Printer<'_>, s: CommClause, next_is_rbrace: bool) {
@@ -216,7 +218,12 @@ pub fn comm_clause(p: &mut Printer<'_>, s: CommClause, next_is_rbrace: bool) {
     }
     set_pos(p, s.colon);
     token(p, Token::Colon);
-    stmt_list(p, p.source.tree.list(s.body), 1, next_is_rbrace);
+    stmt_list(
+        p,
+        p.source.tree.list(s.body),
+        Body::Indented,
+        next_is_rbrace,
+    );
 }
 
 pub fn select_stmt(p: &mut Printer<'_>, s: SelectStmt) {
@@ -230,14 +237,14 @@ pub fn select_stmt(p: &mut Printer<'_>, s: SelectStmt) {
         set_pos(p, body.rbrace);
         token(p, Token::Rbrace);
     } else {
-        block(p, body, 0);
+        block(p, body, Body::Clauses);
     }
 }
 
 pub fn for_stmt(p: &mut Printer<'_>, s: ForStmt) {
     token(p, Token::For);
     control_clause(p, true, s.init, s.cond, s.post);
-    block(p, p.source.tree.get(s.body), 1);
+    block(p, p.source.tree.get(s.body), Body::Indented);
 }
 
 pub fn range_stmt(p: &mut Printer<'_>, s: RangeStmt) {
@@ -263,5 +270,5 @@ pub fn range_stmt(p: &mut Printer<'_>, s: RangeStmt) {
     space(p, Space::Blank);
     expr(p, strip_parens(tree, s.x));
     space(p, Space::Blank);
-    block(p, tree.get(s.body), 1);
+    block(p, tree.get(s.body), Body::Indented);
 }

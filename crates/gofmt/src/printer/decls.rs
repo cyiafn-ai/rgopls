@@ -13,7 +13,7 @@ use super::numbers::sanitize_import_path;
 use super::params::{ParamMode, parameters, signature};
 use super::size::{distance_from, func_body};
 use super::space::Space;
-use super::{INFINITY, LineMark, Printer};
+use super::{LineMark, Printer};
 use crate::imports::{Place, Slot};
 
 /// The spec `spec` of a `const` or `var` declaration.
@@ -35,22 +35,21 @@ fn keep_type_column(tree: &Tree, specs: &[SpecId]) -> Vec<bool> {
             run.fill(true);
         }
     };
-    // Where the run of specs with values that is open starts.
-    let mut start = None;
-    let mut keep_type = false;
+    // The run of specs with values that is open: where it starts, and
+    // whether one of its specs has a type.
+    let mut run: Option<(usize, bool)> = None;
     for (at, &spec) in specs.iter().enumerate() {
         let spec = value_of(tree, spec);
         if spec.values.is_empty() {
-            if let Some(start) = start.take() {
+            if let Some((start, keep_type)) = run.take() {
                 populate(start, at, keep_type);
             }
-        } else if start.is_none() {
-            start = Some(at);
-            keep_type = false;
+        } else {
+            let (_, keep_type) = run.get_or_insert((at, false));
+            *keep_type |= spec.ty.is_some();
         }
-        keep_type |= spec.ty.is_some();
     }
-    if let Some(start) = start {
+    if let Some((start, keep_type)) = run {
         populate(start, specs.len(), keep_type);
     }
     keep
@@ -221,8 +220,7 @@ fn group_specs(p: &mut Printer<'_>, d: GenDecl) {
             return;
         };
         if cells {
-            let keep = keep_type.get(at).copied().unwrap_or(false);
-            value_spec(p, value_of(tree, s), keep);
+            value_spec(p, value_of(tree, s), keep_type.get(at) == Some(&true));
         } else {
             spec(p, s, specs.len(), false);
         }
@@ -295,15 +293,11 @@ pub fn decl(p: &mut Printer<'_>, d: DeclId) {
     }
 }
 
-/// Go's `numLines`: how many lines of the source `d` is on.
+/// Go's `numLines`: how many lines of the source `d` is on. The parser
+/// gives every declaration a start and an end.
 fn num_lines(p: &Printer<'_>, d: DeclId) -> usize {
     let tree = p.source.tree;
-    let (from, to) = (tree.pos(d), tree.end(d));
-    if from.is_valid() && to.is_valid() {
-        (p.line_for(to) + 1).saturating_sub(p.line_for(from))
-    } else {
-        INFINITY
-    }
+    (p.line_for(tree.end(d)) + 1).saturating_sub(p.line_for(tree.pos(d)))
 }
 
 /// Go's `declList`.

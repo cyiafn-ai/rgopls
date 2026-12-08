@@ -1,7 +1,8 @@
 # Upstream Go test data
 
-Files copied without change from the Go distribution. `crates/gosyntax`
-and `crates/gofmt` are tested against them.
+Files copied without change from the Go distribution. `crates/gosyntax`,
+`crates/gofmt`, `crates/goconstant` and `crates/gotypes` are tested
+against them.
 
 - Source: the `go1.27.0` toolchain, as the module
   `golang.org/toolchain@v0.0.1-go1.27.0.linux-amd64` that
@@ -23,13 +24,22 @@ and `crates/gofmt` are tested against them.
 - `src/go/format/` holds the tests of `go/format`: 3 files.
   `format_test.go` has the table of partial sources.
 
+- `src/go/constant/` holds the tests of `go/constant`: `value_test.go`,
+  whose tables the tests of `crates/goconstant` read.
+
+- `src/go/types/` holds one file of the tests of `go/types`:
+  `object_test.go`. `crates/gotypes` has its `TestIsAlias`, ported by
+  hand. The other tests of the file, and the other 34 test files of the
+  package, need the type checker and come with it.
+
 ## Rules
 
-- Never edit a file here. A test that `gosyntax` fails is fixed in
-  `gosyntax`.
+- Never edit a file here. A test that a crate fails is fixed in the
+  crate.
 - `.gitattributes` at the root turns off line-ending conversion for this
   tree.
 - To move to a newer Go, copy the same files from the new toolchain's
-  `src/go/parser/`, `src/go/printer/` and `src/go/format/`, then update
-  the version and file counts above and in the tests that assert them,
-  and record the seeds of `crates/gofmt` again.
+  `src/go/parser/`, `src/go/printer/`, `src/go/format/`,
+  `src/go/constant/` and `src/go/types/`, then update the version and
+  file counts above and in the tests that assert them, and record the
+  seeds of `crates/gofmt` again.

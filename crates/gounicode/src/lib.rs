@@ -198,6 +198,10 @@ pub fn decode_first(bytes: &[u8]) -> Option<(char, usize)> {
 /// each byte that is not part of a valid encoding is one character.
 #[must_use]
 pub fn rune_count(bytes: &[u8]) -> usize {
+    if bytes.is_ascii() {
+        // Most text is ASCII, and this test reads a word at a time.
+        return bytes.len();
+    }
     let chunks = bytes.utf8_chunks();
     chunks
         .map(|chunk| chunk.valid().chars().count() + chunk.invalid().len())

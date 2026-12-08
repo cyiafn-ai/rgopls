@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::THIRD_PARTY;
+use super::{THIRD_PARTY, limited};
 use crate::source;
 
 /// Go's `tests`: what `format.Source` leaves as it is. A text after
@@ -52,7 +52,8 @@ const TESTS: [&str; 32] = [
 ];
 
 fn formatted(src: &str) -> Option<String> {
-    source(src.as_bytes())
+    let src = src.to_owned();
+    limited(move || source(src.as_bytes()))
         .ok()
         .map(|out| String::from_utf8(out).unwrap())
 }

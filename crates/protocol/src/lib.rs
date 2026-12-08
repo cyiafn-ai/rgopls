@@ -7,6 +7,9 @@
 //! two with one line table per file.
 
 mod edit;
+mod lines;
+#[cfg(test)]
+mod lines_tests;
 mod mapper;
 mod place;
 #[cfg(test)]
@@ -14,6 +17,9 @@ mod tests;
 mod uri;
 
 pub use edit::{Edit, EditError, TextEdit, apply, apply_text_edits};
+pub use lines::Lines;
 pub use mapper::{MapError, Mapper};
 pub use place::{Location, Position, Range};
-pub use uri::{ParseError, UriError, parse_document_uri, path_of, uri_from_path};
+pub use uri::{
+    ParseError, UriError, base, cleaned, dir_path, parse_document_uri, path_of, uri_from_path,
+};

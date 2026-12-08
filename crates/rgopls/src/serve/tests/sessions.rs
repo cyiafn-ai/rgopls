@@ -3,8 +3,11 @@
 //! each with the number of messages that come back after it, and those
 //! messages with the exit code and the standard error.
 
+use std::ffi::OsString;
+use std::fs;
 use std::io::{self, Read};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -70,13 +73,14 @@ fn ends(method: Option<&str>, body: &str) -> bool {
 
 /// What the server sent after the step `sent`, in the order of the
 /// recorder: the answer to the step if it is a cancellation, then the
-/// other answers, then everything that neither ends work nor logs, then
-/// the ends of work in the order of their text, then the log messages.
+/// other answers, then everything that neither tells of a file, ends
+/// work nor logs, then the diagnostics and then the ends of work, each
+/// in the order of their text, then the log messages.
 fn ordered(sent: &str, got: Vec<String>) -> Vec<String> {
     let step = json::parse(sent.as_bytes()).unwrap_or_default();
     let cancels = member(&step, "method").and_then(Value::as_str) == Some("$/cancelRequest");
-    let mut places = [const { Vec::new() }; 5];
-    let [early, answers, first, over, logs] = &mut places;
+    let mut places = [const { Vec::new() }; 6];
+    let [early, answers, first, told, over, logs] = &mut places;
     for body in got {
         let message = json::parse(body.as_bytes()).unwrap_or_default();
         let method = member(&message, "method").and_then(Value::as_str);
@@ -84,11 +88,13 @@ fn ordered(sent: &str, got: Vec<String>) -> Vec<String> {
             Some("window/logMessage") => &mut *logs,
             None if cancels && message.get("id") == step.get("id") => &mut *early,
             None => &mut *answers,
+            Some("textDocument/publishDiagnostics") => &mut *told,
             _ if ends(method, &body) => &mut *over,
             _ => &mut *first,
         };
         place.push(body);
     }
+    told.sort();
     over.sort();
     places.concat().iter().map(|body| quote(body)).collect()
 }
@@ -134,15 +140,22 @@ fn take(from: &Receiver<Vec<u8>>, count: usize) -> Vec<String> {
 /// A server, and the editor's ends of it.
 pub(super) struct Session {
     /// Where the server reads from, until the editor closes it.
-    to_server: Option<Sender<Vec<u8>>>,
+    pub(super) to_server: Option<Sender<Vec<u8>>>,
     pub(super) from_server: Receiver<Vec<u8>>,
     /// How the server ended, once it has.
     verdict: Receiver<Exit>,
 }
 
 impl Session {
-    /// Starts a server.
+    /// Starts a server that finds no `go` command, as none of the
+    /// recorder does.
     pub(super) fn start() -> Self {
+        Self::start_in(None)
+    }
+
+    /// Starts a server that looks for the `go` command in `path`, the
+    /// value of `PATH`.
+    pub(super) fn start_in(path: Option<OsString>) -> Self {
         let (to_server, sent) = mpsc::channel();
         // The server writes a message behind its header with one call,
         // so every buffer from this writer is one message.
@@ -151,6 +164,7 @@ impl Session {
         let setup = Setup {
             executable: "$GOPLS".into(),
             now: || UNIX_EPOCH + NOW,
+            path,
         };
         let held = Vec::new();
         thread::spawn(move || done.send(run(Input { sent, held }, output, setup)));
@@ -182,10 +196,51 @@ impl Session {
     }
 }
 
+/// `body` with the folders in order that it lists as without a view,
+/// if it is the message that does. gopls lists them in the order of a
+/// Go map, so the recorder sorts the lines of the JSON text, and the
+/// order of the server here is tested in `views.rs`.
+fn sorted_folders(body: &str) -> String {
+    if !body.contains(r#""message":"Error loading workspace folders ("#) {
+        return body.to_owned();
+    }
+    let mut lines: Vec<&str> = body.split(r"\n").collect();
+    if let [_, folders @ .., _] = lines.as_mut_slice() {
+        folders.sort_unstable();
+    }
+    lines.join(r"\n")
+}
+
+/// What a session calls the directory it has to itself.
+const PLACE: &str = "$DIR";
+
+/// Makes the directory that a session finds at `$DIR`, with the name
+/// and the files the recorder gives it, in a new directory of its own,
+/// and returns the paths of both.
+fn furnished() -> (PathBuf, String) {
+    let home = recorded::scratch("sessions").unwrap();
+    let dir = home.join("ws");
+    fs::create_dir_all(dir.join("sub")).unwrap();
+    fs::write(dir.join("b.txt"), "one\ntwo\n").unwrap();
+    (home, dir.into_os_string().into_string().unwrap())
+}
+
 /// Plays the session in `input` to a server and returns what it did, in
 /// the form the recorder writes for gopls.
 fn answer(input: &[u8]) -> String {
     let input = str::from_utf8(input).unwrap();
+    if !input.contains(PLACE) {
+        return play(input, PLACE);
+    }
+    let (home, dir) = furnished();
+    let played = play(input, &dir);
+    fs::remove_dir_all(home).unwrap();
+    played
+}
+
+/// Plays the session in `input` to a server, with the directory `dir`
+/// as its `$DIR`, and returns what the server did.
+fn play(input: &str, dir: &str) -> String {
     let mut session = Session::start();
     let (mut lines, mut tokens) = (Vec::new(), Vec::new());
     let mut closes = false;
@@ -196,7 +251,7 @@ fn answer(input: &[u8]) -> String {
             closes = kind == Some("close");
             break;
         };
-        let body = unquote(body).unwrap();
+        let body = unquote(body).unwrap().replace(PLACE, dir);
         let bytes = if kind == Some("raw") {
             body.as_bytes().to_vec()
         } else {
@@ -206,7 +261,9 @@ fn answer(input: &[u8]) -> String {
         let got = session.step(bytes, count);
         // A server that said too little once is not waited for again.
         let silent = got.len() < count || got.last().is_some_and(|last| last == SILENCE);
-        let got = got.into_iter().map(|body| named(body, &mut tokens));
+        let got = got.into_iter().map(|body| body.replace(dir, PLACE));
+        let got = got.map(|body| sorted_folders(&body));
+        let got = got.map(|body| named(body, &mut tokens));
         lines.push(ordered(&body, got.collect()).join(" "));
         if silent {
             break;
@@ -244,6 +301,22 @@ fn the_seeds_with_progress_get_the_answers_of_gopls() {
     assert_eq!(recorded::compare_on(8, recorded, answer), Ok(22));
 }
 
+/// And every seed about the files an editor opens, changes, saves
+/// and closes, and those that change on disk, in a world without a
+/// `go` command.
+#[test]
+fn the_seeds_with_documents_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("documents.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(48));
+}
+
+/// And every seed about the folders an editor names.
+#[test]
+fn the_seeds_with_folders_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("folders.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(33));
+}
+
 /// With `RGOPLS_SESSIONS` naming the file that `record.sh sessions`
 /// writes, every session there goes as it went with gopls.
 #[test]
@@ -263,161 +336,4 @@ pub(super) fn done(id: i64) -> Vec<u8> {
     framed(&format!(
         "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":null}}"
     ))
-}
-
-/// The recorder sends gopls nothing while it waits for an answer,
-/// because gopls answers what has piled up in an order of its own
-/// choosing. Here the order is that of arrival.
-#[test]
-fn requests_wait_behind_one_that_waits_for_the_editor() {
-    let mut session = Session::start();
-    let registers = session.step(framed(&request(None, "initialized")), 1);
-    assert!(
-        registers.concat().contains("didChangeWatchedFiles"),
-        "{registers:?}"
-    );
-    let waiting = [
-        request(Some(6), "nonesuch"),
-        r#"{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":6}}"#.into(),
-        request(Some(7), "x"),
-        request(Some(8), "shutdown"),
-        request(Some(9), "initialize"),
-    ];
-    for body in waiting {
-        assert_eq!(session.step(framed(&body), 0), [""; 0]);
-    }
-    let registers = session.step(done(1), 1);
-    assert!(
-        registers.concat().contains("didChangeConfiguration"),
-        "{registers:?}"
-    );
-    let answers = session.step(done(2), 5);
-    let want = [
-        // gopls does not look at a request that was cancelled before its
-        // turn, not even at whether it has the method.
-        r#"{"jsonrpc":"2.0","error":{"code":-32800,"message":"JSON RPC cancelled"},"id":6}"#,
-        r#"{"jsonrpc":"2.0","error":{"code":-32601,"message":"JSON RPC method not found: \"x\""},"id":7}"#,
-        r#"{"jsonrpc":"2.0","method":"window/logMessage","params":{"type":3,"message":"2006/01/02 15:04:05 Shutdown session\n\tshutdown_session=1\n"}}"#,
-        r#"{"jsonrpc":"2.0","result":null,"id":8}"#,
-        r#"{"jsonrpc":"2.0","error":{"code":-32600,"message":"JSON RPC invalid request: initialize called while server in shutDown state"},"id":9}"#,
-    ];
-    assert_eq!(answers, want);
-    assert_eq!(session.end(true).code, 0);
-}
-
-/// gopls dies of a completion item whose `textEdit` has one of the two
-/// ranges of an `InsertReplaceEdit`: its decoder follows a nil pointer.
-/// No recording can hold that. The server here carries on to the
-/// method, which gopls does not have, and the session goes on.
-#[test]
-fn the_parameters_that_kill_gopls_reach_the_method() {
-    let mut session = Session::start();
-    let range = r#"{"start":{"line":1,"character":2},"end":{"line":1,"character":3}}"#;
-    for (id, edit) in [(1, "insert"), (2, "replace")] {
-        let body = format!(
-            r#"{{"jsonrpc":"2.0","id":{id},"method":"completionItem/resolve","params":{{"label":"x","textEdit":{{"newText":"n","{edit}":{range}}}}}}}"#
-        );
-        let want = format!(
-            r#"{{"jsonrpc":"2.0","error":{{"code":-32601,"message":"JSON RPC method not found: \"ResolveCompletionItem\" not yet implemented"}},"id":{id}}}"#
-        );
-        assert_eq!(session.step(framed(&body), 1), [want]);
-    }
-    assert_eq!(
-        session.step(framed(&request(Some(3), "shutdown")), 3).len(),
-        3
-    );
-    assert_eq!(session.end(true).code, 0);
-}
-
-/// gopls dies of a signal when its output is a closed pipe. Here the
-/// server ends with the error.
-#[test]
-fn a_closed_output_ends_the_server() {
-    let mut session = Session::start();
-    session.from_server = mpsc::channel().1;
-    let sent = session
-        .to_server
-        .as_ref()
-        .map(|to| to.send(framed(&request(Some(1), "x"))));
-    assert_eq!(sent, Some(Ok(())));
-    let exit = session.end(false);
-    assert_eq!((exit.code, &*exit.err), (2, "gopls: broken pipe\n"));
-}
-
-/// `exit` is the last thing a server does: what comes after it is
-/// neither answered nor does it change how the server ends.
-#[test]
-fn nothing_is_handled_after_exit() {
-    let mut session = Session::start();
-    assert_eq!(session.step(framed(&request(Some(1), "exit")), 0), [""; 0]);
-    assert_eq!(session.end(false).code, 1);
-    let asked = r#"{"jsonrpc":"2.0","id":4,"method":"$/cancelRequest","params":{"id":1}}"#;
-    let later = [
-        request(Some(2), "shutdown"),
-        request(Some(3), "x"),
-        // The thread that reads answers this one itself, while it reads.
-        asked.into(),
-    ];
-    let to_server = session.to_server.take().unwrap();
-    for body in later {
-        // The server may have stopped reading, and then nothing is sent.
-        if to_server.send(framed(&body)).is_err() {
-            break;
-        }
-    }
-    thread::sleep(Duration::from_millis(20));
-    assert_eq!(session.from_server.try_iter().count(), 0);
-}
-
-/// The threads of a server end when its input does, and let go of its
-/// output: a program that runs a server in a thread gets both back.
-#[test]
-fn the_server_lets_go_of_its_output_when_the_input_ends() {
-    let mut session = Session::start();
-    let answers = session.step(framed(&request(Some(1), "x")), 1);
-    assert_eq!(answers.len(), 1, "{answers:?}");
-    assert_eq!(session.end(true).code, 0);
-    let more = session.from_server.recv_timeout(LIMIT);
-    assert_eq!(more, Err(RecvTimeoutError::Disconnected));
-}
-
-/// Plays a session in which the call `method` waits for the editor,
-/// after the editor answered `answered` of the server's calls, and the
-/// input then breaks. It returns how the server ended.
-fn broken_while_waiting(method: &str, answered: i64) -> (u8, String) {
-    let mut session = Session::start();
-    let asked = session.step(framed(&request(Some(9), method)), 1);
-    // Without this a server that does not ask is waited for every time.
-    assert!(asked.concat().contains("\"id\":1}"), "{asked:?}");
-    for id in 1..=answered {
-        assert_eq!(session.step(done(id), 1).len(), 1);
-    }
-    assert_eq!(session.step(b"hello\r\n\r\n".to_vec(), 0), [""; 0]);
-    let exit = session.end(false);
-    // The request that waited is not answered any more.
-    let more = session.from_server.recv_timeout(LIMIT);
-    assert_eq!(more, Err(RecvTimeoutError::Disconnected), "{method}");
-    (exit.code, exit.err)
-}
-
-/// Input that is no message decides how the server ends, also while a
-/// request waits for the editor and gives up because of it: an
-/// `initialized` at its first or second registration, or a change of
-/// the settings. The thread that handles the request must not report an
-/// end of its own, and which thread is first is a matter of luck, so
-/// each runs many times.
-#[test]
-fn broken_input_decides_the_end_while_a_request_waits() {
-    let waiting = [
-        ("initialized", 0),
-        ("initialized", 1),
-        ("workspace/didChangeConfiguration", 0),
-    ];
-    for (method, answered) in waiting {
-        for _ in 0..100 {
-            let (code, err) = broken_while_waiting(method, answered);
-            let want = (2, "gopls: invalid header line \"hello\"\n");
-            assert_eq!((code, &*err), want, "{method}");
-        }
-    }
 }

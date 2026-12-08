@@ -8,6 +8,7 @@ use gosyntax::parser::{Mode as ParseMode, parse_file};
 use super::super::deep::Stack;
 use super::super::{Source, attempt, print_file};
 use crate::Config;
+use crate::tests::limited;
 
 /// What an attempt to print gives, if anything.
 type Printed = Option<Vec<u8>>;
@@ -27,13 +28,15 @@ fn both(src: &[u8], budget: usize) -> (Printed, Printed) {
 }
 
 /// Runs `work` on a thread with a stack of `size` bytes, where a deep
-/// recursion would end the test.
+/// recursion would end the test, and within the limit of every test.
 fn on_small_stack<W>(size: usize, work: W)
 where
     W: FnOnce() + Send + 'static,
 {
-    let thread = thread::Builder::new().stack_size(size).spawn(work);
-    thread.unwrap().join().unwrap();
+    limited(move || {
+        let thread = thread::Builder::new().stack_size(size).spawn(work);
+        thread.unwrap().join().unwrap();
+    });
 }
 
 #[test]

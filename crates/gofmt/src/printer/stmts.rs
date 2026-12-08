@@ -17,14 +17,23 @@ use super::lists::{Around, ListMode, expr_list, linebreak};
 use super::space::Space;
 use super::{LineMark, Printer};
 
+/// What the statements of a list are to the braces around them. Go
+/// passes a number of indentations, which is never more than one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Body {
+    /// Statements, indented by one step.
+    Indented,
+    /// The clauses of a switch or a select: not indented, and each one
+    /// starts a new section.
+    Clauses,
+}
+
 /// Go's `stmtList`: the statements `list`, each on a line of its own,
 /// with one blank line where the source has blank lines between two, and
-/// no line break after the last. With `nindent` 0, which a list of the
-/// clauses of a switch or select has, nothing is indented and every
-/// clause starts a new section.
-pub fn stmt_list(p: &mut Printer<'_>, list: &[StmtId], nindent: usize, next_is_rbrace: bool) {
+/// no line break after the last.
+pub fn stmt_list(p: &mut Printer<'_>, list: &[StmtId], body: Body, next_is_rbrace: bool) {
     let tree = p.source.tree;
-    if nindent > 0 {
+    if body == Body::Indented {
         space(p, Space::Indent);
     }
     let mut mark = LineMark::default();
@@ -37,7 +46,7 @@ pub fn stmt_list(p: &mut Printer<'_>, list: &[StmtId], nindent: usize, next_is_r
         // No line break starts the output of a part of a program.
         if !p.output.is_empty() {
             let line = p.line_for(tree.pos(s));
-            let new_section = printed == 0 || nindent == 0 || p.lines_from(&mut mark) > 0;
+            let new_section = printed == 0 || body == Body::Clauses || p.lines_from(&mut mark) > 0;
             linebreak(p, line, 1, Space::Ignore, new_section);
         }
         p.record_line(&mut mark);
@@ -51,16 +60,16 @@ pub fn stmt_list(p: &mut Printer<'_>, list: &[StmtId], nindent: usize, next_is_r
         }
         printed += 1;
     }
-    if nindent > 0 {
+    if body == Body::Indented {
         space(p, Space::Unindent);
     }
 }
 
 /// Go's `block`: a block of two lines at least.
-pub fn block(p: &mut Printer<'_>, b: BlockStmt, nindent: usize) {
+pub fn block(p: &mut Printer<'_>, b: BlockStmt, body: Body) {
     set_pos(p, b.lbrace);
     token(p, Token::Lbrace);
-    stmt_list(p, p.source.tree.list(b.list), nindent, true);
+    stmt_list(p, p.source.tree.list(b.list), body, true);
     let line = p.line_for(b.rbrace);
     linebreak(p, line, 1, Space::Ignore, true);
     set_pos(p, b.rbrace);
@@ -88,7 +97,7 @@ pub fn stmt(p: &mut Printer<'_>, s: StmtId, next_is_rbrace: bool) {
         Stmt::Defer(id) => keyword_call(p, Token::Defer, tree.get(id).call.into()),
         Stmt::Return(id) => return_stmt(p, tree.get(id)),
         Stmt::Branch(id) => branch(p, tree.get(id)),
-        Stmt::Block(id) => block(p, tree.get(id), 1),
+        Stmt::Block(id) => block(p, tree.get(id), Body::Indented),
         Stmt::If(id) => if_stmt(p, tree.get(id), next_is_rbrace),
         Stmt::Case(id) => case_clause(p, tree.get(id), next_is_rbrace),
         Stmt::Switch(id) => switch_stmt(p, tree.get(id)),

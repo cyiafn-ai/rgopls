@@ -2,6 +2,12 @@
 
 - `lib.rs` is the timing: `time` measures an operation and returns a
   `Timing`, and `report` prints it as one line under a name.
+- `memory.rs` is for a case that is a number of bytes: `memory` reads one
+  number of the memory of the process from Linux, and `weigh` prints the
+  line of such a case, with the bytes in all three columns of a time.
+- `process.rs` is what the benchmark of a crate does around its cases:
+  `grow` prints how much the peak of the memory rises while an operation
+  runs, and `files` walks the files named on the command line.
 - `sample.rs` is input that benchmarks of more than one crate share:
   `go_file`, the text of a Go file with a given number of functions.
 

@@ -12,6 +12,10 @@ use super::space::{Space, write_whitespace};
 use super::{MAX_NEWLINES, Printer};
 
 /// Remembers the last token when it opens a parenthesis or a bracket.
+/// Go does this before everything it prints. Only white space and
+/// tokens need it: after a name, a literal or a change of the mode the
+/// last token is the same or no white space, and the next call decides
+/// by it alone.
 fn note_open(p: &mut Printer<'_>) {
     if matches!(p.last_tok, Token::Lparen | Token::Lbrack) {
         p.prev_open = p.last_tok;
@@ -21,19 +25,18 @@ fn note_open(p: &mut Printer<'_>) {
 }
 
 /// Go's `print` of a `pmode`: switches the bits `bits` of the mode.
-pub fn toggle(p: &mut Printer<'_>, bits: u8) {
-    note_open(p);
+pub const fn toggle(p: &mut Printer<'_>, bits: u8) {
     p.mode ^= bits;
 }
 
 /// Go's `print` of a `whiteSpace`.
 pub fn space(p: &mut Printer<'_>, piece: Space) {
-    note_open(p);
     if piece == Space::Ignore {
         // Not kept: it would get between a line break and an unindent
         // that corrects the indentation.
         return;
     }
+    note_open(p);
     if p.pending.is_full() {
         // Go's buffer holds 16 pieces. A comment that follows is placed
         // without the ones written here.
@@ -57,7 +60,6 @@ pub fn set_pos(p: &mut Printer<'_>, pos: Pos) {
 
 /// Go's `print` of an `*ast.Ident`.
 pub fn ident(p: &mut Printer<'_>, id: Id<Ident>) {
-    note_open(p);
     p.last_tok = Token::Ident;
     let name = p.source.tree.get(id).name(p.source.src);
     p.implied_semi = !item(p, name, false);
@@ -65,7 +67,6 @@ pub fn ident(p: &mut Printer<'_>, id: Id<Ident>) {
 
 /// Go's `print` of an `*ast.BasicLit` with the value `value`.
 pub fn literal(p: &mut Printer<'_>, lit: BasicLit, value: &[u8]) {
-    note_open(p);
     p.last_tok = lit.kind;
     p.implied_semi = !item(p, value, true);
 }
@@ -121,7 +122,6 @@ pub fn token(p: &mut Printer<'_>, tok: Token) {
 /// Go's `print` of a string, which stands for a node that is wrong, such
 /// as `BadExpr`.
 pub fn text(p: &mut Printer<'_>, text: &str) {
-    note_open(p);
     p.last_tok = Token::String;
     p.implied_semi = !item(p, text.as_bytes(), true);
 }

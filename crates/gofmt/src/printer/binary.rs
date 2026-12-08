@@ -1,125 +1,83 @@
 //! Binary expressions: where blanks go around the operators.
 //!
 //! Operators of the precedences 1 to 3 always have blanks around them.
-//! Those of 4 (`+ - | ^`) and 5 (`* / % << >> & &^`) have them when
-//! their precedence is below the cutoff of the whole expression:
+//! Those of 4 (`+ - | ^`) and 5 (`* / % << >> & &^`) have them at depth
+//! 1 and lose them at a greater depth, unless an operand in their chain
+//! starts with an operator that would join the one before it into
+//! another token (`/*`, `&&`, `&^`, `++`, `--`). An operand of another
+//! precedence is one level deeper, which is why `a + b*c` has blanks
+//! around the `+` alone.
 //!
-//! - an operand that starts with an operator which would join the one
-//!   before it into another token (`/*`, `&&`, `&^`, then `++`, `--`)
-//!   sets the cutoff just above that operator;
-//! - an expression with operators of both 4 and 5 has blanks around the
-//!   4s only, and none at a depth above 1;
-//! - any other has blanks around all at depth 1 and none above.
+//! Go gets there with a number, the cutoff: `walkBinary` gives the
+//! highest precedence of an operator with such an operand and whether
+//! the chain has operators of 4 and of 5, `cutoff` makes of them the
+//! precedence below which operators get blanks, and trees built by hand
+//! can have any operand anywhere. In a tree of the parser an operand
+//! without parentheses binds at least as tight as its operator on the
+//! left and tighter on the right. So a chain with an operator of 5 on
+//! top has none of 4, an operator of 5 can only join `*`, `&` or `^`,
+//! and what is left of the cutoff is the rule above: [`has_blanks`].
 
 use gosyntax::ast::{BinaryExpr, Expr, ExprId, Tree};
 use gosyntax::token::Token;
 
 use super::Printer;
-use super::exprs::expr1;
+use super::exprs::expr0;
 use super::items::{set_pos, space, token};
 use super::lists::linebreak;
 use super::space::Space;
 
-/// What `walkBinary` finds in a binary expression and the binary
-/// expressions that are its operands without parentheses.
-#[derive(Clone, Copy, Debug, Default)]
-struct Mix {
-    has4: bool,
-    has5: bool,
-    /// The highest precedence of an operator that would join the start
-    /// of its right operand.
-    max_problem: u8,
+/// Whether the operator `op` and the unary operator `unary` after it
+/// would read as one token, or as the start of a comment.
+const fn clashes(op: Token, unary: Token) -> bool {
+    matches!(
+        (op, unary),
+        (Token::Quo, Token::Mul)
+            | (Token::And, Token::And | Token::Xor)
+            | (Token::Add, Token::Add)
+            | (Token::Sub, Token::Sub)
+    )
 }
 
-impl Mix {
-    fn add(&mut self, other: Self) {
-        self.has4 |= other.has4;
-        self.has5 |= other.has5;
-        self.max_problem = self.max_problem.max(other.max_problem);
-    }
-}
-
-/// The precedence that the operator `op` has when the unary operator
-/// `unary` after it would read as one token with it, or as the start of
-/// a comment.
-const fn clash(op: Token, unary: Token) -> u8 {
-    let pair = (op, unary);
-    if matches!(
-        pair,
-        (Token::Quo, Token::Mul) | (Token::And, Token::And | Token::Xor)
-    ) {
-        5
-    } else if matches!(pair, (Token::Add, Token::Add) | (Token::Sub, Token::Sub)) {
-        4
-    } else {
-        0
-    }
-}
-
-/// What a binary expression adds to the [`Mix`] of the chain it is in:
-/// its operator, and its right operand. A right operand that is a binary
-/// expression counts only with a higher precedence than `e`, so these
-/// are five deep at most.
-fn own_mix(tree: &Tree, e: BinaryExpr) -> Mix {
-    let prec = e.op.precedence();
-    let mut mix = Mix {
-        has4: prec == 4,
-        has5: prec == 5,
-        max_problem: 0,
-    };
+/// Whether the operator of `e` clashes with its right operand, or an
+/// operator does in the chain of a right operand that is a binary
+/// expression. Those bind tighter each time, so they are five deep at
+/// most.
+fn own_problem(tree: &Tree, e: BinaryExpr) -> bool {
     let right = e.y.kind();
     if let Expr::Binary(right) = right {
-        let right = tree.get(right);
-        if right.op.precedence() > prec {
-            mix.add(walk_binary(tree, right));
-        }
+        has_problem(tree, tree.get(right))
     } else if matches!(right, Expr::Star(_)) {
-        mix.max_problem = clash(e.op, Token::Mul);
+        clashes(e.op, Token::Mul)
     } else if let Expr::Unary(unary) = right {
-        mix.max_problem = clash(e.op, tree.get(unary).op);
-    }
-    mix
-}
-
-/// The left operand of `e` if `walkBinary` goes into it: a binary
-/// expression whose precedence is not lower.
-fn left_in_chain(tree: &Tree, e: BinaryExpr) -> Option<BinaryExpr> {
-    let Expr::Binary(left) = e.x.kind() else {
-        return None;
-    };
-    Some(tree.get(left)).filter(|left| left.op.precedence() >= e.op.precedence())
-}
-
-/// Go's `walkBinary`. Go's function calls itself for both operands.
-/// Here the left operands, which can be a hundred thousand deep, are a
-/// loop.
-fn walk_binary(tree: &Tree, e: BinaryExpr) -> Mix {
-    let mut mix = own_mix(tree, e);
-    let mut e = e;
-    while let Some(left) = left_in_chain(tree, e) {
-        mix.add(own_mix(tree, left));
-        e = left;
-    }
-    mix
-}
-
-/// Go's `cutoff` for what `walkBinary` found: operators below this
-/// precedence get blanks.
-const fn cutoff_of(mix: Mix, depth: usize) -> u8 {
-    if mix.max_problem > 0 {
-        mix.max_problem + 1
-    } else if depth != 1 {
-        4
-    } else if mix.has4 && mix.has5 {
-        5
+        clashes(e.op, tree.get(unary).op)
     } else {
-        6
+        false
     }
 }
 
-/// Go's `cutoff`.
-pub fn cutoff(tree: &Tree, e: BinaryExpr, depth: usize) -> u8 {
-    cutoff_of(walk_binary(tree, e), depth)
+/// Whether Go's `walkBinary` finds a problem in the chain of `e`: `e`
+/// and the binary expressions that are its operands without
+/// parentheses. Go's function calls itself for both operands. Here the
+/// left operands, which can be a hundred thousand deep, are a loop.
+fn has_problem(tree: &Tree, e: BinaryExpr) -> bool {
+    let mut e = e;
+    loop {
+        if own_problem(tree, e) {
+            return true;
+        }
+        let Expr::Binary(left) = e.x.kind() else {
+            return false;
+        };
+        e = tree.get(left);
+    }
+}
+
+/// Go's `prec < cutoff`: whether an operator of the precedence `prec`
+/// at `depth` has blanks around it. `problem` is what [`has_problem`]
+/// says of its expression.
+const fn has_blanks(prec: u8, problem: bool, depth: usize) -> bool {
+    prec < 4 || problem || depth == 1
 }
 
 /// Go's `diffPrec`: 0 for a binary expression of the precedence `prec`,
@@ -148,9 +106,9 @@ pub struct Open {
 /// strings, each the left operand of the next, so here those are a
 /// loop: down the left operands, which only say where the expression
 /// starts, then back up with an operator and a right operand each. On
-/// the way up each expression has the [`Mix`] of its left operand at
-/// hand, so nothing is walked twice.
-pub fn binary_expr(p: &mut Printer<'_>, x: BinaryExpr, cutoff_of_x: u8, depth: usize) {
+/// the way up each expression knows whether one below it has a problem,
+/// so nothing is walked twice.
+pub fn binary_expr(p: &mut Printer<'_>, x: BinaryExpr, depth: usize) {
     let tree = p.source.tree;
     // The expressions of this call are above this mark. A right operand
     // puts its own above them and takes them off again.
@@ -161,7 +119,7 @@ pub fn binary_expr(p: &mut Printer<'_>, x: BinaryExpr, cutoff_of_x: u8, depth: u
         let left_depth = open.depth + diff_prec(tree, open.x.x, prec);
         p.open.push(open);
         let Expr::Binary(left) = open.x.x.kind() else {
-            expr1(p, open.x.x, prec, left_depth);
+            expr0(p, open.x.x, left_depth);
             break;
         };
         open = Open {
@@ -169,35 +127,23 @@ pub fn binary_expr(p: &mut Printer<'_>, x: BinaryExpr, cutoff_of_x: u8, depth: u
             depth: left_depth,
         };
     }
-    // What `walkBinary` finds in the left operand, if it goes there.
-    let mut below: Option<Mix> = None;
+    // Whether an expression that is printed, or one of its left
+    // operands, has a problem.
+    let mut problem = false;
     while p.open.len() > mark {
         let Some(open) = p.open.pop() else {
             break;
         };
-        let mut mix = own_mix(tree, open.x);
-        if let Some(below) = below.filter(|_| left_in_chain(tree, open.x).is_some()) {
-            mix.add(below);
-        }
-        below = Some(mix);
-        // The cutoff of `x` is its caller's, which Go's `expr1` takes
-        // the same way.
-        let top = p.open.len() == mark;
-        let cutoff = if top {
-            cutoff_of_x
-        } else {
-            cutoff_of(mix, open.depth)
-        };
-        operator_and_right(p, open.x, cutoff, open.depth);
+        problem = problem || own_problem(tree, open.x);
+        let blanks = has_blanks(open.x.op.precedence(), problem, open.depth);
+        operator_and_right(p, open.x, blanks, open.depth);
     }
 }
 
 /// The operator of the binary expression `x` and its right operand,
 /// after the left one.
-fn operator_and_right(p: &mut Printer<'_>, x: BinaryExpr, cutoff: u8, depth: usize) {
+fn operator_and_right(p: &mut Printer<'_>, x: BinaryExpr, print_blank: bool, depth: usize) {
     let tree = p.source.tree;
-    let prec = x.op.precedence();
-    let print_blank = prec < cutoff;
     if print_blank {
         space(p, Space::Blank);
     }
@@ -210,12 +156,12 @@ fn operator_and_right(p: &mut Printer<'_>, x: BinaryExpr, cutoff: u8, depth: usi
         // One line break at least, and the blank line that the source
         // may have. No blank goes after it.
         linebreak(p, yline, 1, Space::Indent, true);
-        expr1(p, x.y, prec + 1, depth + 1);
+        expr0(p, x.y, depth + 1);
         space(p, Space::Unindent);
         return;
     }
     if print_blank {
         space(p, Space::Blank);
     }
-    expr1(p, x.y, prec + 1, depth + 1);
+    expr0(p, x.y, depth + 1);
 }

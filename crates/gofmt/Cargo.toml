@@ -15,6 +15,7 @@ tabwriter = { path = "../tabwriter" }
 
 [dev-dependencies]
 recorded = { path = "../recorded" }
+stopwatch = { path = "../stopwatch" }
 
 [lints]
 workspace = true

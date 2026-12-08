@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use gosyntax::literal::quote;
+use gosyntax::literal::{format_float, quote};
 use json::Value;
 
 /// A verb of Go's `fmt`.
@@ -63,7 +63,8 @@ fn append(out: &mut String, verb: Verb, value: &Value<'_>) {
         Value::Number(number) => {
             out.push_str(open);
             out.push_str(if open.is_empty() { "" } else { "float64=" });
-            float_into(out, number.as_f64());
+            // `%v` of a `float64` is the format `g` in the shortest digits.
+            out.push_str(&format_float(number.as_f64(), None));
             out.push_str(close);
         }
         Value::String(string) => text(out, string),
@@ -88,27 +89,6 @@ fn append(out: &mut String, verb: Verb, value: &Value<'_>) {
             }
             out.push(']');
         }
-    }
-}
-
-/// Appends `float` as Go's `%v` writes a `float64`: the shortest digits
-/// that read back to it, with an exponent of two digits at least below
-/// 1e-4 and from 1e6.
-fn float_into(out: &mut String, float: f64) {
-    let text = format!("{float:e}");
-    let (digits, power) = text.split_once('e').unwrap_or((&text, "0"));
-    let power: i32 = power.parse().unwrap_or(0);
-    if (-4..6).contains(&power) {
-        out.push_str(&float.to_string());
-    } else {
-        let sign = if power < 0 { "e-" } else { "e+" };
-        let power = power.unsigned_abs();
-        out.push_str(digits);
-        out.push_str(sign);
-        if power < 10 {
-            out.push('0');
-        }
-        out.push_str(&power.to_string());
     }
 }
 

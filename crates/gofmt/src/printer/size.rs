@@ -9,7 +9,7 @@ use super::comments::{comment_size_before, flush, next_comment};
 use super::exprs::expr;
 use super::items::{set_pos, space, toggle, token};
 use super::space::Space;
-use super::stmts::{block, stmt};
+use super::stmts::{Body, block, stmt};
 use super::{END_OF_FILE, FAR, NO_EXTRA_LINEBREAK, Printer};
 use crate::{Config, Mode};
 
@@ -29,7 +29,6 @@ fn measure(p: &mut Printer<'_>, node: Node) -> Option<usize> {
     sub.stack = p.stack;
     sub.node_sizes = std::mem::take(&mut p.node_sizes);
     next_comment(&mut sub);
-    toggle(&mut sub, 0);
     if let Node::Expr(x) = node {
         expr(&mut sub, x);
     } else if let Node::Stmt(s) = node {
@@ -131,7 +130,7 @@ pub fn func_body(p: &mut Printer<'_>, header_size: isize, sep: Space, b: Option<
         toggle(p, NO_EXTRA_LINEBREAK);
     } else {
         space(p, Space::Blank);
-        block(p, b, 1);
+        block(p, b, Body::Indented);
     }
     p.level = level;
 }

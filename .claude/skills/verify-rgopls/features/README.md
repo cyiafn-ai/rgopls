@@ -45,10 +45,15 @@ files beside the code.
 ## Features
 
 - [Command line](./command-line.md): the commands, flags, help and errors
-  of the `rgopls` binary and its exit codes, in the debug and release builds.
+  of the `rgopls` binary and its exit codes, in the debug and release
+  builds, and the `version` command compared with gopls.
 - [Language server](./language-server.md): a session over the standard
   streams from `initialize` to `exit`, the refusals, the exit codes, and
   the same sessions played to gopls.
+- [Files and folders](./documents.md): what an editor tells of its
+  folders and files, folders that come and go, the diagnostics of a
+  file no view holds, and the same sessions played to a gopls without
+  a `go` command.
 - [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
   on a tree with one planted violation per check.
 - [Full gate](./full-gate.md): `cargo xtask check`, the hooks-installed rule,
@@ -62,7 +67,7 @@ files beside the code.
 ## Not mapped
 
 - What a language server answers about Go code: hover, completion,
-  diagnostics and the rest. rgopls refuses those methods for now, and the
-  language server feature shows the refusal.
+  the diagnostics of a package and the rest. rgopls refuses those
+  methods for now, and the language server feature shows the refusal.
 - The `gate` workflow on GitHub. It runs `cargo xtask check`, which the full
   gate feature covers; its proof is the check run on the pull request.

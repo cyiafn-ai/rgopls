@@ -27,18 +27,56 @@ pub struct Context {
     pub tool_tags: Vec<Box<str>>,
 }
 
+/// Whether the file `name` is for a build, going by its name alone:
+/// `x_GOOS.go`, `x_GOARCH.go` and `x_GOOS_GOARCH.go` are for that system
+/// only, and `_test` may follow. `holds` says which tags the build has.
+///
+/// What is before the first `_` does not count, so `linux.go` is for
+/// every system, and neither does what is after the first `.`.
+pub fn name_is_for<F: Fn(&str) -> bool>(name: &str, holds: F) -> bool {
+    let stem = name.split_once('.').map_or(name, |(stem, _)| stem);
+    let Some((_, tail)) = stem.split_once('_') else {
+        return true;
+    };
+    let mut words = tail.rsplit('_');
+    let mut last = words.next().unwrap_or_default();
+    if last == "test" {
+        // With nothing before it, `test` was the only word.
+        let Some(word) = words.next() else {
+            return true;
+        };
+        last = word;
+    }
+    if let Some(before) = words.next()
+        && known_os(before)
+        && known_arch(last)
+    {
+        return holds(last) && holds(before);
+    }
+    if known_os(last) || known_arch(last) {
+        return holds(last);
+    }
+    true
+}
+
 impl Context {
+    /// Whether the build names the tag `name`: as its system, its
+    /// compiler, `cgo`, or one of its lists.
+    fn names_tag(&self, name: &str) -> bool {
+        let listed = |tags: &[Box<str>]| tags.iter().any(|tag| **tag == *name);
+        (self.cgo_enabled && name == "cgo")
+            || name == &*self.goos
+            || name == &*self.goarch
+            || name == &*self.compiler
+            || listed(&self.build_tags)
+            || listed(&self.tool_tags)
+            || self.is_release_tag(name)
+    }
+
     /// Whether the tag `name` holds in this build.
     #[must_use]
     pub fn match_tag(&self, name: &str) -> bool {
         let goos = &*self.goos;
-        if (self.cgo_enabled && name == "cgo")
-            || name == goos
-            || name == &*self.goarch
-            || name == &*self.compiler
-        {
-            return true;
-        }
         let family = match goos {
             "android" => Some("linux"),
             "illumos" => Some("solaris"),
@@ -49,13 +87,29 @@ impl Context {
             return true;
         }
         // `boringcrypto` is an old name for the experiment.
-        let name = if name == "boringcrypto" {
+        self.names_tag(if name == "boringcrypto" {
             "goexperiment.boringcrypto"
         } else {
             name
+        })
+    }
+
+    /// Whether the tag `name` holds for the module loader of the `go`
+    /// command, which has its own rules: Go's `imports.matchTag`.
+    ///
+    /// It differs from [`Self::match_tag`] in two ways. A tag of `-tags`
+    /// that names a system brings the family of that system with it, so
+    /// `linux` holds with `-tags=android`. And `boringcrypto` is no other
+    /// name for the experiment.
+    #[must_use]
+    pub fn loader_tag(&self, name: &str) -> bool {
+        let family = match name {
+            "linux" => "android",
+            "solaris" => "illumos",
+            "darwin" => "ios",
+            _ => "",
         };
-        let listed = |tags: &[Box<str>]| tags.iter().any(|tag| **tag == *name);
-        listed(&self.build_tags) || listed(&self.tool_tags) || self.is_release_tag(name)
+        self.names_tag(name) || self.names_tag(family) || (name == "unix" && unix_os(&self.goos))
     }
 
     /// Whether `name` is `go1.N` for a release up to this one.
@@ -73,37 +127,11 @@ impl Context {
         x.eval(|tag| self.match_tag(tag))
     }
 
-    /// Whether the file `name` is for this build, going by its name alone:
-    /// `x_GOOS.go`, `x_GOARCH.go` and `x_GOOS_GOARCH.go` are for that
-    /// system only, and `_test` may follow.
-    ///
-    /// What is before the first `_` does not count, so `linux.go` is for
-    /// every system, and neither does what is after the first `.`.
+    /// Whether the file `name` is for this build, going by its name
+    /// alone: Go's `goodOSArchFile`.
     #[must_use]
     pub fn good_os_arch_file(&self, name: &str) -> bool {
-        let stem = name.split_once('.').map_or(name, |(stem, _)| stem);
-        let Some((_, tail)) = stem.split_once('_') else {
-            return true;
-        };
-        let mut words = tail.rsplit('_');
-        let mut last = words.next().unwrap_or_default();
-        if last == "test" {
-            // With nothing before it, `test` was the only word.
-            let Some(word) = words.next() else {
-                return true;
-            };
-            last = word;
-        }
-        if let Some(before) = words.next()
-            && known_os(before)
-            && known_arch(last)
-        {
-            return self.match_tag(last) && self.match_tag(before);
-        }
-        if known_os(last) || known_arch(last) {
-            return self.match_tag(last);
-        }
-        true
+        name_is_for(name, |tag| self.match_tag(tag))
     }
 
     /// Whether the condition `text` of a `#cgo` line holds: Go's

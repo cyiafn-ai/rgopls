@@ -15,9 +15,11 @@ use gosyntax::literal::unquote_bytes;
 
 mod limit;
 mod wire;
+mod words;
 
-pub use limit::within;
+pub use limit::{compare_within, within};
 pub use wire::Wire;
+pub use words::unescape;
 
 /// How many differing records a report shows.
 const SHOWN: usize = 5;

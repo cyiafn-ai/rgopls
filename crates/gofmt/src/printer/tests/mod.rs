@@ -8,6 +8,7 @@ use gosyntax::parser::{Mode as ParseMode, parse_file};
 
 use super::{Source, print_file};
 use crate::Config;
+use crate::tests::limited;
 
 /// Go's `go/printer` test data.
 const TESTDATA: &str = concat!(
@@ -22,14 +23,17 @@ fn testdata(name: &str) -> Vec<u8> {
 
 /// `src` as the printer writes it, or the first parse error.
 fn format(src: &[u8], config: Config) -> Result<Vec<u8>, String> {
-    let parsed = parse_file(src, ParseMode::PARSE_COMMENTS);
-    if let Some(error) = parsed.errors.first() {
-        return Err(format!("parse: offset {}: {}", error.pos, error.message));
-    }
-    let source = Source {
-        src,
-        tree: &parsed.tree,
-        lines: &parsed.lines,
-    };
-    print_file(config, source).map_err(|error| error.to_string())
+    let src = src.to_vec();
+    limited(move || {
+        let parsed = parse_file(&src, ParseMode::PARSE_COMMENTS);
+        if let Some(error) = parsed.errors.first() {
+            return Err(format!("parse: offset {}: {}", error.pos, error.message));
+        }
+        let source = Source {
+            src: &src,
+            tree: &parsed.tree,
+            lines: &parsed.lines,
+        };
+        print_file(config, source).map_err(|error| error.to_string())
+    })
 }

@@ -341,7 +341,6 @@ fn attempt<'src>(
         p.comments = Comments::File(groups);
     }
     comments::next_comment(&mut p);
-    items::toggle(&mut p, 0);
     decls::file(&mut p);
     if p.stack.is_spent() {
         return None;

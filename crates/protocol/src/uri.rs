@@ -86,6 +86,47 @@ pub fn path_of(uri: &str) -> Result<Cow<'_, str>, UriError> {
     Ok(on_drive.map_or(path, Cow::Owned))
 }
 
+/// The URI that names what `uri` names with the shortest path, as
+/// gopls's `DocumentURI.Clean`. gopls keys what it remembers about a
+/// file by this form.
+///
+/// The URI of no path is that of the working directory, as in gopls.
+///
+/// # Errors
+///
+/// When `uri` has no path: see [`path_of`].
+pub fn cleaned(uri: &str) -> Result<String, UriError> {
+    Ok(uri_from_path(&gopath::clean(&path_of(uri)?)))
+}
+
+/// The directory of the file that `uri` names, as gopls's
+/// `DocumentURI.DirPath`: the path up to its last slash, cleaned, and
+/// `.` for a path without a slash.
+///
+/// # Errors
+///
+/// When `uri` has no path: see [`path_of`].
+pub fn dir_path(uri: &str) -> Result<String, UriError> {
+    let path = path_of(uri)?;
+    let slash = path.rfind('/');
+    let dir = slash.and_then(|slash| path.get(..=slash));
+    Ok(gopath::clean(dir.unwrap_or_default()))
+}
+
+/// The last element of `path`, as Go's `filepath.Base`: `.` for no path
+/// and `/` for a path of slashes alone.
+#[must_use]
+pub fn base(path: &str) -> &str {
+    if path.is_empty() {
+        return ".";
+    }
+    let path = path.trim_end_matches('/');
+    match path.rsplit('/').next() {
+        Some(last) if !last.is_empty() => last,
+        _ => "/",
+    }
+}
+
 /// `path` with every `%XX` replaced by the byte it stands for.
 fn unescaped(path: &str) -> Result<Cow<'_, str>, UriError> {
     if !path.contains('%') {

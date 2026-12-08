@@ -2,12 +2,12 @@
 //! directories, recorded by `tools/importfixtures`.
 
 use std::fmt::Write as _;
-use std::fs;
+use std::{fs, io};
 
-use gosyntax::literal::quote;
+use gosyntax::literal::{quote, quote_bytes};
 use recorded::{compare, compare_file};
 
-use super::super::{Declared, Fault, Flavour, List, Package, Part, Scanned};
+use super::super::{Declared, DirImports, Fault, Flavour, List, Package, Part, ScanFault, Scanned};
 use super::context;
 
 /// Go's answers for the seeds of the recorder.
@@ -50,16 +50,17 @@ fn files(mut rest: &[u8], dir: &str) -> Vec<Scanned> {
         let name = line(&mut rest);
         let length = line(&mut rest);
         // The data is taken off even for a file that is not read.
-        let data = length.parse::<usize>().map_or_else(
-            |_| Err(format!("open {dir}/{name}: no such file or directory").into()),
-            |length| {
-                let (data, after) = rest.split_at(length);
-                rest = after;
-                Ok(data)
-            },
-        );
-        scanned.extend(Scanned::scan(name, || data));
+        let Ok(length) = length.parse::<usize>() else {
+            let text = format!("open {dir}/{name}: no such file or directory");
+            scanned.extend(Scanned::irregular(name, text.into()));
+            continue;
+        };
+        let (data, after) = rest.split_at(length);
+        rest = after;
+        scanned.extend(Scanned::scan(name, || Ok(data)));
     }
+    // A directory is read in the order of its names.
+    scanned.sort_by(|a, b| a.name.cmp(&b.name));
     scanned
 }
 
@@ -73,17 +74,34 @@ fn files_on_disk(dir: &str) -> Vec<Scanned> {
             continue;
         }
         let name = path.file_name().unwrap().to_str().unwrap();
-        let read = || {
-            // Go words the reason in lower case and without the number.
-            fs::read(&path).map_err(|error| {
-                let reason = error.to_string().to_lowercase();
-                let reason = reason.split(" (os error").next().unwrap();
-                format!("open {dir}/{name}: {reason}").into()
-            })
+        // Go words the reason in lower case and without the number.
+        let text = |error: io::Error| -> Box<str> {
+            let reason = error.to_string().to_lowercase();
+            let reason = reason.split(" (os error").next().unwrap();
+            format!("open {dir}/{name}: {reason}").into()
         };
-        scanned.extend(Scanned::scan(name, read));
+        scanned.extend(match fs::metadata(&path) {
+            Ok(_) => Scanned::scan(name, || fs::read(&path).map_err(text)),
+            Err(error) => Scanned::irregular(name, text(error)),
+        });
     }
     scanned
+}
+
+/// What a directory imports as the recorder's `recScan` writes it down.
+fn dump_scan(scan: Result<DirImports<'_>, ScanFault>) -> String {
+    let list = |paths: &[&[u8]]| {
+        let quoted: Vec<String> = paths.iter().map(|path| quote_bytes(path)).collect();
+        quoted.join(" ")
+    };
+    match scan {
+        Ok(found) => format!(
+            "Scan=[{}] Test=[{}]\n",
+            list(&found.imports),
+            list(&found.test_imports)
+        ),
+        Err(fault) => format!("ScanError={fault}\n"),
+    }
 }
 
 /// A package as the recorder's `recDump` writes one down.
@@ -142,17 +160,15 @@ fn import_answer(input: &[u8]) -> String {
     } else {
         files(rest, dir)
     };
-    dump(&Package::import(
-        &context(context_line),
-        flavour,
-        dir,
-        &scanned,
-    ))
+    let context = context(context_line);
+    let package = Package::import(&context, flavour, dir, &scanned);
+    let scan = DirImports::scan(&context, flavour, dir, &scanned);
+    format!("{}{}", dump(&package), dump_scan(scan))
 }
 
 #[test]
 fn packages_agree_with_go_on_the_seeds() {
-    assert_eq!(compare(IMPORT_SEEDS, import_answer), Ok(1328));
+    assert_eq!(compare(IMPORT_SEEDS, import_answer), Ok(2560));
 }
 
 #[test]
@@ -167,5 +183,30 @@ fn packages_agree_with_go_on_recorded_fixtures() {
     assert!(
         matches!(compared, Ok(None | Some(100_000..))),
         "{compared:?}"
+    );
+}
+
+#[test]
+fn a_file_that_cannot_be_opened_stops_the_reader_and_counts_for_the_index() {
+    // The recorder runs as root, which opens every file, so this one is
+    // from reading Go: `imports.ScanDir` returns the error of the open,
+    // and `importRaw` keeps the file, without imports.
+    let denied = "open /d/a.go: permission denied";
+    let scanned = [
+        Scanned::scan("a.go", || Err::<&[u8], _>(denied.into())).unwrap(),
+        Scanned::scan("b.go", || Ok(b"package p\nimport \"b\"\n")).unwrap(),
+    ];
+    let context = context("linux amd64 1 27 - -");
+    assert_eq!(
+        DirImports::scan(&context, Flavour::Build, "/d", &scanned),
+        Err(ScanFault::Unread(denied.into()))
+    );
+    let indexed = DirImports {
+        imports: vec![&b"b"[..]],
+        test_imports: Vec::new(),
+    };
+    assert_eq!(
+        DirImports::scan(&context, Flavour::Index, "/d", &scanned),
+        Ok(indexed)
     );
 }

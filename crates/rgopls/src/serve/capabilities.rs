@@ -4,8 +4,8 @@
 use lsptypes::Value;
 
 use super::options::{Ability, Options, is_set};
-use super::version;
 use crate::settings::{Flag, Settings};
+use crate::version;
 
 /// The commands of `workspace/executeCommand`, sorted, as gopls lists
 /// its `SupportedCommands`.

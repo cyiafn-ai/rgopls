@@ -34,7 +34,8 @@ Decisions:
   describes its flags again after it has set them. `help::help` takes the
   flags given for that.
 - gopls takes the profiles of `-profile.*` around the command. That is
-  part of running a command and is not here.
+  part of running a command and is not here. `not_built` is the exit of
+  a command that meets a flag, or of a command, that is not built.
 - `flag.UnquoteUsage` lets a back quote in a flag's help name its value.
   No flag of gopls has one, so `help.rs` does not look, and the recorder
   refuses to write a table for a gopls that has one.

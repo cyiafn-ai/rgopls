@@ -65,6 +65,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "goconstant"
+version = "0.1.0"
+dependencies = [
+ "gobig",
+ "gosyntax",
+ "hexcode",
+ "recorded",
+ "stopwatch",
+]
+
+[[package]]
 name = "gofmt"
 version = "0.1.0"
 dependencies = [
@@ -73,6 +84,7 @@ dependencies = [
  "gosyntax",
  "gounicode",
  "recorded",
+ "stopwatch",
  "tabwriter",
 ]
 
@@ -116,6 +128,16 @@ dependencies = [
  "gounicode",
  "stopwatch",
  "txtar",
+]
+
+[[package]]
+name = "gotypes"
+version = "0.1.0"
+dependencies = [
+ "goconstant",
+ "gosyntax",
+ "recorded",
+ "stopwatch",
 ]
 
 [[package]]
@@ -200,6 +222,7 @@ name = "recorded"
 version = "0.1.0"
 dependencies = [
  "gosyntax",
+ "hexcode",
 ]
 
 [[package]]
@@ -212,6 +235,7 @@ dependencies = [
  "jsonrpc",
  "lsptypes",
  "marker",
+ "protocol",
  "recorded",
 ]
 

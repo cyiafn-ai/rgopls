@@ -4,9 +4,9 @@ use gosyntax::ast::{
     CallExpr, ChanDir, CompositeLit, Expr, ExprId, IndexExpr, IndexListExpr, SelectorExpr,
     SliceExpr, TypeAssertExpr,
 };
-use gosyntax::token::{HIGHEST_PRECEDENCE, Token};
+use gosyntax::token::Token;
 
-use super::exprs::{expr, expr0, expr1};
+use super::exprs::{expr, expr0};
 use super::items::{ident, set_pos, space, toggle, token};
 use super::lists::{Around, ListMode, expr_list};
 use super::space::Space;
@@ -24,7 +24,7 @@ const COMMA_TERM: ListMode = ListMode {
 /// and the caller takes it back.
 pub fn selector_expr(p: &mut Printer<'_>, x: SelectorExpr, depth: usize, is_method: bool) -> bool {
     let tree = p.source.tree;
-    expr1(p, x.x, HIGHEST_PRECEDENCE, depth);
+    expr0(p, x.x, depth);
     token(p, Token::Period);
     let sel = tree.get(x.sel).pos;
     let broken = p.pos.line < p.line_for(sel);
@@ -41,7 +41,7 @@ pub fn selector_expr(p: &mut Printer<'_>, x: SelectorExpr, depth: usize, is_meth
 }
 
 pub fn type_assert(p: &mut Printer<'_>, x: TypeAssertExpr, depth: usize) {
-    expr1(p, x.x, HIGHEST_PRECEDENCE, depth);
+    expr0(p, x.x, depth);
     token(p, Token::Period);
     set_pos(p, x.lparen);
     token(p, Token::Lparen);
@@ -54,7 +54,7 @@ pub fn type_assert(p: &mut Printer<'_>, x: TypeAssertExpr, depth: usize) {
 }
 
 pub fn index(p: &mut Printer<'_>, x: IndexExpr, depth: usize) {
-    expr1(p, x.x, HIGHEST_PRECEDENCE, 1);
+    expr0(p, x.x, 1);
     set_pos(p, x.lbrack);
     token(p, Token::Lbrack);
     expr0(p, x.index, depth + 1);
@@ -63,7 +63,7 @@ pub fn index(p: &mut Printer<'_>, x: IndexExpr, depth: usize) {
 }
 
 pub fn index_list(p: &mut Printer<'_>, x: IndexListExpr, depth: usize) {
-    expr1(p, x.x, HIGHEST_PRECEDENCE, 1);
+    expr0(p, x.x, 1);
     set_pos(p, x.lbrack);
     token(p, Token::Lbrack);
     let around = Around {
@@ -82,7 +82,7 @@ pub fn index_list(p: &mut Printer<'_>, x: IndexListExpr, depth: usize) {
 }
 
 pub fn slice(p: &mut Printer<'_>, x: SliceExpr, depth: usize) {
-    expr1(p, x.x, HIGHEST_PRECEDENCE, 1);
+    expr0(p, x.x, 1);
     set_pos(p, x.lbrack);
     token(p, Token::Lbrack);
     let all = [x.low, x.high, x.max];
@@ -129,7 +129,7 @@ pub fn call(p: &mut Printer<'_>, x: CallExpr, depth: usize) {
     let was_indented = if let Expr::Selector(selector) = x.fun.kind() {
         selector_expr(p, tree.get(selector), depth, true)
     } else {
-        expr1(p, x.fun, HIGHEST_PRECEDENCE, depth);
+        expr0(p, x.fun, depth);
         false
     };
     if paren {
@@ -163,7 +163,7 @@ pub fn call(p: &mut Printer<'_>, x: CallExpr, depth: usize) {
 pub fn composite_lit(p: &mut Printer<'_>, x: CompositeLit, depth: usize) {
     // An element that is a composite literal itself may have no type.
     if let Some(ty) = x.ty {
-        expr1(p, ty, HIGHEST_PRECEDENCE, depth);
+        expr0(p, ty, depth);
     }
     p.level += 1;
     set_pos(p, x.lbrace);

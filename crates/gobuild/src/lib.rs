@@ -14,15 +14,17 @@ mod list;
 mod package;
 mod read;
 mod scan;
+mod scandir;
 mod syslist;
 #[cfg(test)]
 mod tests;
 
 pub use cgo::CgoFault;
 pub use context::Context;
-pub use gofile::{GoFile, Located, Place, Wrong};
+pub use gofile::{GoFile, Located, Place, Raw, Wrong};
 pub use header::{Header, Unmatched, Unread};
 pub use import::Flavour;
 pub use list::{Declared, Kind, List, Part};
 pub use package::{Clash, Declaration, Fault, Listed, Package, Position, SyntaxError};
 pub use scan::{Scanned, Top};
+pub use scandir::{DirImports, ScanFault};
