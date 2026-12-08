@@ -165,6 +165,15 @@ name = "stopwatch"
 version = "0.1.0"
 
 [[package]]
+name = "tabwriter"
+version = "0.1.0"
+dependencies = [
+ "gosyntax",
+ "gounicode",
+ "recorded",
+]
+
+[[package]]
 name = "txtar"
 version = "0.1.0"
 
