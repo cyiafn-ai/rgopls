@@ -49,10 +49,12 @@ of `internal/server/general.go`.
 - The program ends with 0 when its input ends between two messages or
   right after a header, and with 2 and `gopls: <error>` on the standard
   error for anything that is no message.
-- Parameters are decoded before the method is called, so parameters that
-  are no object are a parse error (-32700) for every method that has
-  some, also for one gopls does not have. `shutdown` and `exit` have
-  none and ignore what they are sent.
+- Parameters are decoded into the Go type of the method before the
+  method is called, so parameters that do not fit are a parse error
+  (-32700) with the text of Go's decoder, for every method that has
+  some, also for one gopls does not have. `lsptypes::decode` is that
+  decoder. `shutdown` and `exit` have no parameters and ignore what they
+  are sent.
 - The 31 methods of the protocol that gopls does not have are answered
   with -32601 and `"<Function>" not yet implemented`.
 - `gopls/handshake` and `gopls/sessions` are handled before everything
@@ -71,6 +73,11 @@ of `internal/server/general.go`.
 - `initialize` reads nothing from its parameters yet: every editor is one
   that announced no capabilities and no folder, and the result is the
   one gopls gives such an editor.
+- gopls dies of a completion item whose `textEdit` has exactly one of
+  `insert` and `replace`: its decoder follows a nil pointer. Only
+  `completionItem/resolve` takes such parameters, and gopls does not
+  have that method. Here the request is answered like any other for
+  that method, with -32601, whatever else is wrong with it.
 - Of the flags of `serve`, only `-mode` is accepted, which does nothing
   in gopls either. Any other flag that is given a value other than its
   default ends the program with 1 and `rgopls: the flag -<name> is not

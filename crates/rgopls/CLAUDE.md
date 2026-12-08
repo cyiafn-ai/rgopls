@@ -4,7 +4,8 @@ The language server: the `rgopls` binary that editors start in place of gopls.
 
 - `Cargo.toml` inherits everything from the workspace. `gosyntax` quotes
   text as Go does in error messages, `jsonrpc` is the connection to the
-  editor and `json` writes what goes over it. For tests only, `recorded`
+  editor, `json` writes what goes over it and `lsptypes` decodes the
+  parameters of a request as gopls does. For tests only, `recorded`
   compares with what gopls answered and `goregexp` matches the patterns
   of gopls's own tests. A dependency from outside the workspace needs
   the project owner's approval.

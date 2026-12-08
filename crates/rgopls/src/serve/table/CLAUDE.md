@@ -2,7 +2,9 @@
 
 What gopls v0.24.0 is, as tables.
 
-- `mod.rs` defines `Method` and `Module`, and finds a method by name.
+- `mod.rs` defines `Method` and `Module`, finds a method by name, and
+  finds the type in `lsptypes` that the parameters of a method decode
+  into.
 - `methods.rs` lists the 76 methods that gopls's `serverDispatch` knows,
   each with the function that handles it, the Go type its parameters
   decode into, and whether gopls has it.
