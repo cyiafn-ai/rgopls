@@ -5,7 +5,7 @@ use std::fmt;
 use gosyntax::literal::{parse_bool, quote};
 
 use super::command::{Flag, Kind};
-use super::duration;
+use crate::duration;
 
 /// The value a flag was given.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,6 +202,6 @@ fn assign<'a>(
             quote(value)
         )
     };
-    let nanos = duration::parse(value).ok_or_else(wrong)?;
+    let nanos = duration::parse(value).map_err(|_refusal| wrong())?;
     Ok((Value::Duration(nanos), taken))
 }

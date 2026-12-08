@@ -16,6 +16,11 @@
 // sent after it, and those messages with the exit code and the standard
 // error.
 //
+// With -settings=N it records what gopls's Options.Set makes of the
+// settings an editor sends: see settings.go. A record is a JSON array
+// of values for Set and what gopls shows and stores for them. With
+// -table=defaults it prints the options gopls starts with.
+//
 // Otherwise it records what gopls makes of argument lists: the seeds, and
 // 30,000 lists built at random. Half of those look like a command line,
 // a sixth are one duration for a flag, and the rest are command names,
@@ -94,10 +99,19 @@ func main() {
 	gopls := flag.String("gopls", "", "the gopls binary to run")
 	only := flag.Bool("seeds", false, "record the seeds alone")
 	played := flag.Int("sessions", -1, "record the seed sessions and this many more, instead of argument lists")
-	src := flag.String("src", "", "the copy of the gopls module, for -table=methods")
+	src := flag.String("src", "", "the copy of the gopls module, for -table=methods and -settings")
+	set := flag.Int("settings", -1, "record what Options.Set does with the seeds and this many more inputs, instead of argument lists")
 	flag.Parse()
 	out := bufio.NewWriter(os.Stdout)
 	defer out.Flush()
+	if *table == "defaults" {
+		printDefaults(out)
+		return
+	}
+	if *set >= 0 {
+		recordSettings(out, *src, *set)
+		return
+	}
 	if *table == "methods" {
 		printMethods(out, *src)
 		return

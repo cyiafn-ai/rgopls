@@ -15,6 +15,20 @@ pub enum Verb {
     /// `%q`: a string quoted. Every other scalar is shown with its
     /// type, as a value the verb does not fit.
     Quoted,
+    /// `%s`: a string as it is, and every other scalar with its type.
+    Text,
+}
+
+impl Verb {
+    /// The letter of the verb when Go names it beside a value it does
+    /// not fit. `%v` fits every value.
+    const fn misfit(self) -> Option<&'static str> {
+        match self {
+            Self::Plain => None,
+            Self::Quoted => Some("%!q("),
+            Self::Text => Some("%!s("),
+        }
+    }
 }
 
 /// `value` as Go's `fmt` writes it with `verb`. Nothing, and `null`,
@@ -25,6 +39,7 @@ pub fn format(verb: Verb, value: Option<&Value<'_>>) -> String {
     match (verb, value) {
         // Go wraps a nil that is not inside a slice or a map.
         (Verb::Quoted, None | Some(Value::Null)) => out.push_str("%!q(<nil>)"),
+        (Verb::Text, None | Some(Value::Null)) => out.push_str("%!s(<nil>)"),
         (_, value) => append(&mut out, verb, value.unwrap_or(&Value::Null)),
     }
     out
@@ -32,22 +47,24 @@ pub fn format(verb: Verb, value: Option<&Value<'_>>) -> String {
 
 /// Appends `value` as `verb` writes it inside a slice or a map.
 fn append(out: &mut String, verb: Verb, value: &Value<'_>) {
-    let quoted = verb == Verb::Quoted;
     let text = |out: &mut String, text: &str| match verb {
-        Verb::Plain => out.push_str(text),
+        Verb::Plain | Verb::Text => out.push_str(text),
         Verb::Quoted => out.push_str(&quote(text)),
     };
+    let (open, close) = verb.misfit().map_or(("", ""), |open| (open, ")"));
     match value {
         Value::Null => out.push_str("<nil>"),
         Value::Bool(truth) => {
-            out.push_str(if quoted { "%!q(bool=" } else { "" });
+            out.push_str(open);
+            out.push_str(if open.is_empty() { "" } else { "bool=" });
             out.push_str(if *truth { "true" } else { "false" });
-            out.push_str(if quoted { ")" } else { "" });
+            out.push_str(close);
         }
         Value::Number(number) => {
-            out.push_str(if quoted { "%!q(float64=" } else { "" });
+            out.push_str(open);
+            out.push_str(if open.is_empty() { "" } else { "float64=" });
             float_into(out, number.as_f64());
-            out.push_str(if quoted { ")" } else { "" });
+            out.push_str(close);
         }
         Value::String(string) => text(out, string),
         Value::Array(items) => {
@@ -92,5 +109,35 @@ fn float_into(out: &mut String, float: f64) {
             out.push('0');
         }
         out.push_str(&power.to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Verb, format};
+
+    /// `text`, which is JSON, as `verb` writes it.
+    fn written(verb: Verb, text: &str) -> String {
+        format(verb, json::parse(text.as_bytes()).ok().as_ref())
+    }
+
+    #[test]
+    fn a_verb_names_the_type_of_a_value_it_does_not_fit() {
+        // What gopls v0.24.0 shows for a `linksInHover` set so.
+        let mixed = r#"[1,"a",null,true,{"k":[]}]"#;
+        let as_text = "[%!s(float64=1) a <nil> %!s(bool=true) map[k:[]]]";
+        assert_eq!(written(Verb::Text, mixed), as_text);
+        assert_eq!(written(Verb::Text, "null"), "%!s(<nil>)");
+        assert_eq!(written(Verb::Text, "1.5"), "%!s(float64=1.5)");
+        assert_eq!(written(Verb::Text, r#""a b""#), "a b");
+        assert_eq!(
+            written(Verb::Text, r#"{"b":"x","a":null}"#),
+            "map[a:<nil> b:x]"
+        );
+        let as_quoted = r#"[%!q(float64=1) "a" <nil> %!q(bool=true) map["k":[]]]"#;
+        assert_eq!(written(Verb::Quoted, mixed), as_quoted);
+        assert_eq!(written(Verb::Quoted, "null"), "%!q(<nil>)");
+        assert_eq!(written(Verb::Plain, mixed), "[1 a <nil> true map[k:[]]]");
+        assert_eq!(written(Verb::Plain, "null"), "<nil>");
     }
 }

@@ -3,7 +3,8 @@
 The command line of gopls, up to the point where a command runs: gopls's
 `internal/cmd` files `harness.go`, `normalize.go`, `subcommands.go` and
 the help of `cmd.go` and `info.go`, with the part of Go's `flag` package
-they use.
+they use. A flag that is a length of time is read by the `duration`
+module of the crate.
 
 - `mod.rs` is `decide`: the first half of gopls's `Main`. It returns the
   command to run with its flags and arguments, or an `Exit`: the text for
@@ -17,7 +18,6 @@ they use.
   command, without reading a value.
 - `flags.rs` is `flag.FlagSet.Parse`: `parse` reads the flags a list
   starts with, in order, and stops at the first that fails.
-- `duration.rs` is `time.ParseDuration` and `Duration.String`.
 - `help.rs` is `printCommandHelp`, `printHelp` and `printFlagDefaults`.
 - `tests/` compares all of it with gopls.
 

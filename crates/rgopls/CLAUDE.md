@@ -22,9 +22,12 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   `tools/gofixtures/dump/` is the program. `record.sh table` writes the tables in `src/cli/table/` and
   `src/serve/table/`, `record.sh seeds` the answers the gate compares
   with, `record.sh all > FILE` the answers for 30,000 more argument
-  lists, for `RGOPLS_LINES=FILE cargo test -p rgopls lines_agree`, and
+  lists, for `RGOPLS_LINES=FILE cargo test -p rgopls lines_agree`,
   `record.sh sessions > FILE` 12,000 sessions of the gopls binary as a
-  server, for `RGOPLS_SESSIONS=FILE cargo test -p rgopls sessions_agree`.
+  server, for `RGOPLS_SESSIONS=FILE cargo test -p rgopls sessions_agree`,
+  and `record.sh settings > FILE` what gopls's `Options.Set` does with
+  100,000 sets of settings, for
+  `RGOPLS_SETTINGS=FILE cargo test --release -p rgopls settings_agree`.
   It needs the `go` command and the module proxy, and nothing in the
   gate runs it.
 
