@@ -1,1 +1,4 @@
 * text=auto eol=lf
+# Vendored upstream files are test inputs: their bytes, line endings included,
+# must stay exactly as upstream wrote them.
+third_party/** -text
