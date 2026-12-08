@@ -1,0 +1,459 @@
+// Command gofixtures records what `go list` answers for many small
+// modules, one record per line, for the tests in src/tests to compare
+// with. A record is an input, a tab and Go's answer, each quoted by
+// strconv.Quote.
+//
+//	cd crates/golist/tools/gofixtures
+//	GOTOOLCHAIN=go1.27.0 go run . > /tmp/golist.tsv
+//
+// The go command that answers is the one that runs this program, with
+// the made-up GOROOT of ../../src/tests/testdata/goroot.txtar in place
+// of its own, so an answer does not depend on the Go that is installed
+// and the test can hold the whole standard library in memory.
+//
+// With -seeds it records the seeds alone, which is what the gate compares
+// on: see ../../CLAUDE.md. Otherwise it also edits the seeds at random
+// until it has -n inputs.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"go/version"
+	"math/rand"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+var (
+	seedsOnly  = flag.Bool("seeds", false, "record the seeds alone")
+	count      = flag.Int("n", 20000, "how many inputs to record")
+	seed       = flag.Int64("seed", 1, "the seed of the random edits")
+	workers    = flag.Int("j", runtime.NumCPU(), "how many go commands run at once")
+	gorootFile = flag.String("goroot", "../../src/tests/testdata/goroot.txtar", "the made-up GOROOT")
+	work       = flag.String("work", "/tmp/rgopls-golist", "the directory to work in; the answers name it")
+)
+
+// fields is the list go/packages asks for on behalf of gopls.
+const fields = "Name,ImportPath,Error,Dir,GoFiles,IgnoredGoFiles,IgnoredOtherFiles,CFiles," +
+	"CgoFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles," +
+	"TestGoFiles,XTestGoFiles,CompiledGoFiles,DepOnly,Imports,ImportMap,TestImports," +
+	"XTestImports,ForTest,DepsErrors,Module,EmbedFiles"
+
+// A file is one file of an input: its path under the work root and what
+// it holds. A path that ends in a slash is a directory.
+type file struct {
+	path, content string
+}
+
+// An input is what one record asks: a build, where the go command runs,
+// its patterns, and the files that are there.
+type input struct {
+	goos, goarch string
+	cgo          bool
+	tags         string
+	// old says that the files were written long ago, which lets the go
+	// command read their directories through its index.
+	old      bool
+	tests    bool
+	cwd      string
+	patterns []string
+	files    []file
+	// declined is why rgopls leaves the input to the go command. The go
+	// command is then not asked.
+	declined string
+}
+
+// String is the input as the test reads it: a line of fields with tabs
+// between them, then the files as a txtar archive.
+func (in input) String() string {
+	var text strings.Builder
+	flag := func(on bool, yes, no string) string {
+		if on {
+			return yes
+		}
+		return no
+	}
+	head := []string{
+		in.goos, in.goarch, flag(in.cgo, "cgo", "nocgo"), flag(in.tags == "", "-", in.tags),
+		toolTags(in.goos, in.goarch), flag(in.old, "old", "new"), flag(in.tests, "test", "notest"), in.cwd,
+	}
+	text.WriteString(strings.Join(append(head, in.patterns...), "\t"))
+	text.WriteString("\n")
+	for _, f := range in.files {
+		fmt.Fprintf(&text, "-- %s --\n%s", f.path, f.content)
+	}
+	return text.String()
+}
+
+var (
+	toolTagsOf   = map[string]string{}
+	toolTagsLock sync.Mutex
+)
+
+// toolTags asks the go command which tags it sets by itself for a
+// system: the experiments and the level of the architecture.
+func toolTags(goos, goarch string) string {
+	toolTagsLock.Lock()
+	defer toolTagsLock.Unlock()
+	key := goos + "/" + goarch
+	if tags, ok := toolTagsOf[key]; ok {
+		return tags
+	}
+	command := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "list", "-f", `{{join context.ToolTags ","}}`, "unsafe")
+	command.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "GOFLAGS=", "GOTOOLCHAIN=local")
+	command.Dir = os.TempDir()
+	out, err := command.Output()
+	check(err)
+	toolTagsOf[key] = strings.TrimSpace(string(out))
+	return toolTagsOf[key]
+}
+
+func main() {
+	flag.Parse()
+	check(os.RemoveAll(*work))
+	goroot := filepath.Join(*work, "goroot")
+	writeGoroot(goroot)
+
+	random := rand.New(rand.NewSource(*seed))
+	inputs := seeds()
+	if !*seedsOnly {
+		var base []input
+		for _, in := range inputs {
+			if in.declined == "" {
+				base = append(base, in)
+			}
+		}
+		for len(inputs) < *count {
+			inputs = append(inputs, mutate(random, base[random.Intn(len(base))]))
+		}
+	}
+
+	answers := make([]string, len(inputs))
+	var wait sync.WaitGroup
+	next := make(chan int)
+	for worker := range *workers {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			root := filepath.Join(*work, "k"+strconv.Itoa(worker))
+			for i := range next {
+				if inputs[i].declined != "" {
+					answers[i] = "needs go: " + inputs[i].declined
+					continue
+				}
+				answer := run(goroot, root, i, inputs[i])
+				answers[i] = strings.ReplaceAll(answer, root, filepath.Join(*work, "k0"))
+			}
+		}()
+	}
+	for i := range inputs {
+		next <- i
+	}
+	close(next)
+	wait.Wait()
+
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for i, in := range inputs {
+		if answers[i] == dropped {
+			if *seedsOnly {
+				check(fmt.Errorf("the cgo tool refuses a seed:\n%s", in))
+			}
+			continue
+		}
+		fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(in.String()), strconv.Quote(answers[i]))
+	}
+}
+
+func check(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "gofixtures:", err)
+		os.Exit(1)
+	}
+}
+
+// writeGoroot writes the made-up GOROOT. The go command wants the
+// compiler to be there before it lists anything, so the tools are those
+// of the Go that runs this program.
+func writeGoroot(goroot string) {
+	archive, err := os.ReadFile(*gorootFile)
+	check(err)
+	for _, f := range parse(string(archive)) {
+		write(filepath.Join(goroot, f.path), f.content)
+	}
+	write(filepath.Join(goroot, "VERSION"), runtime.Version()+"\n")
+	tools := filepath.Join("pkg", "tool", runtime.GOOS+"_"+runtime.GOARCH)
+	check(os.MkdirAll(filepath.Join(goroot, "pkg", "tool"), 0o777))
+	check(os.Symlink(filepath.Join(runtime.GOROOT(), tools), filepath.Join(goroot, tools)))
+	// The go command reads a directory whose files changed in the last
+	// two seconds another way, so these did long ago.
+	setTimes(filepath.Join(goroot, "src"), time.Date(2019, 1, 1, 0, 0, 0, 0, time.UTC))
+}
+
+// setTimes says that everything under root changed at the time then.
+func setTimes(root string, then time.Time) {
+	check(filepath.Walk(root, func(path string, _ os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		return os.Chtimes(path, then, then)
+	}))
+}
+
+// parse reads a txtar archive whose files all end in a newline.
+func parse(archive string) []file {
+	var files []file
+	for _, line := range strings.SplitAfter(archive, "\n") {
+		name, isMarker := strings.CutPrefix(line, "-- ")
+		name, isWhole := strings.CutSuffix(name, " --\n")
+		switch {
+		case isMarker && isWhole:
+			files = append(files, file{path: name})
+		case len(files) > 0:
+			files[len(files)-1].content += line
+		}
+	}
+	return files
+}
+
+func write(path, content string) {
+	check(os.MkdirAll(filepath.Dir(path), 0o777))
+	check(os.WriteFile(path, []byte(content), 0o666))
+}
+
+// run asks the go command and returns its answer: its exit code, what it
+// printed and what it complained of. Where the go command gives up, the
+// answer is why rgopls leaves such an input to it.
+func run(goroot, root string, index int, in input) string {
+	check(os.RemoveAll(root))
+	check(os.MkdirAll(filepath.Join(root, in.cwd), 0o777))
+	for _, f := range in.files {
+		if strings.HasSuffix(f.path, "/") {
+			check(os.MkdirAll(filepath.Join(root, f.path), 0o777))
+			continue
+		}
+		write(filepath.Join(root, f.path), f.content)
+	}
+	if in.old {
+		// The index is kept under the times of the files, so each
+		// record has a time of its own.
+		setTimes(root, time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(index)*time.Minute))
+	} else {
+		// A time to come counts as fresh however slow this machine is.
+		setTimes(root, time.Now().Add(time.Hour))
+	}
+	args := []string{
+		"list", "-e", "-json=" + fields, "-compiled=true", "-test=" + strconv.FormatBool(in.tests),
+		"-export=false", "-deps=true", "-find=false", "-pgo=off",
+	}
+	if in.tags != "" {
+		args = append(args, "-tags="+in.tags)
+	}
+	args = append(args, "--")
+	for _, pattern := range in.patterns {
+		args = append(args, strings.ReplaceAll(pattern, filepath.Join(*work, "k0"), root))
+	}
+	command := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), args...)
+	command.Dir = filepath.Join(root, in.cwd)
+	cgo := "0"
+	if in.cgo {
+		cgo = "1"
+	}
+	// The go command lists the compiled files of a package with an
+	// error when it has built the same files before and remembers. An
+	// answer must not depend on what was asked before, so the go command
+	// starts with nothing remembered.
+	cache := root + "-cache"
+	check(os.RemoveAll(cache))
+	command.Env = []string{
+		"GOROOT=" + goroot, "GOTOOLCHAIN=local", "GOFLAGS=", "GOENV=off", "GOPROXY=off",
+		"GOSUMDB=off", "GOOS=" + in.goos, "GOARCH=" + in.goarch, "CGO_ENABLED=" + cgo,
+		"GOPATH=" + filepath.Join(*work, "gopath"), "GOCACHE=" + cache,
+		"HOME=" + filepath.Join(*work, "home"), "PATH=" + os.Getenv("PATH"),
+		"PWD=" + command.Dir,
+	}
+	var stdout, stderr bytes.Buffer
+	command.Stdout, command.Stderr = &stdout, &stderr
+	if err := command.Run(); err != nil {
+		if _, isExit := err.(*exec.ExitError); !isExit {
+			check(err)
+		}
+		return "needs go: " + reason(stderr.String())
+	}
+	if usesVendor(command.Dir) {
+		return "needs go: a vendor directory"
+	}
+	return canonical(stderr.String(), stdout.Bytes(), cache)
+}
+
+// goLine finds the go line of a go.mod file that the go command took.
+var goLine = regexp.MustCompile(`(?m)^[ \t]*go[ \t]+(\S+)`)
+
+// usesVendor reports whether the go command builds from the vendor
+// directory of the module that holds dir: the module has one and its go
+// line says 1.14 or later. rgopls leaves such a module to the go
+// command, whose answer does not say which way it built.
+func usesVendor(dir string) bool {
+	for {
+		data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+		if err == nil {
+			info, err := os.Stat(filepath.Join(dir, "vendor"))
+			line := goLine.FindSubmatch(data)
+			return err == nil && info.IsDir() && line != nil &&
+				version.Compare("go"+string(line[1]), "go1.14") >= 0
+		}
+		if filepath.Dir(dir) == dir {
+			return false
+		}
+		dir = filepath.Dir(dir)
+	}
+}
+
+// reason is why rgopls does not answer where the go command fails with
+// the complaint stderr.
+func reason(stderr string) string {
+	head, errors, isParse := strings.Cut(stderr, "go.mod:\n")
+	switch {
+	case strings.Contains(stderr, "go.mod file not found"):
+		return "no go.mod file"
+	case strings.Contains(stderr, "go.mod requires go >= "):
+		return "go.mod asks for a newer Go"
+	case isParse && strings.HasPrefix(head, "go: errors parsing "):
+		return "go.mod does not parse: " + strings.TrimSuffix(errors, "\n")
+	}
+	if strings.Contains(stderr, "missing module declaration") {
+		return "the module path"
+	}
+	if strings.Contains(stderr, "updates to go.mod needed") {
+		return "go.mod needs an update"
+	}
+	if strings.Contains(stderr, "go: inconsistent vendoring in ") {
+		return "a vendor directory"
+	}
+	return "? " + stderr
+}
+
+// dropped is the answer for an input that is not recorded.
+const dropped = "dropped"
+
+// A packageError is the go command's load.PackageError as it prints it.
+type packageError struct {
+	ImportStack []string
+	Pos         string
+	Err         string
+}
+
+// A listed is the go command's load.PackagePublic, as far as gopls asks
+// for it, with the fields in the order the go command prints them.
+type listed struct {
+	Dir        string `json:",omitempty"`
+	ImportPath string `json:",omitempty"`
+	Name       string `json:",omitempty"`
+	ForTest    string `json:",omitempty"`
+	Module     *struct {
+		Path      string `json:",omitempty"`
+		Main      bool   `json:",omitempty"`
+		Dir       string `json:",omitempty"`
+		GoMod     string `json:",omitempty"`
+		GoVersion string `json:",omitempty"`
+	} `json:",omitempty"`
+	DepOnly           bool              `json:",omitempty"`
+	GoFiles           []string          `json:",omitempty"`
+	CgoFiles          []string          `json:",omitempty"`
+	CompiledGoFiles   []string          `json:",omitempty"`
+	IgnoredGoFiles    []string          `json:",omitempty"`
+	IgnoredOtherFiles []string          `json:",omitempty"`
+	CFiles            []string          `json:",omitempty"`
+	CXXFiles          []string          `json:",omitempty"`
+	MFiles            []string          `json:",omitempty"`
+	HFiles            []string          `json:",omitempty"`
+	FFiles            []string          `json:",omitempty"`
+	SFiles            []string          `json:",omitempty"`
+	SwigFiles         []string          `json:",omitempty"`
+	SwigCXXFiles      []string          `json:",omitempty"`
+	SysoFiles         []string          `json:",omitempty"`
+	EmbedFiles        []string          `json:",omitempty"`
+	Imports           []string          `json:",omitempty"`
+	ImportMap         map[string]string `json:",omitempty"`
+	Error             *packageError     `json:",omitempty"`
+	DepsErrors        []*packageError   `json:",omitempty"`
+	TestGoFiles       []string          `json:",omitempty"`
+	TestImports       []string          `json:",omitempty"`
+	XTestGoFiles      []string          `json:",omitempty"`
+	XTestImports      []string          `json:",omitempty"`
+}
+
+// canonical is the answer of a go command that printed stdout and
+// complained of stderr, without the two things that differ from run to
+// run: the order of the errors of one package among
+// the DepsErrors, which is that of a Go map, and the names of the files
+// that the cgo tool made, which are in the cache.
+func canonical(stderr string, stdout []byte, cache string) string {
+	var again, out bytes.Buffer
+	declined := ""
+	decoder := json.NewDecoder(bytes.NewReader(stdout))
+	decoder.DisallowUnknownFields()
+	for decoder.More() {
+		var p listed
+		check(decoder.Decode(&p))
+		print := func(to *bytes.Buffer) {
+			text, err := json.MarshalIndent(&p, "", "\t")
+			check(err)
+			to.Write(text)
+			to.WriteString("\n")
+		}
+		print(&again)
+		if p.Error != nil && len(p.Error.ImportStack) == 0 && declined == "" {
+			// What the build of a package finds is left to the go
+			// command by rgopls where it comes from a tool or a check
+			// that rgopls does not have.
+			switch err := p.Error.Err; {
+			case strings.Contains(err, `exec: "swig"`):
+				declined = "needs go: SWIG files in " + p.ImportPath
+			case strings.Contains(err, " //go:debug"):
+				declined = "needs go: a //go:debug line in " + p.ImportPath
+			case strings.HasPrefix(err, "# ") && len(p.CgoFiles) > 0:
+				// The cgo tool refused the package. rgopls says of
+				// such a package only that the go command makes its
+				// compiled files, so there is nothing to compare.
+				declined = dropped
+			}
+		}
+		key := func(e *packageError) []string {
+			if len(e.ImportStack) == 0 {
+				return []string{"", e.Err, e.Pos, e.Err, ""}
+			}
+			last := e.ImportStack[len(e.ImportStack)-1]
+			return []string{"x", last, e.Pos, e.Err, strings.Join(e.ImportStack, "\x00")}
+		}
+		sort.SliceStable(p.DepsErrors, func(i, j int) bool {
+			return slices.Compare(key(p.DepsErrors[i]), key(p.DepsErrors[j])) < 0
+		})
+		for i, name := range p.CompiledGoFiles {
+			if strings.HasPrefix(name, cache) {
+				p.CompiledGoFiles[i] = "<cgo>"
+			}
+		}
+		print(&out)
+	}
+	if !bytes.Equal(again.Bytes(), stdout) {
+		check(fmt.Errorf("the recorder does not print as the go command does:\n%s\nagainst\n%s", again.Bytes(), stdout))
+	}
+	if declined != "" {
+		return declined
+	}
+	return "exit 0\n" + stderr + "--\n" + out.String()
+}

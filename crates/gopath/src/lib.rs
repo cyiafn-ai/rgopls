@@ -8,6 +8,9 @@
 /// `..` at the start of a rooted path goes, and the empty path is `.`.
 #[must_use]
 pub fn clean(path: &str) -> String {
+    if is_clean(path) {
+        return path.to_owned();
+    }
     let rooted = is_abs(path);
     let mut kept: Vec<&str> = Vec::new();
     // How many of the kept elements are `..`, which nothing can take away.
@@ -44,8 +47,30 @@ pub fn join(dir: &str, name: &str) -> String {
         (true, true) => String::new(),
         (true, false) => clean(name),
         (false, true) => clean(dir),
-        (false, false) => clean(&format!("{dir}/{name}")),
+        (false, false) => {
+            let mut joined = String::with_capacity(dir.len() + 1 + name.len());
+            joined.push_str(dir);
+            joined.push('/');
+            joined.push_str(name);
+            if is_clean(&joined) {
+                joined
+            } else {
+                clean(&joined)
+            }
+        }
     }
+}
+
+/// Whether `path` is surely its own clean form: it has no empty, `.` or
+/// `..` element. Most paths that are cleaned are, and need no second
+/// look. A clean path that climbs, such as `../a`, is not told apart
+/// from one that is not clean.
+fn is_clean(path: &str) -> bool {
+    let elements = path.strip_prefix('/').unwrap_or(path);
+    !elements.is_empty()
+        && elements
+            .split('/')
+            .all(|element| !matches!(element, "" | "." | ".."))
 }
 
 /// Whether `path` starts at the root: Go's `IsAbs`.

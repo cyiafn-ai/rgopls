@@ -1,0 +1,302 @@
+//! From the patterns of a request to the packages they name: the
+//! matching half of Go's `modload.LoadPackages`.
+
+use gobuild::{Fault, Flavour, List};
+use gopath::{clean, join};
+
+use super::files::{Files, Kind};
+use super::needs::{NeedsGo, Step};
+use super::paths::{base, in_dir, parent, trim_path_prefix};
+use super::pattern::{Matcher, Pattern};
+use super::session::Session;
+
+/// Why a pattern, or a directory it names, gives no package.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MatchFault {
+    /// The directory has no Go files. It holds the directory.
+    NoGo(Box<str>),
+    /// Any other error, in Go's words.
+    Other(Box<str>),
+}
+
+/// What a pattern matches.
+#[derive(Clone, Debug)]
+pub struct Matched {
+    /// The pattern.
+    pub pattern: Pattern,
+    /// The import paths of the packages, in Go's order.
+    pub packages: Vec<Box<str>>,
+    /// The first error of matching the pattern.
+    pub fault: Option<MatchFault>,
+}
+
+impl Matched {
+    /// Keeps `fault` if it is the first.
+    fn fail(&mut self, fault: MatchFault) {
+        self.fault.get_or_insert(fault);
+    }
+
+    /// Keeps the error text `text` if it is the first.
+    fn fail_with(&mut self, text: String) {
+        self.fail(MatchFault::Other(text.into()));
+    }
+}
+
+/// What resolving a directory to a package gives.
+enum Resolved {
+    /// The import path.
+    Package(String),
+    /// A directory that a wildcard passes over without an error.
+    Passed(&'static str),
+    /// An error.
+    Fault(MatchFault),
+}
+
+/// Go's `resolveLocalPackage`: the import path of the package in the
+/// directory `dir`.
+fn resolve_local<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<Resolved> {
+    let abs = session.absolute(dir);
+    match session.import(&abs, Some(Flavour::Build))? {
+        None if !session.exists(&abs)? => {
+            let reason = if session.tree.is_under_file(&abs)? {
+                "not a directory"
+            } else {
+                "directory not found"
+            };
+            return Ok(Resolved::Fault(MatchFault::Other(
+                format!("stat {abs}: {reason}").into(),
+            )));
+        }
+        Some(package)
+            if matches!(package.fault, Some(Fault::NoGo(_)))
+                && package.listed(List::IgnoredGo).next().is_none() =>
+        {
+            return Ok(Resolved::Fault(MatchFault::NoGo(abs.into())));
+        }
+        None | Some(_) => {}
+    }
+    if let Some(rest) = in_dir(&abs, &session.module.root)
+        && !rest.contains('@')
+    {
+        return resolve_in_module(session, &abs);
+    }
+    Ok(match in_dir(&abs, &session.goroot_src) {
+        Some("builtin") => {
+            Resolved::Passed("\"builtin\" is a pseudo-package, not an importable package")
+        }
+        Some(rest) if rest != "." && !rest.contains('@') => Resolved::Package(rest.into()),
+        Some(_) | None => {
+            let short = session.short_path(&abs)?;
+            let named = if short == "." {
+                "current directory".into()
+            } else {
+                format!("directory {short}")
+            };
+            Resolved::Fault(MatchFault::Other(
+                format!("{named} outside main module or its selected dependencies").into(),
+            ))
+        }
+    })
+}
+
+/// The import path of the directory `abs` of the main module.
+fn resolve_in_module<F: Files>(session: &mut Session<'_, F>, abs: &str) -> Step<Resolved> {
+    let suffix = trim_path_prefix(abs, &session.module.root);
+    if suffix.is_empty() {
+        return Ok(Resolved::Package(session.module.path.to_string()));
+    }
+    if suffix.starts_with("vendor/") {
+        return Ok(Resolved::Fault(MatchFault::Other(
+            format!("without -mod=vendor, directory {abs} has no package path").into(),
+        )));
+    }
+    let package = format!("{}/{suffix}", session.module.path);
+    Ok(match session.dir_in_module(&package)? {
+        Some(found) if found.has_go => Resolved::Package(package),
+        Some(_) | None => Resolved::Fault(MatchFault::Other(
+            format!(
+                "main module ({}) does not contain package {package}",
+                session.module.path
+            )
+            .into(),
+        )),
+    })
+}
+
+/// The nearest directory at or above `dir` with a `go.mod` file:
+/// Go's `findModuleRoot`.
+fn module_root_of<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<Option<String>> {
+    let mut at = dir;
+    loop {
+        if session.tree.is_file(&join(at, "go.mod"))? {
+            return Ok(Some(at.into()));
+        }
+        let up = parent(at);
+        if up == at {
+            return Ok(None);
+        }
+        at = up;
+    }
+}
+
+/// Go's `matchLocalDirs` and `MatchDirs`: the directories that a
+/// pattern with a wildcard names, as Go writes them.
+fn match_dirs<F: Files>(session: &mut Session<'_, F>, matched: &mut Matched) -> Step<Vec<String>> {
+    let pattern = matched.pattern.text.clone();
+    let wild = pattern.find("...").unwrap_or(pattern.len());
+    let head = pattern.get(..wild.saturating_add(3)).unwrap_or(&pattern);
+    let prefix_dir = session.absolute(parent(&clean(head)));
+    let is_ours = module_root_of(session, &prefix_dir)?.as_deref() == Some(&*session.module.root);
+    if !is_ours && in_dir(&prefix_dir, &session.goroot_src).is_none() {
+        let short = session.short_path(&prefix_dir)?;
+        matched.fail_with(format!(
+            "directory prefix {short} does not contain main module or its selected dependencies"
+        ));
+        return Ok(Vec::new());
+    }
+    let mut cleaned = clean(&pattern);
+    let prefix = if cleaned != "." && pattern.starts_with("./") {
+        cleaned = format!("./{cleaned}");
+        "./"
+    } else {
+        ""
+    };
+    let wild = cleaned.find("...").unwrap_or(cleaned.len());
+    let top = cleaned
+        .get(..wild)
+        .and_then(|before| before.rsplit_once('/'))
+        .map_or("", |(dir, _)| if dir.is_empty() { "/" } else { dir });
+    let top_abs = session.absolute(top);
+    if in_dir(&top_abs, &session.module.root).is_none() {
+        matched.fail_with(format!(
+            "directory {top_abs} is outside module root ({})",
+            session.module.root
+        ));
+    }
+    let wanted = Walk {
+        matcher: Matcher::new(&cleaned),
+        prefix,
+    };
+    walk(session, matched, &wanted, top)
+}
+
+/// Walks the directories under `top` as Go's `MatchDirs` does and
+/// gives those that match.
+fn walk<F: Files>(
+    session: &mut Session<'_, F>,
+    matched: &mut Matched,
+    walk: &Walk,
+    top: &str,
+) -> Step<Vec<String>> {
+    let shown_top = clean(top);
+    let top_abs = session.absolute(&shown_top);
+    if !session.tree.is_dir(&top_abs)? {
+        let is_blocked = session.exists(&top_abs)? || session.tree.is_under_file(&top_abs)?;
+        let reason = if is_blocked {
+            "not a directory"
+        } else {
+            "no such file or directory"
+        };
+        let asked = top.trim_end_matches('/');
+        matched.fail_with(format!("lstat {asked}/: {reason}"));
+        return Ok(Vec::new());
+    }
+    let mut found = Vec::new();
+    let mut pending = vec![(shown_top, true)];
+    while let Some((shown, is_top)) = pending.pop() {
+        let name = base(&shown);
+        let is_hidden = name.starts_with('.') && name != "." && name != "..";
+        if is_hidden || name.starts_with('_') || name == "testdata" {
+            continue;
+        }
+        let abs = session.absolute(&shown);
+        if !is_top && session.tree.is_file(&join(&abs, "go.mod"))? {
+            continue;
+        }
+        let Some(id) = session.tree.open(&abs)? else {
+            continue;
+        };
+        let below = session.tree.dir(id).map_or_else(Vec::new, |dir| {
+            let dirs = dir.entries.iter().filter(|entry| entry.kind == Kind::Dir);
+            dirs.rev()
+                .map(|entry| (join_shown(&shown, &entry.name), false))
+                .collect()
+        });
+        pending.extend(below);
+        let named = format!("{}{shown}", walk.prefix);
+        if !walk.matcher.matches(&named) {
+            continue;
+        }
+        let package = session.import(&abs, Some(Flavour::Build))?;
+        let is_empty = package.is_some_and(|package| {
+            matches!(package.fault, Some(Fault::NoGo(_)))
+                && package.listed(List::InvalidGo).next().is_none()
+        });
+        if !is_empty {
+            found.push(named);
+        }
+    }
+    Ok(found)
+}
+
+/// The packages of one pattern.
+fn match_pattern<F: Files>(session: &mut Session<'_, F>, pattern: Pattern) -> Step<Matched> {
+    let mut matched = Matched {
+        pattern,
+        packages: Vec::new(),
+        fault: None,
+    };
+    let pattern = &matched.pattern;
+    if pattern.is_meta() || (pattern.is_wild() && !pattern.is_local()) {
+        return Err(NeedsGo::Pattern(pattern.text.clone()));
+    }
+    if !pattern.is_local() {
+        matched.packages.push(pattern.text.clone());
+        return Ok(matched);
+    }
+    let is_literal = pattern.is_literal();
+    let dirs = if is_literal {
+        vec![pattern.text.to_string()]
+    } else {
+        match_dirs(session, &mut matched)?
+    };
+    for dir in dirs {
+        match resolve_local(session, &dir)? {
+            Resolved::Package(path) => matched.packages.push(path.into()),
+            Resolved::Passed(text) if is_literal => matched.fail_with(text.into()),
+            Resolved::Passed(_) => {}
+            Resolved::Fault(fault) => matched.fail(fault),
+        }
+    }
+    Ok(matched)
+}
+
+/// The packages that the patterns of the request name.
+pub fn matches<F: Files>(session: &mut Session<'_, F>) -> Step<Vec<Matched>> {
+    let written = session.request.patterns;
+    if written.is_empty() {
+        return Ok(vec![match_pattern(session, Pattern::clean("."))?]);
+    }
+    written
+        .iter()
+        .map(|pattern| match_pattern(session, Pattern::clean(pattern)))
+        .collect()
+}
+
+/// What a walk looks for.
+struct Walk {
+    /// What a directory has to match.
+    matcher: Matcher,
+    /// What Go writes before the path of a directory it found.
+    prefix: &'static str,
+}
+
+/// The path of the entry `name` of the directory `shown`, as Go's
+/// `filepath.Join` writes it during a walk.
+fn join_shown(shown: &str, name: &str) -> String {
+    if shown == "." {
+        name.into()
+    } else {
+        join(shown, name)
+    }
+}

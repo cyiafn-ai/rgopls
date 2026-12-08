@@ -251,6 +251,7 @@ impl<'a> Importing<'a> {
         let Some(part) = part else {
             return;
         };
+        self.package.go_debug |= go.go_debug && part == Part::Package;
         let imports = go.imports.iter().map(|located| (Declared::Import, located));
         let embeds = go.embeds.iter().map(|located| (Declared::Embed, located));
         self.found
@@ -351,6 +352,7 @@ pub fn import(context: &Context, flavour: Flavour, dir: &str, files: &[&Scanned]
             dir: dir.into(),
             name: "".into(),
             binary_only: false,
+            go_debug: false,
             fault: None,
             files: Vec::with_capacity(files.len()),
             declarations: Vec::new(),

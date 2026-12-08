@@ -144,6 +144,10 @@ pub struct Package {
     pub name: Box<str>,
     /// Whether a Go file says `//go:binary-only-package`.
     pub binary_only: bool,
+    /// Whether a Go file of the package itself, not of its tests, has a
+    /// `//go:debug` line above its package clause. The `go` command
+    /// checks such lines when it builds the package.
+    pub go_debug: bool,
     /// The first thing that is wrong. The rest still says what could be
     /// read.
     pub fault: Option<Fault>,

@@ -1,0 +1,27 @@
+# crates/golist/src/tests
+
+Comparisons with what the `go` command answered, and tests of what its
+answers cannot show. The crate's `CLAUDE.md` says how the answers are
+recorded.
+
+- `mod.rs` holds `Memory`, a file system in memory, and turns a record
+  into a request: the made-up GOROOT of `testdata/goroot.txtar` under
+  the directory the recorder worked in, the files of the record beside
+  it, and the build of its first line. `limited` runs a test under a
+  time limit, for every test of the crate that walks or matches: a
+  mistake there may be a loop without end. Its two tests compare
+  `list` with the seeds and, when `GOLIST_FIXTURES` names a file, with
+  the records of that file.
+- `edges.rs` tests what no record shows: that `Disk` gives what `Memory`
+  gives for the same files, what `Disk` makes of links and of the times
+  of files, that a file or directory that cannot be read and an entry
+  that is no file are left to the `go` command, and that imports nested
+  3,000 deep and an embed pattern of 4,000 elements load on a stack of
+  128 KB. It also holds what the recorder cannot set up: a file name
+  that is no UTF-8, a file whose path from the working directory is as
+  long as its full path, a program for a system that only links with
+  cgo, and a directory with a line break in its name.
+- `testdata/` holds `goroot.txtar`, a standard library of a few tiny
+  packages that the recorder gives the `go` command as GOROOT, and
+  `seeds.tsv`, Go's answers for the seeds. Never edit `seeds.tsv`:
+  record it again. A change to `goroot.txtar` changes every answer.

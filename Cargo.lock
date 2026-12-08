@@ -89,6 +89,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "golist"
+version = "0.1.0"
+dependencies = [
+ "gobuild",
+ "gomodfile",
+ "gopath",
+ "gosyntax",
+ "gounicode",
+ "json",
+ "recorded",
+ "stopwatch",
+ "txtar",
+]
+
+[[package]]
 name = "gomodfile"
 version = "0.1.0"
 dependencies = [
