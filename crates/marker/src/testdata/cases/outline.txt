@@ -1,0 +1,87 @@
+A test of the runner itself, not of gopls: the markers about the
+symbols of a file and of the workspace, inlay hints, document links and
+code lenses. `variants.jsonl` changes it in ways that make it fail.
+
+-- flags --
+-ignore_extra_diags
+
+-- settings.json --
+{
+	"hints": {"parameterNames": true},
+	"codelenses": {"test": true}
+}
+
+-- go.mod --
+module example.com/outline
+
+go 1.21
+-- h.go --
+package outline //@inlayhints(hinted)
+
+func scale(width, height int) int { return width * height }
+
+var area = scale(2, 3)
+-- l.go --
+package outline //@documentlink(linked)
+
+import "strings"
+
+// See https://example.com/gadgets for more.
+var upper = strings.ToUpper("gadget")
+-- s.go --
+package outline //@symbol(tree)
+
+type Gadget struct {
+	Name string
+	Size struct {
+		Wide int
+	}
+}
+
+func (Gadget) Use() {}
+
+const gadgets = 3
+-- w.go --
+package outline
+
+var untouched = 1 //@loc(spare, "untouched")
+
+//@workspacesymbol("Gadget", found)
+//@workspacesymbol("nosuchsymbol", none)
+-- p_test.go --
+package outline //@codelenses(), codelens(re"()package outline", "run file benchmarks")
+
+import "testing"
+
+func TestGadget(t *testing.T) {} //@codelens(re"()func", "run test")
+
+func BenchmarkGadget(b *testing.B) {} //@codelens(re"()func", "run benchmark")
+-- @hinted --
+package outline //@inlayhints(hinted)
+
+func scale(width, height int) int { return width * height }
+
+var area = scale(<width: >2, <height: >3)
+-- @linked --
+l.go:3:9-16 https://pkg.go.dev/strings
+l.go:5:8-35 https://example.com/gadgets
+-- @tree --
+(Gadget).Use "func()"
+Gadget "struct{...}" +5 lines
+Gadget.Name "string"
+Gadget.Size "struct{...}" +2 lines
+Gadget.Size.Wide "int"
+gadgets ""
+-- @found --
+s.go:3:6-12 Gadget Struct
+p_test.go:5:6-16 TestGadget Function
+p_test.go:7:6-21 BenchmarkGadget Function
+s.go:12:7-14 gadgets Constant
+s.go:10:15-18 Gadget.Use Method
+s.go:4:2-6 Gadget.Name Field
+s.go:5:2-6 Gadget.Size Field
+s.go:6:3-7 Gadget.Size.Wide Field
+<external> globalRandGenerator Variable
+<external> vgetrandomGetState Function
+<external> addrRanges.findAddrGreaterEqual Method
+-- @none --

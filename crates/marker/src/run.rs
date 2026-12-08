@@ -56,6 +56,28 @@ impl Highlight {
     }
 }
 
+/// What `@target` says the server resolves a name to: a `TargetMatch` of
+/// gopls's commands.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Target {
+    /// The path of the package.
+    pub package: String,
+    pub name: String,
+    pub location: Location,
+}
+
+impl Target {
+    /// The target as Go's `%v` writes the struct.
+    pub fn go_value(&self) -> String {
+        let Self {
+            package,
+            name,
+            location,
+        } = self;
+        format!("{{{package} {name} {}}}", locate::go_value(location))
+    }
+}
+
 /// What a value marker binds a name to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Bound {
@@ -65,6 +87,8 @@ pub enum Bound {
     Item(Item),
     /// What a highlight should be: `@hiloc`.
     Highlight(Highlight),
+    /// What a name should resolve to: `@target`.
+    Target(Target),
 }
 
 impl Bound {
@@ -74,23 +98,32 @@ impl Bound {
             Self::Location(_) => "protocol.Location",
             Self::Item(_) => "marker.completionItem",
             Self::Highlight(_) => "protocol.DocumentHighlight",
+            Self::Target(_) => "command.TargetMatch",
         }
     }
 
     /// The completion item, when the value is one.
     pub const fn item(&self) -> Option<&Item> {
-        match self {
-            Self::Item(item) => Some(item),
-            Self::Location(_) | Self::Highlight(_) => None,
+        if let Self::Item(item) = self {
+            return Some(item);
         }
+        None
     }
 
     /// The highlight, when the value is one.
     pub const fn highlight(&self) -> Option<&Highlight> {
-        match self {
-            Self::Highlight(highlight) => Some(highlight),
-            Self::Location(_) | Self::Item(_) => None,
+        if let Self::Highlight(highlight) = self {
+            return Some(highlight);
         }
+        None
+    }
+
+    /// The target, when the value is one.
+    pub const fn target(&self) -> Option<&Target> {
+        if let Self::Target(target) = self {
+            return Some(target);
+        }
+        None
     }
 
     /// The Go type that upstream reports for the value when its name is
@@ -99,7 +132,7 @@ impl Bound {
     pub const fn rebound_type(&self) -> &'static str {
         match self {
             Self::Location(_) => "string",
-            Self::Item(_) | Self::Highlight(_) => self.go_type(),
+            Self::Item(_) | Self::Highlight(_) | Self::Target(_) => self.go_type(),
         }
     }
 
@@ -109,6 +142,7 @@ impl Bound {
             Self::Location(location) => locate::go_value(location),
             Self::Item(item) => item.go_value(),
             Self::Highlight(highlight) => highlight.go_value(),
+            Self::Target(target) => target.go_value(),
         }
     }
 }
@@ -144,6 +178,9 @@ pub struct Run<'t> {
     /// The names that value markers have bound, in the order bound.
     pub values: Vec<(String, Bound)>,
     pub diagnostics: Vec<Diagnostic>,
+    /// The notes that are no markers and that no marker has used yet:
+    /// upstream's `extraNotes`.
+    pub extra: Vec<Mark<'t>>,
     pub goldens: Goldens<'t>,
     /// Why the test fails, if it does.
     pub errors: Vec<String>,

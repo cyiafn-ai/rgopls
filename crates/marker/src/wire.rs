@@ -23,7 +23,7 @@ pub fn document(uri: &str) -> Value<'static> {
 }
 
 /// The position a JSON value holds.
-fn position_of(value: &Value<'_>) -> Option<Position> {
+pub fn position_of(value: &Value<'_>) -> Option<Position> {
     let number = |key| u32::try_from(value.get(key)?.as_i64()?).ok();
     Some(Position {
         line: number("line")?,

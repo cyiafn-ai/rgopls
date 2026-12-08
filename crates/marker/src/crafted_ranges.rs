@@ -2,7 +2,7 @@
 //! highlights, semantic tokens, signatures, folding ranges and selection
 //! ranges, made as the tests of `crafted` are.
 
-use crate::crafted::{refused, reports, swapped};
+use crate::crafted::{misjudged, range_json};
 
 /// The first call in `ranges.txt` of each kind, and the call for the
 /// signature at a place that has none.
@@ -188,27 +188,14 @@ const ANSWERS: [[&str; 3]; 40] = [
 
 #[test]
 fn answers_gopls_does_not_give_about_ranges_are_judged_as_upstream_judges_them() {
-    let range = |line: u8, start: u8, end: u8| {
-        format!(
-            r#"{{"start":{{"line":{line},"character":{start}}},"end":{{"line":{line},"character":{end}}}}}"#
-        )
+    let fill = |answer: &str| {
+        answer
+            .replace("L5", &range_json([5, 1, 6]))
+            .replace("L6", &range_json([6, 1, 6]))
+            .replace("L7", &range_json([7, 9, 14]))
+            .replace("R0", &range_json([0, 0, 0]))
+            .replace("FAR", &range_json([99, 0, 0]))
     };
-    let mut wrong = Vec::new();
-    for [asked, answer, want] in ANSWERS {
-        let result = answer
-            .replace("L5", &range(5, 1, 6))
-            .replace("L6", &range(6, 1, 6))
-            .replace("L7", &range(7, 9, 14))
-            .replace("R0", &range(0, 0, 0))
-            .replace("FAR", &range(99, 0, 0));
-        let outcome = answer.strip_prefix('!').map_or_else(
-            || swapped("ranges.txt", asked, &result),
-            |message| refused("ranges.txt", asked, message),
-        );
-        let got = reports(outcome);
-        if !got.starts_with(want) {
-            wrong.push(format!("{answer}\n  got  {got:?}\n  want {want:?}"));
-        }
-    }
+    let wrong = misjudged("ranges.txt", &ANSWERS, fill);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

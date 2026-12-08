@@ -4,8 +4,9 @@ The marker tests of gopls, and the runner that proves rgopls with them. The
 408 tests are in `third_party/gopls/marker/testdata`. This crate is a port
 of `gopls/internal/test/marker/marker_test.go`, one part at a time. It
 loads a test and runs it against a server over the test editor of
-`crates/fake`. It has 27 of upstream's 42 markers, which is all that 363 of
-the tests need. The other markers come in later changes.
+`crates/fake`. It has 39 of upstream's 40 markers, which is all that 390 of
+the tests need. The last marker, `mcptool`, and the 12 tests with the
+`-mcp` flag need an MCP client, which comes in a later change.
 
 - `Cargo.toml` inherits everything from the workspace. `txtar` reads the
   archive, `expect` the notes, `json` the settings, and `gounicode` splits

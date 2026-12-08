@@ -9,7 +9,7 @@ use protocol::Location;
 use crate::golden;
 use crate::locate::{self, Pattern};
 use crate::outcome::Halt;
-use crate::run::{Bound, Highlight, Item, Mark, Run};
+use crate::run::{Bound, Highlight, Item, Mark, Run, Target};
 
 /// What a marker wants some text of the server to be.
 #[derive(Clone, Copy, Debug)]
@@ -132,7 +132,7 @@ pub fn location(run: &Run<'_>, mark: &Mark<'_>, arg: &Arg) -> Result<Location, H
         (Some(Bound::Location(location)), _) => Ok(location.clone()),
         (None, Arg::Str(text)) => locate::find_on_line(run, mark, Pattern::Text(text)),
         (None, Arg::Regex(regex)) => locate::find_on_line(run, mark, Pattern::Regex(regex)),
-        (Some(Bound::Item(_) | Bound::Highlight(_)), _)
+        (Some(Bound::Item(_) | Bound::Highlight(_) | Bound::Target(_)), _)
         | (None, Arg::Nil | Arg::Bool(_) | Arg::Int(_) | Arg::Float(_) | Arg::Ident(_)) => {
             Err(format!(
                 "cannot convert argument type {} to location (must be a string or regexp to match the preceding line)",
@@ -337,6 +337,11 @@ impl<'t> Args<'t> {
     /// Every argument that is left, as what `@hiloc` bound each name to.
     pub fn highlights(&mut self, run: &Run<'_>) -> Result<Vec<Highlight>, Halt> {
         self.values(run, "protocol.DocumentHighlight", Bound::highlight)
+    }
+
+    /// Every argument that is left, as what `@target` bound each name to.
+    pub fn targets(&mut self, run: &Run<'_>) -> Result<Vec<Target>, Halt> {
+        self.values(run, "command.TargetMatch", Bound::target)
     }
 
     /// The next argument as a whole number.

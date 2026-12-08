@@ -91,7 +91,20 @@ fn tampered<F>(base: &str, asked: &str, change: F) -> (Outcome, Result<(), Strin
 where
     F: FnOnce(&str, &str) -> String,
 {
-    let content = case_file(base);
+    tampered_in(&[base, &case_file(base)], Match::Whole, asked, change)
+}
+
+/// As [`tampered`], on `content` in place of the text of the archive.
+/// `matching` says whether the content is that of the recording.
+fn tampered_in<F>(
+    [base, content]: &[&str; 2],
+    matching: Match,
+    asked: &str,
+    change: F,
+) -> (Outcome, Result<(), String>)
+where
+    F: FnOnce(&str, &str) -> String,
+{
     let test = Test::load(base, content.as_bytes()).unwrap();
     let recording = recording(base);
     let call = |line: &&str| line.starts_with("> ") && line.contains(asked);
@@ -101,7 +114,7 @@ where
         |line: &&str| line.starts_with("< {\"jsonrpc\":\"2.0\",\"result\"") && line.ends_with(&id);
     let answer = recording.lines().find(answer).unwrap();
     let other = change(answer, &id);
-    replay(&test, &recording.replace(answer, &other), Match::Whole)
+    replay(&test, &recording.replace(answer, &other), matching)
 }
 
 /// How the runner ends on the archive `base` when the server answers
@@ -109,6 +122,15 @@ where
 pub fn swapped(base: &str, asked: &str, result: &str) -> Outcome {
     let answer = |_: &str, id: &str| format!(r#"< {{"jsonrpc":"2.0","result":{result}{id}"#);
     tampered(base, asked, answer).0
+}
+
+/// As [`swapped`], on the archive with the text `old` changed to `new`.
+pub fn swapped_edited(base: &str, [old, new]: [&str; 2], asked: &str, result: &str) -> Outcome {
+    let content = case_file(base);
+    assert_eq!(content.matches(old).count(), 1, "{old}");
+    let answer = |_: &str, id: &str| format!(r#"< {{"jsonrpc":"2.0","result":{result}{id}"#);
+    let edited = content.replace(old, new);
+    tampered_in(&[base, &edited], Match::EditedFiles, asked, answer).0
 }
 
 /// Everything that `outcome` reports, each without the place of its
@@ -127,11 +149,40 @@ pub fn reports(outcome: Outcome) -> String {
 
 /// How the runner ends on the archive `base` when the server refuses
 /// the first call that holds `asked`, with `message`.
-pub fn refused(base: &str, asked: &str, message: &str) -> Outcome {
+fn refused(base: &str, asked: &str, message: &str) -> Outcome {
     let error = |_: &str, id: &str| {
         format!(r#"< {{"jsonrpc":"2.0","error":{{"code":-32603,"message":"{message}"}}{id}"#)
     };
     tampered(base, asked, error).0
+}
+
+/// What is wrong with how the runner ends on the archive `base` for
+/// each of `answers`: a call, the answer to it, and the start of what
+/// the runner then reports. An answer after `!` is the message of an
+/// error. `fill` writes out what an answer has a short name for.
+pub fn misjudged<F>(base: &str, answers: &[[&str; 3]], fill: F) -> Vec<String>
+where
+    F: Fn(&str) -> String,
+{
+    let mut wrong = Vec::new();
+    for [asked, answer, want] in answers {
+        let outcome = answer.strip_prefix('!').map_or_else(
+            || swapped(base, asked, &fill(answer)),
+            |message| refused(base, asked, message),
+        );
+        let got = reports(outcome);
+        if !got.starts_with(want) {
+            wrong.push(format!("{answer}\n  got  {got:?}\n  want {want:?}"));
+        }
+    }
+    wrong
+}
+
+/// A range on one line as the protocol writes it.
+pub fn range_json([line, start, end]: [u8; 3]) -> String {
+    format!(
+        r#"{{"start":{{"line":{line},"character":{start}}},"end":{{"line":{line},"character":{end}}}}}"#
+    )
 }
 
 /// The first line of each of the first `count` things that `outcome`

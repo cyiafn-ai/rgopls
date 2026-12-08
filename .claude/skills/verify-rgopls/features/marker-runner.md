@@ -20,9 +20,13 @@ rgopls, to see what it passes, or a reference gopls, to check the runner.
   `implementation`, `diag`, `hover`, `hovererr`, `rename`, `renameerr`,
   `format`, `codeaction`, `quickfix`, `quickfixerr`, `item`, `complete`,
   `rank`, `snippet`, `acceptcompletion`, `hiloc`, `highlight`,
-  `highlightall`, `token`, `signature`, `foldingrange` and
-  `selectionrange`. A failed `rename` shows the diff the server's changes
-  make.
+  `highlightall`, `token`, `signature`, `foldingrange`,
+  `selectionrange`, `incomingcalls`, `outgoingcalls`, `subtypes`,
+  `supertypes`, `preparerename`, `symbol`, `workspacesymbol`,
+  `inlayhints`, `documentlink`, `codelenses`, `target` and
+  `resolvetarget`. Only `mcptool` and the tests with the `-mcp` flag are
+  left as `unsupported`. A failed `rename` shows the diff the server's
+  changes make.
 - `codeaction`, `quickfix` and `quickfixerr` take the one code action of a
   kind, ask for its edit or run its command, answer the questions the
   command asks, and check the changes against diffs or whole files. A
@@ -37,6 +41,14 @@ rgopls, to see what it passes, or a reference gopls, to check the runner.
   of a place, and `signature` the one signature shown at a place and its
   active parameter. `foldingrange` and `selectionrange` write the ranges
   into text and compare it with expected output.
+- `incomingcalls` and `outgoingcalls` check the functions on one side of
+  the calls of a function, `subtypes` and `supertypes` the types around
+  a type. `preparerename` checks what a rename at a place would rename.
+  `symbol` and `workspacesymbol` list symbols, `inlayhints` writes the
+  hints into the file and `documentlink` lists the links, each compared
+  with expected output. `codelenses` checks the code lenses of a file
+  against its `codelens` notes. `resolvetarget` checks what the command
+  `gopls.resolve_target` resolves a name to.
 
 ## How to get to it (user POV)
 

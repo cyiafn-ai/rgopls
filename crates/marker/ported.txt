@@ -1,6 +1,10 @@
 # The marker tests that gopls v0.24.0 passes under this runner, one name a
 # line. The other tests need markers the runner does not have yet, or do
 # not run with go1.27. `src/CLAUDE.md` says how the list is checked.
+callhierarchy/callhierarchy.txt
+callhierarchy/issue64451.txt
+callhierarchy/issue66923.txt
+callhierarchy/issue75230.txt
 codeaction/add_struct_tags.txt
 codeaction/addtest.txt
 codeaction/addtest_pre124.txt
@@ -81,6 +85,8 @@ codeaction/removeparam_satisfies.txt
 codeaction/removeparam_witherrs.txt
 codeaction/splitlines-variadic.txt
 codeaction/splitlines.txt
+codelens/generate.txt
+codelens/test.txt
 completion/address.txt
 completion/alias.txt
 completion/aliasedfunclit.txt
@@ -256,6 +262,12 @@ implementation/issue68641.txt
 implementation/issue70418.txt
 implementation/issue74305.txt
 implementation/signature.txt
+inlayhints/generic_methods.txt
+inlayhints/ignored-error.txt
+inlayhints/inlayhints.txt
+inlayhints/issue67142.txt
+inlayhints/nested-struct-lit.txt
+links/links.txt
 modfile/godebug.txt
 modfile/godebug_bad.txt
 quickfix/embeddirective.txt
@@ -322,6 +334,7 @@ rename/generics_basic.txt
 rename/issue39614.txt
 rename/issue42134.txt
 rename/issue42301.txt
+rename/issue43616.txt
 rename/issue57479.txt
 rename/issue60752.txt
 rename/issue60789.txt
@@ -335,17 +348,24 @@ rename/issue80542.txt
 rename/methods.txt
 rename/packagedecl.txt
 rename/pkgpath.txt
+rename/prepare.txt
+rename/prepare_func.txt
+rename/prepare_move.txt
 rename/random.txt
 rename/recv.txt
 rename/shadow.txt
 rename/testy.txt
 rename/typeswitch.txt
 rename/unexported.txt
+resolvetarget/multimodule.txt
+resolvetarget/resolvetarget.txt
 selectionrange/selectionrange.txt
 signature/generic.txt
 signature/issue63804.txt
 signature/issue69552.txt
 signature/signature.txt
+symbol/basic.txt
+symbol/generic.txt
 token/comment.txt
 token/format.txt
 token/illformed.txt
@@ -358,8 +378,15 @@ token/shadowing.txt
 typedef/expression.txt
 typedef/issue60544.txt
 typedef/typedef.txt
+typehierarchy/basic.txt
 workfile/godebug.txt
 workfile/godebug_bad.txt
+workspacesymbol/allscope.txt
+workspacesymbol/caseinsensitive.txt
+workspacesymbol/casesensitive.txt
+workspacesymbol/issue44806.txt
+workspacesymbol/workspacesymbol.txt
+workspacesymbol/wsscope.txt
 zeroconfig/adhoc.txt
 zeroconfig/dynamicports.txt
 zeroconfig/nested.txt
