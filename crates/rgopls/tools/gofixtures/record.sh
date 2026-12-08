@@ -2,8 +2,9 @@
 # Builds the recorder inside a copy of the gopls module and runs it.
 #
 #   record.sh table            writes src/cli/table/commands.rs and flags.rs,
-#                              src/serve/table/methods.rs and
-#                              src/version/modules.rs
+#                              src/serve/table/methods.rs,
+#                              src/version/modules.rs and
+#                              src/views/table.rs
 #   record.sh seeds            writes src/cli/tests/lines.tsv,
 #                              src/serve/tests/sessions.tsv with
 #                              settings.tsv, progress.tsv, documents.tsv
@@ -14,6 +15,13 @@
 #   record.sh sessions > FILE  records 12,000 sessions for RGOPLS_SESSIONS
 #   record.sh settings > FILE  records 100,000 inputs of Options.Set for
 #                              RGOPLS_SETTINGS
+#   record.sh views > FILE     records the views of 200,000 made-up
+#                              workspaces for RGOPLS_VIEWS
+#   record.sh constraints > FILE  records the build constraints of
+#                              300,000 made-up files for RGOPLS_CONSTRAINTS
+#   record.sh bench            times gopls's choice of views on the cases
+#                              of examples/views.rs, in the lines of the
+#                              stopwatch crate
 #
 # It needs the go command, which fetches go1.27.0 and gopls v0.24.0 through
 # the module proxy. Nothing in the gate runs it.
@@ -29,11 +37,15 @@ if [ ! -x "$work/gopls" ] || [ ! -d "$work/src" ]; then
     cp -R "$(go env GOMODCACHE)/golang.org/x/tools/gopls@v0.24.0" "$work/src"
     chmod -R u+w "$work/src"
 fi
-if [ ! -x "$work/dump" ] || [ -n "$(find "$here/dump" "$here/cmd" -name '*.go' -newer "$work/dump")" ]; then
+if [ ! -x "$work/dump" ] || [ -n "$(find "$here/dump" "$here/cmd" "$here/cache" -name '*.go' -newer "$work/dump")" ]; then
     cp "$here/cmd/rgopls_decide.go" "$work/src/internal/cmd/"
+    cp "$here/cache/rgopls_views.go" "$work/src/internal/cache/"
     rm -rf "$work/src/rgoplsdump"
     mkdir "$work/src/rgoplsdump"
     cp "$here"/dump/*.go "$work/src/rgoplsdump/"
+    rm -rf "$work/src/rgoplsstopwatch"
+    mkdir "$work/src/rgoplsstopwatch"
+    sed 's/^package stopwatch$/package rgoplsstopwatch/' "$crate/../stopwatch/tools/gostopwatch/stopwatch.go" > "$work/src/rgoplsstopwatch/stopwatch.go"
     (cd "$work/src" && go build -o "$work/dump" ./rgoplsdump)
 fi
 case "${1:-}" in
@@ -42,6 +54,7 @@ table)
     "$work/dump" -table=flags > "$crate/src/cli/table/flags.rs"
     "$work/dump" -table=methods -src "$work/src" > "$crate/src/serve/table/methods.rs"
     "$work/dump" -table=modules -gopls "$work/gopls" > "$crate/src/version/modules.rs"
+    "$work/dump" -table=hosts > "$crate/src/views/table.rs"
     (cd "$crate" && cargo fmt -p rgopls)
     ;;
 seeds)
@@ -51,12 +64,17 @@ seeds)
     done
     "$work/dump" -src "$work/src" -settings=0 > "$crate/src/settings/tests/seeds.tsv"
     "$work/dump" -table=defaults > "$crate/src/settings/tests/defaults.tsv"
+    "$work/dump" -views=0 > "$crate/src/views/tests/views.tsv"
+    "$work/dump" -constraints=0 > "$crate/src/views/tests/constraints.tsv"
     ;;
+bench) "$work/dump" -bench ;;
 all) "$work/dump" -gopls "$work/gopls" ;;
 sessions) "$work/dump" -gopls "$work/gopls" -sessions=12000 ;;
 settings) "$work/dump" -src "$work/src" -settings=100000 ;;
+views) "$work/dump" -views=200000 ;;
+constraints) "$work/dump" -constraints=300000 ;;
 *)
-    echo "usage: record.sh table|seeds|all|sessions|settings" >&2
+    echo "usage: record.sh table|seeds|all|sessions|settings|views|constraints|bench" >&2
     exit 2
     ;;
 esac

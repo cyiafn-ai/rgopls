@@ -15,6 +15,8 @@ use json::Value;
 pub use command::run;
 use modules::{DEPS, GO_VERSION, MAIN};
 
+use crate::platform;
+
 /// One Go module of a build.
 #[derive(Clone, Copy, Debug)]
 pub struct Module {
@@ -31,10 +33,11 @@ pub struct Module {
 /// processor a Go build targets by default. The key is empty for a
 /// processor without one.
 fn processor(arch: &'static str) -> [&'static str; 3] {
-    match arch {
-        "x86_64" => ["amd64", "GOAMD64", "v1"],
-        "aarch64" => ["arm64", "GOARM64", "v8.0"],
-        "x86" => ["386", "GO386", "sse2"],
+    let goarch = platform::goarch(arch);
+    match goarch {
+        "amd64" => [goarch, "GOAMD64", "v1"],
+        "arm64" => [goarch, "GOARM64", "v8.0"],
+        "386" => [goarch, "GO386", "sse2"],
         other => [other, "", ""],
     }
 }
@@ -65,7 +68,7 @@ fn setting([key, value]: [&'static str; 2]) -> Value<'static> {
 fn info_for(arch: &'static str, os: &'static str) -> Value<'static> {
     let [goarch, level, default] = processor(arch);
     let level = (!level.is_empty()).then_some([level, default]);
-    let goos = if os == "macos" { "darwin" } else { os };
+    let goos = platform::goos(os);
     let fixed = [
         ["-buildmode", "exe"],
         ["-compiler", "gc"],

@@ -4,9 +4,12 @@
 
 pub mod cli;
 mod duration;
+pub mod kind;
+mod platform;
 pub mod serve;
 pub mod settings;
 pub mod version;
+pub mod views;
 
 use cli::{Exit, Run};
 

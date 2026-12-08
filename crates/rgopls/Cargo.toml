@@ -7,6 +7,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+gobuild = { path = "../gobuild" }
+gomodfile = { path = "../gomodfile" }
+gopath = { path = "../gopath" }
 gosyntax = { path = "../gosyntax" }
 json = { path = "../json" }
 jsonrpc = { path = "../jsonrpc" }
@@ -17,6 +20,7 @@ protocol = { path = "../protocol" }
 goregexp = { path = "../goregexp" }
 marker = { path = "../marker" }
 recorded = { path = "../recorded" }
+stopwatch = { path = "../stopwatch" }
 
 [lints]
 workspace = true

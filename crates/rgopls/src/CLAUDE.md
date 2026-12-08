@@ -14,8 +14,14 @@
   each, and which it refuses in which words.
 - `version/` is what rgopls says it is, the build of gopls v0.24.0, and
   the `version` command that prints it.
+- `views/` is which views a session has for its folders and open
+  files: gopls's zero-config algorithm. The server does not use it yet.
 - `duration.rs` is Go's `time.ParseDuration`, with its three errors,
   and `Duration.String`. A flag and a setting can be a length of time.
+- `kind.rs` is the kinds of file gopls tells apart, by the language an
+  editor names or by the name of the file.
+- `platform.rs` is Go's names for the system and the processor that
+  Rust names differently.
 
 Give each concern its own module directory with its own `CLAUDE.md`, and
 keep `main.rs` to argument handling and wiring.

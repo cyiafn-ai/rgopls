@@ -22,7 +22,7 @@ mod tests;
 pub use cgo::CgoFault;
 pub use context::Context;
 pub use gofile::{GoFile, Located, Place, Raw, Wrong};
-pub use header::{Header, Unmatched, Unread};
+pub use header::{Header, Leading, Unmatched, Unread, leading};
 pub use import::Flavour;
 pub use list::{Declared, Kind, List, Part};
 pub use package::{Clash, Declaration, Fault, Listed, Package, Position, SyntaxError};
