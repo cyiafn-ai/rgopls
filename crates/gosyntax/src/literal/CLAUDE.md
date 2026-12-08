@@ -1,10 +1,12 @@
 # crates/gosyntax/src/literal
 
 `strconv.Unquote`, `strconv.Quote` and `strconv.QuoteRune`, which read and
-write the text of Go string and rune literals.
+write the text of Go string and rune literals, and `strconv.ParseBool`.
 
 - `mod.rs` re-exports the public functions.
 - `decode.rs` is `Unquote`: `unquote`, `unquote_bytes` and `UnquoteError`.
+  It also has `parse_bool`, the one reading of `true` and `false` that the
+  flag parsers of `crates/marker` and `crates/rgopls` share.
 - `encode.rs` is `Quote`: `quote`, `quote_bytes` and `quote_rune`, and
   `is_print`, Go's `unicode.IsPrint`, which decides what they escape.
 - `tests.rs` holds the tables of upstream's `quote_test.go`: `quotetests`,

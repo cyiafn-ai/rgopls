@@ -11,7 +11,8 @@ the tests need. The other markers come in later changes.
   archive, `expect` the notes, `json` the settings, and `gounicode` splits
   words as Go does. `fake` has the sandbox and the editor, `protocol` the
   positions, `goregexp` the expressions of the notes, and `gosyntax`
-  quotes text as Go does for the reports. `jsonrpc` and `recorded` are for
+  quotes text as Go does for the reports and reads the `true` and `false`
+  of a flag. `jsonrpc` and `recorded` are for
   the tests.
 - `src/` holds the code.
 - `examples/` has the command that runs tests against a server.

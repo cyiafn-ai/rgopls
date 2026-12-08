@@ -123,6 +123,11 @@ dependencies = [
 [[package]]
 name = "rgopls"
 version = "0.1.0"
+dependencies = [
+ "goregexp",
+ "gosyntax",
+ "recorded",
+]
 
 [[package]]
 name = "stopwatch"
