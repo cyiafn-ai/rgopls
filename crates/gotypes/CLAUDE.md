@@ -15,9 +15,11 @@ and the diagnostics print them, so the texts are held to Go's own.
 - `tools/gofixtures/` is a Go program that records what `go/types`
   answers for small programs it makes up: `main.go` writes the records,
   `types.go` runs a program of types and says what is recorded of the
-  result, `scopes.go` does the same for scopes, and `programs.go` makes
-  the programs, the ones written by hand first. It is its own Go
-  module. Nothing in the gate builds it.
+  result, `scopes.go` does the same for scopes, `sets.go` says what is
+  recorded of a type set, the predicates and two types that are
+  compared, `programs.go` makes the programs, the ones written by hand
+  first, and `pairs.go` makes those of two types and of type sets. It
+  is its own Go module. Nothing in the gate builds it.
 - `tools/gobench/` is the benchmark again, for Go's `go/types`:
   `main.go` is the program. It is its own Go module.
 
@@ -25,22 +27,25 @@ and the diagnostics print them, so the texts are held to Go's own.
 
 Of Go's own tests only `TestIsAlias` runs without the checker. It is
 ported in `src/tests/alias.rs`. The gate compares with Go's recorded
-answers for 3,434 observations, in `src/tests/recorded.tsv`, without
+answers for 3,976 observations, in `src/tests/recorded.tsv`, without
 needing Go. After a change, compare on a large recorded file too:
 
 ```sh
 cd crates/gotypes/tools/gofixtures
-GOTOOLCHAIN=go1.27.0 go run . -n 300000 > /tmp/gotypes.tsv
+GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -n 300000 > /tmp/gotypes.tsv
 GOTYPES_FIXTURES=/tmp/gotypes.tsv cargo test --release -p gotypes recorded
 ```
 
-That takes Go five seconds and the comparison as long. `-seed`
-picks other programs. After changing the recorder, record the gate's
-file again:
+That takes Go ten seconds and the comparison four. `-seed` picks other
+programs, and `-run "same basic:2 basic:3"` prints Go's answer for one
+record. After changing the recorder, record the gate's file again:
 
 ```sh
-GOTOOLCHAIN=go1.27.0 go run . -gate > ../../src/tests/recorded.tsv
+GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate > ../../src/tests/recorded.tsv
 ```
+
+The flag lets `sets.go` reach by `//go:linkname` the predicates and the
+type set that `go/types` does not export.
 
 On 2026-12-08 all 562,801 answers of the command above agreed. The first
 comparison of the gate's file had 92 of 3,384 that differed, and the
@@ -50,8 +55,17 @@ parameter bound twice, positions that were off by one, a fixed program
 that declared a name in Go's own universe, and the constraint of a type
 parameter over an invalid type.
 
-The recorder leaves out a record where Go panics while it computes a
-type set, about 300 of the large file: type sets are not ported.
+Type sets, identity and the predicates came later the same day: all
+545,333 answers agree for seeds 1 and 2. The first comparison had 12 of
+37,514 that differed and the next 18 of 545,299. They were four
+mistakes here and one in the recorder: Go panics for a struct field
+without a type and for a type parameter without a constraint, Go's sort
+of methods panics for an unexported method without a package beside
+one with a package, and the set of `comparable` was computed again as
+every type when it was read under a substitution.
+
+The recorder leaves out a `set` of something that is no type, and a
+`same` where Go panics inside its substitution, which is not here.
 
 ## Benchmark
 
@@ -71,27 +85,51 @@ names up. The two `held` lines are bytes.
 
 | case | Rust | Go 1.27 | Go / Rust |
 | --- | ---: | ---: | ---: |
-| `held/declare` | 11,014,144 | 14,847,680 | 1.3 |
-| `held/signature` | 28,524,544 | 53,607,376 | 1.9 |
-| `store/new` | 2,254 | | |
-| `declare/1000` | 40,768 | 128,906 | 3.2 |
-| `types/make` | 7,068 | 64,283 | 9.1 |
-| `signature/make` | 63,591 | 217,303 | 3.4 |
-| `struct/make` | 133,040 | 864,196 | 6.5 |
-| `named/make` | 152,107 | 439,747 | 2.9 |
-| `lookup/hit` | 8,206 | 8,714 | 1.1 |
-| `lookup/miss` | 2,923 | 8,438 | 2.9 |
-| `lookup/parent` | 13,311 | 32,997 | 2.5 |
-| `text/basic` | 13 | 193 | 14.8 |
-| `text/map` | 134 | 433 | 3.2 |
-| `text/signature` | 165 | 438 | 2.7 |
-| `text/struct` | 239 | 708 | 3.0 |
-| `text/interface` | 166 | 288 | 1.7 |
-| `text/named` | 49 | 236 | 4.8 |
-| `text/deep` | 33,501 | 113,297 | 3.4 |
-| `object/var` | 29 | 288 | 9.9 |
-| `object/func` | 220 | 455 | 2.1 |
-| `object/type` | 33 | 295 | 8.9 |
+| `held/declare` | 11,010,048 | 14,847,680 | 1.3 |
+| `held/signature` | 28,532,736 | 53,602,056 | 1.9 |
+| `store/new` | 2,644 | | |
+| `declare/1000` | 46,094 | 134,535 | 2.9 |
+| `types/make` | 7,575 | 69,807 | 9.2 |
+| `signature/make` | 67,042 | 261,096 | 3.9 |
+| `struct/make` | 130,503 | 880,525 | 6.7 |
+| `named/make` | 162,672 | 453,014 | 2.8 |
+| `lookup/hit` | 8,450 | 8,755 | 1.0 |
+| `lookup/miss` | 3,310 | 8,508 | 2.6 |
+| `lookup/parent` | 13,869 | 33,441 | 2.4 |
+| `text/basic` | 13 | 219 | 16.8 |
+| `text/map` | 153 | 450 | 2.9 |
+| `text/signature` | 192 | 481 | 2.5 |
+| `text/struct` | 249 | 765 | 3.1 |
+| `text/interface` | 174 | 316 | 1.8 |
+| `text/named` | 47 | 256 | 5.4 |
+| `text/deep` | 33,933 | 109,867 | 3.2 |
+| `object/var` | 28 | 298 | 10.6 |
+| `object/func` | 246 | 496 | 2.0 |
+| `object/type` | 35 | 309 | 8.8 |
+| `same/struct` | 56 | 106 | 1.9 |
+| `same/signature` | 20 | 35 | 1.8 |
+| `same/interface` | 37 | 344 | 9.3 |
+| `same/generic` | 222 | 839 | 3.8 |
+| `same/deep` | 2,111 | 5,496 | 2.6 |
+| `comparable/struct` | 41 | 118 | 2.9 |
+| `sets/compute` | 647,035 | 1,550,855 | 2.4 |
+
+The `same` cases compare two types that were made the same way and are
+identical: a struct of eight fields, `func(a int, b string) (bool,
+error)`, an
+interface of five methods, `func[S ~[]E, E any](s S) E`, and a pointer
+1,000 deep. `comparable/struct` asks whether the struct is comparable,
+and `sets/compute` makes 1,000 interfaces of five methods, `error` and
+`~int | ~string` and computes the type set of each. Both programs
+print 1 for an answer of true.
+
+What bounds them: a comparison follows one id to the next and reads 16
+bytes for each type, where Go follows pointers and switches on the
+dynamic type. `same/interface` reads a kept type set here and in Go,
+and Go then compares the ids of the methods as texts. `same/generic`
+is the price of the environment: Go allocates the substituted types,
+this reads each type through a frame. In `sets/compute` most of the
+time is making the methods and sorting them, in both.
 
 `lookup/hit` is level with Go: the three runs here were between 8,206
 and 12,500. One lookup hashes the text of the name, compares it with the
@@ -104,6 +142,14 @@ The `held` lines are not measured the same way. Rust's is the growth of
 the memory the process holds, which counts what the allocator keeps
 besides. Go's is the heap in use after a collection, and its names are
 made before and not counted. Both favour Go.
+
+The run for identity found `same/signature` at 50 ns, slower than
+Go: every pair of parameters called the comparer, which then found the
+two ids equal. The ids are compared before the call now. It also
+showed `struct/make` a fifth slower than before, after the search for
+two fields of one id had become the one that type sets use. That is
+why a name now keeps whether it is exported. For it, `store/new` and
+`declare/1000` cost a sixth more than in the table before.
 
 The first run of the benchmark found two things no test had seen: a
 table of names whose hash put similar names in the same places
@@ -119,7 +165,8 @@ or memory, 383 do not compile, and 33 pass. The 33 change nothing that
 a test can observe:
 
 - 16 move a bound that only decides which of two equal ways is taken or
-  how much room is set aside: `FEW` and `dotted` in `src/construct.rs`,
+  how much room is set aside: `FEW` and `dotted`, which were in
+  `src/construct.rs` then and which `Ids` in `src/ids.rs` replaced,
   the fill of the table of names, `SHORT` in `src/nesting.rs`, `STEPS`
   and `ROOM` in `src/typestring.rs`.
 - 5 make the hash of `Mix` or the walk through the table of names
@@ -136,3 +183,27 @@ interface, the optional `actual` of an alias), 50 records and 17 unit
 tests were added, and the recorder now observes the scope an object is
 declared in, the value of a constant and the package of a package
 name.
+
+For type sets, identity and the predicates, 663 one-line breaks of the
+ten files of `src/` that were added or changed (compare, terms,
+typeset, predicates, identical, under, ids, nesting, construct and
+names) were run the same day: 339 fail a test, 8 of them by running out of time, 302 do
+not compile, and 22 pass. The 22 change no answer:
+
+- 13 decide which of two equal ways is taken or how full a table gets:
+  `SHORT`, the fill of the table of names, the slow way for names with
+  a dot taken always, the second half of the test for two interfaces
+  that were met the other way round (without it the comparison goes
+  once more around), the numbers that tell lists of new type parameters
+  apart, and which of two equal kinds `max_type` returns.
+- 5 make the hash of `Mix` or the walk through the table of names
+  worse, but not wrong.
+- 1 is about four billion frames in one comparison.
+- 3 are a branch that no id of this store reaches.
+
+The first run had 49 of 577 that passed. Code they showed to be
+unneeded is gone: dropping frames after a comparison, a second
+implementation of `under` and `unalias`, an early return in
+`intersect`, a count of terms, a shortcut for one object compared with
+itself, and passing on that a kept type set is broken. 16 programs
+for the recorder and 11 unit tests were added.

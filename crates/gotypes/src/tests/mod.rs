@@ -67,6 +67,8 @@ mod arenas;
 mod fields;
 mod machine;
 mod recorded;
+mod same;
 mod scopes;
+mod sets;
 mod text;
 mod words;

@@ -2,6 +2,8 @@
 
 use std::hash::{BuildHasherDefault, Hasher};
 
+use gosyntax::token::is_exported;
+
 /// A name: an identifier, an import path or a struct tag. Two names of one
 /// [`Names`] are equal when their text is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -20,6 +22,15 @@ impl Name {
     }
 }
 
+/// What is asked of a name so often that its text is read once for it.
+#[derive(Clone, Copy, Debug, Default)]
+struct Shape {
+    /// Whether the name is exported, as Go's `token.IsExported`.
+    exported: bool,
+    /// Whether the name has a dot, which no identifier has.
+    dotted: bool,
+}
+
 /// The names of a store: the text of all of them in one string, and a
 /// table that finds a name by its text.
 #[derive(Debug)]
@@ -28,6 +39,8 @@ pub struct Names {
     text: String,
     /// Where the text of each name ends in `text`.
     ends: Vec<u32>,
+    /// The shape of each name.
+    shapes: Vec<Shape>,
     /// An open hash table: zero, or the number of a name plus one. Its
     /// length is a power of two.
     slots: Vec<u32>,
@@ -40,6 +53,7 @@ impl Names {
         let mut names = Self {
             text: String::new(),
             ends: Vec::new(),
+            shapes: Vec::new(),
             slots: vec![0; 256],
         };
         for text in ["", "_"] {
@@ -61,6 +75,23 @@ impl Names {
         let range =
             usize::try_from(start).unwrap_or_default()..usize::try_from(end).unwrap_or_default();
         self.text.get(range).unwrap_or_default()
+    }
+
+    fn shape(&self, name: Name) -> Shape {
+        let index = usize::try_from(name.0).unwrap_or(usize::MAX);
+        self.shapes.get(index).copied().unwrap_or_default()
+    }
+
+    /// Whether `name` is exported, as Go's `token.IsExported`.
+    #[must_use]
+    pub fn is_exported(&self, name: Name) -> bool {
+        self.shape(name).exported
+    }
+
+    /// Whether `name` has a dot.
+    #[must_use]
+    pub fn has_dot(&self, name: Name) -> bool {
+        self.shape(name).dotted
     }
 
     /// The name with this text, if one was made.
@@ -86,6 +117,10 @@ impl Names {
         };
         self.text.push_str(text);
         self.ends.push(end);
+        self.shapes.push(Shape {
+            exported: is_exported(text),
+            dotted: text.contains('.'),
+        });
         if let Some(place) = self.slots.get_mut(slot) {
             *place = entry;
         }

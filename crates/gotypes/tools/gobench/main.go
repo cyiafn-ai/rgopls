@@ -217,6 +217,64 @@ func writing() {
 	}
 }
 
+// generic is the function type func[S ~[]E, E any](s S) E.
+func generic(pkg *types.Package) *types.Signature {
+	elem := types.NewTypeParam(types.NewTypeName(token.NoPos, pkg, "E", nil), types.Universe.Lookup("any").Type())
+	union := types.NewUnion([]*types.Term{types.NewTerm(true, types.NewSlice(elem))})
+	slices := types.NewTypeParam(types.NewTypeName(token.NoPos, pkg, "S", nil), union)
+	params, results := types.NewTuple(param("s", slices)), types.NewTuple(param("", elem))
+	return types.NewSignatureType(nil, nil, []*types.TypeParam{slices, elem}, params, results, false)
+}
+
+// limited is an interface of the five methods and of error, limited to
+// the types under int and string, with its type set computed.
+func limited(pkg *types.Package) *types.Interface {
+	union := types.NewUnion([]*types.Term{types.NewTerm(true, intType), types.NewTerm(true, types.Typ[types.String])})
+	return types.NewInterfaceType(methods(pkg, plain()), []types.Type{errorType, union}).Complete()
+}
+
+// comparing compares two types of each kind that were made the same way.
+func comparing() {
+	pkg, _ := declared(nil)
+	deep := func() types.Type {
+		var deep types.Type = intType
+		for range count {
+			deep = types.NewPointer(deep)
+		}
+		return deep
+	}
+	iface := func() types.Type { return types.NewInterfaceType(methods(pkg, plain()), nil) }
+	cases := []struct {
+		name string
+		x, y types.Type
+	}{
+		{"same/struct", strukt(pkg), strukt(pkg)},
+		{"same/signature", signature(), signature()},
+		{"same/interface", iface(), iface()},
+		{"same/generic", generic(pkg), generic(pkg)},
+		{"same/deep", deep(), deep()},
+	}
+	one := func(yes bool) int {
+		if yes {
+			return 1
+		}
+		return 0
+	}
+	for _, c := range cases {
+		stopwatch.Report(c.name, func() int { return one(types.Identical(c.x, c.y)) })
+	}
+	fields := strukt(pkg)
+	stopwatch.Report("comparable/struct", func() int { return one(types.Comparable(fields)) })
+	stopwatch.Report("sets/compute", func() int {
+		made := 0
+		for range count {
+			kept = limited(pkg)
+			made++
+		}
+		return made
+	})
+}
+
 func holding() {
 	names := texts("name", many)
 	before := stopwatch.Heap()
@@ -239,4 +297,5 @@ func main() {
 	making(names)
 	looking(names)
 	writing()
+	comparing()
 }

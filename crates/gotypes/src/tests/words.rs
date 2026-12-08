@@ -63,11 +63,7 @@ pub fn signature(machine: &mut Machine, word: &Word<'_>) -> Option<TypeId> {
 pub fn interface(machine: &mut Machine, word: &Word<'_>) -> Option<TypeId> {
     let embeddeds = machine.types(word.count(2)?)?;
     let methods = machine.objs(word.count(1)?, is_func)?;
-    let typed = |&method: &ObjId| machine.store.objects.get(method)?.typ;
-    if methods.iter().any(|method| typed(method).is_none()) {
-        return None;
-    }
-    Some(new_interface(&mut machine.store, &methods, &embeddeds))
+    new_interface(&mut machine.store, &methods, &embeddeds)
 }
 
 /// `union:2:10` is `~A | B`.
@@ -150,13 +146,11 @@ pub fn declared(machine: &mut Machine, name: &str, word: &Word<'_>) -> Option<Ty
         "tparam" => {
             let constraint = machine.typ()?.0;
             let obj = type_name(machine)?;
-            Some(new_type_param(&mut machine.store, obj, constraint))
+            new_type_param(&mut machine.store, obj, constraint)
         }
         "setconstraint" => {
             let (bound, param) = (machine.some_type()?, machine.some_type()?);
-            let is_param = matches!(machine.node(param), Type::TypeParam(_));
-            set_constraint(&mut machine.store, param, bound);
-            is_param.then_some(param)
+            set_constraint(&mut machine.store, param, bound).then_some(param)
         }
         "alias" => {
             let rhs = machine.some_type()?;

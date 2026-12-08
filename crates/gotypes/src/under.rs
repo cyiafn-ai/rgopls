@@ -1,6 +1,6 @@
 //! The type behind a name: Go's `Underlying`, `Unalias` and `asNamed`.
 
-use crate::basic::Basic;
+use crate::compare::{Compare, In};
 use crate::id::{NamedRef, TypeId};
 use crate::store::Store;
 use crate::types::Type;
@@ -9,13 +9,7 @@ use crate::types::Type;
 /// itself when it is no alias.
 #[must_use]
 pub fn unalias(store: &Store, typ: TypeId) -> TypeId {
-    if let Type::Alias(at) = store.types.get(typ)
-        && let Some(alias) = store.types.alias(at)
-    {
-        alias.actual
-    } else {
-        typ
-    }
+    Compare::new(store).open(In::plain(typ)).typ
 }
 
 /// `typ` without its aliases if that is a defined type, as Go's `asNamed`.
@@ -35,27 +29,14 @@ pub fn as_named(store: &Store, typ: TypeId) -> Option<NamedRef> {
 /// constraint, and of one without a constraint, none.
 #[must_use]
 pub fn under(store: &Store, typ: TypeId) -> Option<TypeId> {
-    let actual = unalias(store, typ);
-    let node = store.types.get(actual);
-    if let Type::Named(named) = node {
-        store.types.named(named)?.underlying
-    } else if let Type::TypeParam(param) = node {
-        constraint_interface(store, param.bound?)
-    } else {
-        Some(actual)
-    }
+    let under = Compare::new(store).under(In::plain(typ));
+    under.map(|under| under.typ)
 }
 
 /// The interface of the constraint `bound` of a type parameter, as Go's
 /// `TypeParam.iface` gives it without making one. `None` when Go would
 /// make one.
 pub fn constraint_interface(store: &Store, bound: TypeId) -> Option<TypeId> {
-    if let Type::TypeParam(_) = store.types.get(unalias(store, bound)) {
-        return Some(store.universe.empty_interface);
-    }
-    let underlying = under(store, bound)?;
-    if matches!(store.types.get(underlying), Type::Interface(_)) {
-        return Some(underlying);
-    }
-    (underlying == Basic::Invalid.id()).then_some(store.universe.empty_interface)
+    let interface = Compare::new(store).constraint(In::plain(bound));
+    interface.map(|interface| interface.typ)
 }

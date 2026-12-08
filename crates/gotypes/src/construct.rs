@@ -2,70 +2,31 @@
 //! they make: `NewStruct`, `NewSignatureType`, `NewInterfaceType`,
 //! `NewNamed`, `NewAlias`, `NewTypeParam` and what changes them later.
 
-use std::cmp::Ordering;
-use std::collections::HashSet;
-
-use gosyntax::token::is_exported;
-
-use crate::basic::Info;
-use crate::declare::{id, name, path};
+use crate::basic::{Basic, Info};
+use crate::compare::{Compare, In};
+use crate::declare::name;
 use crate::id::{List, ObjId, TypeId, append, extend};
+use crate::identical::identical;
+use crate::ids::{Ids, order, same_pkg, unordered};
 use crate::names::Name;
 use crate::object::{Object, VarKind};
+use crate::predicates::specific;
 use crate::store::Store;
 use crate::types::{Alias, Interface, Named, Signature, Struct, Type, TypeParam};
+use crate::typeset::type_set;
 use crate::under::{as_named, constraint_interface, unalias, under};
 
-/// How many fields are compared each with each. More are sorted first.
-const FEW: usize = 16;
-
-/// Whether a key is twice in `keys`.
-fn twice(keys: &mut [[Name; 2]]) -> bool {
-    if keys.len() > FEW {
-        keys.sort_unstable();
-        return keys.windows(2).any(|pair| pair.first() == pair.last());
-    }
-    let later = |from| keys.get(from..).unwrap_or_default();
-    keys.iter()
-        .zip(1..)
-        .any(|(key, next)| later(next).contains(key))
-}
-
-/// Whether two of `fields` that are not blank have one [`id`], which Go's
+/// Whether two of `fields` that are not blank have one id, which Go's
 /// `NewStruct` panics for. `None` for a field of another store.
-///
-/// The path of the package and the name make a key that stands for the
-/// id. Only a dot in a name can make two ids equal whose keys differ, as
-/// `P.x` and the `x` of package `P` are: then the ids are compared as
-/// texts.
 fn repeats(store: &Store, fields: &[ObjId]) -> Option<bool> {
-    let mut keys = Vec::with_capacity(fields.len());
-    let mut dotted = false;
+    let mut met = Ids::with_room(fields.len());
     for &field in fields {
         let object = store.objects.get(field)?;
-        if object.name == Name::BLANK {
-            continue;
+        if object.name != Name::BLANK && !met.insert(store, Some(object)) {
+            return Some(true);
         }
-        let text = store.names.get(object.name);
-        dotted |= text.contains('.');
-        let path = if is_exported(text) {
-            Name::EMPTY
-        } else {
-            let pkg = object.pkg.and_then(|pkg| store.packages.get(pkg));
-            pkg.map_or(Name::BLANK, |pkg| pkg.path.max(Name::BLANK))
-        };
-        keys.push([path, object.name]);
     }
-    if !dotted {
-        return Some(twice(&mut keys));
-    }
-    let mut seen = HashSet::new();
-    let ids = fields.iter().filter_map(|&field| {
-        let object = store.objects.get(field)?;
-        let text = store.names.get(object.name);
-        (text != "_").then(|| id(store, object.pkg, text))
-    });
-    Some(!ids.into_iter().all(|id| seen.insert(id)))
+    Some(false)
 }
 
 /// Adds the struct type of `fields` with `tags`, as Go's `NewStruct`.
@@ -109,21 +70,36 @@ fn bind(store: &mut Store, list: &[TypeId]) -> Option<List<TypeId>> {
 }
 
 /// Whether `signature` may be variadic, as Go's `NewSignatureType` asks:
-/// its last parameter is a slice or a string.
+/// its last parameter is a slice or a string, or a type parameter whose
+/// types are slices of one element type, where a string is a slice of
+/// bytes.
 ///
-/// Go also takes a type parameter whose types are all one slice type.
-/// That needs type sets, which are not built yet: here it is refused.
+/// Go keeps the first slice it finds, so a type that is no slice passes
+/// before the first one and not after it.
 fn takes_rest(store: &Store, signature: Signature) -> bool {
     let last = store.types.vars(signature.params).last();
-    let typ = last.and_then(|&last| store.objects.get(last)?.typ);
-    let Some(typ) = typ.filter(|&typ| !matches!(store.types.get(typ), Type::TypeParam(_))) else {
+    let Some(typ) = last.and_then(|&last| store.objects.get(last)?.typ) else {
         return false;
     };
-    match under(store, typ).map(|under| store.types.get(under)) {
-        Some(Type::Slice(_)) => true,
-        Some(Type::Basic(basic)) => basic.info().any(Info::STRING),
-        Some(_) | None => false,
+    let terms = specific(&mut Compare::new(store), In::plain(typ));
+    let types = terms.map_or_else(
+        || vec![typ],
+        |terms| terms.terms().iter().map(|term| term.at.typ).collect(),
+    );
+    let mut found = None;
+    for typ in types {
+        let elem = match under(store, typ).map(|under| store.types.get(under)) {
+            Some(Type::Slice(elem)) => Some(elem),
+            Some(Type::Basic(basic)) if basic.info().any(Info::STRING) => Some(Basic::Byte.id()),
+            Some(_) | None => None,
+        };
+        match (found, elem) {
+            (None, _) => found = elem,
+            (Some(first), Some(elem)) if identical(store, first, elem) => {}
+            (Some(_), _) => return false,
+        }
     }
+    found.is_some()
 }
 
 /// Adds a function type, as Go's `NewSignatureType`: `signature` without
@@ -153,39 +129,33 @@ pub fn new_signature(
     }))
 }
 
-/// Orders two methods as Go's `compareFunc`: exported names first, then
-/// by name, then by the path of the package.
-fn by_name(store: &Store, a: ObjId, b: ObjId) -> Ordering {
-    let key = |obj: ObjId| {
-        let text = name(store, obj);
-        let exported = is_exported(text);
-        let pkg = store.objects.get(obj).and_then(|object| object.pkg);
-        let path = if exported {
-            ""
-        } else {
-            pkg.map_or("", |pkg| path(store, pkg))
-        };
-        (!exported, text, path)
-    };
-    key(a).cmp(&key(b))
-}
-
 /// Adds the interface type of `methods` and `embeddeds`, as Go's
 /// `NewInterfaceType`.
 ///
 /// A method without a receiver gets the interface for one, and the
 /// methods are sorted. Without methods and embedded types it is the empty
-/// interface of the universe.
-pub fn new_interface(store: &mut Store, methods: &[ObjId], embeddeds: &[TypeId]) -> TypeId {
+/// interface of the universe. `None` where Go panics: a method has no
+/// function type, or two cannot be ordered.
+pub fn new_interface(store: &mut Store, methods: &[ObjId], embeddeds: &[TypeId]) -> Option<TypeId> {
     if methods.is_empty() && embeddeds.is_empty() {
-        return store.universe.empty_interface;
+        return Some(store.universe.empty_interface);
+    }
+    let signed = |&method: &ObjId| {
+        let typ = store.objects.get(method).and_then(|method| method.typ);
+        matches!(
+            typ.map(|typ| store.types.get(typ)),
+            Some(Type::Signature(_))
+        )
+    };
+    let mut sorted = methods.to_vec();
+    sorted.sort_by(|&a, &b| order(store, a, b));
+    if !methods.iter().all(signed) || unordered(store, &sorted, |&method| method) {
+        return None;
     }
     let interface = store.types.push_interface(Interface::EMPTY);
     for &method in methods {
         give_receiver(store, method, interface);
     }
-    let mut sorted = methods.to_vec();
-    sorted.sort_by(|&a, &b| by_name(store, a, b));
     let pools = store.types.pools_mut();
     let filled = Interface {
         methods: append(&mut pools.objs, &sorted),
@@ -197,7 +167,7 @@ pub fn new_interface(store: &mut Store, methods: &[ObjId], embeddeds: &[TypeId])
     {
         *interface = filled;
     }
-    interface
+    Some(interface)
 }
 
 /// Gives the method `method` a receiver of the type `typ` if it has none.
@@ -267,14 +237,6 @@ pub fn set_underlying(store: &mut Store, named: TypeId, underlying: TypeId) -> b
     })
 }
 
-/// Whether two objects are of one package, as Go's `samePkg`: the same
-/// package, or two with one path.
-fn same_pkg(store: &Store, a: ObjId, b: ObjId) -> bool {
-    let pkg = |obj| store.objects.get(obj)?.pkg;
-    let path = |pkg| store.packages.get(pkg).map(|pkg| pkg.path);
-    pkg(a).map(path) == pkg(b).map(path)
-}
-
 /// Adds the method `method` to the defined type `named` unless it has one
 /// of that name, as Go's `Named.AddMethod`. `false` where Go panics:
 /// `named` is no defined type, or of another package than the method.
@@ -285,7 +247,8 @@ pub fn add_method(store: &mut Store, named: TypeId, method: ObjId) -> bool {
     let Some(Named { obj, methods, .. }) = store.types.named(at) else {
         return false;
     };
-    if !same_pkg(store, obj, method) {
+    let pkg = |obj| store.objects.get(obj)?.pkg;
+    if !same_pkg(store, pkg(obj), pkg(method)) {
         return false;
     }
     let text = name(store, method);
@@ -336,54 +299,61 @@ pub fn new_alias(store: &mut Store, obj: ObjId, rhs: TypeId) -> TypeId {
 }
 
 /// Adds the type parameter that `obj` declares, as Go's `NewTypeParam`.
-pub fn new_type_param(store: &mut Store, obj: ObjId, constraint: Option<TypeId>) -> TypeId {
-    let param = store.types.push(Type::TypeParam(TypeParam {
+/// `None` where Go panics: the type set of the constraint cannot be
+/// computed.
+pub fn new_type_param(store: &mut Store, obj: ObjId, constraint: Option<TypeId>) -> Option<TypeId> {
+    let new = TypeParam {
         obj,
         index: TypeParam::UNBOUND,
-        bound: constraint,
-    }));
+        bound: None,
+    };
+    let param = store.types.push(Type::TypeParam(new));
     declare(store, obj, param);
-    if constraint.is_some() {
-        wrap_bound(store, param);
-    }
-    param
+    constraint
+        .is_none_or(|bound| constrain(store, param, new, bound))
+        .then_some(param)
 }
 
 /// Sets the constraint of the type parameter `param`, as Go's
-/// `TypeParam.SetConstraint`.
-pub fn set_constraint(store: &mut Store, param: TypeId, bound: TypeId) {
-    if let Type::TypeParam(old) = store.types.get(param) {
-        let new = TypeParam {
-            bound: Some(bound),
-            ..old
-        };
-        store.types.set(param, Type::TypeParam(new));
-        wrap_bound(store, param);
-    }
+/// `TypeParam.SetConstraint`. `false` where Go panics: `param` is no
+/// type parameter, or the type set of `bound` cannot be computed.
+pub fn set_constraint(store: &mut Store, param: TypeId, bound: TypeId) -> bool {
+    let Type::TypeParam(old) = store.types.get(param) else {
+        return false;
+    };
+    constrain(store, param, old, bound)
 }
 
-/// Puts the constraint of `param` in an implicit interface when its
-/// underlying type is none, as Go's `TypeParam.iface` does: `[P int]`
-/// means `[P interface{int}]`.
-fn wrap_bound(store: &mut Store, param: TypeId) {
-    let Type::TypeParam(old) = store.types.get(param) else {
-        return;
+/// Gives the type parameter `param`, which was `old`, the constraint
+/// `bound` and computes its type set, as Go's `TypeParam.iface`.
+/// `false` where Go panics.
+///
+/// A constraint whose underlying type is no interface is put in an
+/// implicit one: `[P int]` means `[P interface{int}]`.
+fn constrain(store: &mut Store, param: TypeId, old: TypeParam, bound: TypeId) -> bool {
+    let implicit = if constraint_interface(store, bound).is_none() {
+        implicit_interface(store, bound)
+    } else {
+        None
     };
-    let Some(bound) = old.bound else {
-        return;
+    let bound = implicit.unwrap_or(bound);
+    let new = TypeParam {
+        bound: Some(bound),
+        ..old
     };
-    if constraint_interface(store, bound).is_some() {
-        return;
-    }
-    let wrapped = new_interface(store, &[], &[bound]);
+    store.types.set(param, Type::TypeParam(new));
+    let interface = constraint_interface(store, bound);
+    let set = interface.and_then(|interface| type_set(store, interface));
+    set.is_none_or(|set| !set.broken)
+}
+
+/// The implicit interface of the one type `bound`.
+fn implicit_interface(store: &mut Store, bound: TypeId) -> Option<TypeId> {
+    let wrapped = new_interface(store, &[], &[bound])?;
     if let Type::Interface(at) = store.types.get(wrapped)
         && let Some(interface) = store.types.interface_mut(at)
     {
         interface.implicit = true;
     }
-    let new = TypeParam {
-        bound: Some(wrapped),
-        ..old
-    };
-    store.types.set(param, Type::TypeParam(new));
+    Some(wrapped)
 }
