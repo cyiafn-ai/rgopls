@@ -28,7 +28,7 @@
   whether Go reads a JSON value into a struct.
 - `navigate.rs` has the markers `loc`, `defloc`, `def`, `typedef`, `refs`
   and `implementation`.
-- `inspect.rs` has `diag`, `hover` and `hovererr`.
+- `inspect.rs` has `diag`, `hover`, `hovererr` and `signature`.
 - `rewrite.rs` has `rename`, `renameerr` and `format`, and upstream's
   `checkDiffs`: the diffs of the expected output have to make of each
   file what the server's changes make of it. `check_changed_files` is
@@ -41,6 +41,10 @@
   runs the command, with answers to the questions the command asks.
 - `completion.rs` has `item`, `complete`, `rank`, `snippet` and
   `acceptcompletion`, and upstream's `filterBuiltinsAndKeywords`.
+- `highlight.rs` has `hiloc`, `highlight` and `highlightall`.
+- `tokens.rs` has `token`, and what upstream's editor makes of the
+  numbers a server sends for semantic tokens: `interpretTokens`.
+- `ranges.rs` has `foldingrange` and `selectionrange`.
 - `changes.rs` is upstream's `changedFiles`: what a list of document
   changes (edits, and files created, renamed and deleted) leaves in each
   file, without changing anything.
@@ -55,19 +59,23 @@
 - `cases.rs` tests the runner on `testdata/cases`.
 - `crafted.rs` tests it on answers that gopls does not give, each put in
   the place of a recorded one.
-- `crafted_completion.rs` does the same for the completion markers.
+- `crafted_completion.rs` does the same for the completion markers, and
+  `crafted_ranges.rs` for the markers of `highlight.rs`, `tokens.rs`,
+  `ranges.rs` and for `signature`.
 - `testdata/` holds upstream's answers: `vendored.tsv` for the 408
   vendored tests and `cases.tsv` for 75 small archives, 31 of which
   upstream refuses, both for the loader.
-- `testdata/cases/` holds seven small tests written for the runner, with
+- `testdata/cases/` holds eight small tests written for the runner, with
   every marker it has: `navigate.txt`, `inspect.txt`, `pull.txt` for a
   server that is asked for its diagnostics, `rewrite.txt` for the
   markers that check edits, `fix.txt` for the markers that apply a code
   action, `command.txt` for the same markers when the editor does
-  not ask for the edit of an action and has to run its command, and
-  `complete.txt` for the completion markers. Beside
+  not ask for the edit of an action and has to run its command,
+  `complete.txt` for the completion markers, and `ranges.txt` for
+  highlights, semantic tokens, signatures, folding ranges and selection
+  ranges. Beside
   each are the messages of a run under upstream's runner.
-  `variants.jsonl` lists 389 changes to the seven, one
+  `variants.jsonl` lists 476 changes to the eight, one
   JSON object a line: the archive, a name, and pairs of old and new text.
   `verdicts.jsonl` says how upstream's runner ends on each and what it
   reports.
@@ -162,14 +170,34 @@
   checked as Go's `json` would: a list in the place of the object ends
   the test. An item with a member of the wrong type is read as an item
   without it, where upstream's editor fails.
+- A value marker binds a name to a place, a completion item or a
+  highlight: `run::Bound`. A marker that takes one kind reports a name
+  of another kind with its Go type and value, as upstream's `convert`.
+- `highlight` and `highlightall` ask about the file of their note, with
+  the range of the highlight, wherever `hiloc` found it. The request
+  says that nothing is selected.
+- `highlightall` shows the place it asked about as where it is in the
+  archive, and `highlight` shows the highlight as Go writes the struct:
+  upstream's report function rewrites a place and nothing else.
+- The names of the token types and modifiers are the ones the server
+  gave when it was initialized. The text of a token is not read: no
+  marker checks it.
+- `foldingrange` compares byte for byte and reports expected output
+  that the archive lacks as a mismatch. `selectionrange` and the other
+  markers that compare text add a last newline and report it as
+  missing.
+- `selectionrange` shows 15 bytes from each end of a long text, which
+  can cut a character. Go quotes each byte of the piece as `\x`.
 - Upstream panics on `nil` where a marker takes text, on `_` where it
   takes expected output, and in `ApplyUnified` on a line that starts
   with `@` and names no line of the file. It also panics when
   `@codeaction` gets `answers` that are no string, a check whose value
   does not convert on an action that works, or a command the server
   resolves to `null`, when the server completes with `null`, and when
-  `acceptcompletion` picks an item without an edit. The runner reports
-  an error.
+  `acceptcompletion` picks an item without an edit. It panics when the
+  server answers `null` for semantic tokens or sends numbers that are
+  no groups of five, and when a folding range lacks a line or a
+  character. The runner reports an error.
 - The check of the archive at the end does not add expected output that
   the archive lacks, as upstream does: a marker that names such output
   fails, and then nothing is compared.

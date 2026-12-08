@@ -111,6 +111,29 @@ pub fn swapped(base: &str, asked: &str, result: &str) -> Outcome {
     tampered(base, asked, answer).0
 }
 
+/// Everything that `outcome` reports, each without the place of its
+/// marker and with a line end after the last.
+pub fn reports(outcome: Outcome) -> String {
+    let Outcome::Failed(reasons) = outcome else {
+        return format!("{outcome:?}");
+    };
+    let report = |reason: &String| {
+        let whole = ("", reason.as_str());
+        reason.split_once("): ").unwrap_or(whole).1.to_owned()
+    };
+    let reports: Vec<String> = reasons.iter().map(report).collect();
+    format!("{}\n", reports.join(" | "))
+}
+
+/// How the runner ends on the archive `base` when the server refuses
+/// the first call that holds `asked`, with `message`.
+pub fn refused(base: &str, asked: &str, message: &str) -> Outcome {
+    let error = |_: &str, id: &str| {
+        format!(r#"< {{"jsonrpc":"2.0","error":{{"code":-32603,"message":"{message}"}}{id}"#)
+    };
+    tampered(base, asked, error).0
+}
+
 /// The first line of each of the first `count` things that `outcome`
 /// reports, without the place of the marker.
 fn first_lines(outcome: Outcome, count: usize) -> String {

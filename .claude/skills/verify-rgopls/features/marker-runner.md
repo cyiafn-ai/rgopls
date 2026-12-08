@@ -19,18 +19,24 @@ rgopls, to see what it passes, or a reference gopls, to check the runner.
 - Markers it runs: `loc`, `defloc`, `def`, `typedef`, `refs`,
   `implementation`, `diag`, `hover`, `hovererr`, `rename`, `renameerr`,
   `format`, `codeaction`, `quickfix`, `quickfixerr`, `item`, `complete`,
-  `rank`, `snippet` and `acceptcompletion`. A failed `rename` shows the
-  diff the server's changes make.
+  `rank`, `snippet`, `acceptcompletion`, `hiloc`, `highlight`,
+  `highlightall`, `token`, `signature`, `foldingrange` and
+  `selectionrange`. A failed `rename` shows the diff the server's changes
+  make.
 - `codeaction`, `quickfix` and `quickfixerr` take the one code action of a
   kind, ask for its edit or run its command, answer the questions the
   command asks, and check the changes against diffs or whole files. A
   place with no such action lists the actions the server did offer.
-
 - `complete` and `snippet` ask for the completions at a place and leave
   out keywords and Go's builtin names unless the flags of the test keep
   them. `rank` checks the order of some labels. `acceptcompletion` makes
   the edit of one item and checks the file. A failed `complete` lists the
   items wanted and the items the server gave.
+- `highlight` and `highlightall` check the highlights of a place with
+  their kinds, `token` the type and modifiers of the one semantic token
+  of a place, and `signature` the one signature shown at a place and its
+  active parameter. `foldingrange` and `selectionrange` write the ranges
+  into text and compare it with expected output.
 
 ## How to get to it (user POV)
 

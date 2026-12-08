@@ -1,5 +1,5 @@
 //! The markers that check what the server says about the code: `diag`,
-//! `hover` and `hovererr`.
+//! `hover`, `hovererr` and `signature`.
 
 use goregexp::Regex;
 use gosyntax::literal::quote;
@@ -12,7 +12,7 @@ use crate::named;
 use crate::navigate::{in_buffer, place};
 use crate::outcome::Halt;
 use crate::run::{Diagnostic, Mark, Run};
-use crate::wire;
+use crate::wire::{self, member, text};
 
 /// Takes the first diagnostic that starts where `location` does and whose
 /// message `regex` matches, so that no other marker gets it: upstream's
@@ -99,5 +99,51 @@ pub fn hovererr<'t>(run: &mut Run<'t>, mark: &Mark<'t>, args: &mut Args<'t>) -> 
     args.end()?;
     let answer = hover_at(run, &source)?;
     args::check_error(run, mark, matcher, answer);
+    Ok(())
+}
+
+/// `@signature(location, label, active)` checks the one signature the
+/// server shows at a place, and which of its parameters is the active
+/// one, -1 for none. An empty label wants no signature.
+pub fn signature<'t>(run: &mut Run<'t>, mark: &Mark<'t>, args: &mut Args<'t>) -> Result<(), Halt> {
+    let source = args.location(run, mark)?;
+    let label = args.text(run)?;
+    let active = args.int(run)?;
+    args.end()?;
+    let answer = run.call("textDocument/signatureHelp", &place(&source, source.range))?;
+    let help = answer.map_err(Halt::Fatal)?;
+    let signatures = help.get("signatures").and_then(Value::as_array);
+    let signatures = signatures.unwrap_or_default().iter();
+    let labels: Vec<&str> = signatures.map(|shown| text(shown, "label")).collect();
+    let shown = labels.join(" ");
+    if label.is_empty() {
+        if !labels.is_empty() {
+            run.error(
+                mark,
+                &format!("signatureHelp = [{shown}], want 0 signatures"),
+            );
+        }
+        return Ok(());
+    }
+    let [got] = labels.as_slice() else {
+        return Err(Halt::Error(format!(
+            "signatureHelp = [{shown}], want exactly 1 signature"
+        )));
+    };
+    if *got != label {
+        let (got, want) = (quote(got), quote(label));
+        run.error(
+            mark,
+            &format!("signatureHelp: got label {got}, want {want}"),
+        );
+    }
+    let got = member(&help, "activeParameter").and_then(Value::as_i64);
+    let got = got.unwrap_or(-1);
+    if got != active {
+        run.error(
+            mark,
+            &format!("signatureHelp: got active parameter {got}, want {active}"),
+        );
+    }
     Ok(())
 }

@@ -135,14 +135,17 @@ fn pseudo(location: &Location) -> Option<Location> {
     })
 }
 
-/// A place as Go's `%v` writes it.
-pub fn go_value(location: &Location) -> String {
-    let Range { start, end } = location.range;
-    let range = format!(
+/// A range as Go's `%v` writes it: lines and characters from 0.
+pub fn go_range(Range { start, end }: Range) -> String {
+    format!(
         "{}:{}-{}:{}",
         start.line, start.character, end.line, end.character
-    );
-    format!("{{{} {range}}}", location.uri)
+    )
+}
+
+/// A place as Go's `%v` writes it.
+pub fn go_value(location: &Location) -> String {
+    format!("{{{} {}}}", location.uri, go_range(location.range))
 }
 
 /// A place for a report, and for comparing places: for a file of the

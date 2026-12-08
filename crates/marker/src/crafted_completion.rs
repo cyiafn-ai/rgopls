@@ -2,7 +2,7 @@
 //! asked to complete, made as the tests of `crafted` are.
 
 use crate::cases::{case_file, recording};
-use crate::crafted::swapped;
+use crate::crafted::{reports, swapped};
 use crate::replay::{Match, replay};
 use crate::{Outcome, Test};
 
@@ -139,20 +139,6 @@ const COMPLETIONS: [[&str; 3]; 24] = [
         "ApplyProtocolEdits failed: line number 9 out of range 0-6\n",
     ],
 ];
-
-/// Everything that `outcome` reports, each without the place of its
-/// marker and with a line end after the last.
-fn reports(outcome: Outcome) -> String {
-    let Outcome::Failed(reasons) = outcome else {
-        return format!("{outcome:?}");
-    };
-    let report = |reason: &String| {
-        let whole = ("", reason.as_str());
-        reason.split_once("): ").unwrap_or(whole).1.to_owned()
-    };
-    let reports: Vec<String> = reasons.iter().map(report).collect();
-    format!("{}\n", reports.join(" | "))
-}
 
 /// How the runner ends on `complete.txt` when the server answers the
 /// call `asked` with a list of `items`, or with what follows `=`.
