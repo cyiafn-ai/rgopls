@@ -66,6 +66,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "jsonrpc"
+version = "0.1.0"
+dependencies = [
+ "gosyntax",
+ "gounicode",
+ "json",
+ "recorded",
+ "stopwatch",
+]
+
+[[package]]
 name = "marker"
 version = "0.1.0"
 dependencies = [
@@ -82,6 +93,13 @@ version = "0.1.0"
 dependencies = [
  "gounicode",
  "hexcode",
+]
+
+[[package]]
+name = "recorded"
+version = "0.1.0"
+dependencies = [
+ "gosyntax",
 ]
 
 [[package]]

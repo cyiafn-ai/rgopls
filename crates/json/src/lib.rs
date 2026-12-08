@@ -4,8 +4,10 @@
 //! [`parse()`] borrows strings from its input, and [`write()`] produces what
 //! `json.Marshal` would.
 
+mod cursor;
 mod fault;
 mod parse;
+mod scan;
 mod string;
 #[cfg(test)]
 mod tests;
@@ -14,5 +16,6 @@ mod write;
 
 pub use fault::{Context, Escape, Kind, Rune, SyntaxError};
 pub use parse::{MAX_DEPTH, parse};
+pub use scan::{Shape, members};
 pub use value::{Number, Object, Value};
-pub use write::{to_string, to_string_pretty, write, write_pretty, write_str};
+pub use write::{to_string, to_string_pretty, write, write_int, write_pretty, write_str};

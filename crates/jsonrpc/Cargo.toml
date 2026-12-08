@@ -1,0 +1,19 @@
+[package]
+name = "jsonrpc"
+description = "JSON-RPC 2.0 messages and Content-Length framing as gopls reads and writes them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gosyntax = { path = "../gosyntax" }
+gounicode = { path = "../gounicode" }
+json = { path = "../json" }
+
+[dev-dependencies]
+recorded = { path = "../recorded" }
+stopwatch = { path = "../stopwatch" }
+
+[lints]
+workspace = true

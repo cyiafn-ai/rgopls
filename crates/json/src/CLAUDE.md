@@ -5,10 +5,20 @@
   a vector of members in insertion order. Lookups scan from the end, which is
   faster than hashing for the small objects of LSP and makes the last
   duplicate key win, as in Go.
+- `cursor.rs` is the reading position and the syntax the parser and the
+  scanner share: white space, separators, keys, literals, numbers, and
+  every error with its offset.
 - `parse.rs` is the parser. It keeps open containers on its own stack and
   never recurses. Strings borrow from the input unless they hold an escape.
+- `scan.rs` is the scanner: `members` checks a text exactly as the parser
+  does, builds nothing, and reports the members of a top-level object as
+  the bytes they were written with. `crates/jsonrpc` reads messages with
+  it, as Go does with `json.RawMessage`. Open containers are one bit each
+  in a fixed array, so a scan allocates only for a key with an escape.
 - `string.rs` decodes string literals: a fast scan for the closing quote, and
-  a copying decoder for literals with escapes. Each byte that is not valid
+  a copying decoder for literals with escapes. The scan tests eight bytes
+  at a time. `skip` is the decoder with nowhere to copy to, so the scanner
+  finds the same errors at the same offsets. Each byte that is not valid
   UTF-8 becomes one U+FFFD, as in Go.
 - `write.rs` is the writer, compact and indented, with Go's string escaping
   and float formatting.
