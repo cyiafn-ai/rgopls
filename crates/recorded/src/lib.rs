@@ -16,7 +16,7 @@ use gosyntax::literal::unquote_bytes;
 mod limit;
 mod wire;
 
-pub use limit::within;
+pub use limit::{compare_within, within};
 pub use wire::Wire;
 
 /// How many differing records a report shows.

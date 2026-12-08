@@ -46,10 +46,7 @@ const LIMIT: Duration = Duration::from_secs(30);
 
 #[test]
 fn the_recorded_answers_of_the_gate_agree() {
-    let compared = recorded::within(LIMIT, || recorded::compare(RECORDED, answer));
-    let count = compared
-        .expect("the comparison ends within the limit")
-        .unwrap();
+    let count = recorded::compare_within(LIMIT, RECORDED, answer).unwrap();
     assert!(count > 2000, "only {count} records");
 }
 

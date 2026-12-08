@@ -2,8 +2,8 @@
 
 - `limit.rs` is `within`, which runs the work of a test on a thread and
   gives up after a limit, so that work that never ends fails the test
-  instead of holding the gate. Wrap a comparison in it where a wrong
-  answer can be a loop that does not end.
+  instead of holding the gate. `compare_within` is `compare` under such
+  a limit: use it where a wrong answer can be a loop that does not end.
 - `wire.rs` is `Wire`, a writer whose writes a test reads from a
   channel, for a test that is the other end of a connection.
 - `lib.rs` is the rest of the crate: `compare` checks records held in memory,
