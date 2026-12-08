@@ -45,26 +45,16 @@ fn value(arg: &Arg) -> String {
         Arg::Bool(flag) => format!("b:{flag}"),
         Arg::Int(number) => format!("i:{number}"),
         Arg::Float(number) => format!("f:{:016x}", number.to_bits()),
-        Arg::Str(text) => format!("s:{}", hex(text.as_bytes())),
+        Arg::Str(text) => format!("s:{}", hexcode::encode(text.as_bytes())),
         Arg::Ident(name) => format!("id:{name}"),
-        Arg::Regex(regex) => format!("re:{}", hex(regex.as_str().as_bytes())),
+        Arg::Regex(regex) => format!("re:{}", hexcode::encode(regex.as_str().as_bytes())),
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        write!(out, "{byte:02x}").unwrap_or_default();
-    }
-    out
-}
-
+/// The bytes of a hexadecimal field, or nothing for a field that is not
+/// one.
 fn unhex(text: &str) -> Vec<u8> {
-    let digits: Vec<u32> = text.chars().filter_map(|ch| ch.to_digit(16)).collect();
-    digits
-        .chunks(2)
-        .filter_map(|pair| u8::try_from(pair.iter().fold(0, |acc, digit| acc * 16 + digit)).ok())
-        .collect()
+    hexcode::decode(text).unwrap_or_default()
 }
 
 /// Whether an answer of Go's holds a string that is not UTF-8, which this
@@ -332,7 +322,7 @@ fn fixtures_from_go_agree() {
         if got != want && !(got == "err" && has_raw_bytes(want)) && wrong.len() < 40 {
             wrong.push(format!(
                 "WRONG\t{name}\t{}\t{got}\tWANT\t{want}",
-                hex(&content)
+                hexcode::encode(&content)
             ));
         }
     }

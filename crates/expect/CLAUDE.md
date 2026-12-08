@@ -6,7 +6,7 @@ upstream's marker runner reads every test file with.
 
 - `Cargo.toml` inherits everything from the workspace. `gosyntax` scans Go
   and unquotes literals, `goregexp` compiles `re"..."` arguments, and
-  `gomodfile` reads `go.mod` and `go.work` files. `txtar` is for tests only.
+  `gomodfile` reads `go.mod` and `go.work` files. `txtar` and `hexcode` are for tests only.
 - `src/` holds the code.
 - `tools/gofixtures/` is a Go program that records what Go's package returns
   for the vendored marker tests and for broken copies of them. Its module
