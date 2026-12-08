@@ -2,10 +2,11 @@
 
 - `lib.rs` holds the predicates `is_letter`, `is_digit`, `is_upper` and
   `is_print`, the range search under them, `simple_fold` with its bounds
-  `FOLD_MIN` and `FOLD_MAX`, `next_folding`, `decode_first` and
-  `rune_count`.
-- `space.rs` is `is_space` and `trim_space`: white space as
-  `unicode.IsSpace` and `bytes.TrimSpace` have it. The set is 25 characters,
+  `FOLD_MIN` and `FOLD_MAX`, `next_folding`, `decode_first`,
+  `rune_count` and `lossy`, which turns bytes into text with one U+FFFD
+  for each invalid byte, as Go does when it reads a string.
+- `space.rs` is `is_space`, `trim_space` and `fields`: white space as
+  `unicode.IsSpace`, `bytes.TrimSpace` and `bytes.Fields` have it. The set is 25 characters,
   so it is a `match` and needs no table.
 - `table.rs` is `table`, which finds a general category or a script by
   name, and reads its ranges out of `tables.bin`.

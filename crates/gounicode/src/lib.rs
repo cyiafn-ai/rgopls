@@ -15,9 +15,10 @@ mod space;
 mod table;
 mod upper;
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 
-pub use space::{is_space, trim_space};
+pub use space::{Fields, fields, is_space, trim_space};
 pub use table::{Table, table};
 
 /// A set of characters as sorted inclusive ranges, split at U+10000 so that
@@ -194,11 +195,31 @@ pub fn rune_count(bytes: &[u8]) -> usize {
         .sum()
 }
 
+/// `bytes` as text, with U+FFFD for each byte that is not UTF-8.
+///
+/// This is how Go reads a string one character at a time. It is what
+/// `[]rune(s)` holds and what Go's JSON encoder writes, so it is how a Go
+/// string with such bytes reaches an editor. `String::from_utf8_lossy`
+/// differs: it writes one U+FFFD for a whole cut-off encoding, where Go
+/// writes one for each byte.
+#[must_use]
+pub fn lossy(bytes: &[u8]) -> Cow<'_, str> {
+    if let Ok(text) = str::from_utf8(bytes) {
+        return Cow::Borrowed(text);
+    }
+    let mut text = String::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        text.push_str(chunk.valid());
+        text.extend(chunk.invalid().iter().map(|_| char::REPLACEMENT_CHARACTER));
+    }
+    Cow::Owned(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        FOLD_MAX, FOLD_MIN, decode_first, is_digit, is_letter, is_print, is_upper, next_folding,
-        rune_count, simple_fold,
+        FOLD_MAX, FOLD_MIN, decode_first, is_digit, is_letter, is_print, is_upper, lossy,
+        next_folding, rune_count, simple_fold,
     };
 
     /// Byte strings that are not all UTF-8.
@@ -221,6 +242,24 @@ mod tests {
 
     /// What Go 1.27.0's `utf8.RuneCount` says of each.
     const COUNTS: [usize; 14] = [0, 3, 3, 1, 4, 2, 3, 3, 3, 1, 3, 4, 4, 1];
+
+    /// What Go 1.27.0's `string([]rune(s))` makes of each.
+    const LOSSY: [&str; 14] = [
+        "",
+        "abc",
+        "\u{e9}\u{4e16}\u{1f600}",
+        "\u{fffd}",
+        "a\u{fffd}\u{fffd}b",
+        "\u{fffd}\u{fffd}",
+        "\u{fffd}\u{fffd}\u{fffd}",
+        "\u{fffd}\u{fffd}\u{fffd}",
+        "\u{fffd}\u{fffd}\u{fffd}",
+        "\u{fffd}",
+        "\u{fffd}\u{fffd}a",
+        "\u{fffd}\u{fffd}\u{fffd}\u{fffd}",
+        "x\u{fffd}\u{fffd}y",
+        "\u{fffd}",
+    ];
 
     /// How many characters `predicate` accepts, and the sum of their code
     /// points.
@@ -343,6 +382,13 @@ mod tests {
     fn counting_takes_each_invalid_byte_as_one_character() {
         for (bytes, want) in COUNTED.into_iter().zip(COUNTS) {
             assert_eq!(rune_count(bytes), want, "{}", bytes.escape_ascii());
+        }
+    }
+
+    #[test]
+    fn lossy_text_has_one_mark_for_each_invalid_byte() {
+        for (bytes, want) in COUNTED.into_iter().zip(LOSSY) {
+            assert_eq!(lossy(bytes), want, "{}", bytes.escape_ascii());
         }
     }
 }
