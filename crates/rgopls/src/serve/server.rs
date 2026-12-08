@@ -14,7 +14,7 @@ use lsptypes::Failure;
 
 use super::Setup;
 use super::client::{Level, Link};
-use super::folders::Folder;
+use super::folders::{self, Folder};
 use super::options::{Ability, Options};
 use super::progress::Work;
 use super::session::Session;
@@ -202,6 +202,7 @@ impl<W: Write + Send + 'static> Server<W> {
             "exit" => lifecycle::exit(self),
             "workspace/didChangeConfiguration" => workspace::did_change_configuration(self, job),
             "workspace/didChangeWatchedFiles" => sync::did_change_watched_files(self, job, params),
+            "workspace/didChangeWorkspaceFolders" => folders::did_change(self, job, params),
             "textDocument/didOpen" => sync::did_open(self, job, params),
             "textDocument/didChange" => sync::did_change(self, job, params),
             "textDocument/didSave" => sync::did_save(self, job, params),

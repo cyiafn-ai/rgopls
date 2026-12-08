@@ -50,8 +50,9 @@ files beside the code.
   streams from `initialize` to `exit`, the refusals, the exit codes, and
   the same sessions played to gopls.
 - [Files and folders](./documents.md): what an editor tells of its
-  folders and files, the diagnostics of a file no view holds, and the
-  same sessions played to a gopls without a `go` command.
+  folders and files, folders that come and go, the diagnostics of a
+  file no view holds, and the same sessions played to a gopls without
+  a `go` command.
 - [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
   on a tree with one planted violation per check.
 - [Full gate](./full-gate.md): `cargo xtask check`, the hooks-installed rule,

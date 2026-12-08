@@ -24,8 +24,9 @@ in a world where no folder gets a view.
   and the URIs gopls remembers having looked for a view of. `Splice` is
   one edit of a range, which an overlay makes in place.
 - `folders.rs` is `add`, which tries to make a view of each folder and
-  tells the user why there is none, and `watch`, the one registration
-  for watched files.
+  tells the user why there is none, `watch`, the one registration
+  for watched files, and `did_change`, the method
+  `workspace/didChangeWorkspaceFolders`.
 - `diagnostics.rs` sends `textDocument/publishDiagnostics` for the
   files that are owed one.
 - `progress.rs` is `Work`, a piece of work the editor is told about
@@ -189,6 +190,19 @@ then does is copied here, but for what "Differences from gopls" lists.
   <why>` for each distinct URI as written. It is not written on behalf
   of a request that was cancelled, as no message of gopls's is but
   those about work, log messages and diagnostics.
+- `workspace/didChangeWorkspaceFolders` first looks at the folders
+  that went, in order. One whose URI does not start with `file://` is
+  passed over. The first other one ends the message with an error,
+  because no folder has a view: `invalid folder "<uri>": <why>` for a
+  URI that does not parse, else `view "<name>" for <uri> not found`.
+  For the second gopls has looked through its views, which makes it
+  forget the URIs it remembers and log `removing view: removed 0
+  views, want exactly 1` with type 1, but not after `shutdown`. Only
+  when no folder that went is an error are the folders that came
+  tried, as those of `initialize` are, and with no folder at all
+  the files are still registered for. The method is taken in every
+  state: before `initialize` too, where the reason is `addView called
+  before server initialized`, and after `shutdown`.
 - The open files are kept by their URIs as written, so one file under
   two names is two. `didOpen` replaces what is open. `didChange`,
   `didSave` and `didClose` of a file that is not open are `updateOverlays:

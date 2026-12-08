@@ -45,6 +45,13 @@ machine without a `go` command, where no folder gets a view. With a
   An editor with `workspace.configuration` is asked for the settings
   of each folder with a `scopeUri`, and what is refused of them is
   shown.
+- `workspace/didChangeWorkspaceFolders` tries the folders that came
+  as `initialized` does, also before `initialize` and after
+  `shutdown`. A folder that went and is a file has no view to lose:
+  the answer is the error `view "<name>" for <uri> not found`, with a
+  log message of type 1 `removing view: removed 0 views, want exactly
+  1`, or `invalid folder "<uri>": <why>` when its URI does not parse,
+  and then no folder of the message is tried.
 - A folder that rgopls was told of before, such as a directory named
   in a `workspace/didChangeWatchedFiles`, is not tried again by a
   `didOpen`: `skip adding the already added folder "<name>" - its view
@@ -79,6 +86,8 @@ $C capture "$RUN" documents-no-path -- sh -c "cd target/verify-go && LSP_SERVER_
 $C capture "$RUN" documents-here -- sh -c "cd target/verify-go && LSP_SERVER_PATH=: ../../$V/scripts/lsp.sh ../../$V/sessions/folders.jsonl ../release/rgopls"
 $C capture "$RUN" documents-same-files -- env LSP_SERVER_PATH=target/verify-none $V/scripts/lsp-same.sh $V/sessions/documents.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 $C capture "$RUN" documents-same-folders -- env LSP_SERVER_PATH=target/verify-none $V/scripts/lsp-same.sh $V/sessions/folders.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
+$C capture "$RUN" documents-moved -- env LSP_SERVER_PATH=target/verify-none $V/scripts/lsp.sh $V/sessions/moved.jsonl target/release/rgopls
+$C capture "$RUN" documents-same-moved -- env LSP_SERVER_PATH=target/verify-none $V/scripts/lsp-same.sh $V/sessions/moved.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 ```
 
 - Expected for `build`, `empty` and `go`: exit code 0.
@@ -121,9 +130,20 @@ $C capture "$RUN" documents-same-folders -- env LSP_SERVER_PATH=target/verify-no
   `PATH` of `relative` names the directory of the fake `go` from the
   working directory, and an empty directory in `PATH`, as in `here`,
   is the working directory.
-- Expected for the two `same` drives: exit code 0 and one line, `same:
-  24 lines, the last is "exit code 0"` and `same: 15 lines, the last is
-  "exit code 0"`.
+- Expected for `moved`: exit code 0 and 11 lines: the result for id
+  1, then for id 2 the log message `skip adding virtual folder \"web\"`,
+  `Loading packages...`, `Error loading packages: err: go command
+  required, not found`, `Error loading workspace folders (expected 1,
+  got 0)` and `null`. For id 3 the log message `removing view: removed
+  0 views, want exactly 1` with `"type":1` and the error `view \"ws\"
+  for file:///nonexistent/ws not found`, and nothing about the folder
+  `sub`. For id 4 the error `invalid folder \"file://%zz\": invalid URL
+  escape \"%zz\"`. Then the log message `Shutdown session` and `null`
+  for id 5.
+- Expected for the three `same` drives: exit code 0 and one line,
+  `same: 24 lines, the last is "exit code 0"`, `same: 15 lines, the
+  last is "exit code 0"` and `same: 12 lines, the last is "exit code
+  0"`.
 
 The sessions that both servers answer the same are compared by the
 thousand in `crates/rgopls/src/serve/tests/`, from recordings of a
