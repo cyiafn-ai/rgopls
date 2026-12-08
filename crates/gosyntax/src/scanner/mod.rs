@@ -13,9 +13,9 @@ mod quoted;
 #[cfg(test)]
 mod tests;
 
-pub use comment::{LineDirective, Span, strip_carriage_returns};
+pub use comment::{LineDirective, Span, literal_text, strip_carriage_returns};
 use cursor::{BYTE_ORDER_MARK, Cursor, position};
-pub use lines::{LineColumn, line_column};
+pub use lines::{Adjusted, LineColumn, adjusted, line_column};
 
 use crate::token::{self, Token};
 
@@ -55,7 +55,7 @@ pub struct Error {
 pub struct Parts {
     /// The offset of each line start, in order. The first is 0.
     pub lines: Vec<u32>,
-    /// The errors, sorted by position.
+    /// The errors, in the order `go/scanner` reports them.
     pub errors: Vec<Error>,
     /// The `//line` and `/*line*/` directives, in source order.
     pub directives: Vec<LineDirective>,
@@ -113,8 +113,8 @@ impl<'src> Scanner<'src> {
         span.text(self.cursor.source())
     }
 
-    /// The errors found so far, sorted by position. Errors at one position
-    /// are in the order `go/scanner` reports them.
+    /// The errors found so far, in the order `go/scanner` reports them to
+    /// its error handler. That is not always the order of their positions.
     #[must_use]
     pub fn errors(&self) -> &[Error] {
         self.cursor.errors()
@@ -124,6 +124,12 @@ impl<'src> Scanner<'src> {
     #[must_use]
     pub fn lines(&self) -> &[u32] {
         self.cursor.lines()
+    }
+
+    /// The `//line` and `/*line*/` directives read so far, in source order.
+    #[must_use]
+    pub fn directives(&self) -> &[LineDirective] {
+        &self.directives
     }
 
     /// The tables built while scanning.

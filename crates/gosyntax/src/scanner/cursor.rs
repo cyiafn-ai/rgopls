@@ -28,7 +28,7 @@ pub struct Cursor<'src> {
     line_start: usize,
     /// The offset of each line start read so far.
     lines: Vec<u32>,
-    /// The errors so far, sorted by position.
+    /// The errors so far, in the order they were found.
     errors: Vec<Error>,
 }
 
@@ -87,7 +87,7 @@ impl<'src> Cursor<'src> {
         &self.lines
     }
 
-    /// The errors so far, sorted by position.
+    /// The errors so far, in the order they were found.
     pub fn errors(&self) -> &[Error] {
         &self.errors
     }
@@ -100,13 +100,11 @@ impl<'src> Cursor<'src> {
         (lines, self.errors)
     }
 
-    /// Records an error at `offset`. Errors stay sorted by position; errors
-    /// at one position keep the order in which they were found.
+    /// Records an error at `offset`.
     pub fn error<M: Into<String>>(&mut self, offset: usize, message: M) {
         let pos = position(offset);
-        let index = self.errors.partition_point(|error| error.pos <= pos);
         let message = message.into();
-        self.errors.insert(index, Error { pos, message });
+        self.errors.push(Error { pos, message });
     }
 
     /// Makes the next character the current one.

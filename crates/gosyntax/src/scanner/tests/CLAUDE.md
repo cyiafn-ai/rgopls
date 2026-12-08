@@ -10,7 +10,8 @@ files.
 - `directives.rs` is `TestLineDirectives`, `TestInvalidLineDirectives` and
   the scanning half of `TestStdErrorHandler`.
 - `errors.rs` is `TestScanErrors`, `TestUTF16`, `TestIssue10213` and
-  `TestIssue28112`.
+  `TestIssue28112`, and a test of its own that errors stay in the order of
+  their report.
 - `numbers.rs` is `TestNumbers`.
 - `corpus.rs` scans the 1848 Go files of the vendored marker tests and checks
   that the scanner ends, that lexemes are in order and in bounds, and that

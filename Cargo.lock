@@ -58,7 +58,9 @@ dependencies = [
 name = "gosyntax"
 version = "0.1.0"
 dependencies = [
+ "goregexp",
  "gounicode",
+ "stopwatch",
  "txtar",
 ]
 

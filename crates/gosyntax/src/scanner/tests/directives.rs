@@ -2,12 +2,12 @@
 //! `TestStdErrorHandler`.
 //!
 //! Upstream's tables give the position `go/token` reports once it has applied
-//! the directives. The scanner only records directives, so `adjusted` below
-//! applies them the way `go/token` does, file name included.
+//! the directives. The scanner only records directives, `lines::adjusted`
+//! applies them, and `adjusted` below adds the file name as `go/token` has it.
 
 use std::path::{Component, Path, PathBuf};
 
-use super::super::{Mode, Parts, Scanner, Span, line_column};
+use super::super::{Mode, Parts, Scanner, Span, lines};
 use super::{scan_all, scan_past_semicolons};
 use crate::token::Token;
 
@@ -129,28 +129,11 @@ fn file_name(source: &Source<'_>, written: Option<Span>) -> String {
     directory.join(cleaned).to_str().unwrap().to_owned()
 }
 
-/// The position of `offset` after the directives are applied, as
-/// `go/token`'s `File.PositionFor(pos, true)` computes it.
+/// The position of `offset` after the directives are applied, with the
+/// file name as `go/scanner` hands it to `go/token`.
 fn adjusted(source: &Source<'_>, parts: &Parts, offset: u32) -> (String, u32, u32) {
-    let at = line_column(&parts.lines, offset);
-    let in_force = parts
-        .directives
-        .iter()
-        .rev()
-        .find(|directive| directive.offset <= offset);
-    let Some(directive) = in_force else {
-        return (source.name.to_owned(), at.line + 1, at.column + 1);
-    };
-    let distance = at.line - line_column(&parts.lines, directive.offset).line;
-    let column = if directive.column == 0 {
-        0
-    } else if distance == 0 {
-        directive.column + (offset - directive.offset)
-    } else {
-        at.column + 1
-    };
-    let file = file_name(source, directive.file);
-    (file, directive.line + distance, column)
+    let at = lines::adjusted(&parts.lines, &parts.directives, offset);
+    (file_name(source, at.file), at.line, at.column)
 }
 
 fn assert_segments(segments: &[Segment], name: &str) {

@@ -1,4 +1,7 @@
-//! Line and column of a byte offset, from the scanner's line-start table.
+//! Line and column of a byte offset, from the scanner's line-start table,
+//! and the position `go/token` reports for it after line directives.
+
+use super::comment::{LineDirective, Span};
 
 /// A position as the line it is on and how far into the line it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +26,49 @@ pub fn line_column(lines: &[u32], offset: u32) -> LineColumn {
     LineColumn {
         line: u32::try_from(line).unwrap_or(u32::MAX),
         column: offset.saturating_sub(start),
+    }
+}
+
+/// A position after the line directives are applied: what `go/token`'s
+/// `File.PositionFor(pos, true)` reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Adjusted {
+    /// The file name the directive in force gives, as written. It is `None`
+    /// for the scanned file's own name.
+    pub file: Option<Span>,
+    /// The line, from 1.
+    pub line: u32,
+    /// The column in bytes, from 1, or 0 where a directive without a column
+    /// is in force.
+    pub column: u32,
+}
+
+/// The position of `offset` after `directives` are applied, where `lines`
+/// and `directives` are the scanner's tables for the source.
+#[must_use]
+pub fn adjusted(lines: &[u32], directives: &[LineDirective], offset: u32) -> Adjusted {
+    let at = line_column(lines, offset);
+    let before = directives.partition_point(|directive| directive.offset <= offset);
+    let in_force = before.checked_sub(1).and_then(|last| directives.get(last));
+    let Some(directive) = in_force else {
+        return Adjusted {
+            file: None,
+            line: at.line + 1,
+            column: at.column + 1,
+        };
+    };
+    let distance = at.line - line_column(lines, directive.offset).line;
+    let column = if directive.column == 0 {
+        0
+    } else if distance == 0 {
+        directive.column + (offset - directive.offset)
+    } else {
+        at.column + 1
+    };
+    Adjusted {
+        file: directive.file,
+        line: directive.line + distance,
+        column,
     }
 }
 

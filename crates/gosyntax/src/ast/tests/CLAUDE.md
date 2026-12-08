@@ -1,0 +1,10 @@
+# crates/gosyntax/src/ast/tests
+
+- `mod.rs` holds the unit tests of the tree itself: the size of ids, lists
+  and the commonest nodes, the round trip of an index through an id, the
+  kind a tagged id reports, `Pos` arithmetic, what `Tree` answers for an id
+  it does not hold, what a full tree does with one node more, the made-up
+  name `_`, `unparen`, and the field names `visit` reports.
+
+These tests build small trees by hand. Whether the parser builds the right
+tree is tested against Go, in the tests of the parser.

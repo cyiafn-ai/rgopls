@@ -15,9 +15,11 @@ A port of `go/scanner`. It returns the tokens and the messages that
 - `quoted.rs` scans rune, string and raw string literals and validates their
   escapes.
 - `comment.rs` scans comments, parses line directives, and holds
-  `strip_carriage_returns`.
+  `strip_carriage_returns` and `literal_text`, which give the text Go
+  stores for a comment and for a literal.
 - `lines.rs` converts an offset to a line and a column with the line-start
-  table.
+  table: `line_column` as written, and `adjusted` after line directives
+  are applied, which is `go/token`'s `PositionFor(pos, true)`.
 - `tests/` holds the port of upstream's `scanner_test.go` and the corpus test.
 
 ## Structure
@@ -45,7 +47,9 @@ and above, because those need an error, line bookkeeping or decoding.
   source: scanning the 18,264 tokens of `net/http/server.go` calls the
   allocator 13 times.
 - Errors and directives are `Vec`s that stay empty, and unallocated, for
-  source without them.
+  source without them. Errors are in the order upstream reports them, which
+  the parser relies on: without `AllErrors` it drops an error on the line of
+  the error before it.
 
 ## Differences from go/scanner
 
@@ -59,11 +63,9 @@ and above, because those need an error, line bookkeeping or decoding.
   the directory of the scanned file, which the scanner here does not know.
 - A directive whose line or column is 2^63 or more is invalid. Upstream wraps
   such a number to a negative one and accepts it.
-- Errors are sorted by position. Upstream reports them as it finds them, and
-  `go/parser` sorts them later. Errors at one position keep upstream's order.
 - Upstream's `ErrorList`, with `Sort` and `RemoveMultiples`, is not ported.
   It works on file, line and column after directives are applied, so it
-  belongs to the layer that applies them.
+  belongs to the layer that applies them. The parser sorts its own result.
 - Upstream's `dontInsertSemis` mode, which exists for its own tests, is not
   ported.
 - Source past 4 GiB is not scanned, so that every offset fits in `u32`.
