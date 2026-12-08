@@ -33,6 +33,20 @@ questions about Go code yet.
   the editor answers with an error, the change is answered with code 0,
   `failed to get workspace configuration from client (): <the error>`.
   An editor without `workspace.configuration` is not asked.
+- With the setting `"verboseWorkDoneProgress":true` rgopls tells the
+  editor of work that gopls otherwise does in silence: the load of the
+  workspace and the look at the telemetry prompt after `initialized`,
+  and the diagnosis after a `workspace/didChangeConfiguration`. An
+  editor with `window.workDoneProgress` is asked for a token with
+  `window/workDoneProgress/create`, and gets a `$/progress` with
+  `"kind":"begin"`, a title and a message under that token once it has
+  answered, and one with `"kind":"end"` and `Done.` at the end. If it
+  refuses the token, that is logged and nothing is said of the work.
+  Any other editor gets the first message as a `window/showMessage` of
+  type 4 and `Done.` as one of type 3. Nothing is loaded, diagnosed or
+  looked at yet, so every piece of work ends at once.
+- `window/workDoneProgress/cancel` is refused with code 0, `token
+  "<token>" not found in progress`: no work can be cancelled yet.
 - `initialized` asks the editor to register for changes to `go.mod` and
   `go.work` files and then for changes to the settings, one
   `client/registerCapability` after the other, each when the one before
@@ -100,6 +114,8 @@ $C capture "$RUN" language-server-handshake -- $V/scripts/lsp.sh $V/sessions/han
 $C capture "$RUN" language-server-editor -- $V/scripts/lsp.sh $V/sessions/editor.jsonl target/release/rgopls
 $C capture "$RUN" language-server-settings -- $V/scripts/lsp.sh $V/sessions/settings.jsonl target/release/rgopls
 $C capture "$RUN" language-server-changed -- $V/scripts/lsp.sh $V/sessions/changed.jsonl target/release/rgopls
+$C capture "$RUN" language-server-progress -- $V/scripts/lsp.sh $V/sessions/progress.jsonl target/release/rgopls
+$C capture "$RUN" language-server-told -- $V/scripts/lsp.sh $V/sessions/told.jsonl target/release/rgopls
 $C capture "$RUN" language-server-misfits -- $V/scripts/lsp.sh $V/sessions/misfits.jsonl target/release/rgopls
 $C capture "$RUN" language-server-one-range -- $V/scripts/lsp.sh $V/sessions/one-range.jsonl target/release/rgopls
 $C capture "$RUN" language-server-no-message -- sh -c 'printf "hello\r\n\r\n" | target/release/rgopls'
@@ -112,6 +128,8 @@ $C capture "$RUN" language-server-same-misfits -- $V/scripts/lsp-same.sh $V/sess
 $C capture "$RUN" language-server-same-editor -- $V/scripts/lsp-same.sh $V/sessions/editor.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 $C capture "$RUN" language-server-same-settings -- $V/scripts/lsp-same.sh $V/sessions/settings.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 $C capture "$RUN" language-server-same-changed -- $V/scripts/lsp-same.sh $V/sessions/changed.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
+$C capture "$RUN" language-server-same-progress -- $V/scripts/lsp-same.sh $V/sessions/progress.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
+$C capture "$RUN" language-server-same-told -- $V/scripts/lsp-same.sh $V/sessions/told.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 ```
 
 - Expected for `build`: exit code 0.
@@ -168,6 +186,25 @@ $C capture "$RUN" language-server-same-changed -- $V/scripts/lsp-same.sh $V/sess
   `{"jsonrpc":"2.0","error":{"code":0,"message":"failed to get workspace
   configuration from client (): no settings"},"id":11}`, the log message
   `Shutdown session` and `null` for id 12.
+- Expected for `progress`: exit code 0 and fifteen lines. Three times
+  a call `window/workDoneProgress/create` with a token of digits, ids
+  1, 2 and 3, each followed by a `$/progress` under the same token with
+  `"kind":"begin"` and later one with
+  `"value":{"kind":"end","message":"Done."}`. The titles are
+  `diagnosing initial workspace load`, `Checking telemetry prompt` and
+  `diagnosing unknown file modification`, and the three tokens differ.
+  Between the begin and the end of the third comes the call
+  `workspace/configuration` with id 4. Then `null` for id 11,
+  `{"jsonrpc":"2.0","error":{"code":0,"message":"token \"none\" not
+  found in progress"},"id":12}`, the log message `Shutdown session`
+  and `null` for id 13. The first line is the result for id 10.
+- Expected for `told`: exit code 0 and ten lines: the result for id
+  10, then `window/showMessage` with `"type":4,"message":"Calculating
+  diagnostics for initial workspace load..."` and with
+  `"type":3,"message":"Done."`, the same pair for `Checking if gopls
+  should prompt about telemetry...`, and for `Calculating
+  diagnostics...`, `null` for id 11, the log message `Shutdown session`
+  and `null` for id 12. Nothing is called.
 - Expected for `misfits`: exit code 0 and ten lines. Six are errors
   with code -32700, for ids 1 to 6 in turn: `cannot unmarshal string
   into Go struct field
@@ -194,9 +231,9 @@ $C capture "$RUN" language-server-same-changed -- $V/scripts/lsp-same.sh $V/sess
   `gopls: server does not take arguments, got [extra]`.
 - Expected for `flag`: exit code 1, stdout empty, stderr is
   `rgopls: the flag -rpc.trace is not built yet`.
-- Expected for the seven `same` drives: exit code 0 and one line that
+- Expected for the nine `same` drives: exit code 0 and one line that
   starts with `same:` and ends with the exit code both servers ended
-  with: 0, 0, 1, 0, 0, 0 and 0.
+  with: 0, 0, 1, 0, 0, 0, 0, 0 and 0.
 
 The sessions that both servers answer the same are compared by the
 thousand in `crates/rgopls/src/serve/tests/`, from recordings of gopls.
@@ -210,7 +247,8 @@ These drives show the same on the built binary.
   wait, and both servers exit with 0 then if no `exit` came first.
 - gopls stamps a log message with the local time and writes it after the
   answer it belongs to. rgopls stamps it with UTC and writes it first.
-  `lsp-same.sh` hides both differences. It cannot compare the handshake
+  `lsp-same.sh` hides both differences, and the tokens of work-done
+  progress, which each server draws. It cannot compare the handshake
   session, because the path of the binary differs, or a method that
   rgopls has not built.
 - gopls writes to its cache and telemetry directories under the home

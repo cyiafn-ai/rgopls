@@ -29,8 +29,11 @@ pub enum Level {
     /// What gopls logs with `event.Error`, and what it shows the user
     /// about settings it refused.
     Error,
-    /// What it logs with `event.Log`.
+    /// What it logs with `event.Log`, and what it shows the user when
+    /// work is over that the editor shows no progress of.
     Info,
+    /// What it shows the user when such work starts.
+    Log,
 }
 
 impl Level {
@@ -39,6 +42,7 @@ impl Level {
         match self {
             Self::Error => "1",
             Self::Info => "3",
+            Self::Log => "4",
         }
     }
 }

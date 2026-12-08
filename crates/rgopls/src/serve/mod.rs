@@ -11,6 +11,7 @@ mod client;
 mod handshake;
 mod lifecycle;
 mod options;
+mod progress;
 mod server;
 mod stamp;
 mod table;
@@ -102,7 +103,10 @@ fn read<R: Read, W: Write>(link: &Link<W>, input: R, done: &Sender<Exit>) {
 /// Answers the requests in the queue of `link` until `exit` is one of
 /// them, and reports the exit code that it asks for. When the work ends
 /// because the connection did, the thread that reads reports.
-fn work<W: Write>(link: &Arc<Link<W>>, executable: Box<str>, done: &Sender<Exit>) {
+fn work<W>(link: &Arc<Link<W>>, executable: Box<str>, done: &Sender<Exit>)
+where
+    W: Write + Send + 'static,
+{
     let mut server = Server::new(Arc::clone(link), executable);
     let worked = link.queue.work(&link.conn, |job| server.handle(job));
     let (code, err) = match (worked, server.left) {
