@@ -16,11 +16,15 @@ of `internal/server/general.go`.
 - `lifecycle.rs` holds `initialize`, `initialized`, `shutdown` and `exit`.
 - `workspace.rs` holds `workspace/didChangeConfiguration`, which asks
   the editor for its settings.
+- `progress.rs` is `Work`, a piece of work the editor is told about
+  from its start to its end, and the answer to
+  `window/workDoneProgress/cancel`. gopls's `internal/progress`.
 - `handshake.rs` holds `gopls/handshake` and `gopls/sessions`, the two
   methods of gopls's own that a forwarding gopls calls on a daemon.
 - `options.rs` is `Options`, what the editor said it can do, read from
   the capabilities of its `initialize`: a set of `Ability`, each with
-  the place where an editor announces it.
+  the place where an editor announces it. Before `initialize` it holds
+  every ability but `WorkDoneProgress`.
 - `capabilities.rs` writes the result of `initialize` for an editor.
 - `version.rs` writes what the server says it is: the build information
   of gopls v0.24.0.
@@ -75,6 +79,28 @@ of `internal/server/general.go`.
 - Before `initialize`, gopls takes the editor for one that can do
   everything, so `initialized` then registers for both. An `initialize`
   after it is refused.
+- With the setting `verboseWorkDoneProgress` gopls tells the editor of
+  three pieces of work. `initialized` starts `diagnosing initial
+  workspace load` after the messages about settings and ends it once
+  the files are watched, and it looks at the telemetry prompt
+  (`Checking telemetry prompt`) from a goroutine after everything else,
+  unless the registration for the settings was refused.
+  `workspace/didChangeConfiguration` starts `diagnosing unknown file
+  modification` before it asks for the settings, if the setting was on
+  before, and ends it whatever comes of the request. Every end says
+  `Done.`.
+- How work is told depends on `window.workDoneProgress` of the
+  `initialize`, which gopls takes for missing before one. With it,
+  gopls calls `window/workDoneProgress/create` with a token it draws,
+  `rand.Int63` in decimal, and waits for the answer also when the
+  request is cancelled meanwhile. Then it sends `$/progress` with
+  `begin`, the title and the first message, and at the end one with
+  `end`. A refused token is logged as `starting work for <title>:
+  <error>` and nothing more is said. Without it, the first message is a
+  `window/showMessage` of type 4 and the last one of type 3.
+- `window/workDoneProgress/cancel` for a token gopls does not know is
+  code 0, `token <%q of the token> not found in progress`, in every
+  state. A missing token is nil.
 - A request that waits for the editor's answer and is cancelled gives
   the call up, tells the editor to cancel it, and is answered with code
   0, `context canceled`. A call made after that is not sent, but its id
@@ -112,10 +138,9 @@ of `internal/server/general.go`.
 - `initialize` reads the capabilities named above and the settings
   from its parameters and nothing else. It loads no folder, where gopls
   loads `rootUri` or `workspaceFolders` on `initialized`.
-- Every setting is kept, and only the two named above do something.
+- Every setting is kept, and only the three named above do something.
   Of those that would show in a session without a folder,
-  `verboseWorkDoneProgress` makes gopls report its progress on
-  `initialized`, `fileWatcher` starts a watcher in the server,
+  `fileWatcher` starts a watcher in the server,
   `telemetryPrompt` reads and writes a file under the user's
   configuration directory, and `memoryLimit` and `maxFileCacheBytes`
   bound what the Go runtime and gopls's cache keep. None of that
@@ -123,6 +148,17 @@ of `internal/server/general.go`.
 - gopls dies of an `initialize` whose
   `capabilities.experimental.progressMessageStyles` has an element that
   is no string. Here that member is not read yet.
+- gopls dies of a `window/workDoneProgress/cancel` whose token is a
+  list or an object: Go cannot look one up in a map. Here it is one more
+  token nobody knows, shown as `%q` shows it.
+- gopls ends the work of `initialized` and of a change from goroutines
+  of their own, after or beside the answer. Here the end is sent
+  before the answer. So no work is in progress when the next request is
+  handled, and no table of work is kept: gopls answers a cancel of the
+  token of live work with `work "<token>" is not cancellable`, which no
+  editor can time here. The look at the telemetry prompt is told from a
+  thread of its own, as in gopls, and ends as soon as its token is
+  made, because nothing is looked at.
 - gopls dies of a completion item whose `textEdit` has exactly one of
   `insert` and `replace`: its decoder follows a nil pointer. Only
   `completionItem/resolve` takes such parameters, and gopls does not
@@ -152,5 +188,8 @@ of `internal/server/general.go`.
   thread that answers stops there.
 - Only one thread reports the exit: the one that reads when the
   connection ends, the one that answers after `exit` or a failed write.
+- A thread beside those two only tells the editor of work and ends by
+  itself: it waits for nothing but an answer of the editor, which the
+  end of the connection gives it.
 - A request that waits for the editor looks every 2 ms whether it was
   cancelled. Nothing else polls.

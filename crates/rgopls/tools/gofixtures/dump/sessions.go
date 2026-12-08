@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -233,13 +234,16 @@ var (
 	cancels     = []string{`{"id":1}`, `{"id":2}`, `{"id":"3"}`, "5", `{"id":null}`, "{}"}
 	initParams  = []string{"{}", "{}", "{}", "null", `{"processId":1,"capabilities":{}}`, `{"capabilities":{},"clientInfo":{"name":"x"}}`, "5", "[]"}
 	rawEndings  = []string{"Content-Length: x\r\n\r\n", "hello\r\n\r\n", "Content-Length: 3\r\n\r\n{{{", "Content-Len", "Content-Length: 9\r\n\r\n{", "Content-Length: 2\r\n\r\n{}", "\r\n"}
-	answerTexts = []string{"null", "null", "{}", "5", `"x"`, "[]", `[{"hoverKind":"x"}]`, `[{"pullDiagnostics":true},null,5]`}
+	answerTexts = []string{"null", "null", "{}", "5", `"x"`, "[]", `[{"hoverKind":"x"}]`, `[{"pullDiagnostics":true},null,5]`, `[{"verboseWorkDoneProgress":true}]`}
+	// gopls dies of a token that is a list or an object.
+	tokens = []string{"{}", `{"token":"x"}`, `{"token":"1"}`, `{"token":5}`, `{"token":null}`, `{"token":-1.5e300}`, `{"token":"a\"<b>\n"}`, `{"token":false}`, "5"}
 )
 
 // randomSession builds a session out of the things the seeds are made
 // of, in any order: the four lifecycle methods most often, then the
 // methods gopls does not have, handshakes, changes to the settings,
-// cancellations and answers to what gopls asks.
+// cancellations of requests and of work, and answers to what gopls
+// asks.
 func randomSession(rng *rand.Rand) []step {
 	var steps []step
 	next, cancelled := 1, 0
@@ -263,7 +267,9 @@ func randomSession(rng *rand.Rand) []step {
 		return []string{pick(from)}
 	}
 	for n := 1 + rng.Intn(9); n > 0; n-- {
-		switch roll := rng.Intn(118); {
+		switch roll := rng.Intn(122); {
+		case roll >= 118:
+			send("window/workDoneProgress/cancel", maybe(tokens)...)
 		case roll >= 110:
 			send("workspace/didChangeConfiguration", maybe(shapes)...)
 		case roll >= 100:
@@ -293,7 +299,7 @@ func randomSession(rng *rand.Rand) []step {
 		case roll < 89:
 			steps = append(steps, note("$/cancelRequest", pick(cancels)))
 		case roll < 96:
-			steps = append(steps, result(1+rng.Intn(3), pick(answerTexts)))
+			steps = append(steps, result(1+rng.Intn(4), pick(answerTexts)))
 		default:
 			steps = append(steps, refusal(1+rng.Intn(3), rng.Intn(3)-32601, pick([]string{"no", "", "a <b>"})))
 		}
@@ -328,18 +334,45 @@ type client struct {
 	awaiting []string
 	// blocked is the id of a call from gopls that has no answer yet.
 	blocked json.RawMessage
+	// unheard says that the call is one gopls does not give up when
+	// the request that made it is cancelled: the one for a token.
+	unheard bool
 	// running is the id of the last request sent, if it is a call. It
 	// is the one that asked when gopls waits for an answer, because
 	// nothing else is sent to it until it has one.
 	running json.RawMessage
 	// ended says that gopls has closed its output.
 	ended bool
+	// loud says that the session may turn verboseWorkDoneProgress on.
+	// gopls then reports the progress of work from goroutines that
+	// outlive the request that started them.
+	loud bool
+	// tokens are the tokens of work-done progress that gopls has made
+	// up, in the order it first named them.
+	tokens []string
 }
 
 const sentinel = "$sync"
 
 // stamp is the time at the start of a log message.
 var stamp = regexp.MustCompile(`"message":"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d `)
+
+// madeUp is a token of work-done progress as gopls makes them up: a
+// random number in a string.
+var madeUp = regexp.MustCompile(`"token":"\d+"`)
+
+// named puts the place of each token gopls made up in body where the
+// token is, counted from 1 in the order gopls first named them.
+func (c *client) named(body string) string {
+	return madeUp.ReplaceAllStringFunc(body, func(found string) string {
+		at := slices.Index(c.tokens, found)
+		if at < 0 {
+			at = len(c.tokens)
+			c.tokens = append(c.tokens, found)
+		}
+		return fmt.Sprintf(`"token":"$%d"`, at+1)
+	})
+}
 
 func frame(body string) string {
 	return fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(body), body)
@@ -402,6 +435,12 @@ func (c *client) take(got []string) []string {
 		c.ended = true
 		return got
 	}
+	return c.taken(body, got)
+}
+
+// taken adds the message body of gopls to got, unless it answers a
+// sentinel.
+func (c *client) taken(body string, got []string) []string {
 	var m message
 	json.Unmarshal([]byte(body), &m)
 	switch {
@@ -412,11 +451,12 @@ func (c *client) take(got []string) []string {
 	default:
 		if m.isCall() {
 			c.blocked = m.ID
+			c.unheard = m.Method == "window/workDoneProgress/create"
 		}
 		if at := slices.Index(c.awaiting, string(m.ID)); m.isResponse() && at >= 0 {
 			c.awaiting = slices.Delete(c.awaiting, at, at+1)
 		}
-		got = append(got, body)
+		got = append(got, c.named(body))
 	}
 	if c.sawReply && c.sawLog {
 		c.pending = false
@@ -427,20 +467,26 @@ func (c *client) take(got []string) []string {
 // settle collects what gopls sends until every call and the sentinel
 // are answered, or until gopls asks something and waits for the answer.
 // No sentinel gets through then, so the log messages that gopls may
-// still be sending are waited for by the clock.
+// still be sending are waited for by the clock. So is everything in a
+// loud session, where a goroutine of gopls may still report progress,
+// and ask for a token to do so, when the queue of requests is empty.
 func (c *client) settle(got []string) []string {
 	for (c.pending || len(c.awaiting) > 0) && c.blocked == nil && !c.ended {
 		got = c.take(got)
 	}
-	for c.blocked != nil && !c.ended {
+	for (c.blocked != nil || c.loud) && !c.ended {
 		select {
 		case body, open := <-c.frames:
-			if !open {
+			switch {
+			case !open:
 				c.ended = true
-			} else if !strings.Contains(body, `"method":"window/logMessage"`) {
+			case c.loud:
+				got = c.taken(body, got)
+			case !strings.Contains(body, `"method":"window/logMessage"`):
 				panic("gopls sent this while it waited for an answer: " + body)
+			default:
+				got = append(got, body)
 			}
-			got = append(got, body)
 		case <-time.After(200 * time.Millisecond):
 			return got
 		}
@@ -460,12 +506,14 @@ func (c *client) await(id json.RawMessage, got []string) []string {
 // cancelled collects what gopls sends after the editor has cancelled a
 // request while gopls waits for an answer. If the request is the one
 // that asked, gopls gives the call up and says so with a cancellation
-// of its own, and goes on. If it is another one, nothing comes.
+// of its own, and goes on. If it is another one, nothing comes. Nothing
+// comes either while gopls asks for a token: it waits for that answer
+// whatever happens to the request.
 func (c *client) cancelled(sent message, got []string) []string {
 	var named struct {
 		ID json.RawMessage `json:"id"`
 	}
-	if json.Unmarshal(sent.Params, &named) != nil || c.running == nil || !bytes.Equal(named.ID, c.running) {
+	if json.Unmarshal(sent.Params, &named) != nil || c.running == nil || !bytes.Equal(named.ID, c.running) || c.unheard {
 		return got
 	}
 	// It can come before the answer to the cancellation, which the
@@ -501,14 +549,30 @@ func (c *client) noted(m message) {
 	}
 }
 
+// ends says whether the message body of gopls tells the editor that a
+// piece of work is over: the end of work-done progress, or the message
+// that an editor without it is shown instead. gopls sends it from a
+// goroutine that waits for the work.
+func ends(method, body string) bool {
+	switch method {
+	case "$/progress":
+		return strings.Contains(body, `"value":{"kind":"end"`)
+	case "window/showMessage":
+		return strings.Contains(body, `"params":{"type":3,`)
+	}
+	return false
+}
+
 // ordered puts what gopls sent after one step in an order that does not
 // change from run to run: the answer to the step if it is a
 // cancellation, which gopls gives while a request may be running, then
-// everything that is no log message, then the log messages, which gopls
-// sends from a goroutine of their own. It takes out the time and the
-// path of the binary.
+// its other answers, then what it asks and tells the editor, then the
+// ends of work, sorted, then the log messages. gopls sends the last
+// two kinds from goroutines of their own, and a goroutine that goes on
+// after its request can ask before the answer to the request is
+// written. It takes out the time and the path of the binary.
 func ordered(got []string, gopls string, sent message) []string {
-	var early, first, logs []string
+	var early, answers, first, over, logs []string
 	path, _ := json.Marshal(gopls)
 	for _, body := range got {
 		body = strings.ReplaceAll(body, string(path), `"$GOPLS"`)
@@ -519,11 +583,16 @@ func ordered(got []string, gopls string, sent message) []string {
 			logs = append(logs, stamp.ReplaceAllString(body, `"message":"2006/01/02 15:04:05 `))
 		case sent.Method == "$/cancelRequest" && m.isResponse() && bytes.Equal(m.ID, sent.ID):
 			early = append(early, body)
+		case m.isResponse():
+			answers = append(answers, body)
+		case ends(m.Method, body):
+			over = append(over, body)
 		default:
 			first = append(first, body)
 		}
 	}
-	return append(append(early, first...), logs...)
+	sort.Strings(over)
+	return slices.Concat(early, answers, first, over, logs)
 }
 
 // record plays steps to a new gopls and returns what it did.
@@ -546,6 +615,7 @@ func record(gopls, dir string, steps []step) session {
 	go read(stdout, c.frames)
 	var s session
 	for _, st := range steps {
+		c.loud = c.loud || strings.Contains(st.body, `"verboseWorkDoneProgress":true`)
 		var got []string
 		if st.raw {
 			s.steps = append(s.steps, st)
@@ -654,6 +724,7 @@ func seedGroups() map[string][][][]step {
 	return map[string][][][]step{
 		"sessions": {sessionSeeds, misfitSeeds(), editorSeeds()},
 		"settings": {configuredSeeds(), changeSeeds()},
+		"progress": {progressSeeds()},
 	}
 }
 
@@ -661,7 +732,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings"}
+	names := []string{"sessions", "settings", "progress"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)

@@ -12,14 +12,18 @@ pub enum Ability {
     DynamicConfiguration,
     /// It lets the server register for changes to files.
     DynamicWatchedFiles,
+    /// It makes tokens for work the server reports on, and shows what
+    /// is reported under them.
+    WorkDoneProgress,
 }
 
 impl Ability {
     /// Every ability.
-    const ALL: [Self; 3] = [
+    const ALL: [Self; 4] = [
         Self::Configuration,
         Self::DynamicConfiguration,
         Self::DynamicWatchedFiles,
+        Self::WorkDoneProgress,
     ];
 
     /// Where the parameters of `initialize` announce the ability.
@@ -38,6 +42,7 @@ impl Ability {
                 "didChangeWatchedFiles",
                 "dynamicRegistration",
             ],
+            Self::WorkDoneProgress => &["capabilities", "window", "workDoneProgress"],
         }
     }
 
@@ -47,11 +52,13 @@ impl Ability {
             Self::Configuration => 1,
             Self::DynamicConfiguration => 2,
             Self::DynamicWatchedFiles => 4,
+            Self::WorkDoneProgress => 8,
         }
     }
 }
 
-/// What the editor can do. gopls's `ClientOptions`.
+/// What the editor can do. gopls's `ClientOptions`, and what its
+/// `progress.Tracker` knows of the editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
     /// The bits of its abilities.
@@ -60,9 +67,11 @@ pub struct Options {
 
 impl Options {
     /// gopls's defaults, which hold until `initialize`: an editor that
-    /// can do everything.
+    /// can do everything but show progress. That one is not among
+    /// gopls's options: its `progress.Tracker` keeps it, and takes it
+    /// for missing until an `initialize` says otherwise.
     pub const DEFAULT: Self = Self {
-        abilities: u32::MAX,
+        abilities: u32::MAX ^ Ability::WorkDoneProgress.bit(),
     };
 
     /// What the editor that sent `params` with its `initialize` can do.

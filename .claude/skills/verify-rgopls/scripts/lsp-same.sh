@@ -2,7 +2,8 @@
 # Plays one session to two language servers with lsp.sh and says whether
 # they said the same and ended the same, for the verify-rgopls skill.
 # The time of a log message is not compared, and neither is the order of
-# the messages: gopls writes its log from a thread of its own.
+# the messages: gopls writes its log from a thread of its own. The token
+# of work-done progress is not compared either: a server draws it.
 set -eu
 
 [ "$#" -eq 3 ] || {
@@ -16,7 +17,8 @@ play() {
     code=0
     said=$("$here/lsp.sh" "$session" "$1") || code=$?
     printf '%s\n' "$said" |
-        sed -E 's|[0-9]{4}/[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}|<time>|' |
+        sed -E -e 's|[0-9]{4}/[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}|<time>|' \
+            -e 's|"token":"[0-9]+"|"token":"<drawn>"|' |
         sort
     printf 'exit code %s\n' "$code"
 }

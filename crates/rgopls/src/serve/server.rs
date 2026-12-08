@@ -11,10 +11,11 @@ use jsonrpc::{Job, Reply, ResponseError};
 use lsptypes::Failure;
 
 use super::client::{Level, Link};
-use super::options::Options;
+use super::options::{Ability, Options};
+use super::progress::Work;
 use super::table;
-use super::{handshake, lifecycle, workspace};
-use crate::settings::Settings;
+use super::{handshake, lifecycle, progress, workspace};
+use crate::settings::{Flag, Settings};
 
 /// How far the session has come. gopls's `serverState`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -112,6 +113,26 @@ impl<W: Write> Server<W> {
         }
     }
 
+    /// Whether the settings ask to hear of all work the server does,
+    /// also of what gopls otherwise does in silence.
+    pub const fn verbose(&self) -> bool {
+        self.settings.flag(Flag::VERBOSE_WORK_DONE_PROGRESS)
+    }
+
+    /// Tells the editor that the work `title` starts, with `message`
+    /// as its first news, if the settings ask to hear of all work. It
+    /// returns the work, to be ended, and nothing if the connection
+    /// ended meanwhile.
+    pub fn start(&self, title: &str, message: &str) -> Option<Work> {
+        if !self.verbose() {
+            return Some(Work::Unsaid);
+        }
+        let reports = self.options.can(Ability::WorkDoneProgress);
+        Work::start(&self.link, reports, title, message)
+    }
+}
+
+impl<W: Write + Send + 'static> Server<W> {
     /// Handles the request `job` and returns its answer, or nothing when
     /// the session is over and there is none.
     pub fn handle(&mut self, job: &Job) -> Option<Reply> {
@@ -148,6 +169,7 @@ impl<W: Write> Server<W> {
             "shutdown" => Some(Ok(lifecycle::shutdown(self))),
             "exit" => lifecycle::exit(self),
             "workspace/didChangeConfiguration" => workspace::did_change_configuration(self, job),
+            "window/workDoneProgress/cancel" => Some(Err(progress::cancel(params))),
             _ if method.implemented => {
                 let message = format!("rgopls: the method {function} is not built yet");
                 Some(Err(ResponseError::new(0, message)))

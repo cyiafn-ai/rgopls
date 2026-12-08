@@ -5,8 +5,8 @@ package main
 // pullDiagnostics adds diagnosticProvider and semanticTokens adds
 // semanticTokensProvider. What gopls refuses it shows the user once
 // initialized has come. No value names one ending twice, because the
-// order of a Go map then decides which is read, and none sets
-// verboseWorkDoneProgress, which starts work-done progress.
+// order of a Go map then decides which is read. The sessions of
+// progress.go show what verboseWorkDoneProgress does.
 var wishes = []string{
 	`{"pullDiagnostics":true}`,
 	`{"semanticTokens":true}`,
@@ -19,6 +19,7 @@ var wishes = []string{
 	`{"noSemanticString":true,"allowModfileModifications":false}`,
 	`{"env":{"GOFLAGS":"-mod=mod"},"buildFlags":["-tags=x"],"staticcheck":true,"gofumpt":true,"analyses":{"unusedparams":true},"fileWatcher":"fsnotify","telemetryPrompt":true}`,
 	`{"fileWatcher":"poll","symbolMatcher":"FUZZY","completionBudget":"1h","codelenses":{"test":true}}`,
+	`{"verboseWorkDoneProgress":true}`,
 	`5`,
 	`"x"`,
 	`[{"pullDiagnostics":true}]`,
