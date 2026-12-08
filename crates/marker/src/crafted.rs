@@ -106,7 +106,7 @@ where
 
 /// How the runner ends on the archive `base` when the server answers
 /// the first call that holds `asked` with `result`.
-fn swapped(base: &str, asked: &str, result: &str) -> Outcome {
+pub fn swapped(base: &str, asked: &str, result: &str) -> Outcome {
     let answer = |_: &str, id: &str| format!(r#"< {{"jsonrpc":"2.0","result":{result}{id}"#);
     tampered(base, asked, answer).0
 }

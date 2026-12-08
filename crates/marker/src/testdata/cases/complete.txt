@@ -1,0 +1,129 @@
+A test of the runner itself, not of gopls: the markers about completion.
+`variants.jsonl` changes it in ways that make it fail.
+
+-- flags --
+-ignore_extra_diags
+
+-- settings.json --
+{
+	"completeUnimported": false,
+	"deepCompletion": false
+}
+
+-- go.mod --
+module example.com/complete
+
+go 1.21
+-- a.go --
+package complete
+
+type Fruit struct {
+	Apple   int
+	Apricot string
+}
+
+// Avocado is green.
+func (Fruit) Avocado(ripe bool) int { return 0 }
+
+func eat(f Fruit) {
+	_ = f.A //@loc(dot, re"A()")
+	_ = f.Ap //@loc(ap, re"Ap()")
+	pr //@loc(pr, re"pr()")
+	ret //@loc(ret, re"ret()")
+	_ = zz //@loc(zz, re"zz()")
+}
+
+var zzVar int
+
+const zzConst = 1
+
+func zzFunc[zzParam any](zzArg zzParam) {
+	var _ zz //@loc(inside, re"zz()")
+}
+
+type zzStruct struct{}
+
+type zzFace interface{}
+
+type zzType int
+
+var untouched = 1 //@loc(spare, "untouched")
+
+//@item(apple, "Apple", "int", "field")
+//@item(apricot, "Apricot", "string", "field")
+//@item(avocado, "Avocado", "func(ripe bool) int", "method", "Avocado is green.")
+//@item(short, "Apple")
+//@item(unused, "Unused")
+//@item(zconst, "zzConst", "int", "const")
+//@item(zface, "zzFace", "interface{...}", "interface")
+//@item(zstruct, "zzStruct", "struct{...}", "struct")
+//@item(ztype, "zzType", "int", "type")
+//@item(zvar, "zzVar", "int", "var")
+//@item(zfunc, "zzFunc", "func(zzArg zzParam)", "func")
+//@item(zparam, "zzParam")
+//@complete(dot, apple, apricot, avocado)
+//@complete(ap, short, apricot)
+//@complete(pr)
+//@complete(ret)
+//@complete(zz, zconst, zface, zstruct, ztype, zvar, zfunc)
+//@complete(inside, zparam, zface, zstruct, ztype)
+//@rank(dot, apple, "Avocado", "!Banana")
+//@snippet(dot, avocado, "Avocado(${1:})")
+-- b.go --
+package complete
+
+func peel(f Fruit) {
+	_ = f.Ap //@acceptcompletion(re"Ap()", "Apricot", accepted)
+}
+-- c.go --
+package complete
+
+func chop(pieces []int) {
+	pieces.rang //@acceptcompletion(re"rang()", "range!", looped)
+}
+-- d.go --
+package complete
+
+// The edit of a place in another file is made in the file of the note,
+// which makes little sense.
+//
+//
+//
+//
+//
+//
+//
+//
+// 3456789 and so on.
+//
+//@acceptcompletion(ap, "Apricot", misplaced)
+-- @accepted/b.go --
+package complete
+
+func peel(f Fruit) {
+	_ = f.Apricot //@acceptcompletion(re"Ap()", "Apricot", accepted)
+}
+-- @looped/c.go --
+package complete
+
+func chop(pieces []int) {
+	for ${1:}, ${2:} := range pieces {
+	$0
+} //@acceptcompletion(re"rang()", "range!", looped)
+}
+-- @misplaced/d.go --
+package complete
+
+// The edit of a place in another file is made in the file of the note,
+// which makes little sense.
+//
+//
+//
+//
+//
+//
+//
+//
+// 3456Apricot9 and so on.
+//
+//@acceptcompletion(ap, "Apricot", misplaced)

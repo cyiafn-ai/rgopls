@@ -69,3 +69,18 @@ pub fn text<'v>(value: &'v Value<'_>, key: &str) -> &'v str {
 pub fn member<'v, 'a>(value: &'v Value<'a>, key: &str) -> Option<&'v Value<'a>> {
     value.get(key).filter(|member| !member.is_null())
 }
+
+/// Whether Go's `json` reads `value` into `go_type`, a struct or a map,
+/// which it does with an object and with `null`. If not, what it says.
+pub fn fit(value: &Value<'_>, go_type: &str) -> Result<(), String> {
+    let kind = match value {
+        Value::Null | Value::Object(_) => return Ok(()),
+        Value::Bool(_) => "bool",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+    };
+    Err(format!(
+        "json: cannot unmarshal {kind} into Go value of type {go_type}"
+    ))
+}

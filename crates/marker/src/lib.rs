@@ -12,8 +12,11 @@ mod args;
 mod cases;
 mod changes;
 mod codeaction;
+mod completion;
 #[cfg(test)]
 mod crafted;
+#[cfg(test)]
+mod crafted_completion;
 mod fault;
 mod flags;
 mod golden;

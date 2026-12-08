@@ -229,7 +229,7 @@ fn bind<'t>(run: &mut Run<'t>, mark: &Mark<'t>, binding: markers::Binding) -> Re
     let mut args = Args::new(mark.note, 0);
     let bound = args.ident().and_then(|id| {
         if let Some(bound) = run.value(id) {
-            let kind = bound.go_type();
+            let kind = bound.rebound_type();
             return Err(Halt::Error(format!("{id} already declared as {kind}")));
         }
         Ok((id, binding(run, mark, &mut args)?))

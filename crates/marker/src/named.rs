@@ -9,7 +9,7 @@ use protocol::Location;
 
 use crate::args::{self, Matcher};
 use crate::outcome::Halt;
-use crate::run::{Mark, Run};
+use crate::run::{Bound, Mark, Run};
 
 /// Reports that the named argument `name` is not of the Go type `wanted`.
 /// Upstream reports what is left of the value after it failed to convert
@@ -80,7 +80,18 @@ pub fn matcher<'t>(run: &mut Run<'t>, mark: &Mark<'t>, name: &str) -> Matcher<'t
     converted(run, mark, name, args::matcher).unwrap_or(Matcher::Text(""))
 }
 
-/// The place that the named argument `name` gives.
+/// The place that the named argument `name` gives: upstream's
+/// `convertNamedArgLocation`, which has words of its own for a name that
+/// is bound to something else.
 pub fn location<'t>(run: &mut Run<'t>, mark: &Mark<'t>, name: &str) -> Option<Location> {
-    converted(run, mark, name, |run, arg| args::location(run, mark, arg))
+    converted(run, mark, name, |run, arg| {
+        if let Arg::Ident(id) = arg
+            && let Some(other) = run.value(id)
+            && !matches!(other, Bound::Location(_))
+        {
+            let other = other.go_value();
+            return Err(Halt::Error(format!("invalid location value {other}")));
+        }
+        args::location(run, mark, arg)
+    })
 }
