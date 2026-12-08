@@ -1,0 +1,17 @@
+[package]
+name = "gomodfile"
+description = "go.mod and go.work files as Go's golang.org/x/mod/modfile package reads and prints them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gosyntax = { path = "../gosyntax" }
+gounicode = { path = "../gounicode" }
+
+[dev-dependencies]
+txtar = { path = "../txtar" }
+
+[lints]
+workspace = true
