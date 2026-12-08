@@ -65,6 +65,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "goconstant"
+version = "0.1.0"
+dependencies = [
+ "gobig",
+ "gosyntax",
+ "hexcode",
+ "recorded",
+ "stopwatch",
+]
+
+[[package]]
 name = "gomodfile"
 version = "0.1.0"
 dependencies = [

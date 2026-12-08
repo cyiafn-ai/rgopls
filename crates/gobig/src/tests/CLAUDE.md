@@ -21,7 +21,8 @@ added to the crate gets one there. An answer checks more than the text
 where the text cannot show a mistake: `float.cmp` asks `==` too, and each
 float result is read back from its text and must be `==` to itself.
 
-The comparison of the gate has 30 seconds, through `recorded::within`. A
+The comparison of the gate has 30 seconds, through
+`recorded::compare_within`. A
 mistake that makes a loop spin then fails the test instead of hanging it.
 
 ## What the deliberate breaks showed

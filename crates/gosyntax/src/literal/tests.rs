@@ -1,11 +1,13 @@
 //! The quoting tables of `strconv`'s `quote_test.go`: `quotetests`,
-//! `unquotetests`, `misquoted` and the cases of `TestUnquoteInvalidUTF8`.
+//! `unquotetests`, `misquoted` and the cases of `TestUnquoteInvalidUTF8`,
+//! and the rows of `ftoatests` in its `ftoa_test.go` that have the format
+//! `g`.
 
 use std::borrow::Cow;
 
 use super::{
-    Prefix, UnquoteError, is_print, parse_bool, quote, quote_bytes, quote_rune, unquote,
-    unquote_bytes, unquote_prefix,
+    Prefix, UnquoteError, format_float, is_print, parse_bool, quote, quote_bytes, quote_rune,
+    unquote, unquote_bytes, unquote_char, unquote_prefix,
 };
 
 /// Bytes and text that belong together: a Go string and its quoted form, or
@@ -261,5 +263,154 @@ fn booleans_parse_as_go_parses_them() {
     }
     for neither in ["", "asdf", "tRUE", "yes", "2", " true"] {
         assert_eq!(parse_bool(neither), None, "{neither}");
+    }
+}
+
+/// `below1e23` of Go's tests: the float below 1e23.
+const BELOW_1E23: f64 = f64::from_bits(0x44b5_2d02_c7e1_4af5);
+
+/// `above1e23` of Go's tests: the float above 1e23.
+const ABOVE_1E23: f64 = f64::from_bits(0x44b5_2d02_c7e1_4af7);
+
+/// A float and the shortest text that reads back to it.
+type Shortest = (f64, &'static str);
+
+/// The rows of `ftoatests` with the format `g` and the precision -1.
+const SHORTEST: &[Shortest] = &[
+    (1.0, "1"),
+    (20.0, "20"),
+    (1_234_567.8, "1.2345678e+06"),
+    (200_000.0, "200000"),
+    (2_000_000.0, "2e+06"),
+    (1e10, "1e+10"),
+    (0.0, "0"),
+    (-1.0, "-1"),
+    (12.0, "12"),
+    (123_456_700.0, "1.234567e+08"),
+    (
+        f64::from_bits(0x42d8_b5e7_eb11_7e68),
+        "1.0867823635813762e+14",
+    ),
+    (1e23, "1e+23"),
+    (BELOW_1E23, "9.999999999999997e+22"),
+    (ABOVE_1E23, "1.0000000000000001e+23"),
+    (5e-324, "5e-324"),
+    (-5e-324, "-5e-324"),
+    (32.0, "32"),
+    (f64::NAN, "NaN"),
+    (f64::INFINITY, "+Inf"),
+    (f64::NEG_INFINITY, "-Inf"),
+    (f64::MIN_POSITIVE, "2.2250738585072014e-308"),
+    (
+        f64::from_bits(0x000f_ffff_ffff_ffff),
+        "2.225073858507201e-308",
+    ),
+    (
+        f64::from_bits(0x4395_4675_da2b_7e89),
+        "3.8326057576481645e+17",
+    ),
+    (
+        f64::from_bits(0xc4de_e27b_def2_2651),
+        "-5.8339553793802237e+23",
+    ),
+    (1.801_439_850_948_199e16, "1.801439850948199e+16"),
+    (5.960_464_477_539_063e-8, "5.960464477539063e-08"),
+    (1.012e-320, "1.012e-320"),
+    // Not in Go's table: where the exponent begins and ends.
+    (-0.0, "-0"),
+    (0.0001, "0.0001"),
+    (0.000_099, "9.9e-05"),
+    (999_999.0, "999999"),
+    (123.456, "123.456"),
+    (0.5, "0.5"),
+    (1e100, "1e+100"),
+];
+
+/// A float, a number of digits, and the float in that many digits.
+type Fixed = (f64, usize, &'static str);
+
+/// The rows of `ftoatests` with the format `g` and a precision.
+const FIXED: &[Fixed] = &[
+    (1.0, 5, "1"),
+    (400.0, 2, "4e+02"),
+    (40.0, 2, "40"),
+    (4.0, 2, "4"),
+    (0.4, 2, "0.4"),
+    (0.04, 2, "0.04"),
+    (0.004, 2, "0.004"),
+    (0.0004, 2, "0.0004"),
+    (0.000_04, 2, "4e-05"),
+    (0.000_004, 2, "4e-06"),
+    (0.0, 5, "0"),
+    (-1.0, 5, "-1"),
+    (12.0, 5, "12"),
+    (123_456_700.0, 5, "1.2346e+08"),
+    (1.2345e6, 5, "1.2345e+06"),
+    (1e23, 17, "9.9999999999999992e+22"),
+    (BELOW_1E23, 17, "9.9999999999999975e+22"),
+    (ABOVE_1E23, 17, "1.0000000000000001e+23"),
+    (32.0, 0, "3e+01"),
+    // Not in Go's table: the six digits that `go/constant` prints.
+    (std::f64::consts::E, 6, "2.71828"),
+    (999_999.5, 6, "1e+06"),
+    (999_999.4, 6, "999999"),
+    (100_000.0, 6, "100000"),
+    (0.000_123_456_789, 6, "0.000123457"),
+    (-1234.5678, 6, "-1234.57"),
+    (1e-5, 6, "1e-05"),
+    (123_456.0, 3, "1.23e+05"),
+];
+
+#[test]
+fn floats_print_as_go_prints_them() {
+    for &(value, want) in SHORTEST {
+        assert_eq!(format_float(value, None), want, "{value:e}");
+    }
+    for &(value, digits, want) in FIXED {
+        assert_eq!(format_float(value, Some(digits)), want, "{value:e}");
+    }
+}
+
+/// The inside of a rune literal and the value of its first character.
+type First = (&'static [u8], u32);
+
+/// What `strconv.UnquoteChar` reads with the quote `'`.
+const FIRSTS: &[First] = &[
+    (b"a", 97),
+    // What follows is not read.
+    (b"ab", 97),
+    ("\u{263a}".as_bytes(), 0x263a),
+    (br"\n", 10),
+    (br"\'", 39),
+    // A byte, not U+00FF as UTF-8.
+    (br"\xff", 255),
+    (br"\377", 255),
+    (br"\u1234", 0x1234),
+    (br"\U0010ffff", 0x0010_ffff),
+    // Not UTF-8.
+    (b"\xff", 0xfffd),
+    (b"\"", 34),
+];
+
+#[test]
+fn the_first_character_of_a_literal_has_the_value_go_gives_it() {
+    for &(text, want) in FIRSTS {
+        assert_eq!(unquote_char(text, b'\''), Ok(want), "{}", show(text));
+    }
+    assert_eq!(unquote_char(b"'", b'"'), Ok(39));
+    let wrong: [&[u8]; 9] = [
+        b"",
+        b"'",
+        b"\\",
+        br#"\""#,
+        br"\400",
+        br"\ud800",
+        br"\U00110000",
+        br"\x1",
+        br"\q",
+    ];
+    for text in wrong {
+        let read = unquote_char(text, b'\'');
+        assert_eq!(read, Err(UnquoteError::Syntax), "{}", show(text));
     }
 }

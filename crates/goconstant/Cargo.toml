@@ -1,0 +1,19 @@
+[package]
+name = "goconstant"
+description = "The values of Go constants and the operations on them, as Go's go/constant computes them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gobig = { path = "../gobig" }
+gosyntax = { path = "../gosyntax" }
+
+[dev-dependencies]
+hexcode = { path = "../hexcode" }
+recorded = { path = "../recorded" }
+stopwatch = { path = "../stopwatch" }
+
+[lints]
+workspace = true

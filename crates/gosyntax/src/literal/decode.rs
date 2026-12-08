@@ -159,7 +159,7 @@ fn decode_escaped(quote: u8, input: &mut &[u8]) -> Result<Vec<u8>, UnquoteError>
     while let Some(&first) = input.first()
         && first != quote
     {
-        unquote_char(input, quote, &mut value)?;
+        push_unit(input, quote, &mut value)?;
         if first == b'\n' {
             return Err(UnquoteError::Syntax);
         }
@@ -176,24 +176,27 @@ fn decode_escaped(quote: u8, input: &mut &[u8]) -> Result<Vec<u8>, UnquoteError>
     }
 }
 
-/// Decodes the character or escape sequence at the start of `input`, appends
-/// what it stands for to `value`, and moves `input` past it. This is
-/// `strconv.UnquoteChar`.
-///
-/// An ASCII character, a `\x` escape and an octal escape stand for one byte.
-/// Every other character and escape stands for a character, stored as UTF-8.
-fn unquote_char(input: &mut &[u8], quote: u8, value: &mut Vec<u8>) -> Result<(), UnquoteError> {
+/// What a character or an escape sequence of a literal stands for.
+enum Unit {
+    /// One byte: an ASCII character, a `\x` escape or an octal escape.
+    Byte(u32),
+    /// A character, which a string holds as UTF-8.
+    Char(char),
+}
+
+/// Decodes the character or escape sequence at the start of `input` and
+/// moves `input` past it. This is `strconv.UnquoteChar`, but for the
+/// quote that stands unescaped, which the callers see to.
+fn next_unit(input: &mut &[u8], quote: u8) -> Result<Unit, UnquoteError> {
     let (&first, tail) = input.split_first().ok_or(UnquoteError::Syntax)?;
     if first.is_ascii() && first != b'\\' {
         *input = tail;
-        value.push(first);
-        return Ok(());
+        return Ok(Unit::Byte(u32::from(first)));
     }
     if !first.is_ascii() {
         let (ch, width) = gounicode::decode_first(input).ok_or(UnquoteError::Syntax)?;
         *input = input.get(width..).unwrap_or_default();
-        push_char(value, ch);
-        return Ok(());
+        return Ok(Unit::Char(ch));
     }
     let (&escape, tail) = tail.split_first().ok_or(UnquoteError::Syntax)?;
     *input = tail;
@@ -216,13 +219,47 @@ fn unquote_char(input: &mut &[u8], quote: u8, value: &mut Vec<u8>) -> Result<(),
         b'u' | b'U' => {
             let count = if escape == b'u' { 4 } else { 8 };
             let ch = char::from_u32(digits(input, count, 16)?).ok_or(UnquoteError::Syntax)?;
-            push_char(value, ch);
-            return Ok(());
+            return Ok(Unit::Char(ch));
         }
         _ => return Err(UnquoteError::Syntax),
     };
-    value.push(byte);
+    Ok(Unit::Byte(u32::from(byte)))
+}
+
+/// Decodes the character or escape sequence at the start of `input`, appends
+/// what it stands for to `value`, and moves `input` past it.
+///
+/// An ASCII character, a `\x` escape and an octal escape stand for one byte.
+/// Every other character and escape stands for a character, stored as UTF-8.
+fn push_unit(input: &mut &[u8], quote: u8, value: &mut Vec<u8>) -> Result<(), UnquoteError> {
+    match next_unit(input, quote)? {
+        Unit::Byte(code) => value.push(byte(code)?),
+        Unit::Char(ch) => push_char(value, ch),
+    }
     Ok(())
+}
+
+/// The value of the character or escape sequence that `text` starts with,
+/// as `strconv.UnquoteChar` gives it.
+///
+/// It is a code point, or the byte that an ASCII character, a `\x` escape
+/// or an octal escape stands for. A byte that is not UTF-8 is U+FFFD. What
+/// follows in `text` is not read. `quote` is the quote of the literal that
+/// `text` is the inside of.
+///
+/// # Errors
+///
+/// [`UnquoteError::Syntax`] when `text` is empty, starts with `quote`
+/// unescaped, or starts with a backslash and no escape sequence of Go.
+pub fn unquote_char(text: &[u8], quote: u8) -> Result<u32, UnquoteError> {
+    if text.first() == Some(&quote) && matches!(quote, b'\'' | b'"') {
+        return Err(UnquoteError::Syntax);
+    }
+    let mut input = text;
+    Ok(match next_unit(&mut input, quote)? {
+        Unit::Byte(code) => code,
+        Unit::Char(ch) => u32::from(ch),
+    })
 }
 
 /// Appends `ch` to `value` as UTF-8.
