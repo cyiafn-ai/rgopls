@@ -14,6 +14,7 @@ lsptypes = { path = "../lsptypes" }
 
 [dev-dependencies]
 goregexp = { path = "../goregexp" }
+marker = { path = "../marker" }
 recorded = { path = "../recorded" }
 
 [lints]

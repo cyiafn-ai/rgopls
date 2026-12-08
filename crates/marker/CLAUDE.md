@@ -19,8 +19,12 @@ Protocol.
   `recorded` are for the tests.
 - `src/` holds the code.
 - `examples/` has the command that runs tests against a server.
+  `RGOPLS_ONLY` picks tests by name and `RGOPLS_TIMEOUT` sets how many
+  seconds a test waits for the server.
 - `ported.txt` lists the tests that gopls v0.24.0 passes under this
-  runner. A test counts as ported once it is there.
+  runner. A test counts as ported once it is there. The list of the
+  tests that rgopls passes is `passing.txt` in `crates/rgopls`, and a
+  test there holds rgopls to it with `run_named` and `against_list`.
 - `tools/gofixtures/` records what upstream itself does. `dump.sh` copies
   gopls v0.24.0 out of the module cache, puts the `_test.go` files of a
   directory of this repository into a package of that copy and runs them

@@ -14,5 +14,13 @@ of `internal/cmd` run gopls.
   command lines that start no server. The sessions themselves are
   compared with gopls in `crates/rgopls/src/serve/tests/`, without a process.
 
+- `marker.rs` holds the binary to `crates/rgopls/passing.txt`, the marker
+  tests of gopls that rgopls passes, with the runner of `crates/marker`.
+  A listed test has to pass. The tests that are not listed run only
+  with `RGOPLS_UNLISTED_TIMEOUT` set to a number of seconds, because
+  rgopls loads no workspace yet and each of the 408 would wait out its
+  time limit: then one that passes has to be listed. As soon as a test
+  runs, `go` has to be go1.27, which the expected output is for.
+
 `bug.hlp` there has no command: gopls v0.24.0 has no `bug` command and
 its own test never reads the file.

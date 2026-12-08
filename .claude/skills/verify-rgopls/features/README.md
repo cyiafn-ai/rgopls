@@ -56,7 +56,8 @@ files beside the code.
 - [Git hooks](./git-hooks.md): `git commit` and `git push` with the hooks
   installed, on `work` and on `main`.
 - [Marker runner](./marker-runner.md): the command that runs gopls's marker
-  tests against rgopls or a reference gopls, its report and exit codes.
+  tests against rgopls or a reference gopls, its report and exit codes,
+  and the test that holds rgopls to the list of the tests it passes.
 
 ## Not mapped
 
