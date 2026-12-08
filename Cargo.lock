@@ -120,6 +120,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mcp"
+version = "0.1.0"
+dependencies = [
+ "fake",
+ "gosyntax",
+ "json",
+ "jsonrpc",
+ "recorded",
+]
+
+[[package]]
 name = "protocol"
 version = "0.1.0"
 dependencies = [

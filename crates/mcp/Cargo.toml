@@ -1,0 +1,19 @@
+[package]
+name = "mcp"
+description = "A client for the Model Context Protocol over HTTP and server-sent events, as gopls's tests use one, and a scripted server to test it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gosyntax = { path = "../gosyntax" }
+json = { path = "../json" }
+jsonrpc = { path = "../jsonrpc" }
+
+[dev-dependencies]
+fake = { path = "../fake" }
+recorded = { path = "../recorded" }
+
+[lints]
+workspace = true
