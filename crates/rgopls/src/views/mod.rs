@@ -22,18 +22,36 @@ pub use port::{Build, Host, Judge, constraint_file};
 use crate::kind::Kind;
 use crate::settings::{Flag, Settings};
 
-/// What the views of a folder read of the Go environment there: gopls's
-/// `GoEnv`.
+/// The Go environment of a folder, as the `go` command tells it there:
+/// gopls's `GoEnv`. The views of the folder are chosen by `goos`,
+/// `goarch`, `gopath`, `go111module`, `gowork` and `driver`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GoEnv {
     /// `GOOS`.
     pub goos: String,
     /// `GOARCH`.
     pub goarch: String,
+    /// `GOCACHE`.
+    pub gocache: String,
+    /// `GOMODCACHE`.
+    pub gomodcache: String,
     /// `GOPATH`.
     pub gopath: String,
+    /// `GOPRIVATE`.
+    pub goprivate: String,
+    /// `GOFLAGS`.
+    pub goflags: String,
     /// `GO111MODULE`.
     pub go111module: String,
+    /// `GOTOOLCHAIN`.
+    pub gotoolchain: String,
+    /// `GOROOT`.
+    pub goroot: String,
+    /// The release of Go that the command is, as the number after
+    /// `go1.`.
+    pub go_version: i64,
+    /// What `go version` prints.
+    pub go_version_output: String,
     /// `GOWORK` as the environment sets it, not as the `go` command
     /// finds it.
     pub gowork: String,

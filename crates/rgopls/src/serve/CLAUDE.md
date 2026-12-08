@@ -147,9 +147,13 @@ in a world where no folder gets a view.
 
 ## Files and folders without a view
 
-gopls makes a view of a folder by asking the `go` command about it.
-Without a `go` command in `PATH` no folder gets a view, and what gopls
-then does is copied here, but for what "Differences from gopls" lists.
+gopls makes a view of a folder by asking the `go` command about it:
+three commands that tell the Go environment of the folder
+(`crate::gocommand::fetch`). Without a `go` command in `PATH`, or with
+one that fails at one of the three, no folder gets a view, and what
+gopls then does is copied here, but for what "Differences from gopls"
+lists. The server starts the command from `Server::host`, the
+variables it was started with.
 
 - `initialize` keeps the editor's `workspaceFolders`, or else its
   `rootUri` under the last part of its path as name, and `initialized`
@@ -171,16 +175,20 @@ then does is copied here, but for what "Differences from gopls" lists.
   called before server initialized`. After it the server asks an editor
   with `workspace.configuration` for the settings of the folder
   (`scopeUri`), reads them into a copy of its own settings and shows
-  what it refuses. Then it looks for the `go` command: `err: go command
-  required, not found: exec: "go": executable file not found in $PATH:
-  stderr: `, or `err: context canceled: stderr: ` if the request was
-  cancelled meanwhile. gopls says a bare `context canceled` instead half
-  of the time, when a `select` of its command runner takes the
-  cancelled context before a free slot; the recorder writes the longer
-  wording for both. A `go` command that is first found in a
+  what it refuses. Then it asks the `go` command, in the directory of
+  the folder and with the variables of the setting `env`, and the
+  reason is the first failure, in the words `../gocommand` lists:
+  `err: go command required, not found: exec: "go": executable file
+  not found in $PATH: stderr: ` on a machine without one, or `err:
+  context canceled: stderr: ` if the request was cancelled meanwhile.
+  gopls says a bare `context canceled` instead half of the time, when
+  a `select` of its command runner takes the cancelled context before
+  a free slot; the recorder writes the longer wording for both. A `go` command that is first found in a
   directory of `PATH` that is not absolute is not run by Go: `err:
   exec: "go": cannot run executable found relative to current
-  directory: stderr: `.
+  directory: stderr: `. After `shutdown` gopls still asks the
+  command, and only when all three answered does it find that its
+  session takes no view: `session is shut down`.
 - After the folders, the registration for watched files, and then one
   `window/showMessage` of type 1: `Error loading workspace folders
   (expected <tried>, got 0)` and a line `failed to load view for <uri>:
@@ -250,11 +258,10 @@ then does is copied here, but for what "Differences from gopls" lists.
   is not built yet`.
 - `initialize` reads the capabilities named above, the settings and
   the folders from its parameters and nothing else.
-- No view is built. When `PATH` has a `go` command, the reason a
-  folder has none is `rgopls: views of folders are not built yet`,
-  where gopls would load its packages. The command is looked for as
-  Go's `exec.LookPath` does, but whether a file can be run is read
-  from its mode bits, where Go asks the system for this user.
+- No view is built. When the `go` command has told the Go environment
+  of a folder, the reason the folder has no view is `rgopls: views of
+  folders are not built yet`, where gopls would log `Created View`
+  and load its packages.
 - gopls lists the folders it has no view of, and sends the diagnostics
   of several files, in the order of a Go map, which changes from run
   to run. Here folders come in the order they were first tried and

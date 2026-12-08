@@ -6,6 +6,10 @@
   a limit: use it where a wrong answer can be a loop that does not end.
 - `words.rs` is `unescape`, the bytes of a word of a recorded program,
   for the recorders whose inputs are programs.
+- `program.rs` is `program`, which writes a shell script that a test
+  then runs, such as a stand-in for the `go` command. A shell writes
+  the file, so that no thread of the test holds it open while another
+  starts a process: that is the "text file busy" failure.
 - `wire.rs` is `Wire`, a writer whose writes a test reads from a
   channel, for a test that is the other end of a connection.
 - `lib.rs` is the rest of the crate: `compare` checks records held in memory,

@@ -12,7 +12,9 @@ editor's answer to a call of its own the same way, into the result
 type of the method of its `protocol.Client`, and the table has those
 five types too, each under `Client.` and the name of the method:
 `Client.Configuration` is the `[]any` that answers
-`workspace/configuration`.
+`workspace/configuration`. One more type is there for what the `go`
+command prints: `Go.Env`, the `map[string]string` gopls decodes the
+output of `go env -json` into.
 
 - `Cargo.toml` inherits everything from the workspace. `json` reads the
   text, `protocol` reads a document URI as gopls does, `gosyntax` quotes

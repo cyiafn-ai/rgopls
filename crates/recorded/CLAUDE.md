@@ -6,8 +6,9 @@ answer for it, each quoted by `strconv.Quote`, with a tab between them.
 This crate reads such records and compares each answer with the one the
 Rust code gives, so that every crate reports a difference the same way.
 It also makes the scratch directory of a test that writes files, the
-writer of a test that reads what a connection sends, and the time limit
-of a test whose work may not end.
+program of a test that runs one, the writer of a test that reads what
+a connection sends, and the time limit of a test whose work may not
+end.
 
 - `Cargo.toml` inherits everything from the workspace. `gosyntax` unquotes
   the records. Other crates take this one as a dev-dependency.

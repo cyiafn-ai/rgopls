@@ -23,6 +23,7 @@ import (
 // message and end the session.
 type step struct {
 	raw  bool
+	tool bool
 	body string
 }
 
@@ -38,6 +39,10 @@ type session struct {
 	closed bool
 	code   int
 	stderr string
+	// tool is the stand-in for the go command that the session finds,
+	// if it finds one, and went is what the stand-in wrote down.
+	tool string
+	went string
 }
 
 func call(id any, method string, params ...string) step {
@@ -609,13 +614,15 @@ func settled(body string) string {
 // their own, the diagnostics file by file in the order of a Go map,
 // and a goroutine that goes on after its request can ask before the
 // answer to the request is written. It takes out the time, the path of
-// the binary and the directory of the session.
+// the binary and the directory of the session, and writes $HOME for
+// the directory above that one, where the PATH of the session is.
 func ordered(got []string, gopls, ws string, sent message) []string {
 	var early, answers, first, told, over, logs []string
 	path, _ := json.Marshal(gopls)
 	for _, body := range got {
 		body = strings.ReplaceAll(body, string(path), `"$GOPLS"`)
-		body = settled(sortedFolders(strings.ReplaceAll(body, ws, place)))
+		body = strings.ReplaceAll(strings.ReplaceAll(body, ws, place), filepath.Dir(ws), above)
+		body = settled(sortedFolders(body))
 		var m message
 		json.Unmarshal([]byte(body), &m)
 		switch {
@@ -638,6 +645,20 @@ func ordered(got []string, gopls, ws string, sent message) []string {
 	return slices.Concat(early, answers, first, told, over, logs)
 }
 
+// withoutGo is the variables env without those the go command reads,
+// which record.sh sets for its own use of it. A stand-in for the go
+// command writes some of them down, and gopls reads GOWORK and
+// GOPACKAGESDRIVER itself.
+func withoutGo(env []string) []string {
+	var kept []string
+	for _, variable := range env {
+		if !strings.HasPrefix(variable, "GO") {
+			kept = append(kept, variable)
+		}
+	}
+	return kept
+}
+
 // record plays steps to a new gopls and returns what it did. The gopls
 // runs in a directory of its own with the files of [furnish], which a
 // step names as $DIR, and finds no go command.
@@ -651,9 +672,10 @@ func record(gopls, dir string, steps []step) session {
 	if err := os.Mkdir(bin, 0o755); err != nil {
 		panic(err)
 	}
+	install(bin, steps)
 	cmd := exec.Command(gopls)
 	cmd.Dir = ws
-	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+home, "PATH="+bin)
+	cmd.Env = append(withoutGo(os.Environ()), "HOME="+home, "XDG_CONFIG_HOME="+home, "PATH="+bin)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdin, _ := cmd.StdinPipe()
@@ -665,6 +687,12 @@ func record(gopls, dir string, steps []step) session {
 	go read(stdout, c.frames)
 	var s session
 	for _, st := range steps {
+		if st.tool {
+			// A go command takes its time, and what gopls says of a
+			// folder afterwards is waited for.
+			s.tool, c.loud = st.body, true
+			continue
+		}
 		c.loud = c.loud || strings.Contains(st.body, `"verboseWorkDoneProgress":true`) || strings.Contains(st.body, place)
 		var got []string
 		sent := strings.ReplaceAll(st.body, place, ws)
@@ -734,6 +762,7 @@ func record(gopls, dir string, steps []step) session {
 		panic("gopls did not end")
 	}
 	s.stderr = stderr.String()
+	s.went = notes(home, ws)
 	return s
 }
 
@@ -742,6 +771,9 @@ func record(gopls, dir string, steps []step) session {
 // session ends.
 func (s session) input() string {
 	var text strings.Builder
+	if s.tool != "" {
+		fmt.Fprintf(&text, "go 0 %s\n", strconv.Quote(s.tool))
+	}
 	for i, st := range s.steps {
 		kind := "msg"
 		if st.raw {
@@ -765,6 +797,9 @@ func (s session) answer() string {
 		text.WriteString(quoted(got) + "\n")
 	}
 	fmt.Fprintf(&text, "exit %d\nerr %s", s.code, strconv.Quote(s.stderr))
+	if s.tool != "" {
+		fmt.Fprintf(&text, "\ngo %s", strconv.Quote(s.went))
+	}
 	return text.String()
 }
 
@@ -778,6 +813,7 @@ func seedGroups() map[string][][][]step {
 		"progress":  {progressSeeds()},
 		"documents": {documentSeeds()},
 		"folders":   {folderSeeds()},
+		"goenv":     {goenvSeeds()},
 	}
 }
 
@@ -785,7 +821,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)
@@ -799,8 +835,15 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 		}
 	}
 	rng := rand.New(rand.NewSource(1))
+	// One session in four finds a go command. Those are drawn from a
+	// source of their own, so that the others stay as they were.
+	tools := rand.New(rand.NewSource(2))
 	for n := 0; n < count; n++ {
-		scripts = append(scripts, randomSession(rng))
+		script := randomSession(rng)
+		if n%4 == 3 {
+			script = append(randomStart(tools), script...)
+		}
+		scripts = append(scripts, script)
 	}
 	dir, err := os.MkdirTemp("", "rgopls-sessions")
 	if err != nil {

@@ -4,7 +4,7 @@ Which views a session has: gopls's zero-config algorithm, from
 `internal/cache` (`view.go`, `session.go`, `workspace.go`, `port.go`).
 A view is one build of a part of the workspace. Nothing here runs the
 `go` command or loads a package, and the server does not call this
-module yet: it needs the Go environment of a folder first.
+module yet. `crate::gocommand::fetch` makes the `GoEnv` of a folder.
 
 - `mod.rs` has the types (`GoEnv`, `Folder`, `ViewType`, `Definition`),
   `Source`, where the text of a file comes from, `Workspace`, which

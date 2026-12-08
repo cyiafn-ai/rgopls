@@ -23,7 +23,6 @@ mod table;
 mod tests;
 mod workspace;
 
-use std::ffi::OsString;
 use std::io::{BufReader, Read, Write};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
@@ -33,6 +32,7 @@ use std::time::SystemTime;
 use jsonrpc::{Conn, Queue, ReadError, Reader, Stop};
 
 use crate::cli::{self, Assigned, Exit, Run};
+use crate::gocommand::Surroundings;
 
 use client::Link;
 use server::Server;
@@ -44,8 +44,9 @@ pub struct Setup {
     pub executable: Box<str>,
     /// The clock that log messages are stamped by.
     pub now: fn() -> SystemTime,
-    /// The value of `PATH`, where the `go` command is looked for.
-    pub path: Option<OsString>,
+    /// The environment of the program, which the `go` command is
+    /// found by and started with.
+    pub host: Surroundings,
 }
 
 /// Why the server does not start for the command line `chosen`, if it

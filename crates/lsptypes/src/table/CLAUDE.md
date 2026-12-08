@@ -8,9 +8,10 @@ them again.
 
 - `mod.rs` declares the parts and has `TYPES`, `FIELDS` and `ROOTS`: the
   70 types that parameters are decoded into, by the name Go gives them,
-  and the 5 that answers are decoded into, by `Client.` and the name
-  of the method of gopls's client that asks.
-- `types_0.rs`, `types_1.rs`, `types_2.rs` and `types_3.rs` hold the 414
+  the 5 that answers are decoded into, by `Client.` and the name
+  of the method of gopls's client that asks, and `Go.Env`, the
+  `map[string]string` that takes the output of `go env -json`.
+- `types_0.rs`, `types_1.rs`, `types_2.rs` and `types_3.rs` hold the 415
   types, 128 to a file. A type is named by its place, counted through
   the files. Each has the name Go prints for it in an error, and its
   shape.

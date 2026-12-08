@@ -17,6 +17,7 @@ use recorded::Wire;
 
 use super::super::{Setup, run};
 use crate::cli::Exit;
+use crate::gocommand::Surroundings;
 
 /// How long the server gets to send a message or to end. It is far more
 /// than it needs, so that a server that sends too little fails a test
@@ -156,6 +157,12 @@ impl Session {
     /// Starts a server that looks for the `go` command in `path`, the
     /// value of `PATH`.
     pub(super) fn start_in(path: Option<OsString>) -> Self {
+        let host = Surroundings::new(path.map(|path| ("PATH".into(), path)));
+        Self::start_with(host)
+    }
+
+    /// Starts a server in the surroundings `host`.
+    fn start_with(host: Surroundings) -> Self {
         let (to_server, sent) = mpsc::channel();
         // The server writes a message behind its header with one call,
         // so every buffer from this writer is one message.
@@ -164,7 +171,7 @@ impl Session {
         let setup = Setup {
             executable: "$GOPLS".into(),
             now: || UNIX_EPOCH + NOW,
-            path,
+            host,
         };
         let held = Vec::new();
         thread::spawn(move || done.send(run(Input { sent, held }, output, setup)));
@@ -214,34 +221,78 @@ fn sorted_folders(body: &str) -> String {
 /// What a session calls the directory it has to itself.
 const PLACE: &str = "$DIR";
 
+/// What it calls the directory above that one, which holds the
+/// directory `bin` with the `go` command of a session that has one.
+const ABOVE: &str = "$HOME";
+
+/// What opens the first line of a session with a `go` command, before
+/// the script that is the command.
+const TOOL: &str = "go 0 ";
+
+/// The paths of the directories of a session.
+struct Places {
+    dir: String,
+    above: String,
+}
+
+impl Places {
+    /// `text` with the names of the directories instead of their
+    /// paths.
+    fn named(&self, text: &str) -> String {
+        text.replace(&self.dir, PLACE).replace(&self.above, ABOVE)
+    }
+}
+
 /// Makes the directory that a session finds at `$DIR`, with the name
 /// and the files the recorder gives it, in a new directory of its own,
-/// and returns the paths of both.
-fn furnished() -> (PathBuf, String) {
+/// and returns the path of that one and the paths as text.
+fn furnished() -> (PathBuf, Places) {
     let home = recorded::scratch("sessions").unwrap();
     let dir = home.join("ws");
     fs::create_dir_all(dir.join("sub")).unwrap();
     fs::write(dir.join("b.txt"), "one\ntwo\n").unwrap();
-    (home, dir.into_os_string().into_string().unwrap())
+    let [dir, above] = [dir, home.clone()].map(|path| path.into_os_string().into_string().unwrap());
+    (home, Places { dir, above })
 }
 
 /// Plays the session in `input` to a server and returns what it did, in
-/// the form the recorder writes for gopls.
+/// the form the recorder writes for gopls. A session that starts with
+/// a `go` command gets it as the only program of its `PATH`, and what
+/// the command wrote down is the last line of the answer.
 fn answer(input: &[u8]) -> String {
     let input = str::from_utf8(input).unwrap();
-    if !input.contains(PLACE) {
-        return play(input, PLACE);
-    }
-    let (home, dir) = furnished();
-    let played = play(input, &dir);
+    let tool = input
+        .strip_prefix(TOOL)
+        .and_then(|rest| rest.split_once('\n'));
+    let Some((script, steps)) = tool else {
+        if !input.contains(PLACE) {
+            let nowhere = [PLACE, ABOVE].map(str::to_owned);
+            let [dir, above] = nowhere;
+            return play(input, &Places { dir, above }, Surroundings::default());
+        }
+        let (home, places) = furnished();
+        let played = play(input, &places, Surroundings::default());
+        fs::remove_dir_all(home).unwrap();
+        return played;
+    };
+    let (home, places) = furnished();
+    let bin = home.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    recorded::program(&bin.join("go"), &unquote(script).unwrap()).unwrap();
+    // gopls runs in the directory of the session, and so do the
+    // commands it starts for a folder that has no path.
+    let host = Surroundings::new([("PATH".into(), bin.into_os_string())]);
+    let played = play(steps, &places, host.within(home.join("ws")));
+    let went = fs::read_to_string(home.join("golog")).unwrap_or_default();
     fs::remove_dir_all(home).unwrap();
-    played
+    format!("{played}\ngo {}", quote(&places.named(&went)))
 }
 
-/// Plays the session in `input` to a server, with the directory `dir`
-/// as its `$DIR`, and returns what the server did.
-fn play(input: &str, dir: &str) -> String {
-    let mut session = Session::start();
+/// Plays the session in `input` to a server in the surroundings
+/// `host`, with the directories `places`, and returns what the server
+/// did.
+fn play(input: &str, places: &Places, host: Surroundings) -> String {
+    let mut session = Session::start_with(host);
     let (mut lines, mut tokens) = (Vec::new(), Vec::new());
     let mut closes = false;
     for line in input.lines() {
@@ -251,7 +302,7 @@ fn play(input: &str, dir: &str) -> String {
             closes = kind == Some("close");
             break;
         };
-        let body = unquote(body).unwrap().replace(PLACE, dir);
+        let body = unquote(body).unwrap().replace(PLACE, &places.dir);
         let bytes = if kind == Some("raw") {
             body.as_bytes().to_vec()
         } else {
@@ -261,7 +312,7 @@ fn play(input: &str, dir: &str) -> String {
         let got = session.step(bytes, count);
         // A server that said too little once is not waited for again.
         let silent = got.len() < count || got.last().is_some_and(|last| last == SILENCE);
-        let got = got.into_iter().map(|body| body.replace(dir, PLACE));
+        let got = got.into_iter().map(|body| places.named(&body));
         let got = got.map(|body| sorted_folders(&body));
         let got = got.map(|body| named(body, &mut tokens));
         lines.push(ordered(&body, got.collect()).join(" "));
@@ -315,6 +366,17 @@ fn the_seeds_with_documents_get_the_answers_of_gopls() {
 fn the_seeds_with_folders_get_the_answers_of_gopls() {
     let recorded = include_bytes!("folders.tsv");
     assert_eq!(recorded::compare_on(8, recorded, answer), Ok(33));
+}
+
+/// And every seed with a `go` command that does not tell the Go
+/// environment of a folder: it is asked what gopls asks, where and
+/// with the variables gopls gives it, and no further once an answer
+/// is none.
+#[cfg(unix)]
+#[test]
+fn the_seeds_with_a_go_command_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("goenv.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(30));
 }
 
 /// With `RGOPLS_SESSIONS` naming the file that `record.sh sessions`

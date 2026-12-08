@@ -10,6 +10,8 @@
   the help and the errors that gopls prints instead of running one.
 - `serve/` is the server on the standard streams: the session from
   `initialize` to `exit`.
+- `gocommand/` runs the `go` command as gopls does and asks it for the
+  Go environment of a folder.
 - `settings/` is the settings an editor sends: what gopls keeps for
   each, and which it refuses in which words.
 - `version/` is what rgopls says it is, the build of gopls v0.24.0, and
@@ -18,6 +20,7 @@
   files: gopls's zero-config algorithm. The server does not use it yet.
 - `duration.rs` is Go's `time.ParseDuration`, with its three errors,
   and `Duration.String`. A flag and a setting can be a length of time.
+- `oserror.rs` words an error of the system as Go does.
 - `kind.rs` is the kinds of file gopls tells apart, by the language an
   editor names or by the name of the file.
 - `platform.rs` is Go's names for the system and the processor that

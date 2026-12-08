@@ -3,8 +3,9 @@
 An editor tells rgopls which folders it has open, which files it opens,
 changes, saves and closes, and which files changed on disk. rgopls keeps
 the text of the open files and answers as gopls v0.24.0 does on a
-machine without a `go` command, where no folder gets a view. With a
-`go` command it says that views are not built yet.
+machine without a `go` command, or with one that fails to tell the Go
+environment of a folder, where no folder gets a view. With a `go`
+command that tells it, rgopls says that views are not built yet.
 
 ## Sub-features
 
@@ -14,11 +15,20 @@ machine without a `go` command, where no folder gets a view. With a
   workspace folders (expected 1, got 0)` with a line `failed to load
   view for <uri>: <why>`. Without a `go` command the reason is `err: go
   command required, not found: exec: "go": executable file not found in
-  $PATH: stderr: `, and with one `rgopls: views of folders are not built
-  yet`. A `go` command in a directory of `PATH` that is not absolute is
-  refused as Go refuses it: `err: exec: "go": cannot run executable
-  found relative to current directory: stderr: `. Then the answer `null` and a `textDocument/publishDiagnostics`
-  for the file.
+  $PATH: stderr: `. A `go` command in a directory of `PATH` that is not
+  absolute is refused as Go refuses it: `err: exec: "go": cannot run
+  executable found relative to current directory: stderr: `. Then the
+  answer `null` and a `textDocument/publishDiagnostics` for the file.
+- With a `go` command, rgopls runs it in the folder as gopls does:
+  `go env -json` for ten variables, `go list -e -f
+  {{context.ReleaseTags}} -- unsafe` with `GO111MODULE=off`, and `go
+  version`, each with the variables of the setting `env`. The first
+  that fails is the reason, in gopls's words: `err: exit status 3:
+  stderr: <what the command wrote there>`, `err: chdir <folder>: no
+  such file or directory: stderr: ` for a folder that is not there,
+  `internal error unmarshaling JSON from 'go env': <why>`, `no
+  parseable ReleaseTags in [<tags>]`. When all three answer, the
+  reason is `rgopls: views of folders are not built yet`.
 - An open file whose name ends in `.go` and that names its package
   gets one diagnostic at the name, severity 2, source `go list`: `No
   active builds contain <path>: consider opening a new workspace folder
@@ -78,9 +88,18 @@ V=.claude/skills/verify-rgopls
 $C capture "$RUN" documents-build -- cargo build --quiet --locked --release -p rgopls
 $C capture "$RUN" documents-empty -- mkdir -p target/verify-none target/verify-go
 $C capture "$RUN" documents-go -- sh -c 'printf "#!/bin/sh\n" > target/verify-go/go && chmod +x target/verify-go/go'
+$C capture "$RUN" documents-broken-go -- sh -c 'mkdir -p target/verify-broken && printf "#!/bin/sh\necho go: broken >&2\nexit 3\n" > target/verify-broken/go && chmod +x target/verify-broken/go'
+$C capture "$RUN" documents-answering-go -- sh -c 'mkdir -p target/verify-answers && cp '"$V"'/scripts/go-answers.sh target/verify-answers/go && chmod +x target/verify-answers/go'
 $C capture "$RUN" documents-files -- env LSP_SERVER_PATH=target/verify-none $V/scripts/lsp.sh $V/sessions/documents.jsonl target/release/rgopls
 $C capture "$RUN" documents-folders -- env LSP_SERVER_PATH=target/verify-none $V/scripts/lsp.sh $V/sessions/folders.jsonl target/release/rgopls
-$C capture "$RUN" documents-views -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-go $V/scripts/lsp.sh $V/sessions/folders.jsonl target/release/rgopls"
+$C capture "$RUN" documents-missing -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-go $V/scripts/lsp.sh $V/sessions/folders.jsonl target/release/rgopls"
+$C capture "$RUN" documents-same-missing -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-go $V/scripts/lsp-same.sh $V/sessions/folders.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" documents-silent -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-go $V/scripts/lsp.sh $V/sessions/goenv.jsonl target/release/rgopls"
+$C capture "$RUN" documents-same-silent -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-go $V/scripts/lsp-same.sh $V/sessions/goenv.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" documents-broken -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-broken $V/scripts/lsp.sh $V/sessions/goenv.jsonl target/release/rgopls"
+$C capture "$RUN" documents-same-broken -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-broken $V/scripts/lsp-same.sh $V/sessions/goenv.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" documents-views -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/goenv.jsonl target/release/rgopls"
+$C capture "$RUN" documents-asked -- cat target/verify-answers/asked
 $C capture "$RUN" documents-relative -- env LSP_SERVER_PATH=target/verify-go $V/scripts/lsp.sh $V/sessions/folders.jsonl target/release/rgopls
 $C capture "$RUN" documents-no-path -- sh -c "cd target/verify-go && LSP_SERVER_PATH= ../../$V/scripts/lsp.sh ../../$V/sessions/folders.jsonl ../release/rgopls"
 $C capture "$RUN" documents-here -- sh -c "cd target/verify-go && LSP_SERVER_PATH=: ../../$V/scripts/lsp.sh ../../$V/sessions/folders.jsonl ../release/rgopls"
@@ -90,7 +109,8 @@ $C capture "$RUN" documents-moved -- env LSP_SERVER_PATH=target/verify-none $V/s
 $C capture "$RUN" documents-same-moved -- env LSP_SERVER_PATH=target/verify-none $V/scripts/lsp-same.sh $V/sessions/moved.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 ```
 
-- Expected for `build`, `empty` and `go`: exit code 0.
+- Expected for `build`, `empty`, `go`, `broken-go` and `answering-go`:
+  exit code 0.
 - Expected for `files`: exit code 0 and 23 lines. After the result
   for id 1 come the three messages of the sub-feature above for
   `file:///nonexistent/ws`, the diagnostics of `a.go` with
@@ -119,8 +139,26 @@ $C capture "$RUN" documents-same-moved -- env LSP_SERVER_PATH=target/verify-none
   adding the already added folder \"sub\" - its view has been created
   before`, the diagnostics of `sub/a.go` with one diagnostic, `null`
   for id 3, the log message `Shutdown session` and `null` for id 4.
-- Expected for `views`: exit code 0 and the same 14 lines, but that
+- Expected for `missing`: exit code 0 and the same 14 lines, but that
+  both reasons are `err: chdir /nonexistent/ws: no such file or
+  directory: stderr: `. The `go` command is found and cannot start in
+  a folder that is not there.
+- Expected for `silent`: exit code 0 and 6 lines: the result for id
+  1, `Loading packages...`, `Error loading packages: internal error
+  unmarshaling JSON from 'go env': unexpected end of JSON input`,
+  `Error loading workspace folders (expected 1, got 0)` with the same
+  reason for `file:///tmp`, the log message `Shutdown session` and
+  `null` for id 2. The fake `go` prints nothing.
+- Expected for `broken`: exit code 0 and the same 6 lines, but that
+  both reasons are `err: exit status 3: stderr: go: broken\n`.
+- Expected for `views`: exit code 0 and the same 6 lines, but that
   both reasons are `rgopls: views of folders are not built yet`.
+- Expected for `asked`: exit code 0 and three lines, each starting
+  `/tmp: go `: `env -json GO111MODULE GOARCH GOCACHE GOFLAGS GOMODCACHE
+  GOOS GOPATH GOPRIVATE GOROOT GOTOOLCHAIN (GO111MODULE=unset
+  EXTRA=set)`, `list -e -f {{context.ReleaseTags}} -- unsafe
+  (GO111MODULE=off EXTRA=set)` and `version (GO111MODULE=unset
+  EXTRA=set)`. `EXTRA` is the setting `env` of the session.
 - Expected for `no-path`: exit code 0 and the 14 lines of `folders`:
   an empty `PATH` names no directory, also when the working directory
   has a `go` command.
@@ -140,27 +178,37 @@ $C capture "$RUN" documents-same-moved -- env LSP_SERVER_PATH=target/verify-none
   `sub`. For id 4 the error `invalid folder \"file://%zz\": invalid URL
   escape \"%zz\"`. Then the log message `Shutdown session` and `null`
   for id 5.
-- Expected for the three `same` drives: exit code 0 and one line,
-  `same: 24 lines, the last is "exit code 0"`, `same: 15 lines, the
-  last is "exit code 0"` and `same: 12 lines, the last is "exit code
-  0"`.
+- Expected for `same-files`, `same-folders` and `same-moved`: exit
+  code 0 and one line, `same: 24 lines, the last is "exit code 0"`,
+  `same: 15 lines, the last is "exit code 0"` and `same: 12 lines, the
+  last is "exit code 0"`.
+- Expected for `same-missing`, `same-silent` and `same-broken`, which
+  give rgopls and gopls the same fake `go`: exit code 0 and one line,
+  `same: 15 lines, the last is "exit code 0"` for the first and `same:
+  7 lines, the last is "exit code 0"` for the other two.
 
 The sessions that both servers answer the same are compared by the
 thousand in `crates/rgopls/src/serve/tests/`, from recordings of a
-gopls that finds no `go` command.
+gopls that finds no `go` command or one that fails.
 
 ## Gotchas
 
-- gopls with a `go` command loads the packages of a folder, which
-  rgopls does not do yet, so the `same` drives give both servers an
-  empty directory as `PATH`. `env` and the server are found before the
-  `PATH` changes, because both are named with a path.
+- gopls with a `go` command that answers loads the packages of a
+  folder, which rgopls does not do yet, so the `same` drives give both
+  servers an empty directory as `PATH`, or a fake `go` that fails.
+  The `views` drive has no `same`. `env` and the server are found
+  before the `PATH` changes, because both are named with a path.
 - The files of the sessions are under `/nonexistent`, which is on no
   machine. Nothing here reads a file but the `go.mod` that is not
   there.
 - gopls sends diagnostics after the answer they follow and rgopls
   before it. `lsp-same.sh` does not compare the order.
-- The fake `go` of the `views` drive is never run: rgopls only looks
-  whether `PATH` has the command. Its directory is named from the root
-  with `$PWD`, which the shell of the sandbox fills in: a directory
-  named from the working directory is the `relative` drive.
+- The directory of a fake `go` is named from the root with `$PWD`,
+  which the shell of the sandbox fills in: a directory named from the
+  working directory is the `relative` drive.
+- A fake `go` is the only program in the `PATH` of the server, so it
+  uses nothing but what the shell has built in. `scripts/go-answers.sh`
+  writes each start to the file `asked` beside itself, and a second
+  `views` drive adds three more lines there.
+- The session `goenv.jsonl` names the folder `/tmp`, which is on every
+  machine, because the `go` command runs in the folder.
