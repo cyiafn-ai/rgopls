@@ -11,7 +11,8 @@ use jsonrpc::{Job, Reply, ResponseError};
 use lsptypes::Failure;
 
 use super::client::Link;
-use super::table::{self, Method};
+use super::options::Options;
+use super::table;
 use super::{handshake, lifecycle};
 
 /// How far the session has come. gopls's `serverState`.
@@ -39,31 +40,6 @@ impl fmt::Display for State {
     }
 }
 
-/// What the editor can do, of the things the server asks it for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Options {
-    /// Whether it lets the server register for changes to files.
-    pub dynamic_watched_files: bool,
-    /// Whether it answers `workspace/configuration` and lets the server
-    /// register for changes to its settings. gopls asks for both before
-    /// it registers.
-    pub dynamic_configuration: bool,
-}
-
-impl Options {
-    /// gopls's defaults, which hold until `initialize`: an editor that
-    /// can do everything.
-    pub const DEFAULT: Self = Self {
-        dynamic_watched_files: true,
-        dynamic_configuration: true,
-    };
-    /// An editor whose `initialize` announced none of it.
-    pub const BARE: Self = Self {
-        dynamic_watched_files: false,
-        dynamic_configuration: false,
-    };
-}
-
 /// What the last `gopls/handshake` said about the editor's side, which
 /// `gopls/sessions` reports.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -89,18 +65,6 @@ pub struct Server<W> {
     pub peer: Peer,
     /// The exit code, once `exit` was called.
     pub left: Option<u8>,
-}
-
-/// The error for parameters that do not fit `method`. gopls decodes
-/// them into the method's Go type before it calls the method, also when
-/// it does not have the method, and answers what Go's decoder says.
-fn misfit(method: &Method, params: &[u8]) -> Option<ResponseError<'static>> {
-    match lsptypes::decode(method.kind()?, params) {
-        Err(Failure::Error(text)) => Some(ResponseError::parse(&text)),
-        // gopls dies of the parameters that end in `Failure::Panic`.
-        // The server here carries on to the method instead.
-        Ok(_) | Err(Failure::Panic) => None,
-    }
 }
 
 impl<W: Write> Server<W> {
@@ -133,12 +97,22 @@ impl<W: Write> Server<W> {
         let Some(method) = table::method(job.method()) else {
             return Some(Err(ResponseError::method_not_found(job.method())));
         };
-        if let Some(wrong) = misfit(method, job.params()) {
-            return Some(Err(wrong));
-        }
+        // gopls decodes the parameters into the Go type of the method
+        // before it calls the method, also when it does not have the
+        // method, and answers what Go's decoder says if they do not fit.
+        let decoded = method
+            .kind()
+            .map(|kind| lsptypes::decode(kind, job.params()));
+        let params = match &decoded {
+            Some(Err(Failure::Error(text))) => return Some(Err(ResponseError::parse(text))),
+            Some(Ok(tree)) => Some(tree.root()),
+            // gopls dies of the parameters that end in `Failure::Panic`.
+            // The server here carries on to the method without them.
+            Some(Err(Failure::Panic)) | None => None,
+        };
         let function = quote(method.function);
         match method.name {
-            "initialize" => Some(lifecycle::initialize(self)),
+            "initialize" => Some(lifecycle::initialize(self, params)),
             "initialized" => lifecycle::initialized(self, job),
             "shutdown" => Some(Ok(lifecycle::shutdown(self))),
             "exit" => lifecycle::exit(self),

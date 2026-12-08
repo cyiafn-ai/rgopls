@@ -190,7 +190,8 @@ fn answer(input: &[u8]) -> String {
 #[test]
 fn the_seeds_get_the_answers_of_gopls() {
     let recorded = include_bytes!("sessions.tsv");
-    assert_eq!(recorded::compare(recorded, answer), Ok(73));
+    // A session that goes wrong is waited for, so they run side by side.
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(103));
 }
 
 /// With `RGOPLS_SESSIONS` naming the file that `record.sh sessions`

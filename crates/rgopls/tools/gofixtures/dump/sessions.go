@@ -267,6 +267,8 @@ func randomSession(rng *rand.Rand) []step {
 		case roll >= 100:
 			m := misfits[rng.Intn(len(misfits))]
 			send(m.method, m.params)
+		case roll < 8:
+			send("initialize", randomEditor(rng))
 		case roll < 16:
 			send("initialize", maybe(initParams)...)
 		case roll < 32:
@@ -464,8 +466,10 @@ func (c *client) cancelled(sent message, got []string) []string {
 	if json.Unmarshal(sent.Params, &named) != nil || c.running == nil || !bytes.Equal(named.ID, c.running) {
 		return got
 	}
+	// It can come before the answer to the cancellation, which the
+	// caller has waited for, or after it.
 	want := fmt.Sprintf(`{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":%s}}`, c.blocked)
-	for len(got) == 0 || got[len(got)-1] != want {
+	for !slices.Contains(got, want) {
 		if got = c.take(got); c.ended {
 			return got
 		}
@@ -643,7 +647,7 @@ func (s session) answer() string {
 
 // sessions records the seeds, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls string, count int) {
-	scripts := append(append([][]step{}, sessionSeeds...), misfitSeeds()...)
+	scripts := append(append(append([][]step{}, sessionSeeds...), misfitSeeds()...), editorSeeds()...)
 	rng := rand.New(rand.NewSource(1))
 	for n := 0; n < count; n++ {
 		scripts = append(scripts, randomSession(rng))

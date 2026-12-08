@@ -9,7 +9,8 @@
   output, what follows `exit`, that the threads end with the input, and
   that broken input decides the exit code also while a request waits
   for the editor. A session that gets too few messages after a step is
-  given up, so a server that says nothing fails the test in seconds.
+  given up, and the seed sessions run eight at a time, so a server that
+  says nothing fails the test in seconds.
 - `sessions.tsv` is what gopls does in the seed sessions of the
   recorder. It is written by `../../../tools/gofixtures/record.sh seeds`,
   never by hand.

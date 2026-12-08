@@ -4,10 +4,12 @@
 use std::io::Write;
 
 use jsonrpc::{Job, Reply, ResponseError};
+use lsptypes::Value;
 
 use super::capabilities;
 use super::client::{Level, Refusal};
-use super::server::{Options, Server, State};
+use super::options::{Ability, Options};
+use super::server::{Server, State};
 
 /// The id of the one session a server over the standard streams has.
 pub const SESSION: &str = "1";
@@ -33,14 +35,15 @@ fn out_of_turn(method: &str, state: State) -> ResponseError<'static> {
     ResponseError::invalid_request(&detail)
 }
 
-/// `initialize`: the server says what it can do.
-pub fn initialize<W: Write>(server: &mut Server<W>) -> Reply {
+/// `initialize`: the editor says with `params` what it can do, and the
+/// server answers what it can do for such an editor.
+pub fn initialize<W: Write>(server: &mut Server<W>, params: Option<Value<'_, '_>>) -> Reply {
     if server.state >= State::Initializing {
         return Err(out_of_turn("initialize", server.state));
     }
     server.state = State::Initializing;
-    server.options = Options::BARE;
-    Ok(capabilities::result())
+    server.options = Options::of(params);
+    Ok(capabilities::result(params, server.options))
 }
 
 /// `initialized`: the server registers with the editor for what it lets
@@ -52,7 +55,7 @@ pub fn initialized<W: Write>(server: &mut Server<W>, job: &Job) -> Option<Reply>
     }
     server.state = State::Initialized;
     let (link, options) = (&server.link, server.options);
-    if options.dynamic_watched_files {
+    if options.can(Ability::DynamicWatchedFiles) {
         match link.ask(job, "client/registerCapability", WATCH) {
             // gopls does not log that a request was cancelled.
             Ok(_) | Err(Refusal::Cancelled) => {}
@@ -64,7 +67,9 @@ pub fn initialized<W: Write>(server: &mut Server<W>, job: &Job) -> Option<Reply>
             }
         }
     }
-    if options.dynamic_configuration {
+    // gopls registers for changes to the settings only with an editor
+    // that it can also ask for them.
+    if options.can(Ability::Configuration) && options.can(Ability::DynamicConfiguration) {
         match link.ask(job, "client/registerCapability", CONFIGURATION) {
             Ok(_) => {}
             Err(Refusal::Gone) => return None,

@@ -10,6 +10,7 @@ mod capabilities;
 mod client;
 mod handshake;
 mod lifecycle;
+mod options;
 mod server;
 mod stamp;
 mod table;
