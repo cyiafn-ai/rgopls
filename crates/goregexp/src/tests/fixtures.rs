@@ -9,6 +9,7 @@ use std::{env, fs};
 
 use gosyntax::literal;
 
+use super::{WINDOWS, with_window};
 use crate::{Captures, Regex};
 
 /// Go's `FindAllSubmatchIndex`, printed as the generator prints it.
@@ -35,13 +36,15 @@ fn write_match(line: &mut String, found: &Captures) {
 
 /// What the crate answers for one fixture line, in the fixture's format: a
 /// tab-separated record that starts with a kind, then the quoted pattern.
-fn answer(fields: &[&str]) -> Option<String> {
+/// The backtracker gets a bit vector of at most `window` bits.
+fn answer(fields: &[&str], window: usize) -> Option<String> {
     let unquote = |index: usize| {
         let field = fields.get(index)?;
         literal::unquote_bytes(field.as_bytes()).ok()
     };
     let pattern = unquote(1)?;
     let regex = Regex::new(str::from_utf8(&pattern).ok()?);
+    let regex = regex.map(|regex| with_window(regex, window));
     let text = unquote(2);
     let answer = match (*fields.first()?, regex) {
         ("compile", Ok(regex)) => format!("ok {}", regex.capture_count()),
@@ -71,10 +74,14 @@ fn answers_agree_with_go_on_recorded_fixtures() {
         let Some((want, record)) = fields.split_last() else {
             continue;
         };
-        let got = answer(record);
-        checked += 1;
-        if got.as_deref() != Some(*want) {
-            mismatches.push(format!("{record:?}\n  go:   {want}\n  rust: {got:?}"));
+        for window in WINDOWS {
+            let got = answer(record, window);
+            checked += 1;
+            if got.as_deref() != Some(*want) {
+                mismatches.push(format!(
+                    "{record:?} with {window} bits\n  go:   {want}\n  rust: {got:?}"
+                ));
+            }
         }
     }
     let shown: Vec<&str> = mismatches.iter().take(20).map(String::as_str).collect();

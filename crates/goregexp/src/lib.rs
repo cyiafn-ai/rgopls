@@ -4,8 +4,9 @@
 //! gopls matches text with Go's `regexp`, and its tests locate text and
 //! check messages with it, so a drop-in replacement needs an engine that
 //! accepts the same patterns and reports the same matches. A pattern is
-//! parsed to a syntax tree, compiled to a small program and run by a Pike
-//! VM, as in Go: matching takes time linear in the input for every pattern.
+//! parsed to a syntax tree, compiled to a small program and run by a
+//! bounded backtracker or a Pike VM, as in Go: matching takes time linear in
+//! the input for every pattern.
 //!
 //! The haystack is bytes. Like Go, the engine reads it as UTF-8 and treats
 //! each byte that is not part of a valid encoding as U+FFFD.
@@ -14,9 +15,11 @@
 //! `\P{...}`. A pattern that uses one does not compile.
 
 mod ast;
+mod backtrack;
 mod class;
 mod compile;
 mod fault;
+mod memory;
 mod parse;
 mod program;
 mod template;
@@ -28,8 +31,8 @@ pub use fault::{Code, SyntaxError};
 
 use std::sync::Mutex;
 
+use memory::Memory;
 use program::Program;
-use vm::Machine;
 
 /// Where a match or a group is in the haystack, in bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,7 +82,7 @@ pub struct Regex {
     /// The name of each group by number, empty for a group without one.
     names: Vec<String>,
     /// The memory of the last search, for the next one to reuse.
-    spare: Mutex<Option<Machine>>,
+    spare: Mutex<Memory>,
 }
 
 impl Clone for Regex {
@@ -88,7 +91,7 @@ impl Clone for Regex {
             pattern: self.pattern.clone(),
             program: self.program.clone(),
             names: self.names.clone(),
-            spare: Mutex::new(None),
+            spare: Mutex::default(),
         }
     }
 }
@@ -104,7 +107,7 @@ impl Regex {
         let parse::Parsed { node, names } = parse::parse(pattern)?;
         let program = compile::compile(&node, names.len());
         let pattern = pattern.into();
-        let spare = Mutex::new(None);
+        let spare = Mutex::default();
         Ok(Self {
             pattern,
             program,
@@ -113,21 +116,17 @@ impl Regex {
         })
     }
 
-    /// A machine to search with: the spare one if no other thread has it,
-    /// and a new one otherwise. Hand it back with [`Regex::keep`].
-    fn machine(&self) -> Machine {
-        let spare = self
-            .spare
-            .try_lock()
-            .ok()
-            .and_then(|mut spare| spare.take());
-        spare.unwrap_or_else(|| Machine::new(&self.program))
+    /// Memory to search with: the spare if no other thread has it, and
+    /// new memory otherwise. Hand it back with [`Regex::keep`].
+    fn memory(&self) -> Memory {
+        let spare = self.spare.try_lock();
+        spare.map_or_default(|mut spare| std::mem::take(&mut *spare))
     }
 
-    /// Keeps `machine` for the next search.
-    fn keep(&self, machine: Machine) {
+    /// Keeps `memory` for the next search.
+    fn keep(&self, memory: Memory) {
         if let Ok(mut spare) = self.spare.try_lock() {
-            *spare = Some(machine);
+            *spare = memory;
         }
     }
 
@@ -155,9 +154,9 @@ impl Regex {
     /// Whether the pattern matches anywhere in `haystack`.
     #[must_use]
     pub fn is_match(&self, haystack: &[u8]) -> bool {
-        let mut machine = self.machine();
-        let found = machine.search(&self.program, haystack, 0, 0).is_some();
-        self.keep(machine);
+        let mut memory = self.memory();
+        let found = memory.search(&self.program, haystack, 0, 0).is_some();
+        self.keep(memory);
         found
     }
 
@@ -172,10 +171,10 @@ impl Regex {
     /// `\b` looks at the byte before it.
     #[must_use]
     pub fn find_at(&self, haystack: &[u8], start: usize) -> Option<Span> {
-        let mut machine = self.machine();
-        let slots = machine.search(&self.program, haystack, start, 2);
+        let mut memory = self.memory();
+        let slots = memory.search(&self.program, haystack, start, 2);
         let found = slots.and_then(|slots| span(slots, 0));
-        self.keep(machine);
+        self.keep(memory);
         found
     }
 
@@ -189,12 +188,12 @@ impl Regex {
     /// groups. See [`Regex::find_at`].
     #[must_use]
     pub fn captures_at(&self, haystack: &[u8], start: usize) -> Option<Captures> {
-        let mut machine = self.machine();
-        let slots = machine.search(&self.program, haystack, start, self.program.slots);
+        let mut memory = self.memory();
+        let slots = memory.search(&self.program, haystack, start, self.program.slots);
         let found = slots.map(|slots| Captures {
             slots: slots.to_vec(),
         });
-        self.keep(machine);
+        self.keep(memory);
         found
     }
 
@@ -223,10 +222,10 @@ impl Regex {
     /// Calls `visit` with the first `width` capture slots of each match
     /// that Go's `FindAll` family reports.
     fn each_match(&self, haystack: &[u8], width: usize, mut visit: impl FnMut(&[usize])) {
-        let mut machine = self.machine();
+        let mut memory = self.memory();
         let mut pos = 0;
         let mut previous_end = None;
-        while let Some(slots) = machine.search(&self.program, haystack, pos, width) {
+        while let Some(slots) = memory.search(&self.program, haystack, pos, width) {
             let found = span(slots, 0).unwrap_or(Span {
                 start: pos,
                 end: pos,
@@ -243,7 +242,7 @@ impl Regex {
                 break;
             }
         }
-        self.keep(machine);
+        self.keep(memory);
     }
 
     /// `haystack` with every match replaced by `template`, in which `$1`
@@ -261,8 +260,8 @@ impl Regex {
         let mut out = String::with_capacity(haystack.len());
         let mut copied = 0;
         let mut pos = 0;
-        let mut machine = self.machine();
-        while let Some(slots) = machine.search(&self.program, bytes, pos, width) {
+        let mut memory = self.memory();
+        while let Some(slots) = memory.search(&self.program, bytes, pos, width) {
             let found = span(slots, 0).unwrap_or(Span {
                 start: pos,
                 end: pos,
@@ -278,7 +277,7 @@ impl Regex {
                 break;
             }
         }
-        self.keep(machine);
+        self.keep(memory);
         out.push_str(haystack.get(copied..).unwrap_or_default());
         out
     }

@@ -1,6 +1,7 @@
 //! Go's `findTests` table from `regexp/find_test.go`, checked through every
 //! way of asking for a match.
 
+use super::compile_each;
 use crate::{Captures, Regex, Span};
 
 /// One row: a pattern, a text, and the offsets of every match and its
@@ -168,10 +169,19 @@ const FINDS: [Find; 88] = [
     ),
 ];
 
+/// Every row with its pattern compiled, once for each choice of matcher.
+fn compiled() -> impl Iterator<Item = (&'static Find, Regex)> {
+    let each = |row: &'static Find| {
+        compile_each(row.pattern)
+            .into_iter()
+            .map(move |regex| (row, regex))
+    };
+    FINDS.iter().flat_map(each)
+}
+
 #[test]
 fn the_first_match_is_the_one_go_finds() {
-    for row in &FINDS {
-        let regex = Regex::new(row.pattern).unwrap();
+    for (row, regex) in compiled() {
         let want = row.matches();
         let first = want.first();
         let whole = first.and_then(|found| found.first().copied().flatten());
@@ -194,8 +204,7 @@ fn the_first_match_is_the_one_go_finds() {
 
 #[test]
 fn every_match_is_the_one_go_finds() {
-    for row in &FINDS {
-        let regex = Regex::new(row.pattern).unwrap();
+    for (row, regex) in compiled() {
         let want = row.matches();
         let name = format!(
             "{:?} in {:?}",

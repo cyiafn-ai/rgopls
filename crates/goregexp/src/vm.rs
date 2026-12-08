@@ -29,16 +29,18 @@ pub fn decode(haystack: &[u8], pos: usize) -> (u32, usize) {
 
 /// A position in a haystack.
 #[derive(Clone, Copy)]
-struct Point<'h> {
-    haystack: &'h [u8],
-    pos: usize,
+pub struct Point<'h> {
+    /// The haystack.
+    pub haystack: &'h [u8],
+    /// The offset in it.
+    pub pos: usize,
 }
 
 impl Point<'_> {
     /// Whether `assertion` holds between the bytes before and after the
     /// position. A byte outside ASCII is neither a newline nor part of a
     /// word, so the bytes decide as well as the characters would.
-    fn holds(self, assertion: Assertion) -> bool {
+    pub fn holds(self, assertion: Assertion) -> bool {
         let before = self
             .pos
             .checked_sub(1)
