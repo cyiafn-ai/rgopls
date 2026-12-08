@@ -21,7 +21,6 @@ mod sync;
 mod table;
 #[cfg(test)]
 mod tests;
-mod version;
 mod workspace;
 
 use std::ffi::OsString;
@@ -62,15 +61,9 @@ pub fn refusal(chosen: &Run<'_>) -> Option<Exit> {
         let message = format!("server does not take arguments, got [{args}]");
         return Some(cli::refuse(chosen.command, &message));
     }
-    let is_set = |given: &&Assigned<'_>| {
-        !given.flag.names.contains(&"mode") && given.value.to_string() != given.flag.default
-    };
+    let is_set = |given: &&Assigned<'_>| !given.flag.names.contains(&"mode") && given.is_set();
     let given = chosen.flags.iter().find(is_set)?;
-    Some(Exit {
-        code: 1,
-        out: String::new(),
-        err: format!("rgopls: the flag -{} is not built yet\n", given.name),
-    })
+    Some(cli::not_built(&format!("the flag -{}", given.name)))
 }
 
 /// The exit after the connection ended with `stop`. gopls ends with

@@ -17,7 +17,8 @@ mapped feature still runs "Launch" and one drive of the nearest feature.
 it runs a session from `initialize` to `exit` and answers no question about
 Go code yet. That is the primary surface. `scripts/lsp.sh` plays a file of
 messages to a server and prints what it sends, and `scripts/lsp-same.sh`
-plays one file to rgopls and to the real gopls and compares. A change that
+plays one file to rgopls and to the real gopls and compares.
+`scripts/cli-same.sh` does the same for one command line. A change that
 adds a capability adds a feature file for it, with a session file under
 `sessions/` and a comparison against gopls on that session.
 

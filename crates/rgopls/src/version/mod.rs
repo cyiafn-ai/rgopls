@@ -1,18 +1,36 @@
 //! What rgopls says it is: the build of gopls that it stands in for.
 //!
-//! Editors read this. vscode-go takes `Main.Version` and `GoVersion` to
-//! decide which settings the server knows and whether to offer an
-//! update, so the answer is that of gopls v0.24.0, module for module.
+//! Editors read this. vscode-go runs `gopls version -json` and takes
+//! `Main.Version` and `GoVersion` to decide which settings the server
+//! knows and whether to offer an update, so the answer is that of gopls
+//! v0.24.0, module for module.
+
+mod command;
+mod modules;
 
 use std::env::consts::{ARCH, OS};
 
-use super::table::{DEPS, GO_VERSION, MAIN, Module};
+use json::Value;
+
+pub use command::run;
+use modules::{DEPS, GO_VERSION, MAIN};
+
+/// One Go module of a build.
+#[derive(Clone, Copy, Debug)]
+pub struct Module {
+    /// The module path.
+    pub path: &'static str,
+    /// The version.
+    pub version: &'static str,
+    /// The checksum of `go.sum`.
+    pub sum: &'static str,
+}
 
 /// The name Go has for the processor that Rust calls `arch`, then the
 /// key and the value of the build setting for the level of that
 /// processor a Go build targets by default. The key is empty for a
 /// processor without one.
-fn processor(arch: &str) -> [&str; 3] {
+fn processor(arch: &'static str) -> [&'static str; 3] {
     match arch {
         "x86_64" => ["amd64", "GOAMD64", "v1"],
         "aarch64" => ["arm64", "GOARM64", "v8.0"],
@@ -21,47 +39,30 @@ fn processor(arch: &str) -> [&str; 3] {
     }
 }
 
-/// Appends `{"Path":..,"Version":..,"Sum":..}`.
-fn module(out: &mut String, module: &Module) {
-    out.push_str("{\"Path\":");
-    json::write_str(out, module.path);
-    out.push_str(",\"Version\":");
-    json::write_str(out, module.version);
-    out.push_str(",\"Sum\":");
-    json::write_str(out, module.sum);
-    out.push('}');
+/// `module` as Go's `debug.Module` is written.
+fn module(module: &Module) -> Value<'static> {
+    let Module { path, version, sum } = *module;
+    [
+        ("Path", path.into()),
+        ("Version", version.into()),
+        ("Sum", sum.into()),
+    ]
+    .into()
 }
 
-/// Appends one build setting. Go leaves out a value that is empty.
-fn setting(out: &mut String, key: &str, value: &str) {
-    out.push_str("{\"Key\":");
-    json::write_str(out, key);
-    if !value.is_empty() {
-        out.push_str(",\"Value\":");
-        json::write_str(out, value);
+/// One build setting. Go leaves out a value that is empty.
+fn setting([key, value]: [&'static str; 2]) -> Value<'static> {
+    if value.is_empty() {
+        [("Key", key.into())].into()
+    } else {
+        [("Key", key.into()), ("Value", value.into())].into()
     }
-    out.push('}');
 }
 
-/// The JSON of gopls's `debug.VersionInfo` for a build of gopls v0.24.0
-/// with Go's defaults, for the processor and the system that Rust calls
-/// `arch` and `os`.
-fn info_for(arch: &str, os: &str) -> String {
-    let mut out = String::with_capacity(4096);
-    out.push_str("{\"GoVersion\":");
-    json::write_str(&mut out, GO_VERSION);
-    out.push_str(",\"Path\":");
-    json::write_str(&mut out, MAIN.path);
-    out.push_str(",\"Main\":");
-    module(&mut out, &MAIN);
-    out.push_str(",\"Deps\":[");
-    for (at, dep) in DEPS.iter().enumerate() {
-        if at > 0 {
-            out.push(',');
-        }
-        module(&mut out, dep);
-    }
-    out.push_str("],\"Settings\":[");
+/// gopls's `debug.VersionInfo` for a build of gopls v0.24.0 with Go's
+/// defaults, for the processor and the system that Rust calls `arch`
+/// and `os`.
+fn info_for(arch: &'static str, os: &'static str) -> Value<'static> {
     let [goarch, level, default] = processor(arch);
     let level = (!level.is_empty()).then_some([level, default]);
     let goos = if os == "macos" { "darwin" } else { os };
@@ -72,24 +73,28 @@ fn info_for(arch: &str, os: &str) -> String {
     ];
     let flags = ["CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_LDFLAGS"].map(|key| [key, ""]);
     let target = [["GOARCH", goarch], ["GOOS", goos]];
-    let settings = fixed.iter().chain(&flags).chain(&target).chain(&level);
-    for (at, [key, value]) in settings.enumerate() {
-        if at > 0 {
-            out.push(',');
-        }
-        setting(&mut out, key, value);
-    }
-    out.push_str("],\"Version\":");
-    json::write_str(&mut out, MAIN.version);
-    out.push('}');
-    out
+    let settings = fixed.into_iter().chain(flags).chain(target).chain(level);
+    [
+        ("GoVersion", GO_VERSION.into()),
+        ("Path", MAIN.path.into()),
+        ("Main", module(&MAIN)),
+        ("Deps", DEPS.iter().map(module).collect::<Vec<_>>().into()),
+        ("Settings", settings.map(setting).collect::<Vec<_>>().into()),
+        ("Version", MAIN.version.into()),
+    ]
+    .into()
+}
+
+/// gopls's `debug.VersionInfo` for this build.
+fn build() -> Value<'static> {
+    info_for(ARCH, OS)
 }
 
 /// The JSON of gopls's `debug.VersionInfo`, which is the version in the
 /// `serverInfo` of an `initialize` result.
 #[must_use]
 pub fn info() -> String {
-    info_for(ARCH, OS)
+    json::to_string(&build())
 }
 
 #[cfg(test)]
@@ -97,8 +102,8 @@ mod tests {
     use super::info_for;
 
     /// The settings in what `info_for` returns.
-    fn settings(arch: &str, os: &str) -> String {
-        let info = info_for(arch, os);
+    fn settings(arch: &'static str, os: &'static str) -> String {
+        let info = json::to_string(&info_for(arch, os));
         let (_, settings) = info.split_once("\"Settings\":").unwrap();
         settings.to_owned()
     }

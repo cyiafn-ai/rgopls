@@ -8,6 +8,10 @@ of `internal/cmd` run gopls.
   `third_party/gopls/cmd/usage/`, and `TestHelpTree` walks `gopls help`
   down the commands. It also checks what the binary says where gopls
   would run a command.
+- `integration.rs` is gopls's `integration_test.go` for the commands
+  that are built. So far that is `TestVersion`. In place of
+  `TestProfileFlags` it checks that a profile flag is refused: see the
+  differences in `crates/rgopls/src/version/`.
 - `serve.rs` runs the binary as a server: a session from `initialize`
   to `exit`, the exit codes after `exit`, at the end of the input and
   for input that is no message, the path a handshake reports, and the

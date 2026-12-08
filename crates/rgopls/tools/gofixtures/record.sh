@@ -2,7 +2,8 @@
 # Builds the recorder inside a copy of the gopls module and runs it.
 #
 #   record.sh table            writes src/cli/table/commands.rs and flags.rs,
-#                              and src/serve/table/methods.rs and modules.rs
+#                              src/serve/table/methods.rs and
+#                              src/version/modules.rs
 #   record.sh seeds            writes src/cli/tests/lines.tsv,
 #                              src/serve/tests/sessions.tsv with
 #                              settings.tsv, progress.tsv, documents.tsv
@@ -40,7 +41,7 @@ table)
     "$work/dump" -table=commands > "$crate/src/cli/table/commands.rs"
     "$work/dump" -table=flags > "$crate/src/cli/table/flags.rs"
     "$work/dump" -table=methods -src "$work/src" > "$crate/src/serve/table/methods.rs"
-    "$work/dump" -table=modules -gopls "$work/gopls" > "$crate/src/serve/table/modules.rs"
+    "$work/dump" -table=modules -gopls "$work/gopls" > "$crate/src/version/modules.rs"
     (cd "$crate" && cargo fmt -p rgopls)
     ;;
 seeds)
