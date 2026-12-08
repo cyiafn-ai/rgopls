@@ -5,7 +5,7 @@ use std::fmt;
 use std::fs;
 use std::io::{BufReader, ErrorKind, Read, Write};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStderr, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -203,6 +203,13 @@ impl Editor {
         let mut editor = Self::connect(sandbox, config, input, output)?;
         editor.server = Some(server);
         Ok(editor)
+    }
+
+    /// What the server writes to its standard error, when the editor
+    /// started it with a command that pipes that. Only the first call
+    /// gets it.
+    pub fn take_stderr(&mut self) -> Option<ChildStderr> {
+        self.server.as_mut()?.0.stderr.take()
     }
 
     /// What the server said it can do.
