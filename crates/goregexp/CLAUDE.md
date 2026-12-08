@@ -11,8 +11,10 @@ same matches and groups.
   and `txtar` are for tests only: they read the vendored marker tests and
   the fixture file.
 - `src/` holds the code.
+- `examples/` holds the benchmark.
 - `tools/gofixtures/main.go` is a Go program that records what Go's `regexp`
   answers for thousands of patterns and texts.
+- `tools/gobench/main.go` is the benchmark again, for Go's `regexp`.
 
 ## Checking against Go
 
