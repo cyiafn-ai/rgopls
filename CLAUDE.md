@@ -16,7 +16,7 @@ stricter:
 - `cargo xtask check` is part of the verification step of every playbook that
   changes a file.
 - The skill's "Opening a PR" playbook ends with rule 8 here: you merge the
-  pull request yourself, with a squash merge.
+  pull request yourself, with a squash merge, once CI is green.
 
 If your harness does not have the skill, follow this file alone and say so in
 your report.
@@ -24,9 +24,10 @@ your report.
 ## Rules
 
 1. **The gate decides.** `cargo xtask check` must pass before every commit.
-   The git hooks run it on commit and on push, and there is no CI behind them,
-   so a skipped hook is unchecked code on `main`. Never use `--no-verify`,
-   never change `core.hooksPath`, never weaken a hook.
+   The git hooks run it on commit and on push, and CI runs it again on every
+   pull request and on `main`. CI is the backstop, not the gate: a commit that
+   fails there should never have been made. Never use `--no-verify`, never
+   change `core.hooksPath`, never weaken a hook or the workflow.
 2. **No escape hatches.** No `#[allow]` or `#[expect]`, no `unsafe`, no
    `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!` or `unreachable!`
    outside tests, no `#[ignore]`, no `#[rustfmt::skip]`, no deferral comments.
@@ -52,9 +53,10 @@ your report.
    stop and ask the project owner, explaining what you need and why std cannot
    do it. This includes dev-dependencies, build-dependencies and tools.
 8. **Everything lands through a pull request.** Never commit on or push to
-   `main`. Work on a branch, push it, open a pull request against `main`, and
-   merge it yourself with a squash merge as soon as it is open. No reviewer is
-   needed; the gate already ran. Then delete the branch.
+   `main`. Work on a branch, push it, and open a pull request against `main`.
+   Merge it yourself with a squash merge once the `gate` check is green: turn
+   on auto-merge where the repository allows it, otherwise merge when the
+   check passes. No reviewer is needed. GitHub deletes the branch.
 9. **Performance is a feature.** A language server is judged on latency and
    memory. Borrow instead of cloning, avoid allocation on hot paths, pick data
    structures deliberately, and measure before and after any optimisation.
@@ -72,6 +74,8 @@ cargo xtask guard           # only the static checks; fast
 - `crates/` holds the product. `crates/rgopls/` is the language server binary.
 - `xtask/` is the gate: the static checks and the commands the hooks run.
 - `.githooks/` holds the tracked `pre-commit` and `pre-push` hooks.
+- `.github/workflows/` holds CI. `gate.yml` runs `cargo xtask check` with
+  plain shell steps and no actions.
 - `.claude/` holds Claude Code settings: one hook installs the git hooks at
   session start, another blocks commands that would bypass them.
 - `Cargo.toml` owns the lint levels for the whole workspace; `clippy.toml`

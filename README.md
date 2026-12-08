@@ -13,6 +13,6 @@ cargo xtask install-hooks   # once per clone
 cargo xtask check           # everything a commit must pass
 ```
 
-There is no CI. The git hooks run the whole gate on every commit and push, and
-every change reaches `main` through a pull request. The rules are in
-[CLAUDE.md](CLAUDE.md).
+The git hooks run the whole gate on every commit and push, CI runs it again on
+every pull request, and every change reaches `main` through a pull request.
+The rules are in [CLAUDE.md](CLAUDE.md).
