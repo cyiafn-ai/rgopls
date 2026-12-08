@@ -1,0 +1,166 @@
+[workspace]
+resolver = "3"
+members = ["crates/rgopls", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+# Maximum runtime performance and minimum footprint for the shipped binary.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+# Every level below is `deny` or `forbid`; `cargo xtask guard` rejects `allow`
+# and `warn` here and rejects per-crate overrides. Do not remove or weaken an
+# entry without the project owner's explicit approval.
+[workspace.lints.rust]
+warnings = { level = "deny", priority = -2 }
+unsafe_code = "forbid"
+deprecated_safe = { level = "deny", priority = -1 }
+future_incompatible = { level = "deny", priority = -1 }
+keyword_idents = { level = "deny", priority = -1 }
+let_underscore = { level = "deny", priority = -1 }
+nonstandard_style = { level = "deny", priority = -1 }
+refining_impl_trait = { level = "deny", priority = -1 }
+rust_2018_idioms = { level = "deny", priority = -1 }
+rust_2024_compatibility = { level = "deny", priority = -1 }
+unused = { level = "deny", priority = -1 }
+ambiguous_negative_literals = "deny"
+closure_returning_async_block = "deny"
+deprecated_in_future = "deny"
+ffi_unwind_calls = "deny"
+impl_trait_redundant_captures = "deny"
+macro_use_extern_crate = "deny"
+meta_variable_misuse = "deny"
+missing_copy_implementations = "deny"
+missing_debug_implementations = "deny"
+missing_docs = "deny"
+non_ascii_idents = "deny"
+redundant_imports = "deny"
+redundant_lifetimes = "deny"
+single_use_lifetimes = "deny"
+trivial_casts = "deny"
+trivial_numeric_casts = "deny"
+unit_bindings = "deny"
+unnameable_types = "deny"
+unused_crate_dependencies = "deny"
+unused_import_braces = "deny"
+unused_lifetimes = "deny"
+unused_macro_rules = "deny"
+unused_qualifications = "deny"
+variant_size_differences = "deny"
+
+[workspace.lints.rustdoc]
+all = { level = "deny", priority = -1 }
+missing_crate_level_docs = "deny"
+unescaped_backticks = "deny"
+
+[workspace.lints.clippy]
+# Whole groups.
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+# `cargo` group, minus `cargo_common_metadata` (this workspace is never published).
+multiple_crate_versions = "deny"
+negative_feature_names = "deny"
+redundant_feature_names = "deny"
+wildcard_dependencies = "deny"
+
+# Restriction lints: no panics, no placeholders, no silent failure.
+dbg_macro = "deny"
+exit = "deny"
+expect_used = "deny"
+get_unwrap = "deny"
+indexing_slicing = "deny"
+infinite_loop = "deny"
+let_underscore_must_use = "deny"
+let_underscore_untyped = "deny"
+map_err_ignore = "deny"
+mem_forget = "deny"
+panic = "deny"
+panic_in_result_fn = "deny"
+string_slice = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+unused_result_ok = "deny"
+unwrap_in_result = "deny"
+unwrap_used = "deny"
+
+# Restriction lints: no lint suppression (the guard also bans `#[expect]`).
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+
+# Restriction lints: explicit, lossless, deterministic code.
+as_conversions = "deny"
+as_pointer_underscore = "deny"
+as_underscore = "deny"
+assertions_on_result_states = "deny"
+cfg_not_test = "deny"
+default_union_representation = "deny"
+float_cmp_const = "deny"
+fn_to_numeric_cast_any = "deny"
+iter_over_hash_type = "deny"
+lossy_float_literal = "deny"
+mixed_read_write_in_expression = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+suspicious_xor_used_as_pow = "deny"
+use_debug = "deny"
+wildcard_enum_match_arm = "deny"
+
+# Restriction lints: performance and resource usage.
+clone_on_ref_ptr = "deny"
+large_include_file = "deny"
+mutex_atomic = "deny"
+mutex_integer = "deny"
+rc_buffer = "deny"
+rc_mutex = "deny"
+str_to_string = "deny"
+string_add = "deny"
+verbose_file_reads = "deny"
+
+# Restriction lints: structure and maintainability.
+cognitive_complexity = "deny"
+create_dir = "deny"
+deref_by_slicing = "deny"
+doc_include_without_cfg = "deny"
+empty_drop = "deny"
+empty_enum_variants_with_brackets = "deny"
+empty_structs_with_brackets = "deny"
+error_impl_error = "deny"
+filetype_is_file = "deny"
+if_then_some_else_none = "deny"
+impl_trait_in_params = "deny"
+missing_assert_message = "deny"
+missing_asserts_for_indexing = "deny"
+module_name_repetitions = "deny"
+multiple_inherent_impl = "deny"
+needless_raw_strings = "deny"
+partial_pub_fields = "deny"
+pathbuf_init_then_push = "deny"
+pub_without_shorthand = "deny"
+redundant_test_prefix = "deny"
+redundant_type_annotations = "deny"
+renamed_function_params = "deny"
+rest_pat_in_fully_bound_structs = "deny"
+return_and_then = "deny"
+same_name_method = "deny"
+self_named_module_files = "deny"
+semicolon_inside_block = "deny"
+string_lit_chars_any = "deny"
+tests_outside_test_module = "deny"
+try_err = "deny"
+undocumented_unsafe_blocks = "deny"
+unnecessary_safety_comment = "deny"
+unnecessary_safety_doc = "deny"
+unnecessary_self_imports = "deny"
+unneeded_field_pattern = "deny"
+unseparated_literal_suffix = "deny"
+unused_trait_names = "deny"

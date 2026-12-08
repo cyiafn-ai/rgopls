@@ -1,0 +1,4 @@
+# External crates this workspace may depend on, one name per line.
+# Policy: the standard library only. A crate is added here only after the
+# project owner has explicitly approved it, and `cargo xtask guard` rejects
+# anything in Cargo.lock that is not listed.
