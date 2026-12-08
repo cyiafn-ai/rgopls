@@ -1,0 +1,94 @@
+//! What the server knows about the editor it talks to. gopls's
+//! `settings.Options`, of which this keeps what the server acts on.
+
+use lsptypes::Value;
+
+/// One thing an editor can do, of those the server acts on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ability {
+    /// It answers `workspace/configuration`.
+    Configuration,
+    /// It lets the server register for changes to its settings.
+    DynamicConfiguration,
+    /// It lets the server register for changes to files.
+    DynamicWatchedFiles,
+}
+
+impl Ability {
+    /// Every ability.
+    const ALL: [Self; 3] = [
+        Self::Configuration,
+        Self::DynamicConfiguration,
+        Self::DynamicWatchedFiles,
+    ];
+
+    /// Where the parameters of `initialize` announce the ability.
+    const fn path(self) -> &'static [&'static str] {
+        match self {
+            Self::Configuration => &["capabilities", "workspace", "configuration"],
+            Self::DynamicConfiguration => &[
+                "capabilities",
+                "workspace",
+                "didChangeConfiguration",
+                "dynamicRegistration",
+            ],
+            Self::DynamicWatchedFiles => &[
+                "capabilities",
+                "workspace",
+                "didChangeWatchedFiles",
+                "dynamicRegistration",
+            ],
+        }
+    }
+
+    /// The bit of the ability in [`Options`].
+    const fn bit(self) -> u32 {
+        match self {
+            Self::Configuration => 1,
+            Self::DynamicConfiguration => 2,
+            Self::DynamicWatchedFiles => 4,
+        }
+    }
+}
+
+/// What the editor can do. gopls's `ClientOptions`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Options {
+    /// The bits of its abilities.
+    abilities: u32,
+}
+
+impl Options {
+    /// gopls's defaults, which hold until `initialize`: an editor that
+    /// can do everything.
+    pub const DEFAULT: Self = Self {
+        abilities: u32::MAX,
+    };
+
+    /// What the editor that sent `params` with its `initialize` can do.
+    /// gopls's `ForClientCapabilities`.
+    #[must_use]
+    pub fn of(params: Option<Value<'_, '_>>) -> Self {
+        let announced = Ability::ALL
+            .into_iter()
+            .filter(|ability| is_set(params, ability.path()));
+        Self {
+            abilities: announced.fold(0, |bits, ability| bits | ability.bit()),
+        }
+    }
+
+    /// Whether the editor can do what `ability` names.
+    #[must_use]
+    pub const fn can(self, ability: Ability) -> bool {
+        self.abilities & ability.bit() != 0
+    }
+}
+
+/// Whether the parameters `params` have the bool at `path` set. Without
+/// parameters nothing is set.
+#[must_use]
+pub fn is_set(params: Option<Value<'_, '_>>, path: &[&str]) -> bool {
+    params
+        .and_then(|params| params.at(path))
+        .is_some_and(Value::bool)
+}

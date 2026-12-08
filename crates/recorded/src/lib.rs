@@ -9,6 +9,7 @@ use std::io;
 use std::path::PathBuf;
 use std::process;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread::{self, ScopedJoinHandle};
 
 use gosyntax::literal::unquote_bytes;
 
@@ -63,6 +64,52 @@ where
     Err(format!("{different} of {count} records differ\n{report}"))
 }
 
+/// The same as [`compare`], with the records dealt out to `threads`
+/// threads.
+///
+/// It is for an answer that takes long when it is wrong, such as a
+/// server that is waited for: the test then fails in the time of its
+/// slowest share of the records.
+///
+/// # Errors
+///
+/// Returns the reports of [`compare`] for the shares that differ, one
+/// after the other.
+pub fn compare_on<F>(threads: usize, recorded: &[u8], answer: F) -> Result<usize, String>
+where
+    F: Fn(&[u8]) -> String + Sync,
+{
+    let mut shares = vec![Vec::new(); threads.max(1)];
+    let records = recorded.split(|&byte| byte == b'\n');
+    for (record, share) in records.zip((0..shares.len()).cycle()) {
+        if let Some(share) = shares.get_mut(share) {
+            share.extend_from_slice(record);
+            share.push(b'\n');
+        }
+    }
+    let answer = &answer;
+    let results: Vec<_> = thread::scope(|scope| {
+        // Every thread starts before the first is waited for.
+        let mut running = Vec::with_capacity(shares.len());
+        for share in &shares {
+            running.push(scope.spawn(move || compare(share, answer)));
+        }
+        running.into_iter().map(ScopedJoinHandle::join).collect()
+    });
+    let (mut count, mut report) = (0, String::new());
+    for result in results {
+        match result {
+            Ok(Ok(records)) => count += records,
+            Ok(Err(differences)) => report.push_str(&differences),
+            Err(_) => report.push_str("an answer panicked\n"),
+        }
+    }
+    if report.is_empty() {
+        return Ok(count);
+    }
+    Err(report)
+}
+
 /// The two halves of a record, unquoted.
 struct Parts {
     input: Vec<u8>,
@@ -113,7 +160,7 @@ pub fn scratch(label: &str) -> io::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{compare, compare_file};
+    use super::{compare, compare_file, compare_on};
 
     /// What the tests answer: the input in upper case.
     fn upper(input: &[u8]) -> String {
@@ -139,6 +186,34 @@ mod tests {
         let report = compare(recorded.as_bytes(), upper).unwrap_err();
         assert!(report.starts_with("8 of 8 records differ\n"), "{report}");
         assert_eq!(report.matches("a\n  b\n  A\n").count(), 5);
+    }
+
+    #[test]
+    fn records_dealt_out_to_threads_are_all_compared() {
+        let recorded = "\"a\"\t\"A\"\n\"b\"\t\"B\"\n\"c\"\t\"C\"\n\"d\"\t\"D\"\n\"e\"\t\"E\"\n";
+        for threads in [0, 1, 2, 3, 9] {
+            assert_eq!(compare_on(threads, recorded.as_bytes(), upper), Ok(5));
+        }
+        // Each share reports its own differences: with two threads the
+        // second and the fourth record are in one, the third in the other.
+        let wrong = recorded
+            .replace('B', "x")
+            .replace('C', "y")
+            .replace('D', "z");
+        let report = compare_on(2, wrong.as_bytes(), upper).unwrap_err();
+        let want =
+            "1 of 3 records differ\nc\n  y\n  C\n2 of 2 records differ\nb\n  x\n  B\nd\n  z\n  D\n";
+        assert_eq!(report, want);
+    }
+
+    #[test]
+    fn an_answer_that_panics_is_reported() {
+        let panics = |input: &[u8]| {
+            assert_ne!(input, b"b", "the answer to b");
+            upper(input)
+        };
+        let report = compare_on(2, b"\"a\"\t\"A\"\n\"b\"\t\"B\"\n", panics);
+        assert_eq!(report.unwrap_err(), "an answer panicked\n");
     }
 
     #[test]

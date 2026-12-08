@@ -249,6 +249,14 @@ impl<'t, 'a> Value<'t, 'a> {
         fields.find_map(|(field, value)| (field.name == name).then_some(value))
     }
 
+    /// The field at the end of `path`, which names a field, then a
+    /// field of that one, and so on. Nothing when a name is no field.
+    /// Behind a nil pointer on the way every field is Go's zero value.
+    #[must_use]
+    pub fn at(self, path: &[&str]) -> Option<Self> {
+        path.iter().try_fold(self, |value, name| value.field(name))
+    }
+
     /// The elements of a slice.
     pub fn items(self) -> impl ExactSizeIterator<Item = Self> {
         let (kind, places) = match (self.kind.shape(), self.slot) {

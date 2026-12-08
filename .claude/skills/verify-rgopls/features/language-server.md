@@ -11,10 +11,20 @@ questions about Go code yet.
   gopls v0.24.0. A second one is refused with code -32600, `JSON RPC
   invalid request: initialize called while server in initializing state`,
   and so is a second `initialized`.
-- `initialized` before `initialize` asks the editor to register for
-  changes to `go.mod` and `go.work` files and then for changes to the
-  settings, one `client/registerCapability` after the other, each when the
-  one before is answered. After an `initialize` it asks for nothing.
+- The result of `initialize` follows the capabilities the editor
+  announces. An editor that lists the kinds of code action it can read
+  gets gopls's 28 kinds in `codeActionProvider`. One with
+  `rename.prepareSupport` gets `"renameProvider":{"prepareProvider":true}`.
+  One with `workspace.configuration` gets a `semanticTokensProvider`.
+  Without them the first two are `true` and the third is absent.
+- `initialized` asks the editor to register for changes to `go.mod` and
+  `go.work` files and then for changes to the settings, one
+  `client/registerCapability` after the other, each when the one before
+  is answered. It asks for the first only if the editor announced
+  `didChangeWatchedFiles.dynamicRegistration`, and for the second only
+  if it announced `configuration` and
+  `didChangeConfiguration.dynamicRegistration`. Before an `initialize`
+  it asks for both.
 - `shutdown` is answered `null` and logs `Shutdown session` in a
   `window/logMessage`. `exit` ends the program: exit code 0 after a
   `shutdown`, and 1 without one.
@@ -71,6 +81,7 @@ $C capture "$RUN" language-server-serve -- $V/scripts/lsp.sh $V/sessions/lifecyc
 $C capture "$RUN" language-server-refusals -- $V/scripts/lsp.sh $V/sessions/refusals.jsonl target/release/rgopls
 $C capture "$RUN" language-server-unprepared -- $V/scripts/lsp.sh $V/sessions/unprepared.jsonl target/release/rgopls
 $C capture "$RUN" language-server-handshake -- $V/scripts/lsp.sh $V/sessions/handshake.jsonl target/release/rgopls
+$C capture "$RUN" language-server-editor -- $V/scripts/lsp.sh $V/sessions/editor.jsonl target/release/rgopls
 $C capture "$RUN" language-server-misfits -- $V/scripts/lsp.sh $V/sessions/misfits.jsonl target/release/rgopls
 $C capture "$RUN" language-server-one-range -- $V/scripts/lsp.sh $V/sessions/one-range.jsonl target/release/rgopls
 $C capture "$RUN" language-server-no-message -- sh -c 'printf "hello\r\n\r\n" | target/release/rgopls'
@@ -80,6 +91,7 @@ $C capture "$RUN" language-server-same-lifecycle -- $V/scripts/lsp-same.sh $V/se
 $C capture "$RUN" language-server-same-refusals -- $V/scripts/lsp-same.sh $V/sessions/refusals.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 $C capture "$RUN" language-server-same-unprepared -- $V/scripts/lsp-same.sh $V/sessions/unprepared.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 $C capture "$RUN" language-server-same-misfits -- $V/scripts/lsp-same.sh $V/sessions/misfits.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
+$C capture "$RUN" language-server-same-editor -- $V/scripts/lsp-same.sh $V/sessions/editor.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 ```
 
 - Expected for `build`: exit code 0.
@@ -108,6 +120,16 @@ $C capture "$RUN" language-server-same-misfits -- $V/scripts/lsp-same.sh $V/sess
   `clients` hold `"logfile":"editor.log","debugAddr":"localhost:6060"`,
   and the error `rgopls: the method \"Hover\" is not built yet` with
   code 0. The `textDocument/didOpen` has no answer.
+- Expected for `editor`: exit code 0 and five lines. The result for id
+  1 holds `"codeActionProvider":{"codeActionKinds":["gopls.doc.features",`,
+  `"renameProvider":{"prepareProvider":true}` and
+  `"semanticTokensProvider":{"legend":{"tokenTypes":["namespace",`. Then
+  two `client/registerCapability` calls, id 1 for
+  `workspace/didChangeWatchedFiles` and id 2 for
+  `workspace/didChangeConfiguration`, the log message `Shutdown session`
+  and `null` for id 2. With `lifecycle.jsonl`, whose editor announces
+  nothing, the result holds `"codeActionProvider":true` and
+  `"renameProvider":true`, and nothing is registered.
 - Expected for `misfits`: exit code 0 and ten lines. Six are errors
   with code -32700, for ids 1 to 6 in turn: `cannot unmarshal string
   into Go struct field
@@ -134,9 +156,9 @@ $C capture "$RUN" language-server-same-misfits -- $V/scripts/lsp-same.sh $V/sess
   `gopls: server does not take arguments, got [extra]`.
 - Expected for `flag`: exit code 1, stdout empty, stderr is
   `rgopls: the flag -rpc.trace is not built yet`.
-- Expected for the four `same` drives: exit code 0 and one line that
+- Expected for the five `same` drives: exit code 0 and one line that
   starts with `same:` and ends with the exit code both servers ended
-  with: 0, 0, 1 and 0.
+  with: 0, 0, 1, 0 and 0.
 
 The sessions that both servers answer the same are compared by the
 thousand in `crates/rgopls/src/serve/tests/`, from recordings of gopls.

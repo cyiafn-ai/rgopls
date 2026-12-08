@@ -15,7 +15,10 @@ of `internal/server/general.go`.
 - `lifecycle.rs` holds `initialize`, `initialized`, `shutdown` and `exit`.
 - `handshake.rs` holds `gopls/handshake` and `gopls/sessions`, the two
   methods of gopls's own that a forwarding gopls calls on a daemon.
-- `capabilities.rs` writes the result of `initialize`.
+- `options.rs` is `Options`, what the editor said it can do, read from
+  the capabilities of its `initialize`: a set of `Ability`, each with
+  the place where an editor announces it.
+- `capabilities.rs` writes the result of `initialize` for an editor.
 - `version.rs` writes what the server says it is: the build information
   of gopls v0.24.0.
 - `stamp.rs` writes the time at the start of a log message.
@@ -31,11 +34,24 @@ of `internal/server/general.go`.
   and `initialized` from initialized on, with -32600 and the state in the
   message. Nothing else looks at the state: `initialized` works before
   `initialize`, and `shutdown` always succeeds.
+- Three parts of the result of `initialize` depend on the capabilities
+  the editor announces. `codeActionProvider` lists gopls's kinds of code
+  action if `textDocument.codeAction.codeActionLiteralSupport
+  .codeActionKind.valueSet` has an element, and is `true` otherwise.
+  `renameProvider` is `{"prepareProvider":true}` if
+  `textDocument.rename.prepareSupport` is set. `semanticTokensProvider`
+  is there if `workspace.configuration` is set: gopls offers the tokens
+  to every editor whose settings could turn them on later.
+- `initialized` registers with one `client/registerCapability` each and
+  waits for each answer: for watched files if
+  `workspace.didChangeWatchedFiles.dynamicRegistration` is set, then for
+  changes to the settings if `workspace.configuration` and
+  `workspace.didChangeConfiguration.dynamicRegistration` both are. A
+  refusal of the first is logged, and a refusal of the second is the
+  answer to `initialized`.
 - Before `initialize`, gopls takes the editor for one that can do
-  everything. So `initialized` then registers for watched files and for
-  changes to the settings, with one `client/registerCapability` each, and
-  waits for each answer. A refusal of the first is logged, and a refusal
-  of the second is the answer to `initialized`.
+  everything, so `initialized` then registers for both. An `initialize`
+  after it is refused.
 - A request that waits for the editor's answer and is cancelled gives
   the call up, tells the editor to cancel it, and is answered with code
   0, `context canceled`. A call made after that is not sent, but its id
@@ -70,9 +86,13 @@ of `internal/server/general.go`.
 - Only what is listed above is built. A method that gopls has and this
   does not is answered with code 0 and `rgopls: the method "<Function>"
   is not built yet`.
-- `initialize` reads nothing from its parameters yet: every editor is one
-  that announced no capabilities and no folder, and the result is the
-  one gopls gives such an editor.
+- `initialize` reads the capabilities named above from its parameters
+  and nothing else. It loads no folder, where gopls loads `rootUri` or
+  `workspaceFolders` on `initialized`, and it ignores
+  `initializationOptions`, so the settings are gopls's defaults.
+- gopls dies of an `initialize` whose
+  `capabilities.experimental.progressMessageStyles` has an element that
+  is no string. Here that member is not read yet.
 - gopls dies of a completion item whose `textEdit` has exactly one of
   `insert` and `replace`: its decoder follows a nil pointer. Only
   `completionItem/resolve` takes such parameters, and gopls does not

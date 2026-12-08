@@ -107,6 +107,27 @@ fn a_struct_has_its_fields_and_no_others() {
 }
 
 #[test]
+fn a_path_of_names_leads_to_a_field_inside() {
+    let params = br#"{"capabilities":{"textDocument":{"rename":{"prepareSupport":true}}}}"#;
+    let tree = decoded("ParamInitialize", params);
+    let root = tree.root();
+    let prepares = ["capabilities", "textDocument", "rename", "prepareSupport"];
+    assert!(root.at(&prepares).is_some_and(Value::bool));
+    assert_eq!(root.at(&[]).map(Value::kind), Some(root.kind()));
+    // A field that no JSON was read into is Go's zero value.
+    let asks = root.at(&["capabilities", "workspace", "configuration"]);
+    assert_eq!(asks.map(Value::bool), Some(false));
+    // Behind a nil pointer every field is the zero value too.
+    let hover = ["capabilities", "textDocument", "hover"];
+    assert!(root.at(&hover).is_some_and(Value::is_nil));
+    let formats = root.at(&[&hover[..], &["contentFormat"]].concat());
+    assert_eq!(formats.map(|formats| formats.items().len()), Some(0));
+    // A bool has no fields.
+    assert!(root.at(&[&prepares[..], &["x"]].concat()).is_none());
+    assert!(root.at(&["capabilities", "nope", "rename"]).is_none());
+}
+
+#[test]
 fn a_tree_weighs_what_it_owns() {
     let plain = decoded("CodeAction", br#"{"title":"abcdefgh"}"#);
     let escaped = decoded("CodeAction", br#"{"title":"abcdefg\n"}"#);
