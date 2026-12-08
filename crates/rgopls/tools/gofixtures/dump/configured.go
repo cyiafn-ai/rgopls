@@ -71,3 +71,50 @@ func configuredSeeds() [][]step {
 		[]step{call("i", "initialize", `{"InitializationOptions":`+wrong+`}`), initialized},
 	)
 }
+
+// changed is the notification that the settings changed. gopls does
+// not read the settings in it: it asks the editor for them with a
+// workspace/configuration, if the editor answers those.
+var changed = note("workspace/didChangeConfiguration", `{"settings":null}`)
+
+// changeSeeds are sessions in which the settings change: what the
+// editor answers when gopls asks for them, and when gopls shows what it
+// refuses of them. Before initialize gopls takes the editor for one
+// that answers.
+func changeSeeds() [][]step {
+	const (
+		asks  = `"workspace":{"configuration":true}`
+		all   = `"workspace":{"configuration":true,"didChangeConfiguration":{"dynamicRegistration":true},"didChangeWatchedFiles":{"dynamicRegistration":true}}`
+		wrong = `[{"hoverKind":"x"}]`
+	)
+	change := func(id int) step {
+		return call(id, "workspace/didChangeConfiguration", `{"settings":{"gopls":{"hoverKind":"y"}}}`)
+	}
+	seeds := [][]step{
+		// An editor that cannot be asked is not asked.
+		{initialize, initialized, changed, change(5), call("s", "shutdown")},
+		// What gopls refuses it shows at once after initialized, at
+		// initialized before it, and never after shutdown.
+		configured("{}", asks, initialized, changed, result(1, wrong), call("s", "shutdown")),
+		configured("{}", asks, changed, result(1, wrong), changed, result(2, `[{"nosuch":1}]`), initialized, call("s", "shutdown")),
+		configured("{}", asks, initialized, call("s", "shutdown"), changed, result(1, wrong), call(5, "initialized")),
+		{changed, result(1, wrong), initialized, result(2, "null"), result(3, "null"), call("s", "shutdown")},
+		{change(5), result(1, `[{"pullDiagnostics":true}]`), change(6), result(2, wrong), exit},
+		// It asks after what it registered, and again for every change.
+		configured(`{"hoverKind":"x"}`, all, initialized, result(1, "null"), result(2, "null"), changed, result(3, wrong), changed, result(4, wrong)),
+		// The editor refuses, or the request is cancelled meanwhile.
+		configured("{}", asks, initialized, change(5), refusal(1, -32601, "no <settings>"), changed, refusal(2, 7, "no")),
+		configured("{}", asks, initialized, change(5), call("c1", "$/cancelRequest", `{"id":5}`), result(1, wrong), call("s", "shutdown")),
+		configured("{}", asks, initialized, change(5), note("$/cancelRequest", `{"id":5}`), refusal(1, -32800, "cancelled"), call("s", "shutdown")),
+		// Parameters that do not fit come before all of it.
+		configured("{}", asks, initialized, call(5, "workspace/didChangeConfiguration", "5"), call(6, "workspace/didChangeConfiguration"), result(1, "[]")),
+	}
+	// What the editor can answer: every element is settings of its own.
+	for _, answer := range []string{
+		"null", "[]", "[null]", `[{}]`, `[5]`, `["x",[],true]`, `[{"hoverKind":"x"},null,{"nosuch":1,"local":5},{"pullDiagnostics":true}]`,
+		`[{"gopls.hoverKind":"x","semanticTokens":true}]`, "{}", "5", `"x"`, "true", `[1e999]`, `[{"env":{"a":1e999}}]`, `[{"analyses":[1e999]}]`,
+	} {
+		seeds = append(seeds, configured("{}", asks, initialized, change(5), result(1, answer), call("s", "shutdown")))
+	}
+	return seeds
+}

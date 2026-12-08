@@ -132,7 +132,10 @@ impl Type {
 
 impl TypeId {
     /// The type that the parameters of a request decode into, by the
-    /// name Go gives it, such as `ParamInitialize`.
+    /// name Go gives it, such as `ParamInitialize`, or the type that
+    /// the editor's answer to a call decodes into, by the method of
+    /// gopls's `protocol.Client` that makes the call, such as
+    /// `Client.Configuration`.
     #[must_use]
     pub fn named(name: &str) -> Option<Self> {
         let at = ROOTS.binary_search_by(|(root, _)| (*root).cmp(name)).ok()?;

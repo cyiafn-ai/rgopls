@@ -233,13 +233,13 @@ var (
 	cancels     = []string{`{"id":1}`, `{"id":2}`, `{"id":"3"}`, "5", `{"id":null}`, "{}"}
 	initParams  = []string{"{}", "{}", "{}", "null", `{"processId":1,"capabilities":{}}`, `{"capabilities":{},"clientInfo":{"name":"x"}}`, "5", "[]"}
 	rawEndings  = []string{"Content-Length: x\r\n\r\n", "hello\r\n\r\n", "Content-Length: 3\r\n\r\n{{{", "Content-Len", "Content-Length: 9\r\n\r\n{", "Content-Length: 2\r\n\r\n{}", "\r\n"}
-	answerTexts = []string{"null", "{}", "5", `"x"`}
+	answerTexts = []string{"null", "null", "{}", "5", `"x"`, "[]", `[{"hoverKind":"x"}]`, `[{"pullDiagnostics":true},null,5]`}
 )
 
 // randomSession builds a session out of the things the seeds are made
 // of, in any order: the four lifecycle methods most often, then the
-// methods gopls does not have, handshakes, cancellations and answers to
-// what gopls asks.
+// methods gopls does not have, handshakes, changes to the settings,
+// cancellations and answers to what gopls asks.
 func randomSession(rng *rand.Rand) []step {
 	var steps []step
 	next, cancelled := 1, 0
@@ -263,7 +263,9 @@ func randomSession(rng *rand.Rand) []step {
 		return []string{pick(from)}
 	}
 	for n := 1 + rng.Intn(9); n > 0; n-- {
-		switch roll := rng.Intn(110); {
+		switch roll := rng.Intn(118); {
+		case roll >= 110:
+			send("workspace/didChangeConfiguration", maybe(shapes)...)
 		case roll >= 100:
 			m := misfits[rng.Intn(len(misfits))]
 			send(m.method, m.params)
@@ -645,11 +647,32 @@ func (s session) answer() string {
 	return text.String()
 }
 
-// sessions records the seeds, and count sessions built at random.
-func sessions(out *bufio.Writer, gopls string, count int) {
-	scripts := append([][]step{}, sessionSeeds...)
-	for _, seeds := range [][][]step{misfitSeeds(), editorSeeds(), configuredSeeds()} {
-		scripts = append(scripts, seeds...)
+// seedGroups are the seed sessions by what they are about. The gate
+// keeps each group in a file of its own, src/serve/tests/<name>.tsv,
+// because a file that a test includes must stay under a megabyte.
+func seedGroups() map[string][][][]step {
+	return map[string][][][]step{
+		"sessions": {sessionSeeds, misfitSeeds(), editorSeeds()},
+		"settings": {configuredSeeds(), changeSeeds()},
+	}
+}
+
+// sessions records the seeds of the group about, or of every group
+// when it names none, and count sessions built at random.
+func sessions(out *bufio.Writer, gopls, about string, count int) {
+	groups := seedGroups()
+	names := []string{"sessions", "settings"}
+	if about != "" {
+		if groups[about] == nil {
+			panic("no seed sessions about " + about)
+		}
+		names = []string{about}
+	}
+	var scripts [][]step
+	for _, name := range names {
+		for _, seeds := range groups[name] {
+			scripts = append(scripts, seeds...)
+		}
 	}
 	rng := rand.New(rand.NewSource(1))
 	for n := 0; n < count; n++ {

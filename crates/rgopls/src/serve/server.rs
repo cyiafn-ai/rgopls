@@ -10,10 +10,10 @@ use gosyntax::literal::quote;
 use jsonrpc::{Job, Reply, ResponseError};
 use lsptypes::Failure;
 
-use super::client::Link;
+use super::client::{Level, Link};
 use super::options::Options;
 use super::table;
-use super::{handshake, lifecycle};
+use super::{handshake, lifecycle, workspace};
 use crate::settings::Settings;
 
 /// How far the session has come. gopls's `serverState`.
@@ -65,7 +65,7 @@ pub struct Server<W> {
     /// The settings: gopls's defaults, and over them what the editor
     /// sent with its `initialize`.
     pub settings: Settings,
-    /// What the user is shown once `initialized` has come: the settings
+    /// What the user is shown once `initialized` comes: the settings
     /// that were refused before it. gopls's `notifications`.
     pub notices: Vec<String>,
     /// What the editor's side said about itself.
@@ -87,6 +87,28 @@ impl<W: Write> Server<W> {
             notices: Vec::new(),
             peer: Peer::default(),
             left: None,
+        }
+    }
+
+    /// Reads the settings in `text`, the JSON that an editor sent as its
+    /// `initializationOptions` or in answer to `workspace/configuration`,
+    /// and tells the user what is refused of them.
+    pub fn configure(&mut self, text: &[u8]) {
+        // Who decoded the message has read the text as JSON already.
+        let wishes = json::parse(text).unwrap_or_default();
+        if let Some(refused) = self.settings.set(&wishes) {
+            self.tell_user(refused);
+        }
+    }
+
+    /// Shows the user `text`: at once after `initialized`, when it
+    /// comes before it, and never after `shutdown`. gopls's
+    /// `eventuallyShowMessage`.
+    fn tell_user(&mut self, text: String) {
+        match self.state {
+            State::Created | State::Initializing => self.notices.push(text),
+            State::Initialized => self.link.show(Level::Error, &text),
+            State::ShutDown => {}
         }
     }
 
@@ -125,6 +147,7 @@ impl<W: Write> Server<W> {
             "initialized" => lifecycle::initialized(self, job),
             "shutdown" => Some(Ok(lifecycle::shutdown(self))),
             "exit" => lifecycle::exit(self),
+            "workspace/didChangeConfiguration" => workspace::did_change_configuration(self, job),
             _ if method.implemented => {
                 let message = format!("rgopls: the method {function} is not built yet");
                 Some(Err(ResponseError::new(0, message)))

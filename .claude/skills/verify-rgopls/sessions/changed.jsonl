@@ -1,0 +1,8 @@
+{"jsonrpc":"2.0","id":10,"method":"initialize","params":{"capabilities":{"workspace":{"configuration":true}}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"workspace/didChangeConfiguration","params":{"settings":null}}
+{"jsonrpc":"2.0","id":1,"result":[{"hoverKind":"Fancy","gofumpt":true}]}
+{"jsonrpc":"2.0","id":11,"method":"workspace/didChangeConfiguration","params":{"settings":null}}
+{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"no settings"}}
+{"jsonrpc":"2.0","id":12,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

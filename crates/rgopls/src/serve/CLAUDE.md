@@ -14,6 +14,8 @@ of `internal/server/general.go`.
 - `server.rs` is `Server`, the state of the session with its settings,
   and `handle`, which finds the function for a method.
 - `lifecycle.rs` holds `initialize`, `initialized`, `shutdown` and `exit`.
+- `workspace.rs` holds `workspace/didChangeConfiguration`, which asks
+  the editor for its settings.
 - `handshake.rs` holds `gopls/handshake` and `gopls/sessions`, the two
   methods of gopls's own that a forwarding gopls calls on a daemon.
 - `options.rs` is `Options`, what the editor said it can do, read from
@@ -51,7 +53,18 @@ of `internal/server/general.go`.
   settings. When the member comes twice the second counts alone.
 - What `Settings::set` refuses is kept until `initialized`, which sends
   it as a `window/showMessage` of type 1 before it registers anything.
-  Without `initialized` the user never sees it.
+  Without `initialized` the user never sees it. After `initialized` it
+  is sent at once, and after `shutdown` not at all.
+- `workspace/didChangeConfiguration` does not read the settings it
+  carries. If the editor has `workspace.configuration`, and before
+  `initialize`, the server asks `workspace/configuration` for the
+  section `gopls` and waits. The answer decodes as a Go `[]any`
+  (`lsptypes`, type `Client.Configuration`), and each element is read
+  with `Settings::set` on its own, with a message of its own. In no
+  state is the request refused. When the editor refuses, the answer
+  does not decode or the request is cancelled, nothing is read and the
+  error is code 0, `failed to get workspace configuration from client
+  (): <why>`.
 - `initialized` registers with one `client/registerCapability` each and
   waits for each answer: for watched files if
   `workspace.didChangeWatchedFiles.dynamicRegistration` is set, then for

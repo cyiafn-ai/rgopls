@@ -185,13 +185,21 @@ fn answer(input: &[u8]) -> String {
     lines.join("\n")
 }
 
-/// Every seed of the recorder gets the answer of gopls. `record.sh seeds`
-/// writes the file.
+/// Every seed of the recorder about the session itself gets the answer
+/// of gopls. `record.sh seeds` writes the file.
 #[test]
 fn the_seeds_get_the_answers_of_gopls() {
     let recorded = include_bytes!("sessions.tsv");
     // A session that goes wrong is waited for, so they run side by side.
-    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(131));
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(103));
+}
+
+/// So does every seed about the settings: those an editor sends with
+/// `initialize`, and those the server asks for when they change.
+#[test]
+fn the_seeds_with_settings_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("settings.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(54));
 }
 
 /// With `RGOPLS_SESSIONS` naming the file that `record.sh sessions`
@@ -331,26 +339,43 @@ fn the_server_lets_go_of_its_output_when_the_input_ends() {
     assert_eq!(more, Err(RecvTimeoutError::Disconnected));
 }
 
+/// Plays a session in which the call `method` waits for the editor,
+/// after the editor answered `answered` of the server's calls, and the
+/// input then breaks. It returns how the server ended.
+fn broken_while_waiting(method: &str, answered: i64) -> (u8, String) {
+    let mut session = Session::start();
+    let asked = session.step(framed(&request(Some(9), method)), 1);
+    // Without this a server that does not ask is waited for every time.
+    assert!(asked.concat().contains("\"id\":1}"), "{asked:?}");
+    for id in 1..=answered {
+        assert_eq!(session.step(done(id), 1).len(), 1);
+    }
+    assert_eq!(session.step(b"hello\r\n\r\n".to_vec(), 0), [""; 0]);
+    let exit = session.end(false);
+    // The request that waited is not answered any more.
+    let more = session.from_server.recv_timeout(LIMIT);
+    assert_eq!(more, Err(RecvTimeoutError::Disconnected), "{method}");
+    (exit.code, exit.err)
+}
+
 /// Input that is no message decides how the server ends, also while a
-/// request waits for the editor and gives up because of it. The thread
-/// that handles the request must not report an end of its own, and
-/// which thread is first is a matter of luck, so this runs many times.
+/// request waits for the editor and gives up because of it: an
+/// `initialized` at its first or second registration, or a change of
+/// the settings. The thread that handles the request must not report an
+/// end of its own, and which thread is first is a matter of luck, so
+/// each runs many times.
 #[test]
 fn broken_input_decides_the_end_while_a_request_waits() {
-    for answered in [0, 1] {
+    let waiting = [
+        ("initialized", 0),
+        ("initialized", 1),
+        ("workspace/didChangeConfiguration", 0),
+    ];
+    for (method, answered) in waiting {
         for _ in 0..100 {
-            let mut session = Session::start();
-            let asked = session.step(framed(&request(Some(9), "initialized")), 1);
-            // Without this a server that does not ask is waited for 200
-            // times.
-            assert!(asked.concat().contains("registerCapability"), "{asked:?}");
-            for id in 1..=answered {
-                assert_eq!(session.step(done(id), 1).len(), 1);
-            }
-            assert_eq!(session.step(b"hello\r\n\r\n".to_vec(), 0), [""; 0]);
-            let exit = session.end(false);
+            let (code, err) = broken_while_waiting(method, answered);
             let want = (2, "gopls: invalid header line \"hello\"\n");
-            assert_eq!((exit.code, &*exit.err), want);
+            assert_eq!((code, &*err), want, "{method}");
         }
     }
 }

@@ -26,7 +26,7 @@ func main() {
 	answer := flag.Bool("answer", false, "answer the inputs on the standard input")
 	tables := flag.String("tables", "", "write the types as Rust into this directory")
 	flag.Parse()
-	s := newSchema(serverRoots())
+	s := newSchema(clientRoots(serverRoots()))
 	if *tables != "" {
 		s.tables(*tables)
 	}
