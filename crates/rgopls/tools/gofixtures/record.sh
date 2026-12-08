@@ -1,9 +1,12 @@
 #!/bin/sh
 # Builds the recorder inside a copy of the gopls module and runs it.
 #
-#   record.sh table            writes src/cli/table/commands.rs and flags.rs
-#   record.sh seeds            writes src/cli/tests/lines.tsv, the seeds alone
+#   record.sh table            writes src/cli/table/commands.rs and flags.rs,
+#                              and src/serve/table/methods.rs and modules.rs
+#   record.sh seeds            writes src/cli/tests/lines.tsv and
+#                              src/serve/tests/sessions.tsv, the seeds alone
 #   record.sh all > FILE       records 30,000 argument lists for RGOPLS_LINES
+#   record.sh sessions > FILE  records 12,000 sessions for RGOPLS_SESSIONS
 #
 # It needs the go command, which fetches go1.27.0 and gopls v0.24.0 through
 # the module proxy. Nothing in the gate runs it.
@@ -12,27 +15,36 @@ here=$(cd "$(dirname "$0")" && pwd)
 crate=$(cd "$here/../.." && pwd)
 work=${RGOPLS_RECORD_DIR:-${TMPDIR:-/tmp}/rgopls-record}
 export GOTOOLCHAIN=go1.27.0 GOFLAGS=-mod=mod
-if [ ! -x "$work/dump" ] || [ "$here/dump/main.go" -nt "$work/dump" ] || [ "$here/cmd/rgopls_decide.go" -nt "$work/dump" ]; then
+if [ ! -x "$work/gopls" ] || [ ! -d "$work/src" ]; then
     rm -rf "$work"
     mkdir -p "$work"
     GOBIN="$work" go install golang.org/x/tools/gopls@v0.24.0
     cp -R "$(go env GOMODCACHE)/golang.org/x/tools/gopls@v0.24.0" "$work/src"
     chmod -R u+w "$work/src"
+fi
+if [ ! -x "$work/dump" ] || [ -n "$(find "$here/dump" "$here/cmd" -name '*.go' -newer "$work/dump")" ]; then
     cp "$here/cmd/rgopls_decide.go" "$work/src/internal/cmd/"
+    rm -rf "$work/src/rgoplsdump"
     mkdir "$work/src/rgoplsdump"
-    cp "$here/dump/main.go" "$work/src/rgoplsdump/"
+    cp "$here"/dump/*.go "$work/src/rgoplsdump/"
     (cd "$work/src" && go build -o "$work/dump" ./rgoplsdump)
 fi
 case "${1:-}" in
 table)
     "$work/dump" -table=commands > "$crate/src/cli/table/commands.rs"
     "$work/dump" -table=flags > "$crate/src/cli/table/flags.rs"
+    "$work/dump" -table=methods -src "$work/src" > "$crate/src/serve/table/methods.rs"
+    "$work/dump" -table=modules -gopls "$work/gopls" > "$crate/src/serve/table/modules.rs"
     (cd "$crate" && cargo fmt -p rgopls)
     ;;
-seeds) "$work/dump" -gopls "$work/gopls" -seeds > "$crate/src/cli/tests/lines.tsv" ;;
+seeds)
+    "$work/dump" -gopls "$work/gopls" -seeds > "$crate/src/cli/tests/lines.tsv"
+    "$work/dump" -gopls "$work/gopls" -sessions=0 > "$crate/src/serve/tests/sessions.tsv"
+    ;;
 all) "$work/dump" -gopls "$work/gopls" ;;
+sessions) "$work/dump" -gopls "$work/gopls" -sessions=12000 ;;
 *)
-    echo "usage: record.sh table|seeds|all" >&2
+    echo "usage: record.sh table|seeds|all|sessions" >&2
     exit 2
     ;;
 esac

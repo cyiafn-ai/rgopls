@@ -291,9 +291,14 @@ impl Queue {
     }
 
     /// Handles requests with `handler` in the order they arrived, until
-    /// the queue is closed. A call that was cancelled before its turn is
-    /// answered with the error of gopls for that, and `handler` does not
-    /// see it.
+    /// the queue is closed or `handler` returns nothing, which ends the
+    /// work without an answer and with the turn taken, as gopls's `exit`
+    /// does.
+    ///
+    /// `handler` gets a request that was cancelled before its turn like
+    /// any other. gopls's `protocol.ServerHandler` answers such a
+    /// request with [`ResponseError::cancelled`] and does nothing else,
+    /// and its handlers for other methods run all the same.
     ///
     /// # Errors
     ///
@@ -301,13 +306,11 @@ impl Queue {
     pub fn work<W, H>(&self, conn: &Conn<W>, mut handler: H) -> io::Result<()>
     where
         W: Write,
-        H: FnMut(&mut Job) -> Reply,
+        H: FnMut(&mut Job) -> Option<Reply>,
     {
         while let Some(mut job) = self.next() {
-            let reply = if job.is_cancelled() {
-                Err(ResponseError::cancelled())
-            } else {
-                handler(&mut job)
+            let Some(reply) = handler(&mut job) else {
+                break;
             };
             self.finish(conn, job, reply)?;
         }

@@ -9,13 +9,17 @@
 - `decode.rs` is `decode`, Go's `DecodeMessage`: one scan of the body with
   `json::members`, which reads each member the way Go's `encoding/json`
   fills the field of that name.
+  `is_name` is the way Go matches a member to a field, and
+  public for a server that reads parameters of its own.
 - `frame.rs` is `Frame`, the buffer a message is written into behind its
   `Content-Length` header: Go's `MarshalJSON` of the three kinds and the
   header stream's `Write`.
 - `read.rs` is `Reader`, the header stream's `Read`: header lines up to an
   empty one, then a body of the announced length.
 - `conn.rs` is `Conn`, one end of a connection, and `Pending`, a call
-  without its answer yet: Go's `conn.go`.
+  without its answer yet: Go's `conn.go`. `Conn::skip` takes the id of
+  a call that is never written, for a caller that gives a call up
+  before it is sent, as Go does when the context is done already.
 - `queue.rs` is `Queue`, the requests that have arrived and are not
   answered yet, and `Job`, one of them: Go's `handler.go` with gopls's
   `protocol.Handlers` and `protocol.ServerHandler` around it.
@@ -23,7 +27,10 @@
   `protocol.CancelHandler` does, and words its errors, which print a
   value with Go's `%v`.
 - `fault.rs` holds `DecodeError`, `ReadError` and `Stop`, with Go's text,
-  and `CallError`.
+  and `CallError`. `Mismatch` is the error of `encoding/json` for a
+  value of the wrong kind, and `Place` names the Go type or struct field
+  it was meant for. Both are public, so that a server words the same
+  error for the parameters of its own methods.
 - `tests/` holds the tests.
 
 ## What Go's decoding does, and this copies
@@ -98,7 +105,14 @@ an id, which is why no parser is written here.
   cancelled while it ran is answered with that error if its handler
   made a result, and with the handler's error if it made one. A Go
   handler that gives up returns the error of its context, so that
-  answer is code 0, `context canceled`.
+  answer is code 0, `context canceled`. `Queue::work` leaves the first
+  of these to its handler, which asks `Job::is_cancelled` before it
+  starts: gopls's own handlers for `gopls/handshake` and
+  `gopls/sessions` sit in front of that check and answer a cancelled
+  call all the same.
+- A handler that returns `None` to `Queue::work` ends the work with no
+  answer and with the turn taken, so nothing that waits is handled.
+  That is gopls after `exit`: the process ends there.
 - Cancelling an id that no call has, or a call that is answered, does
   nothing. A notification cannot be cancelled.
 - The parameters of `$/cancelRequest` decode into a struct with one

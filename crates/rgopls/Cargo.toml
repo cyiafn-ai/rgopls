@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 gosyntax = { path = "../gosyntax" }
+json = { path = "../json" }
+jsonrpc = { path = "../jsonrpc" }
 
 [dev-dependencies]
 goregexp = { path = "../goregexp" }

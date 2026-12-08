@@ -26,8 +26,8 @@ mod read;
 mod tests;
 
 pub use conn::{Conn, Outcome, Pending};
-pub use decode::decode;
-pub use fault::{CallError, DecodeError, Mismatch, ReadError, Stop};
+pub use decode::{decode, is_name};
+pub use fault::{CallError, DecodeError, Mismatch, Place, ReadError, Stop};
 pub use frame::Frame;
 pub use id::{Id, Quoted};
 pub use message::{Call, Message, Notification, Request, Response, ResponseError};

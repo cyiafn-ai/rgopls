@@ -3,14 +3,34 @@
 use std::env;
 use std::io::{self, Write as _};
 use std::process::ExitCode;
+use std::time::SystemTime;
 
-use rgopls::cli::{self, Exit};
+use rgopls::cli::{self, Exit, Run};
+use rgopls::serve::{self, Setup};
 
-/// What to print for the arguments of the program, and the exit code.
+/// Serves the editor on the standard streams until it leaves, as
+/// `gopls serve` does, unless the command line `chosen` asks for more
+/// than is built.
+fn served(chosen: &Run<'_>) -> Exit {
+    if let Some(exit) = serve::refusal(chosen) {
+        return exit;
+    }
+    // gopls reports an empty path when it cannot tell where it is.
+    let executable = env::current_exe().unwrap_or_default();
+    let setup = Setup {
+        executable: executable.to_string_lossy().into(),
+        now: SystemTime::now,
+    };
+    serve::run(io::stdin(), io::stdout(), setup)
+}
+
+/// Does what the arguments of the program ask for, and returns what is
+/// left to print and the exit code.
 fn answer(args: &[&str]) -> Exit {
     match cli::decide(args) {
-        Ok(run) => {
-            let path = run.command.path;
+        Ok(chosen) if chosen.command.path == "gopls serve" => served(&chosen),
+        Ok(chosen) => {
+            let path = chosen.command.path;
             let err = format!("rgopls: the command '{path}' is not built yet\n");
             Exit {
                 code: 1,

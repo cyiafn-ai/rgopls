@@ -13,11 +13,13 @@ which start the `rgopls` binary, and contributors, who run `cargo xtask` and
 follow the feature file that matches your change. A change that touches no
 mapped feature still runs "Launch" and one drive of the nearest feature.
 
-The language server does not exist yet: `rgopls` reads its command line as
-gopls does, prints help and errors, and runs no command.
-When it speaks LSP over stdio, that becomes the primary surface. The change
-that adds it also adds its launch and drive recipe here, a comparison against
-real gopls on the same input, and one feature file per capability.
+`rgopls` reads its command line as gopls does and speaks LSP over stdio:
+it runs a session from `initialize` to `exit` and answers no question about
+Go code yet. That is the primary surface. `scripts/lsp.sh` plays a file of
+messages to a server and prints what it sends, and `scripts/lsp-same.sh`
+plays one file to rgopls and to the real gopls and compares. A change that
+adds a capability adds a feature file for it, with a session file under
+`sessions/` and a comparison against gopls on that session.
 
 ## Launch
 

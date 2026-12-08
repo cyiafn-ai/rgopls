@@ -164,7 +164,7 @@ fn queue() -> Result<(), Box<dyn Error>> {
     });
     let queue = Queue::new();
     thread::scope(|scope| {
-        scope.spawn(|| queue.work(&conn, |_| Ok(HOVERED.into())));
+        scope.spawn(|| queue.work(&conn, |_| Some(Ok(HOVERED.into()))));
         let reported = stopwatch::report("queue/hover", || {
             let all = answered.load(Ordering::Acquire) + STREAM;
             let mut reader = Reader::new(black_box(stream.as_bytes()));

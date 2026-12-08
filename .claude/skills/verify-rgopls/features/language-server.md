@@ -1,0 +1,129 @@
+# Language server
+
+An editor starts `rgopls` or `rgopls serve` and speaks the Language Server
+Protocol with it over the standard streams. rgopls runs the session as
+gopls v0.24.0 does, from `initialize` to `exit`, and does not answer
+questions about Go code yet.
+
+## Sub-features
+
+- `initialize` is answered with the capabilities and the `serverInfo` of
+  gopls v0.24.0. A second one is refused with code -32600, `JSON RPC
+  invalid request: initialize called while server in initializing state`,
+  and so is a second `initialized`.
+- `initialized` before `initialize` asks the editor to register for
+  changes to `go.mod` and `go.work` files and then for changes to the
+  settings, one `client/registerCapability` after the other, each when the
+  one before is answered. After an `initialize` it asks for nothing.
+- `shutdown` is answered `null` and logs `Shutdown session` in a
+  `window/logMessage`. `exit` ends the program: exit code 0 after a
+  `shutdown`, and 1 without one.
+- A method gopls does not have is refused with code -32601, `JSON RPC
+  method not found: "<method>"`. A method gopls has and leaves
+  unimplemented says so with the same code. Parameters that are no object
+  are refused with code -32700 and the error of Go's JSON decoder.
+- A method gopls answers and rgopls does not yet is refused with code 0,
+  `rgopls: the method "<Function>" is not built yet`. A notification for
+  one is dropped.
+- `gopls/handshake` reports the session and the path of the binary, and
+  `gopls/sessions` the session with what the handshake said.
+- The end of the input between two messages ends the program with exit
+  code 0. Input that is no message ends it with exit code 2 and
+  `gopls: <what is wrong>` on stderr.
+- `serve` with an argument is the error of gopls, exit code 2. A flag
+  other than `-mode` with a value that is not its default is refused,
+  because the server would have to listen, log or trace for it:
+  `rgopls: the flag -<name> is not built yet`, exit code 1.
+
+## How to get to it (user POV)
+
+- An editor starts `target/release/rgopls`, with or without `serve`,
+  writes each message behind a `Content-Length` header and reads the
+  same.
+- A contributor plays a file of messages with
+  `.claude/skills/verify-rgopls/scripts/lsp.sh <session file> <server>
+  [arguments of the server]`. It prints what the server sends, one message
+  a line, and exits with the exit code of the server.
+
+## Driving it with control.sh
+
+Preconditions: the baseline in `README.md`. The `same` drives also need
+the reference gopls:
+
+```sh
+GOTOOLCHAIN=go1.27.0 GOBIN=$HOME/ref/bin go install golang.org/x/tools/gopls@v0.24.0
+```
+
+```sh
+V=.claude/skills/verify-rgopls
+$C capture "$RUN" language-server-build -- cargo build --quiet --locked --release -p rgopls
+$C capture "$RUN" language-server-lifecycle -- $V/scripts/lsp.sh $V/sessions/lifecycle.jsonl target/release/rgopls
+$C capture "$RUN" language-server-serve -- $V/scripts/lsp.sh $V/sessions/lifecycle.jsonl target/release/rgopls -mode=stdio serve
+$C capture "$RUN" language-server-refusals -- $V/scripts/lsp.sh $V/sessions/refusals.jsonl target/release/rgopls
+$C capture "$RUN" language-server-unprepared -- $V/scripts/lsp.sh $V/sessions/unprepared.jsonl target/release/rgopls
+$C capture "$RUN" language-server-handshake -- $V/scripts/lsp.sh $V/sessions/handshake.jsonl target/release/rgopls
+$C capture "$RUN" language-server-no-message -- sh -c 'printf "hello\r\n\r\n" | target/release/rgopls'
+$C capture "$RUN" language-server-argument -- target/release/rgopls serve extra
+$C capture "$RUN" language-server-flag -- target/release/rgopls serve -rpc.trace
+$C capture "$RUN" language-server-same-lifecycle -- $V/scripts/lsp-same.sh $V/sessions/lifecycle.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
+$C capture "$RUN" language-server-same-refusals -- $V/scripts/lsp-same.sh $V/sessions/refusals.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
+$C capture "$RUN" language-server-same-unprepared -- $V/scripts/lsp-same.sh $V/sessions/unprepared.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
+```
+
+- Expected for `build`: exit code 0.
+- Expected for `lifecycle` and `serve`: exit code 0 and three lines on
+  stdout. The first is the result for id 1 and holds
+  `"serverInfo":{"name":"gopls","version":"{\"GoVersion\":\"go1.27.0\"`.
+  The second is a `window/logMessage` with `Shutdown session`. The third
+  is `{"jsonrpc":"2.0","result":null,"id":2}`.
+- Expected for `refusals`: exit code 0 and ten lines: the errors
+  `JSON RPC method not found: \"nonesuch\"`, `JSON RPC parse error: json:
+  cannot unmarshal number into Go value of type protocol.HoverParams` and
+  `JSON RPC method not found: \"ColorPresentation\" not yet implemented`,
+  a result for id 4, `initialize called while server in initializing
+  state` for id 5, `null` for id 6, `initialized called while server in
+  initialized state` for id 7, the log message, and `null` for ids 8 and
+  9. The `exit` with id 10 has no answer.
+- Expected for `unprepared`: exit code 1 and three lines. Two are
+  `client/registerCapability` calls: id 1 names
+  `workspace/didChangeWatchedFiles` and id 2
+  `workspace/didChangeConfiguration`. The session answers the second
+  with an error, and the third line passes that error on as the answer
+  to `initialized`: `{"jsonrpc":"2.0","error":{"code":-32601,"message":"no"},"id":1}`.
+- Expected for `handshake`: exit code 0 and four lines: a log message
+  with `Handshake session update` and `logfile=\"editor.log\"`, a result
+  whose `goplsPath` ends in `target/release/rgopls`, a result whose
+  `clients` hold `"logfile":"editor.log","debugAddr":"localhost:6060"`,
+  and the error `rgopls: the method \"Hover\" is not built yet` with
+  code 0. The `textDocument/didOpen` has no answer.
+- Expected for `no-message`: exit code 2, stdout empty, stderr is
+  `gopls: invalid header line "hello"`. gopls says the same. Input that
+  ends inside a header line is the end of the input, with exit code 0.
+- Expected for `argument`: exit code 2, stderr starts with
+  `gopls: server does not take arguments, got [extra]`.
+- Expected for `flag`: exit code 1, stdout empty, stderr is
+  `rgopls: the flag -rpc.trace is not built yet`.
+- Expected for the three `same` drives: exit code 0 and one line that
+  starts with `same:` and ends with the exit code both servers ended
+  with: 0, 0 and 1.
+
+The sessions that both servers answer the same are compared by the
+thousand in `crates/rgopls/src/serve/tests/`, from recordings of gopls.
+These drives show the same on the built binary.
+
+## Gotchas
+
+- `lsp.sh` waits 0.2 seconds after each message, so that gopls, which
+  can write two answers in either order, writes them in the order asked.
+  `LSP_PAUSE=<seconds>` changes the wait. The input ends after the last
+  wait, and both servers exit with 0 then if no `exit` came first.
+- gopls stamps a log message with the local time and writes it after the
+  answer it belongs to. rgopls stamps it with UTC and writes it first.
+  `lsp-same.sh` hides both differences. It cannot compare the handshake
+  session, because the path of the binary differs, or a method that
+  rgopls has not built.
+- gopls writes to its cache and telemetry directories under the home
+  directory when it runs. rgopls writes nothing.
+- `rgopls` with no arguments now waits for an editor on stdin. A drive
+  that starts it without a session file must end its input, as
+  `no-message` does.

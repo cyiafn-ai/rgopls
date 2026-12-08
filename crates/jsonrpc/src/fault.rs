@@ -52,58 +52,103 @@ impl From<Mismatch> for DecodeError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mismatch {
     found: Shape,
-    /// The text of a number that is not a 64-bit integer where one must
-    /// be, and empty otherwise.
-    literal: Box<str>,
     place: Place,
-    /// The names of the members that lead to the value, as the message
-    /// spells them, with a dot between them. Empty when Go does not name
-    /// the place.
-    path: Box<str>,
+    /// Two texts in one allocation, so that the error stays small. First
+    /// the text of a number that is not a 64-bit integer where one must
+    /// be, and nothing otherwise. Then the names of the members that
+    /// lead to the value, as the message spells them, with a dot between
+    /// them, and nothing when Go does not name the place.
+    texts: Box<str>,
+    /// Where the second text starts.
+    split: u32,
 }
 
-/// Where a value of the wrong kind stood.
+/// Where a value of the wrong kind stood: the Go type it was read into,
+/// as Go's `encoding/json` names it in its error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Place {
+pub struct Place {
+    /// The struct whose field the value was for, or nothing for a value
+    /// that was read as a whole.
+    owner: &'static str,
+    /// The type of the field, or of the whole value.
+    kind: &'static str,
+}
+
+impl Place {
     /// The whole message, which must be an object.
-    Message,
+    pub(crate) const MESSAGE: Self = Self::value("jsonrpc2.wireCombined");
     /// The `jsonrpc` or the `id` member, a string. Go reads these in a
     /// function of their own, so the error does not name the member.
-    Text,
+    pub(crate) const TEXT: Self = Self::value("string");
     /// The `method` member, or the `message` member of the error: a
     /// string.
-    String,
+    pub(crate) const STRING: Self = Self::field("wireCombined", "string");
     /// The `error` member, an object.
-    Error,
+    pub(crate) const ERROR: Self = Self::field("wireCombined", "jsonrpc2.WireError");
     /// The `code` member of the error, an integer.
-    Code,
+    pub(crate) const CODE: Self = Self::field("wireCombined", "int64");
     /// The parameters of a `$/cancelRequest`, which must be an object.
-    Cancel,
+    pub(crate) const CANCEL: Self = Self::value("protocol.CancelParams");
+
+    /// A value that is read as a whole into the Go type `kind`.
+    #[must_use]
+    pub const fn value(kind: &'static str) -> Self {
+        Self { owner: "", kind }
+    }
+
+    /// A field of the Go struct `owner`, of the type `kind`.
+    #[must_use]
+    pub const fn field(owner: &'static str, kind: &'static str) -> Self {
+        Self { owner, kind }
+    }
 }
 
 impl Mismatch {
     /// The mismatch of a value of the shape `found` at `place`, which the
-    /// members `path` lead to.
-    pub(crate) fn new(found: Shape, place: Place, path: &str) -> Self {
+    /// members `path` lead to: their names as the text spells them, with
+    /// a dot between them, and nothing for a whole value.
+    #[must_use]
+    pub fn new(found: Shape, place: Place, path: &str) -> Self {
         Self {
             found,
-            literal: Box::default(),
             place,
-            path: path.into(),
+            texts: path.into(),
+            split: 0,
+        }
+    }
+
+    /// The number's text and the path.
+    fn texts(&self) -> (&str, &str) {
+        let split = usize::try_from(self.split).unwrap_or(usize::MAX);
+        self.texts.split_at_checked(split).unwrap_or(("", ""))
+    }
+
+    /// The same mismatch with the number's text `literal` and the path
+    /// `path`. A text beyond 4 GiB is dropped, and no message is that
+    /// long.
+    fn with(self, literal: &str, path: &str) -> Self {
+        let (texts, split) = u32::try_from(literal.len()).map_or_else(
+            |_| (path.into(), 0),
+            |split| ([literal, path].concat().into(), split),
+        );
+        Self {
+            texts,
+            split,
+            ..self
         }
     }
 
     /// The same mismatch at the place the members `path` lead to.
     pub(crate) fn at(self, path: &str) -> Self {
-        let path = path.into();
-        Self { path, ..self }
+        let literal = self.texts().0.to_owned();
+        self.with(&literal, path)
     }
 
     /// The same mismatch, of the number with the text `literal`, which Go
     /// shows when a number is not the integer it must be.
     pub(crate) fn of_number(self, literal: &str) -> Self {
-        let literal = literal.into();
-        Self { literal, ..self }
+        let path = self.texts().1.to_owned();
+        self.with(literal, &path)
     }
 }
 
@@ -119,22 +164,15 @@ impl fmt::Display for Mismatch {
         };
         f.write_str("json: cannot unmarshal ")?;
         f.write_str(found)?;
-        if !self.literal.is_empty() {
-            write!(f, " {}", self.literal)?;
+        let (literal, path) = self.texts();
+        if !literal.is_empty() {
+            write!(f, " {literal}")?;
         }
-        let kind = match self.place {
-            Place::Message => return f.write_str(" into Go value of type jsonrpc2.wireCombined"),
-            Place::Text => return f.write_str(" into Go value of type string"),
-            Place::Cancel => return f.write_str(" into Go value of type protocol.CancelParams"),
-            Place::String => "string",
-            Place::Error => "jsonrpc2.WireError",
-            Place::Code => "int64",
-        };
-        let path = &self.path;
-        write!(
-            f,
-            " into Go struct field wireCombined.{path} of type {kind}"
-        )
+        let Place { owner, kind } = self.place;
+        if owner.is_empty() {
+            return write!(f, " into Go value of type {kind}");
+        }
+        write!(f, " into Go struct field {owner}.{path} of type {kind}")
     }
 }
 
@@ -232,3 +270,30 @@ impl fmt::Display for CallError {
 }
 
 impl Error for CallError {}
+
+#[cfg(test)]
+mod tests {
+    use json::Shape;
+
+    use super::{Mismatch, Place};
+
+    /// A mismatch holds the number's text and the path in one text, and
+    /// neither of the two ways to set one of them loses the other.
+    #[test]
+    fn a_mismatch_keeps_the_number_and_the_path_apart() {
+        let wrong = Mismatch::new(Shape::Number, Place::CODE, "a.b");
+        let cases = [
+            (wrong.clone(), " ", "a.b"),
+            (wrong.clone().of_number("1.5"), " 1.5 ", "a.b"),
+            (wrong.clone().of_number("1.5").at("c"), " 1.5 ", "c"),
+            (wrong.clone().at("").of_number("2e9"), " 2e9 ", ""),
+            (wrong.of_number("1.5").of_number(""), " ", "a.b"),
+        ];
+        for (wrong, number, path) in cases {
+            let want = format!(
+                "json: cannot unmarshal number{number}into Go struct field wireCombined.{path} of type int64"
+            );
+            assert_eq!(wrong.to_string(), want);
+        }
+    }
+}

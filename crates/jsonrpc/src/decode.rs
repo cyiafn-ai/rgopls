@@ -33,7 +33,7 @@ pub fn decode(body: &[u8]) -> Result<Message<'_>, DecodeError> {
     match shape.map_err(DecodeError::Syntax)? {
         Shape::Object | Shape::Null => first?,
         found @ (Shape::Bool | Shape::Number | Shape::String | Shape::Array) => {
-            return Err(mismatch(found, Place::Message, ""));
+            return Err(mismatch(found, Place::MESSAGE, ""));
         }
     }
     let (method, params) = (wire.method, wire.params);
@@ -67,7 +67,7 @@ impl<'a> Wire<'a> {
         } else if is_name(name, "id") {
             self.id = id(text)?;
         } else if is_name(name, "method") {
-            if let Some(method) = string(text, Place::String, name)? {
+            if let Some(method) = string(text, Place::STRING, name)? {
                 self.method = method;
             }
         } else if is_name(name, "params") {
@@ -79,7 +79,7 @@ impl<'a> Wire<'a> {
                 Shape::Null => self.error = None,
                 Shape::Object => fill(self.error.get_or_insert_default(), name, text)?,
                 found @ (Shape::Bool | Shape::Number | Shape::String | Shape::Array) => {
-                    return Err(mismatch(found, Place::Error, name));
+                    return Err(mismatch(found, Place::ERROR, name));
                 }
             }
         }
@@ -118,7 +118,7 @@ fn error_member<'a>(
     if is_name(path.name, "code") {
         error.code = code(text, error.code).map_err(|wrong| wrong.at(&written()))?;
     } else if is_name(path.name, "message") {
-        if let Some(message) = string(text, Place::String, &written())? {
+        if let Some(message) = string(text, Place::STRING, &written())? {
             error.message = message;
         }
     } else if is_name(path.name, "data") {
@@ -132,7 +132,7 @@ fn error_member<'a>(
 /// it was. The mismatch does not say yet where it is.
 fn code(text: &[u8], current: i64) -> Result<i64, Mismatch> {
     let found = shape(text);
-    let wrong = Mismatch::new(found, Place::Code, "");
+    let wrong = Mismatch::new(found, Place::CODE, "");
     match found {
         Shape::Null => Ok(current),
         Shape::Number => {
@@ -143,11 +143,14 @@ fn code(text: &[u8], current: i64) -> Result<i64, Mismatch> {
     }
 }
 
-/// Whether the member name `written` is the field `field`, a lower-case
-/// ASCII word. Case does not count, and U+017F, the long s, is an `s`.
-/// This is the `strings.EqualFold` that Go's `encoding/json` matches a
-/// member to a field with. The only other letter outside ASCII that folds
-/// to an ASCII one is U+212A, the kelvin sign, and no field has a `k`.
+/// Whether the member name `written` is the field `field`.
+///
+/// `field` is a lower-case ASCII word. Case does not count, and U+017F,
+/// the long s, is an `s`. This is the `strings.EqualFold` that Go's
+/// `encoding/json` matches a member to a field with. The only other
+/// letter outside ASCII that folds to an ASCII one is U+212A, the kelvin
+/// sign, so a field with a `k` cannot be asked for here.
+#[must_use]
 pub fn is_name(written: &str, field: &str) -> bool {
     let folded = || {
         written.chars().map(|ch| match ch {
@@ -202,7 +205,7 @@ fn string<'a>(
 /// Reads the `jsonrpc` member, which must be the string `2.0`. Go reads
 /// `null` as the empty string here, which is not that version.
 fn version(text: &[u8]) -> Result<(), DecodeError> {
-    let version = string(text, Place::Text, "")?.unwrap_or_default();
+    let version = string(text, Place::TEXT, "")?.unwrap_or_default();
     if version == "2.0" {
         return Ok(());
     }
@@ -214,5 +217,5 @@ fn id(text: &[u8]) -> Result<Option<Id<'_>>, DecodeError> {
     if let Some(number) = integer(text) {
         return Ok(Some(Id::number(number)));
     }
-    Ok(string(text, Place::Text, "")?.map(Id::name))
+    Ok(string(text, Place::TEXT, "")?.map(Id::name))
 }

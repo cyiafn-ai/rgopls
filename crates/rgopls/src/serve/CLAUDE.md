@@ -1,0 +1,99 @@
+# crates/rgopls/src/serve
+
+`gopls serve` over the standard streams: one editor, one session. This is
+gopls's `internal/cmd/serve.go`, `internal/lsprpc` and the lifecycle half
+of `internal/server/general.go`.
+
+- `mod.rs` is `run`: it starts the thread that reads and the thread that
+  answers, and returns the exit of the program. `refusal` says why a
+  command line does not start a server.
+- `client.rs` is `Link`, the connection with its queue of requests, and
+  what the server sends the editor of its own accord: log messages, and
+  calls that the request being handled can give up.
+- `server.rs` is `Server`, the state of the session, and `handle`, which
+  finds the function for a method.
+- `lifecycle.rs` holds `initialize`, `initialized`, `shutdown` and `exit`.
+- `handshake.rs` holds `gopls/handshake` and `gopls/sessions`, the two
+  methods of gopls's own that a forwarding gopls calls on a daemon.
+- `capabilities.rs` writes the result of `initialize`.
+- `version.rs` writes what the server says it is: the build information
+  of gopls v0.24.0.
+- `stamp.rs` writes the time at the start of a log message.
+- `table/` holds what is written from gopls itself: its methods and the
+  modules of its build.
+- `tests/` holds the sessions recorded from gopls and the tests that
+  replay them.
+
+## What gopls does, and this copies
+
+- The server is in one of four states: created, initializing,
+  initialized, shut down. `initialize` is refused from initializing on
+  and `initialized` from initialized on, with -32600 and the state in the
+  message. Nothing else looks at the state: `initialized` works before
+  `initialize`, and `shutdown` always succeeds.
+- Before `initialize`, gopls takes the editor for one that can do
+  everything. So `initialized` then registers for watched files and for
+  changes to the settings, with one `client/registerCapability` each, and
+  waits for each answer. A refusal of the first is logged, and a refusal
+  of the second is the answer to `initialized`.
+- A request that waits for the editor's answer and is cancelled gives
+  the call up, tells the editor to cancel it, and is answered with code
+  0, `context canceled`. A call made after that is not sent, but its id
+  is used up and cancelled all the same. gopls does not log an error
+  that is a cancellation.
+- `shutdown` logs `Shutdown session`, and before that `server shutdown
+  without initialization` if `initialized` never came. A second
+  `shutdown` logs nothing.
+- `exit` has no answer, also as a call. The program ends with 0 after
+  `shutdown` and with 1 otherwise.
+- The program ends with 0 when its input ends between two messages or
+  right after a header, and with 2 and `gopls: <error>` on the standard
+  error for anything that is no message.
+- Parameters are decoded before the method is called, so parameters that
+  are no object are a parse error (-32700) for every method that has
+  some, also for one gopls does not have. `shutdown` and `exit` have
+  none and ignore what they are sent.
+- The 31 methods of the protocol that gopls does not have are answered
+  with -32601 and `"<Function>" not yet implemented`.
+- `gopls/handshake` and `gopls/sessions` are handled before everything
+  else, so they also run when they were cancelled before their turn. A
+  handshake without parameters, or with `null`, is `unexpected end of
+  JSON input`, and its errors put `JSON RPC parse error` last. After
+  `shutdown` there is no session to list: `"clients":null`.
+- A log message is `<time> <text>`, then one line `\t<label>=<value>`
+  for each label, with strings quoted as Go's `%q` quotes them.
+
+## Differences from gopls
+
+- Only what is listed above is built. A method that gopls has and this
+  does not is answered with code 0 and `rgopls: the method "<Function>"
+  is not built yet`.
+- `initialize` reads nothing from its parameters yet: every editor is one
+  that announced no capabilities and no folder, and the result is the
+  one gopls gives such an editor.
+- Of the flags of `serve`, only `-mode` is accepted, which does nothing
+  in gopls either. Any other flag that is given a value other than its
+  default ends the program with 1 and `rgopls: the flag -<name> is not
+  built yet`.
+- The time of a log message is UTC. gopls writes local time.
+- gopls sends log messages from a goroutine of their own, so they come
+  after the answer they belong to, or not at all when `exit` follows
+  at once. Here they come first, always.
+- gopls lets the next request start before it writes an answer, so two
+  answers can change places. Here answers leave in the order of the
+  requests.
+- gopls counts what it does for Go's telemetry and reads the telemetry
+  prompt file on `initialized`. None of that is done here: the counters
+  are the Go team's data about gopls.
+- When the output is a closed pipe gopls dies of the signal. This ends
+  with 2 and the error.
+
+## Invariants
+
+- A handler returns no answer only when nothing more may be written:
+  after `exit`, and when the connection ended while it waited. The
+  thread that answers stops there.
+- Only one thread reports the exit: the one that reads when the
+  connection ends, the one that answers after `exit` or a failed write.
+- A request that waits for the editor looks every 2 ms whether it was
+  cancelled. Nothing else polls.

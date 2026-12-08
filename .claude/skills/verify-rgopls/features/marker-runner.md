@@ -54,7 +54,6 @@ $C capture "$RUN" marker-runner-build-rgopls -- cargo build --quiet --locked -p 
 $C capture "$RUN" marker-runner-build -- cargo build --quiet --locked -p marker --example run
 $C capture "$RUN" marker-runner-usage -- target/debug/examples/run $T
 $C capture "$RUN" marker-runner-no-tests -- target/debug/examples/run no-such-directory target/debug/rgopls
-$C capture "$RUN" marker-runner-rgopls -- target/debug/examples/run $T target/debug/rgopls
 $C capture "$RUN" marker-runner-only -- env RGOPLS_ONLY=hover/basiclit target/debug/examples/run $T target/debug/rgopls
 $C capture "$RUN" marker-runner-gopls -- env PATH="$GO127/bin:$PATH" target/debug/examples/run $T "$HOME/ref/bin/gopls"
 ```
@@ -63,12 +62,10 @@ $C capture "$RUN" marker-runner-gopls -- env PATH="$GO127/bin:$PATH" target/debu
 - Expected for `usage`: exit code 2, stdout empty, stderr is the usage line.
 - Expected for `no-tests`: exit code 2, stdout empty, stderr names the
   missing directory.
-- Expected for `rgopls`, while rgopls does not serve: exit code 1, no line
-  starts with `pass`, every `FAIL` has one reason, which starts with
-  `connecting:` and says the server hung up (reading reached the end, or
-  writing met a broken pipe), and the last line counts 408 tests in all.
-- Expected for `only`: exit code 1, one `FAIL` line for
-  `hover/basiclit.txt`, and counts of 0, 1, 0 and 0.
+- Expected for `only`, while rgopls loads no workspace: after two minutes
+  exit code 1, one `FAIL` line for `hover/basiclit.txt` with the reason
+  `timed out waiting for diagnosing initial workspace load`, and counts
+  of 0, 1, 0 and 0.
 - Expected for `gopls`: exit code 0, no `FAIL` line, and the `pass` lines
   name exactly the tests of `crates/marker/ported.txt`.
 
@@ -83,5 +80,7 @@ $C capture "$RUN" marker-runner-gopls -- env PATH="$GO127/bin:$PATH" target/debu
   `go` fails tests that need go1.27, so put go1.27.0 first. Seven failures
   that say `go.mod requires go >= 1.27` or `no package metadata` mean an
   older `go` came first.
-- Once rgopls serves, the `rgopls` drive changes: update its expectation
-  with the change that makes it so.
+- rgopls runs a session and loads no workspace yet, so every test waits
+  out the runner's limit of two minutes for the first diagnostics. That
+  is why no drive runs all 408 tests against rgopls. Bring that drive
+  back, with the tests it passes, with the change that loads a workspace.
