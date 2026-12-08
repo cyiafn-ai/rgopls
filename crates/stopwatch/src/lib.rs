@@ -11,6 +11,7 @@
 //! does nothing is fast: the two programs must report the same work.
 
 mod memory;
+mod process;
 mod sample;
 
 use std::fmt;
@@ -19,6 +20,7 @@ use std::io::{self, Write as _};
 use std::time::{Duration, Instant};
 
 pub use memory::{memory, weigh};
+pub use process::{files, grow};
 pub use sample::go_file;
 
 /// How long one sample runs, about.

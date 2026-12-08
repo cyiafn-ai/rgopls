@@ -17,7 +17,8 @@
 // An answer starts with IsGoBuild and IsPlusBuild. Then it has either the
 // error, or the expression as it prints, its "// +build" lines, its Go
 // version, and what Eval makes of it for four choices of tags with the
-// tags Eval asked about.
+// tags Eval asked about. After an error it has "start" and the
+// expression that Parse returns beside the error, if it returns one.
 //
 // The seeds are the string literals of the package's tests, each alone
 // and after "//go:build " and "// +build ". Without -seeds the inputs
@@ -93,6 +94,11 @@ func answer(input string) string {
 	head := fmt.Sprintf("%v %v\n", constraint.IsGoBuild(input), constraint.IsPlusBuild(input))
 	x, err := constraint.Parse(input)
 	if err != nil {
+		if x != nil {
+			// Parse returns the expression that an unexpected token
+			// follows, and gofmt goes by it.
+			return head + failure(err) + "start " + x.String() + "\n"
+		}
 		return head + failure(err)
 	}
 	return head + describe(x)
@@ -150,6 +156,8 @@ var more = []string{
 	"//go:build a)", "//go:build ()", "//go:build (", "//go:build a &&", "//go:build && a", "//go:build a & b", "//go:build a |",
 	"//go:build a b", "//go:build !", "//go:build !!a", "//go:build ! a", "//go:build a\xffb", "//go:build \xff", "//go:build a@b",
 	"//go:build ((a) || (", "//go:build (a || (b &&", "//go:build (!", "//go:build (a b)", "//go:build é.1_x",
+	"//go:build a && b c", "//go:build a || b )", "//go:build (a) !b", "//go:build !a (", "//go:build !(x || y) && f(x)",
+	"//go:build a || b && c d || e", "//go:build a (b", "//go:build a b &", "//go:build a b@",
 	"&// +build a\n// +build b", "&// +build a b\n// +build c d", "&// +build a,b c\n// +build !d", "&//go:build a || b\n// +build c",
 	"&// +build a\n// +build b\n// +build c\n// +build d", "&// +build a b\n//go:build (c && d) || e", "&// +build a\nnot one",
 	"&// +build go1.5\n// +build go1.7 go1.6", "&//go:build !(a || b)\n//go:build !(c && d)",

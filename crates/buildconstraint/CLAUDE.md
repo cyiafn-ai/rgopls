@@ -31,4 +31,6 @@ answer holds. To record `src/seeds.tsv` again after adding a seed, run it
 with `-seeds`.
 
 On 2026-12-08 the crate agreed with Go on 1,100,000 lines: the command
-above, and `-seed 2 -n 400000` and `-seed 3 -n 400000`.
+above, and `-seed 2 -n 400000` and `-seed 3 -n 400000`. 17,114 of the
+first 700,000 are lines for which Go returns an expression beside an
+error.

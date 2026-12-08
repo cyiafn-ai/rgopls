@@ -83,8 +83,9 @@ cargo xtask guard           # only the static checks; fast
   licence. It is read-only: see its `README.md`.
 - `third_party/xmod/` holds the test data of Go's `go.mod` parser, under
   the same rules.
-- `third_party/go/` holds the tests of Go's `go/parser` and
-  `go/constant` and one test file of `go/types`, under the same rules.
+- `third_party/go/` holds the tests of Go's `go/parser`, `go/printer`,
+  `go/format` and `go/constant` and one test file of `go/types`, under
+  the same rules.
 - `xtask/` is the gate: the static checks and the commands the hooks run.
 - `.githooks/` holds the tracked `pre-commit` and `pre-push` hooks.
 - `.github/workflows/` holds CI. `gate.yml` runs `cargo xtask check` with

@@ -20,7 +20,8 @@ type checker and every feature of the server will read it.
   comment such as `//go:embed a b` as its tool, its name and its
   arguments.
 - `fields.rs` is the table of every node's fields under their Go names and
-  in Go's order, and `visit`, which shows them to a `Visitor`.
+  in Go's order, `visit`, which shows them to a `Visitor`, and `children`,
+  the nodes that a node holds.
 - `tests/` holds the unit tests.
 
 ## Layout

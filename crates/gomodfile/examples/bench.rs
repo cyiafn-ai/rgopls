@@ -20,9 +20,7 @@
 
 use std::error::Error;
 use std::fmt::{self, Write as _};
-use std::fs;
 use std::hint::black_box;
-use std::io::{self, Write as _};
 
 use gomodfile::{File, FileSyntax, ModuleAt, Require, Requirement, Stmt, format, parse};
 
@@ -159,33 +157,22 @@ fn measure(size: &str, requirements: usize) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The memory the process holds, in bytes, as Linux reports it.
-fn resident() -> Option<usize> {
-    let status = fs::read_to_string("/proc/self/status").ok()?;
-    let line = status
-        .lines()
-        .find_map(|line| line.strip_prefix("VmRSS:"))?;
-    let kilobytes: usize = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
-    Some(kilobytes * 1024)
-}
-
 /// Prints how much the memory of the process grows when the tree of a
 /// huge file is built and kept, and then how much more when a `File` of
 /// the same text is. Prints nothing where the system does not report its
 /// memory.
 fn weigh() -> Result<(), Box<dyn Error>> {
     let text = go_mod(HUGE, 0)?;
-    let before = resident();
+    let before = stopwatch::memory("VmRSS:");
     let tree = parse("go.mod", &text)?;
-    let between = resident();
+    let between = stopwatch::memory("VmRSS:");
     let file = File::parse("go.mod", &text)?;
-    let after = resident();
+    let after = stopwatch::memory("VmRSS:");
     let counts = [lines(black_box(&tree)), directives(black_box(&file))];
     let marks = [before.zip(between), between.zip(after)];
-    let mut out = io::stdout().lock();
     for ((name, count), mark) in ["huge", "rules"].into_iter().zip(counts).zip(marks) {
         if let Some(bytes) = mark.map(|(before, after)| after - before) {
-            writeln!(out, "retained/{name}\t{bytes}\t{bytes}\t{bytes}\t{count}")?;
+            stopwatch::weigh(&format!("retained/{name}"), bytes, count)?;
         }
     }
     Ok(())

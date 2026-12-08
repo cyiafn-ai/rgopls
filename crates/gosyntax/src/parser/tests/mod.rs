@@ -9,9 +9,8 @@ mod ported;
 use std::fs;
 
 use super::{Mode, parse_file};
-use crate::ast::{ChanDir, Expr, Node, Pos, Spec, Tree, ValueSpec, Visitor, visit};
+use crate::ast::{Expr, Node, Spec, Tree, ValueSpec, children};
 use crate::literal::unquote_bytes;
-use crate::token::Token;
 
 /// The directory of upstream's tests of `go/parser`.
 const UPSTREAM: &str = concat!(
@@ -50,28 +49,6 @@ fn strings_of(file: &str, table: &str) -> Vec<Vec<u8>> {
     strings.collect()
 }
 
-/// Gathers the children of one node.
-#[derive(Default)]
-struct Children(Vec<Node>);
-
-impl Visitor for Children {
-    fn pos(&mut self, _name: &'static str, _pos: Pos) {}
-
-    fn token(&mut self, _name: &'static str, _token: Token) {}
-
-    fn flag(&mut self, _name: &'static str, _flag: bool) {}
-
-    fn dir(&mut self, _name: &'static str, _dir: ChanDir) {}
-
-    fn node<N: Into<Node>>(&mut self, _name: &'static str, node: Option<N>) {
-        self.0.extend(node.map(Into::into));
-    }
-
-    fn nodes<I: Iterator<Item = Node>>(&mut self, _name: &'static str, nodes: I) {
-        self.0.extend(nodes);
-    }
-}
-
 /// Every node of the file of `tree`, parents before children and
 /// children in source order: the order of Go's `ast.Inspect`.
 fn preorder(tree: &Tree) -> Vec<Node> {
@@ -79,9 +56,11 @@ fn preorder(tree: &Tree) -> Vec<Node> {
     let mut pending = vec![Node::File];
     while let Some(node) = pending.pop() {
         nodes.push(node);
-        let mut children = Children::default();
-        visit(tree, node, &mut children);
-        pending.extend(children.0.into_iter().rev());
+        let from = pending.len();
+        children(tree, node, &mut pending);
+        if let Some(added) = pending.get_mut(from..) {
+            added.reverse();
+        }
     }
     nodes
 }

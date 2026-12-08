@@ -6,7 +6,7 @@ use std::thread;
 
 use gosyntax::literal::quote;
 
-use super::{Expr, ParseError, is_go_build, is_plus_build, parse};
+use super::{Expr, ParseError, is_go_build, is_plus_build, parse, parse_start};
 
 /// Go's answers for the string literals of its tests, each alone and as
 /// the expression of a `//go:build` and of a `// +build` line, and for
@@ -75,13 +75,18 @@ fn answer(input: &[u8]) -> String {
     if let Some(lines) = input.strip_prefix(b"&") {
         return all_of(lines).map_or_else(|error| failure(&error), |expr| describe(&expr));
     }
-    let rest = parse(input).map_or_else(|error| failure(&error), |expr| describe(&expr));
+    let parsed = parse(input);
+    let mut rest = parsed.as_ref().map_or_else(failure, describe);
+    // What Go returns beside an error.
+    if let Some(start) = parse_start(input).filter(|_| parsed.is_err()) {
+        writeln!(rest, "start {start}").unwrap();
+    }
     format!("{} {}\n{rest}", is_go_build(input), is_plus_build(input))
 }
 
 #[test]
 fn the_seeds_come_out_as_go_answers() {
-    assert_eq!(recorded::compare(SEEDS, answer), Ok(855));
+    assert_eq!(recorded::compare(SEEDS, answer), Ok(864));
 }
 
 #[test]

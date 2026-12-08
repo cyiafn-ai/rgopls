@@ -4,7 +4,9 @@
   and its printed form, and the errors.
 - `build.rs` is `Builder`, which the parsers add nodes to.
 - `parse.rs` is `parse`, `is_go_build`, `is_plus_build` and the parser of
-  a `//go:build` expression.
+  a `//go:build` expression. `parse_start` is what Go's `Parse` returns
+  beside an error: the expression before a token that cannot follow it.
+  gofmt goes by it.
 - `plus.rs` is the parser of a `// +build` line.
 - `lines.rs` is what `plus_build_lines` and `go_version` compute.
 - `tests.rs` compares with Go's answers.

@@ -195,6 +195,11 @@ fn edge_of<E: Extent>(node: &E, tree: &Tree, last: bool) -> Edge {
 }
 
 /// One step down the tree: the wanted edge of `node`.
+///
+/// Never inlined: inside the loop of [`follow`] the compiler loads the
+/// start and the length of every arena of the tree before the first
+/// step, some hundred loads for a walk of two or three steps.
+#[inline(never)]
 fn step(tree: &Tree, node: Node, last: bool) -> Edge {
     match node {
         Node::Expr(id) => with_expr!(tree, id, |n| edge_of(&n, tree, last)),
