@@ -20,6 +20,7 @@ fn served(chosen: &Run<'_>) -> Exit {
     let setup = Setup {
         executable: executable.to_string_lossy().into(),
         now: SystemTime::now,
+        path: env::var_os("PATH"),
     };
     serve::run(io::stdin(), io::stdout(), setup)
 }

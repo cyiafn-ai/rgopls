@@ -100,7 +100,7 @@ func main() {
 	gopls := flag.String("gopls", "", "the gopls binary to run")
 	only := flag.Bool("seeds", false, "record the seeds alone")
 	played := flag.Int("sessions", -1, "record the seed sessions and this many more, instead of argument lists")
-	about := flag.String("about", "", "with -sessions, record the seed sessions of this group alone: sessions or settings")
+	about := flag.String("about", "", "with -sessions, record the seed sessions of this group alone, one of those in seedGroups")
 	src := flag.String("src", "", "the copy of the gopls module, for -table=methods and -settings")
 	set := flag.Int("settings", -1, "record what Options.Set does with the seeds and this many more inputs, instead of argument lists")
 	flag.Parse()

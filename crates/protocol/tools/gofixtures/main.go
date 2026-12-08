@@ -16,8 +16,10 @@ import (
 	"fmt"
 	"math/rand"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/tools/gopls/internal/protocol"
 	"golang.org/x/tools/internal/diff"
@@ -241,9 +243,27 @@ func parsed(out *bufio.Writer, rng *rand.Rand) {
 	record := func(candidate string) {
 		uri, err := protocol.ParseDocumentURI(candidate)
 		fmt.Fprintf(out, "S\t%s\t%s\n", hex.EncodeToString([]byte(candidate)), answer("%s", err, "= "+hex.EncodeToString([]byte(uri))))
+		// The Rust side takes a path for text, and the URI of no path
+		// is that of the working directory.
+		if err != nil || uri == "" || !utf8.ValidString(uri.Path()) {
+			return
+		}
+		asked := hex.EncodeToString([]byte(uri))
+		// A cleaned path that is not absolute is taken from the working
+		// directory.
+		if clean := filepath.Clean(uri.Path()); strings.HasPrefix(clean, "/") || protocol.IsWindowsDrivePath(clean) {
+			fmt.Fprintf(out, "C\t%s\t= %s\n", asked, hex.EncodeToString([]byte(uri.Clean())))
+		}
+		fmt.Fprintf(out, "I\t%s\t= %s\n", asked, hex.EncodeToString([]byte(uri.DirPath())))
+		fmt.Fprintf(out, "B\t%s\t= %s\n", hex.EncodeToString([]byte(uri.Path())), hex.EncodeToString([]byte(filepath.Base(uri.Path()))))
 	}
-	for _, candidate := range []string{"", "f", "file:", "file:/", "file://", "file:///", "file:////", "file://c:", "file://c:/", "file:///c:", "file:///c:/", "file:///C:/", "file://localhost/a.go", "untitled:Untitled-1"} {
+	for _, candidate := range []string{"", "f", "file:", "file:/", "file://", "file:///", "file:////", "file://c:", "file://c:/", "file:///c:", "file:///c:/", "file:///C:/", "file://localhost/a.go", "untitled:Untitled-1",
+		"file:///C:/a/../b", "file:///c:/x//./y/", "file:///C:/../../../x/y", "file:///a/../../b/"} {
 		record(candidate)
+	}
+	// filepath.Base of paths no URI has.
+	for _, path := range []string{"", ".", "a", "a/b//", "//a", "///"} {
+		fmt.Fprintf(out, "B\t%s\t= %s\n", hex.EncodeToString([]byte(path)), hex.EncodeToString([]byte(filepath.Base(path))))
 	}
 	for range 6000 {
 		var b strings.Builder

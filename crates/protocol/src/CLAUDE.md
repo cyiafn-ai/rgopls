@@ -6,8 +6,9 @@
 - `mapper.rs` is `Mapper`, gopls's `protocol.Mapper`: byte offset to
   position and back, and `MapError` with gopls's messages.
 - `uri.rs` is `uri_from_path`, `path_of` and `parse_document_uri`, with
-  the path escaping of Go's `net/url` and the cleaning of
-  `filepath.Clean`.
+  the path escaping of Go's `net/url`, and what gopls asks of a URI:
+  `cleaned`, `dir_path`, and `base` for the name of a folder. Paths are
+  cleaned by the `gopath` crate.
 - `edit.rs` is `apply`, Go's `diff.Apply`, and `apply_text_edits`, gopls's
   `protocol.ApplyEdits`.
 - `tests.rs` runs recorded answers of gopls's, and the whole output of the
@@ -34,6 +35,8 @@
   after the first slash for a drive letter when a colon follows and the
   byte is a letter as a character of its own, so the byte `E9` counts,
   and it writes that character in upper case.
+- `cleaned` is the key gopls remembers a file under. It and `dir_path`
+  give a URI without a path the working directory, as gopls does.
 - A `Mapper` borrows the file and owns one `u32` per line. Converting
   allocates nothing, which matters because the server converts every
   position it sends.

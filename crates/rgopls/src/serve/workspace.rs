@@ -12,10 +12,6 @@ use super::options::Ability;
 use super::progress::DONE;
 use super::server::Server;
 
-/// What gopls asks an editor with `workspace/configuration`: its
-/// settings for gopls, those of no folder in particular.
-const QUESTION: &str = r#"{"items":[{"section":"gopls"}]}"#;
-
 /// The method of gopls's client that asks. Its result is the type of
 /// the answer: a list with the settings for each item asked for.
 const ASKS: &str = "Client.Configuration";
@@ -27,10 +23,24 @@ const DIAGNOSIS: (&str, &str) = (
     "Calculating diagnostics...",
 );
 
-/// The error of a change after which the server did not get the
-/// settings, because of `reason`.
-fn failed(reason: &str) -> ResponseError<'static> {
-    let message = format!("failed to get workspace configuration from client (): {reason}");
+/// What gopls asks an editor with `workspace/configuration`: its
+/// settings for gopls, those of the folder `scope`, or those of no
+/// folder in particular when `scope` is empty.
+fn question(scope: &str) -> String {
+    let mut text = String::from("{\"items\":[{");
+    if !scope.is_empty() {
+        text.push_str("\"scopeUri\":");
+        json::write_str(&mut text, scope);
+        text.push(',');
+    }
+    text.push_str("\"section\":\"gopls\"}]}");
+    text
+}
+
+/// The error of a server that did not get the settings of the folder
+/// `scope`, because of `reason`.
+fn failed(scope: &str, reason: &str) -> ResponseError<'static> {
+    let message = format!("failed to get workspace configuration from client ({scope}): {reason}");
     ResponseError::new(0, message)
 }
 
@@ -41,37 +51,51 @@ fn failed(reason: &str) -> ResponseError<'static> {
 /// the connection ended meanwhile.
 pub fn did_change_configuration<W: Write>(server: &mut Server<W>, job: &Job) -> Option<Reply> {
     let work = server.start(DIAGNOSIS.0, DIAGNOSIS.1)?;
-    let answer = fetch(server, job)?;
+    let asked = ask(server, job, "", Server::configure)?;
     work.end(&server.link, DONE);
-    Some(answer)
+    Some(asked.map(|()| String::new()))
 }
 
-/// Asks an editor that answers such questions for its settings, on
-/// behalf of the request `job`, reads each element of the answer as
-/// settings of its own, and shows the user what it refuses. It returns
-/// the answer to `job`, and nothing if the connection ended meanwhile.
-fn fetch<W: Write>(server: &mut Server<W>, job: &Job) -> Option<Reply> {
-    // gopls does not read the settings that the notification carries.
+/// Asks an editor that answers such questions for its settings for
+/// the folder `scope`, or for no folder when `scope` is empty, on
+/// behalf of the request `job`, and has `read` read each element of
+/// the answer, settings of its own: gopls's `fetchFolderOptions`. It
+/// returns why it did not get them, and nothing if the connection
+/// ended meanwhile.
+pub fn ask<W, R>(
+    server: &mut Server<W>,
+    job: &Job,
+    scope: &str,
+    mut read: R,
+) -> Option<Result<(), ResponseError<'static>>>
+where
+    W: Write,
+    R: FnMut(&mut Server<W>, &[u8]),
+{
+    // gopls does not read the settings that a notification carries.
     if !server.options.can(Ability::Configuration) {
-        return Some(Ok(String::new()));
+        return Some(Ok(()));
     }
-    let answer = match server.link.ask(job, "workspace/configuration", QUESTION) {
+    let asked = server
+        .link
+        .ask(job, "workspace/configuration", &question(scope));
+    let answer = match asked {
         Ok(answer) => answer,
         Err(Refusal::Gone) => return None,
-        Err(refusal) => return Some(Err(failed(&refusal.into_error().message))),
+        Err(refusal) => return Some(Err(failed(scope, &refusal.into_error().message))),
     };
     match TypeId::named(ASKS).map(|kind| lsptypes::decode(kind, &answer)) {
         Some(Err(failure)) => {
             let reason = format!("unmarshaling result: {failure}");
-            return Some(Err(failed(&reason)));
+            return Some(Err(failed(scope, &reason)));
         }
         Some(Ok(settings)) => {
             for wishes in settings.root().items().filter_map(Value::raw) {
-                server.configure(wishes);
+                read(server, wishes);
             }
         }
         // The table of types has the answer of every call of gopls's.
         None => {}
     }
-    Some(Ok(String::new()))
+    Some(Ok(()))
 }

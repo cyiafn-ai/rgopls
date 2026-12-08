@@ -8,18 +8,23 @@
 
 mod capabilities;
 mod client;
+mod diagnostics;
+mod folders;
 mod handshake;
 mod lifecycle;
 mod options;
 mod progress;
 mod server;
+mod session;
 mod stamp;
+mod sync;
 mod table;
 #[cfg(test)]
 mod tests;
 mod version;
 mod workspace;
 
+use std::ffi::OsString;
 use std::io::{BufReader, Read, Write};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
@@ -40,6 +45,8 @@ pub struct Setup {
     pub executable: Box<str>,
     /// The clock that log messages are stamped by.
     pub now: fn() -> SystemTime,
+    /// The value of `PATH`, where the `go` command is looked for.
+    pub path: Option<OsString>,
 }
 
 /// Why the server does not start for the command line `chosen`, if it
@@ -100,14 +107,15 @@ fn read<R: Read, W: Write>(link: &Link<W>, input: R, done: &Sender<Exit>) {
     link.queue.close();
 }
 
-/// Answers the requests in the queue of `link` until `exit` is one of
+/// Answers the requests in the queue of `link`, in the program that
+/// `setup` tells of, until `exit` is one of
 /// them, and reports the exit code that it asks for. When the work ends
 /// because the connection did, the thread that reads reports.
-fn work<W>(link: &Arc<Link<W>>, executable: Box<str>, done: &Sender<Exit>)
+fn work<W>(link: &Arc<Link<W>>, setup: Setup, done: &Sender<Exit>)
 where
     W: Write + Send + 'static,
 {
-    let mut server = Server::new(Arc::clone(link), executable);
+    let mut server = Server::new(Arc::clone(link), setup);
     let worked = link.queue.work(&link.conn, |job| server.handle(job));
     let (code, err) = match (worked, server.left) {
         (Ok(()), Some(code)) => (code, String::new()),
@@ -145,7 +153,7 @@ where
     let (done, verdict) = mpsc::channel();
     let (reading, heard) = (Arc::clone(&link), done.clone());
     thread::spawn(move || read(&reading, input, &heard));
-    thread::spawn(move || work(&link, setup.executable, &done));
+    thread::spawn(move || work(&link, setup, &done));
     verdict.recv().unwrap_or(Exit {
         code: 0,
         out: String::new(),

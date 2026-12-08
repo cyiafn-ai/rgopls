@@ -6,8 +6,8 @@ use std::env;
 use std::fs;
 
 use crate::{
-    Edit, Mapper, Position, Range, TextEdit, apply, apply_text_edits, parse_document_uri, path_of,
-    uri_from_path,
+    Edit, Mapper, Position, Range, TextEdit, apply, apply_text_edits, base, cleaned, dir_path,
+    parse_document_uri, path_of, uri_from_path,
 };
 
 /// The bytes of a hexadecimal field, or nothing for a field that is not
@@ -89,6 +89,13 @@ fn solve(kind: &str, fields: &[&str]) -> String {
         "S" => answer(parse_document_uri(&String::from_utf8_lossy(&text)), |uri| {
             shown(uri.as_bytes())
         }),
+        "C" => answer(cleaned(&String::from_utf8_lossy(&text)), |uri| {
+            shown(uri.as_bytes())
+        }),
+        "I" => answer(dir_path(&String::from_utf8_lossy(&text)), |dir| {
+            shown(dir.as_bytes())
+        }),
+        "B" => shown(base(&String::from_utf8_lossy(&text)).as_bytes()),
         _ => format!("unknown kind {kind}"),
     }
 }

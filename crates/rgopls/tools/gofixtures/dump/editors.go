@@ -9,7 +9,7 @@ import (
 // different things. What an editor announces decides three parts of
 // gopls's answer (codeActionProvider, renameProvider and
 // semanticTokensProvider) and what gopls registers for on initialized.
-// None names a folder: gopls would load it.
+// None names a folder: the sessions of documents.go do.
 var editors = []string{
 	`{"capabilities":{"workspace":{"configuration":true}}}`,
 	`{"capabilities":{"workspace":{"configuration":true,"didChangeConfiguration":{"dynamicRegistration":true}}}}`,
@@ -78,7 +78,8 @@ func editorSeeds() [][]step {
 
 // randomEditor is the parameters of an initialize with capabilities
 // chosen at random among those that change what gopls does, and in one
-// of two with settings, half of which ask to hear of all work.
+// of two with settings, half of which ask to hear of all work. One in
+// four names the directory of the session as its folder.
 func randomEditor(rng *rand.Rand) string {
 	pick := func(from ...string) string { return from[rng.Intn(len(from))] }
 	join := func(parts ...string) string {
@@ -106,5 +107,6 @@ func randomEditor(rng *rand.Rand) string {
 		pick("", "", `"window":{"workDoneProgress":true}`),
 	)
 	options := pick("", "", `"initializationOptions":`+wishes[rng.Intn(len(wishes))], `"initializationOptions":{"verboseWorkDoneProgress":true}`)
-	return "{" + join(pick("", `"processId":1`, `"clientInfo":{"name":"x"}`), options, `"capabilities":{`+capabilities+`}`) + "}"
+	folder := pick("", "", "", "", "", "", `"rootUri":"file://`+place+`"`, `"workspaceFolders":[{"uri":"file://`+place+`","name":"w"},{"uri":"file://`+place+`","name":"w"}]`)
+	return "{" + join(pick("", `"processId":1`, `"clientInfo":{"name":"x"}`), options, folder, `"capabilities":{`+capabilities+`}`) + "}"
 }
