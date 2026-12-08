@@ -11,6 +11,10 @@
 // a few random edits, so the records cover patterns that fail to compile as
 // well as ones that match.
 //
+// Every Unicode category, script and alias is a seed too, as \p{Name}, with
+// a text of the first and last character of each of its ranges and their
+// neighbours, and a text of every character that has a case variant.
+//
 // Records, with every field but the last quoted by strconv.Quote:
 //
 //	compile  pattern  "ok" and the group count, or the error, quoted
@@ -30,8 +34,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -42,6 +48,7 @@ var alphabet = []string{
 	"0", "1", "2", "9", "a", "b", "A", "B", "k", "K", "s", "<", ">", "P", "i", "U", "m", "=", "!",
 	"x", "Q", "E", "d", "D", "w", "W", "S", "z", "_", "n", " ", "\n", "日", "ſ", "K", "é", "�",
 	"(?i)", "(?m)", "(?s)", "(?U)", "(?:", "[^", "[[:alpha:]]", "\\b", "\\B", "{2}", "{0,1}", "{2,}", "*?", "+?", "??",
+	"p", "L", "^", "\\p{", "\\pL", "\\P", "\\p{Greek}", "\\p{^Lu}",
 }
 
 var texts = []string{
@@ -64,6 +71,7 @@ func main() {
 	for _, literal := range literals {
 		cases = append(cases, testCase{pattern: literal})
 	}
+	cases = append(cases, unicodeClasses()...)
 	seen := map[string]bool{}
 	out := bufio.NewWriter(os.Stdout)
 	defer out.Flush()
@@ -73,8 +81,7 @@ func main() {
 			edited = append(edited, mutate(random, c.pattern))
 		}
 		for _, pattern := range edited {
-			usable := utf8.ValidString(pattern) && !strings.Contains(pattern, `\p`) && !strings.Contains(pattern, `\P`)
-			if usable && len(pattern) < 200 && !seen[pattern] {
+			if utf8.ValidString(pattern) && len(pattern) < 200 && !seen[pattern] {
 				seen[pattern] = true
 				record(out, random, pattern, append(c.texts, literals...))
 			}
@@ -111,6 +118,77 @@ func record(out *bufio.Writer, random *rand.Rand, pattern string, corpus []strin
 		replaced := re.ReplaceAllString(text, template)
 		fmt.Fprintf(out, "replace\t%s\t%s\t%s\t%s\n", quoted, strconv.Quote(text), strconv.Quote(template), strconv.Quote(replaced))
 	}
+}
+
+// unicodeClasses returns a few patterns for each name that \p{...} accepts.
+func unicodeClasses() []testCase {
+	tables := map[string]*unicode.RangeTable{}
+	for name, table := range unicode.Categories {
+		tables[name] = table
+	}
+	for name, table := range unicode.Scripts {
+		tables[name] = table
+	}
+	for alias, name := range unicode.CategoryAliases {
+		tables[alias] = unicode.Categories[name]
+	}
+	tables["Any"] = nil
+	tables["ASCII"] = &unicode.RangeTable{R16: []unicode.Range16{{Lo: 0, Hi: 0x7f, Stride: 1}}}
+	tables["Assigned"] = unicode.Cn
+	names := make([]string, 0, len(tables))
+	for name := range tables {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	folding := foldingText()
+	var cases []testCase
+	for _, name := range names {
+		edges := edgeText(tables[name])
+		loose := strings.ToLower(strings.ReplaceAll(name, "_", " "))
+		cases = append(cases,
+			testCase{`\p{` + name + `}+`, []string{edges}},
+			testCase{`\P{` + name + `}+`, []string{edges}},
+			testCase{`(?i)\p{` + name + `}+`, []string{edges, folding}},
+			testCase{`(?i)[^\p{` + loose + `}\n]`, []string{folding}},
+			testCase{`[\p{^` + name + `}a-c]+`, []string{edges}},
+		)
+		if len(name) == 1 {
+			cases = append(cases, testCase{`\p` + name + `+|\P` + name + `{2}`, []string{edges}})
+		}
+	}
+	return cases
+}
+
+// edgeText returns the first and the last character of every range of
+// table, each with the character on its far side.
+func edgeText(table *unicode.RangeTable) string {
+	var text strings.Builder
+	if table == nil {
+		return "a\x00\U0010ffff"
+	}
+	inside := false
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if now := unicode.Is(table, r); now != inside {
+			inside = now
+			for _, edge := range []rune{r - 1, r} {
+				if utf8.ValidRune(edge) {
+					text.WriteRune(edge)
+				}
+			}
+		}
+	}
+	return text.String()
+}
+
+// foldingText returns every character that has a case variant.
+func foldingText() string {
+	var text strings.Builder
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if unicode.SimpleFold(r) != r {
+			text.WriteRune(r)
+		}
+	}
+	return text.String()
 }
 
 // groups prints the offsets of every match and its groups.

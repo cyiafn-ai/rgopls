@@ -11,9 +11,11 @@ Pattern text to syntax tree: a port of the parser in Go's
 - `group.rs` is `(`, `)` and everything that starts with `(?`: flags, groups
   that do not capture, and named groups.
 - `repeat.rs` is `*`, `+`, `?` and `{n,m}`, with Go's limit of 1,000 copies.
-- `set.rs` is bracketed classes, and the escapes that name a class.
-- `tree.rs` builds nodes and tracks the height and program size that Go
-  limits.
+- `set.rs` is bracketed classes, and the escapes that name a class: `\d`
+  and its kind, and Unicode classes such as `\pL` and `\p{Greek}`, whose
+  tables come from `gounicode`.
+- `tree.rs` builds nodes and holds the three things Go limits: the height
+  of the tree, the size of its program, and the ranges of its classes.
 
 Go parses with a stack of operators. This parser keeps a stack of open
 groups instead, each with its finished alternatives and the pieces of the

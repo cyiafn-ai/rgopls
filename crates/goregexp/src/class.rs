@@ -4,6 +4,8 @@
 //! are `u32`, not `char`, because a Go pattern may name a surrogate such as
 //! `\x{D800}`. No input ever matches one.
 
+use std::ops::RangeInclusive;
+
 /// The largest code point.
 pub const MAX: u32 = 0x0010_ffff;
 
@@ -100,34 +102,17 @@ impl Class {
 
     /// Adds the range `low` to `high` and the case variants of each member.
     pub fn push_folded(&mut self, low: u32, high: u32) {
-        let first = u32::from(gounicode::FOLD_MIN);
-        let last = u32::from(gounicode::FOLD_MAX);
-        if (low <= first && high >= last) || high < first || low > last {
-            // Folding adds nothing to a range that is full or out of reach.
-            self.push(low, high);
-            return;
-        }
-        if low < first {
-            self.push(low, first - 1);
-        }
-        if high > last {
-            self.push(last + 1, high);
-        }
-        for code in low.max(first)..=high.min(last) {
-            self.push(code, code);
-            self.push_orbit(code);
-        }
-    }
-
-    /// Adds the case variants of one character.
-    fn push_orbit(&mut self, code: u32) {
-        let Some(start) = char::from_u32(code) else {
-            return;
-        };
-        let mut variant = gounicode::simple_fold(start);
-        while variant != start {
-            self.push(u32::from(variant), u32::from(variant));
-            variant = gounicode::simple_fold(variant);
+        self.push(low, high);
+        let mut from = low;
+        // Only the members that have case variants are visited, which is
+        // few even in a range of every letter.
+        while let Some(start) = gounicode::next_folding(from).filter(|&ch| u32::from(ch) <= high) {
+            let mut variant = gounicode::simple_fold(start);
+            while variant != start {
+                self.push(u32::from(variant), u32::from(variant));
+                variant = gounicode::simple_fold(variant);
+            }
+            from = u32::from(start) + 1;
         }
     }
 
@@ -152,23 +137,40 @@ impl Class {
         }
     }
 
-    /// Adds a named group, with the case variants of its members if `fold`
-    /// is set.
-    pub fn push_group(&mut self, group: Group, fold: bool) {
+    /// The clean class of `ranges`, with the case variants of its members
+    /// if `fold` is set.
+    pub fn named<R>(ranges: R, fold: bool) -> Self
+    where
+        R: IntoIterator<Item = RangeInclusive<u32>>,
+    {
         let mut named = Self::default();
-        for &[low, high] in group.ranges {
+        for range in ranges {
             if fold {
-                named.push_folded(u32::from(low), u32::from(high));
+                named.push_folded(*range.start(), *range.end());
             } else {
-                named.push(u32::from(low), u32::from(high));
+                named.push(*range.start(), *range.end());
             }
         }
         named.clean();
-        if group.negated {
-            self.extend_negated(named.ranges());
+        named
+    }
+
+    /// Adds the members of the clean class `other`, or every code point it
+    /// leaves out if `negated` is set.
+    pub fn push_class(&mut self, other: &Self, negated: bool) {
+        if negated {
+            self.extend_negated(&other.ranges);
         } else {
-            self.extend(named.ranges());
+            self.extend(&other.ranges);
         }
+    }
+
+    /// Adds a named group, with the case variants of its members if `fold`
+    /// is set.
+    pub fn push_group(&mut self, group: Group, fold: bool) {
+        let ranges = group.ranges.iter();
+        let ranges = ranges.map(|&[low, high]| u32::from(low)..=u32::from(high));
+        self.push_class(&Self::named(ranges, fold), group.negated);
     }
 
     /// Sorts the ranges and merges the ones that overlap or touch.

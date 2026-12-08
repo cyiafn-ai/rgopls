@@ -11,7 +11,8 @@ pub enum Code {
     UnexpectedParen,
     /// A `[` with no matching `]`.
     MissingBracket,
-    /// A character class range such as `z-a`, or an unknown `[:name:]`.
+    /// A character class range such as `z-a`, or an unknown `[:name:]` or
+    /// `\p{Name}`.
     InvalidCharRange,
     /// A backslash escape that Go does not have.
     InvalidEscape,
@@ -31,9 +32,6 @@ pub enum Code {
     NestingDepth,
     /// A pattern whose compiled form would be too large.
     Large,
-    /// A `\p` or `\P` Unicode class. Go supports these, and this engine does
-    /// not, because the standard library has no Unicode tables for them.
-    UnsupportedUnicodeClass,
 }
 
 impl Code {
@@ -52,7 +50,6 @@ impl Code {
             Self::TrailingBackslash => "trailing backslash at end of expression",
             Self::NestingDepth => "expression nests too deeply",
             Self::Large => "expression too large",
-            Self::UnsupportedUnicodeClass => "unsupported Unicode character class",
         }
     }
 }

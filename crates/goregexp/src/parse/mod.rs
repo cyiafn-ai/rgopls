@@ -14,7 +14,7 @@ use crate::ast::{Assertion, Node};
 use crate::class::{self, Class};
 use crate::fault::{Code, SyntaxError};
 use cursor::Cursor;
-use tree::{MAX_HEIGHT, MAX_SIZE, Tree};
+use tree::{MAX_HEIGHT, MAX_RANGES, MAX_SIZE, Tree};
 
 /// A parsed pattern.
 pub struct Parsed {
@@ -34,6 +34,7 @@ pub fn parse(pattern: &str) -> Result<Parsed, SyntaxError> {
         frame: Frame::new(None, Flags(0)),
         names: vec![String::new()],
         last_repeat: None,
+        ranges: 0,
     };
     while let Some(byte) = parser.cursor.peek() {
         let start = parser.cursor.pos;
@@ -96,6 +97,8 @@ struct Parser<'p> {
     /// Where the repetition operator that ends at the cursor began, if one
     /// does. Go rejects a second operator directly after it.
     last_repeat: Option<usize>,
+    /// How many ranges the classes read so far have, all together.
+    ranges: usize,
 }
 
 impl Parser<'_> {
@@ -121,6 +124,17 @@ impl Parser<'_> {
         self.frame.pieces.push(Tree::leaf(node));
     }
 
+    /// Adds a class, unless the classes of the pattern then have more
+    /// ranges than Go allows.
+    fn push_class(&mut self, class: Class) -> Result<(), SyntaxError> {
+        self.ranges = self.ranges.saturating_add(class.ranges().len());
+        if self.ranges > MAX_RANGES {
+            return Err(SyntaxError::new(Code::Large, self.cursor.pattern));
+        }
+        self.push_leaf(Node::Class(class));
+        Ok(())
+    }
+
     fn push_literal(&mut self, code: u32) {
         let fold = self.flags.has(Flags::FOLD);
         self.push_leaf(Node::Class(Class::literal(code, fold)));
@@ -136,7 +150,7 @@ impl Parser<'_> {
             b')' => group::close(self)?,
             b'[' => {
                 let class = set::bracketed(&mut self.cursor, self.flags.has(Flags::FOLD))?;
-                self.push_leaf(Node::Class(class));
+                self.push_class(class)?;
             }
             b'\\' => self.backslash()?,
             b'|' | b'^' | b'$' | b'.' => self.punctuation(byte)?,
@@ -188,7 +202,7 @@ impl Parser<'_> {
         let mut class = Class::default();
         if set::escaped(&mut self.cursor, &mut class, self.flags.has(Flags::FOLD))? {
             class.clean();
-            self.push_leaf(Node::Class(class));
+            self.push_class(class)?;
         } else {
             let code = self.cursor.escape()?;
             self.push_literal(code);

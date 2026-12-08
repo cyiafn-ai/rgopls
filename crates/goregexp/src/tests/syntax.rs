@@ -6,12 +6,21 @@ use crate::{Code, Regex};
 
 /// A pattern Go rejects and its message, without the leading
 /// `error parsing regexp: `.
-struct Bad {
+pub struct Bad {
     pattern: &'static str,
     message: &'static str,
 }
 
-const fn bad(pattern: &'static str, message: &'static str) -> Bad {
+impl Bad {
+    /// Checks that the pattern fails with the message.
+    pub fn check(&self) {
+        let message = Regex::new(self.pattern).map_err(|error| error.to_string());
+        let want = format!("error parsing regexp: {}", self.message);
+        assert_eq!(message.err(), Some(want), "{:?}", self.pattern);
+    }
+}
+
+pub const fn bad(pattern: &'static str, message: &'static str) -> Bad {
     Bad { pattern, message }
 }
 
@@ -173,32 +182,6 @@ const GOOD: [&str; 153] = [
     "[a\\n]",
 ];
 
-/// The patterns of the same tables that use `\p` or `\P`. Go accepts them.
-const UNICODE_CLASSES: [&str; 22] = [
-    "\\p{Braille}",
-    "\\P{Braille}",
-    "\\p{^Braille}",
-    "\\P{^Braille}",
-    "\\pZ",
-    "[\\p{Braille}]",
-    "[\\P{Braille}]",
-    "[\\p{^Braille}]",
-    "[\\P{^Braille}]",
-    "[\\pZ]",
-    "\\p{Lu}",
-    "\\p{Uppercase_Letter}",
-    "\\p{upper case-let ter}",
-    "\\p{__upper case-let ter}",
-    "\\p{Canadian_Aboriginal}",
-    "[\\p{Lu}]",
-    "(?i)[\\p{Lu}]",
-    "\\p{Any}",
-    "\\p{^Any}",
-    "(?i)\\p{ascii}",
-    "\\p{Assigned}",
-    "\\p{^Assigned}",
-];
-
 /// `badRe`, `invalidRegexps` and `onlyPOSIX`, without the four rows that
 /// are not UTF-8, which a `&str` cannot hold.
 const BAD: [Bad; 51] = [
@@ -270,25 +253,8 @@ fn patterns_go_accepts_compile() {
 }
 
 #[test]
-fn unicode_classes_are_refused_by_name() {
-    for pattern in UNICODE_CLASSES {
-        let code = Regex::new(pattern).map_err(|error| error.code).err();
-        assert_eq!(code, Some(Code::UnsupportedUnicodeClass), "{pattern:?}");
-    }
-    let message = Regex::new(r"a\p{Greek}+").unwrap_err().to_string();
-    let want = r"error parsing regexp: unsupported Unicode character class: `\p{Greek}`";
-    assert_eq!(message, want, "message");
-}
-
-#[test]
 fn patterns_go_rejects_fail_with_its_message() {
-    for row in &BAD {
-        let message = Regex::new(row.pattern)
-            .map_err(|error| error.to_string())
-            .err();
-        let want = format!("error parsing regexp: {}", row.message);
-        assert_eq!(message, Some(want), "{:?}", row.pattern);
-    }
+    BAD.iter().for_each(Bad::check);
 }
 
 #[test]

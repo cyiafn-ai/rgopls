@@ -11,9 +11,12 @@ mod digit;
 mod fold;
 mod letter;
 mod print;
+mod table;
 mod upper;
 
 use std::cmp::Ordering;
+
+pub use table::{Table, table};
 
 /// A set of characters as sorted inclusive ranges, split at U+10000 so that
 /// the common half fits in 16 bits.
@@ -130,20 +133,9 @@ pub const FOLD_MAX: char = fold::MAX;
 #[must_use]
 pub fn simple_fold(ch: char) -> char {
     let code = u32::from(ch).cast_signed();
-    let (runs, _) = fold::RUNS.as_chunks::<3>();
-    let found = runs.binary_search_by(|&[low, high, _]| {
-        if high < code {
-            Ordering::Less
-        } else if low > code {
-            Ordering::Greater
-        } else {
-            Ordering::Equal
-        }
-    });
-    let folded = found
-        .ok()
-        .and_then(|index| runs.get(index))
-        .map(|&[low, _, delta]| {
+    let folded = folding_run(code)
+        .filter(|&[low, _, _]| low <= code)
+        .map(|[low, _, delta]| {
             if delta != 0 {
                 code + delta
             } else if (code - low) % 2 == 0 {
@@ -156,6 +148,23 @@ pub fn simple_fold(ch: char) -> char {
         .and_then(|code| u32::try_from(code).ok())
         .and_then(char::from_u32)
         .unwrap_or(ch)
+}
+
+/// The first run of [`fold::RUNS`] that ends at or after `code`.
+fn folding_run(code: i32) -> Option<[i32; 3]> {
+    let (runs, _) = fold::RUNS.as_chunks::<3>();
+    let before = runs.partition_point(|&[_, high, _]| high < code);
+    runs.get(before).copied()
+}
+
+/// The first character at or after the code point `from` that
+/// [`simple_fold`] changes, so that a caller can visit the characters with
+/// case variants in a range without asking about each one.
+#[must_use]
+pub fn next_folding(from: u32) -> Option<char> {
+    let code = i32::try_from(from).ok()?;
+    let [low, _, _] = folding_run(code)?;
+    u32::try_from(low.max(code)).ok().and_then(char::from_u32)
 }
 
 /// The first character of `bytes` and its encoded length, as
@@ -176,7 +185,8 @@ pub fn decode_first(bytes: &[u8]) -> Option<(char, usize)> {
 #[cfg(test)]
 mod tests {
     use super::{
-        FOLD_MAX, FOLD_MIN, decode_first, is_digit, is_letter, is_print, is_upper, simple_fold,
+        FOLD_MAX, FOLD_MIN, decode_first, is_digit, is_letter, is_print, is_upper, next_folding,
+        simple_fold,
     };
 
     /// How many characters `predicate` accepts, and the sum of their code
@@ -257,6 +267,21 @@ mod tests {
         });
         assert_eq!((count, sum), (2994, 75_629_568), "folding census");
         assert_eq!((first, last), (FOLD_MIN, FOLD_MAX), "folding bounds");
+    }
+
+    #[test]
+    fn the_next_folding_character_is_the_next_one_folding_changes() {
+        let mut found = Vec::new();
+        let mut from = 0;
+        while let Some(ch) = next_folding(from) {
+            found.push(ch);
+            from = u32::from(ch) + 1;
+        }
+        let all = (0..=u32::from(char::MAX)).filter_map(char::from_u32);
+        let moved: Vec<char> = all.filter(|&ch| simple_fold(ch) != ch).collect();
+        assert_eq!(found.len(), 2994, "characters that fold");
+        assert!(found == moved, "every one, in order");
+        assert_eq!(next_folding(u32::MAX), None, "past every code point");
     }
 
     #[test]

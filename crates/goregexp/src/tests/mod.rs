@@ -6,6 +6,7 @@ mod find;
 mod fixtures;
 mod replace;
 mod syntax;
+mod unicode;
 
 use crate::Regex;
 use crate::backtrack::MAX_BITS;
