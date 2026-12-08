@@ -1,16 +1,44 @@
 //! The markers that check what the server says about the code: `diag`,
 //! `hover` and `hovererr`.
 
+use goregexp::Regex;
 use gosyntax::literal::quote;
 use json::Value;
 use protocol::Location;
 
 use crate::args::{self, Args};
 use crate::locate;
+use crate::named;
 use crate::navigate::{in_buffer, place};
 use crate::outcome::Halt;
-use crate::run::{Mark, Run};
+use crate::run::{Diagnostic, Mark, Run};
 use crate::wire;
+
+/// Takes the first diagnostic that starts where `location` does and whose
+/// message `regex` matches, so that no other marker gets it: upstream's
+/// `removeDiagnostic`. With `exact` it has to end where the place ends.
+/// Without such a diagnostic this is the error to report.
+pub fn claim(
+    run: &mut Run<'_>,
+    location: &Location,
+    regex: &Regex,
+    exact: bool,
+) -> Result<Diagnostic, Halt> {
+    let claimed = run.diagnostics.iter().position(|diagnostic| {
+        diagnostic.uri == location.uri
+            && diagnostic.range.start == location.range.start
+            && regex.is_match(diagnostic.message.as_bytes())
+            && (!exact || diagnostic.range.end == location.range.end)
+    });
+    let Some(claimed) = claimed else {
+        let place = locate::show(run, location);
+        let pattern = quote(regex.as_str());
+        return Err(Halt::Error(format!(
+            "no diagnostic at {place} matches {pattern}"
+        )));
+    };
+    Ok(run.diagnostics.remove(claimed))
+}
 
 /// `@diag(location, regexp, exact=bool)` claims a diagnostic that starts
 /// at a place and whose message the expression matches. With `exact` it
@@ -19,22 +47,8 @@ pub fn diag<'t>(run: &mut Run<'t>, mark: &Mark<'t>, args: &mut Args<'t>) -> Resu
     let location = args.location(run, mark)?;
     let regex = args.regex(run)?;
     args.end()?;
-    let exact = args::switch(run, mark, "exact");
-    let claimed = run.diagnostics.iter().position(|diagnostic| {
-        diagnostic.uri == location.uri
-            && diagnostic.range.start == location.range.start
-            && regex.is_match(diagnostic.message.as_bytes())
-            && (!exact || diagnostic.range.end == location.range.end)
-    });
-    let Some(claimed) = claimed else {
-        let place = locate::show(run, &location);
-        let pattern = quote(regex.as_str());
-        return Err(Halt::Error(format!(
-            "no diagnostic at {place} matches {pattern}"
-        )));
-    };
-    run.diagnostics.remove(claimed);
-    Ok(())
+    let exact = named::switch(run, mark, "exact");
+    claim(run, &location, regex, exact).map(|_| ())
 }
 
 /// What `textDocument/hover` gives for `source`: the text and the place

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use json::Value;
 
+use crate::config;
 use crate::recorder::Session;
 use crate::{Config, Editor, EditorError, Entry, Notice, Sandbox};
 
@@ -279,6 +280,28 @@ fn an_unsound_configuration_is_refused() {
     let refused = connect("null", Some(b"{}"));
     assert!(matches!(refused, Err(EditorError::Read(_))), "{refused:?}");
     sandbox.remove().unwrap();
+}
+
+#[test]
+fn an_editor_asks_for_edits_unless_its_capabilities_say_otherwise() {
+    let resolves = |overlay: &str| {
+        let capabilities = config::capabilities(Some(overlay.as_bytes())).unwrap();
+        config::resolves_edits(&capabilities)
+    };
+    assert!(config::resolves_edits(&config::capabilities(None).unwrap()));
+    assert!(resolves("{}"));
+    let support = |support: &str| {
+        resolves(&format!(
+            r#"{{"textDocument":{{"codeAction":{{"resolveSupport":{support}}}}}}}"#
+        ))
+    };
+    // Go fills the struct it has, so an empty object changes nothing.
+    assert!(support("{}"));
+    assert!(!support("null"));
+    assert!(!support(r#"{"properties":[]}"#));
+    assert!(!support(r#"{"properties":["command"]}"#));
+    assert!(support(r#"{"properties":["command","edit"]}"#));
+    assert!(!support(r#"{"properties":"edit"}"#));
 }
 
 /// The files of the test against a real server: a package with one

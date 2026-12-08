@@ -80,11 +80,6 @@ fn base(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
-/// The text a change has under `key`.
-fn text<'v>(change: &'v Value<'_>, key: &str) -> &'v str {
-    change.get(key).and_then(Value::as_str).unwrap_or_default()
-}
-
 impl Latest<'_, '_> {
     /// What a file holds now. A file that was never open in the editor,
     /// or that a change deleted, cannot be read.
@@ -182,17 +177,17 @@ impl Latest<'_, '_> {
     /// Makes one change.
     fn change(&mut self, change: &Value<'_>) -> Result<(), Halt> {
         if let Some(document) = change.get("textDocument") {
-            let done = self.edit(text(document, "uri"), change.get("edits"));
+            let done = self.edit(wire::text(document, "uri"), change.get("edits"));
             return done.map_err(Halt::Error);
         }
         let kind = change.get("kind").and_then(Value::as_str);
         match kind {
             Some("rename") => {
-                let done = self.rename(text(change, "oldUri"), text(change, "newUri"));
+                let done = self.rename(wire::text(change, "oldUri"), wire::text(change, "newUri"));
                 done.map_err(Halt::Error)
             }
             Some("create") => {
-                let uri = text(change, "uri");
+                let uri = wire::text(change, "uri");
                 if self.read(uri).is_ok() {
                     return Err(Halt::Error(format!("CreateFile {uri}: file exists")));
                 }
@@ -203,7 +198,7 @@ impl Latest<'_, '_> {
                 let options = change.get("options");
                 let recursive = options.and_then(|options| options.get("recursive"));
                 let recursive = recursive.and_then(Value::as_bool).unwrap_or(false);
-                self.delete(text(change, "uri"), recursive)
+                self.delete(wire::text(change, "uri"), recursive)
             }
             Some(_) | None => {
                 let kind = kind.map_or_else(|| "%!q(<nil>)".to_owned(), quote);
@@ -223,10 +218,10 @@ impl Latest<'_, '_> {
 ///
 /// [`Halt::Error`] when a change cannot be made, in upstream's words, and
 /// [`Halt::Fatal`] where upstream ends the test.
-pub fn changed_files(run: &Run<'_>, changes: Option<&Value<'_>>) -> Result<Vec<Changed>, Halt> {
+pub fn changed_files(run: &Run<'_>, changes: &[Value<'_>]) -> Result<Vec<Changed>, Halt> {
     let written = Vec::new();
     let mut latest = Latest { run, written };
-    for change in changes.and_then(Value::as_array).unwrap_or_default() {
+    for change in changes {
         latest.change(change)?;
     }
     let files = latest.written.into_iter().map(|written| Changed {

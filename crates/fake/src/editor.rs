@@ -48,6 +48,8 @@ pub struct Editor {
     settings: String,
     /// What the server said it can do when it was initialized.
     capabilities: Value<'static>,
+    /// Whether the editor said that it resolves the edit of a code action.
+    resolves_edits: bool,
     buffers: Vec<Buffer>,
     state: State,
     /// The document changes of every `workspace/applyEdit` the server
@@ -143,6 +145,7 @@ impl Editor {
     {
         let settings = config::settings(sandbox, config)?;
         let capabilities = config::capabilities(config.capabilities)?;
+        let resolves_edits = config::resolves_edits(&capabilities);
         let (sender, incoming) = mpsc::channel();
         thread::spawn(move || pump(input, &sender));
         let mut editor = Self {
@@ -153,6 +156,7 @@ impl Editor {
             workdir: sandbox.workdir().to_path_buf(),
             settings: json::to_string(&settings),
             capabilities: Value::Null,
+            resolves_edits,
             buffers: Vec::new(),
             state: State::default(),
             edits: Vec::new(),
@@ -205,6 +209,14 @@ impl Editor {
     #[must_use]
     pub const fn server_capabilities(&self) -> &Value<'static> {
         &self.capabilities
+    }
+
+    /// Whether the editor told the server that it asks for the edit of a
+    /// code action when the action comes without one: upstream's
+    /// `EditResolveSupport`.
+    #[must_use]
+    pub const fn resolves_edits(&self) -> bool {
+        self.resolves_edits
     }
 
     /// What the server has sent so far.

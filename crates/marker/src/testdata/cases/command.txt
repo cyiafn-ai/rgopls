@@ -1,0 +1,91 @@
+A test of the runner itself, not of gopls: the markers that apply a code
+action, for an editor that does not ask the server for the edit of an
+action, so that it has to run the command of the action, and that answers
+the questions of a command. `variants.jsonl` changes it in ways that make
+it fail.
+
+-- capabilities.json --
+{
+	"textDocument": {
+		"codeAction": {
+			"dataSupport": false,
+			"resolveSupport": null
+		}
+	},
+	"experimental": {"interactiveResolve": {"inputTypes": ["string", "bool", "number", "enum"]}}
+}
+
+-- flags --
+-ignore_extra_diags -errors_ok
+
+-- go.mod --
+module example.com/command
+
+go 1.21
+-- a.go --
+package command
+
+func add(x, y int) int { return x + y }
+
+func three() int {
+	return add(1, 2) //@loc(call, "add"), loc(args, ")")
+}
+
+func lost() int {
+	return missing + 1 //@loc(missing, "missing")
+}
+
+type Tagged struct {
+	First  int //@loc(first, "First")
+	Second int //@loc(second, "Second")
+	Third  int //@loc(third, "Third")
+}
+
+var dragonSlayer = "sword" //@loc(dragon, "dragonSlayer")
+
+var untouched = 1 //@loc(spare, "untouched")
+
+//@codeaction(call, "refactor.inline.call", end=args, edit=inlined)
+//@quickfix(missing, re"undefined: missing", declared)
+//@codeaction(absent, "quickfix", diag=re"undefined: absent", result=whole)
+//@quickfixerr(wrong, re"does not implement", "already exists but has the wrong type")
+//@codeaction(first, "refactor.rewrite.addTags", edit=tagged, answers=`{"addTags":"xml","transform":"camelcase"}`)
+//@codeaction(second, "refactor.rewrite.addTags", err="missing answer", answers=`{"addTags":"xml"}`)
+//@codeaction(third, "refactor.rewrite.addTags", err="has unexpected type float64", answers=`{"addTags":7,"transform":"file://$WORKDIR/a or $WORKDIR/b"}`)
+//@codeaction(dragon, "gopls.dragonSlayer", edit=nothing, answers=`{"move":"north","pickup":"yes","move1":"east","attack":"sword","target":"belly"}`)
+//@codeaction(dragon, "gopls.dragonSlayer", err="form field \"move\" error", answers=`{"move":"up"}`)
+//@codeaction(dragon, "gopls.dragonSlayer", err=re"after 5 rounds$", answers=`{"move":"north","pickup":"no","move1":"south","move2":"south","move3":"south","move4":"south","move5":"south"}`)
+-- @declared/a.go --
+@@ -10 +10 @@
++	var missing int
+-- @inlined/a.go --
+@@ -6 +6 @@
+-	return add(1, 2) //@loc(call, "add"), loc(args, ")")
++	return 1 + 2 //@loc(call, "add"), loc(args, ")")
+-- @tagged/a.go --
+@@ -14 +14 @@
+-	First  int //@loc(first, "First")
++	First  int `xml:"first"` //@loc(first, "First")
+-- @whole/b.go --
+package command
+
+func gone() int {
+	var absent int
+	return absent + 1 //@loc(absent, "absent")
+}
+-- b.go --
+package command
+
+func gone() int {
+	return absent + 1 //@loc(absent, "absent")
+}
+-- c.go --
+package command
+
+type wrong int
+
+func (wrong) method(int) {}
+
+type needs interface{ method() }
+
+var _ needs = wrong(0) //@loc(wrong, "wrong(0)")

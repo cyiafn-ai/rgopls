@@ -1,0 +1,128 @@
+A test of the runner itself, not of gopls: the markers that apply a code
+action, for an editor that asks the server for the edit of an action.
+`variants.jsonl` changes it in ways that make it fail.
+
+-- flags --
+-ignore_extra_diags
+
+-- go.mod --
+module example.com/fix
+
+go 1.21
+-- a.go --
+package fix
+
+func declare() int {
+	return missing + 1 //@loc(missing, "missing")
+}
+
+func again() int {
+	return lacking + 1 //@loc(lack, "lack")
+}
+
+func other() int {
+	return absent.Field //@loc(absent, "absent")
+}
+
+func sum(a, b int) int {
+	total := a + b //@loc(sum, "a + b"), loc(one, "a"), loc(two, "b")
+	return total
+}
+
+func twice() int {
+	return sum(1, 2) + sum(3, 4) //@loc(call, "sum"), loc(calls, re"sum.*4.")
+}
+
+func stuck() {
+	if x := 1; true {
+	} else if y := x + 1; true { //@loc(stuck, "x + 1")
+		_ = y
+	}
+}
+
+var untouched = 1 //@loc(spare, "untouched")
+
+//@quickfix(missing, re"undefined: missing", declared)
+//@quickfixerr(absent, re"undefined: absent", re"found 0 CodeActions")
+//@codeaction(lack, "quickfix", diag=re"undefined: lacking", edit=lacked)
+//@codeaction(one, "refactor.extract.variable", end=two, edit=extracted)
+//@codeaction(product, "refactor.extract.variable", result=whole)
+//@codeaction(calls, "refactor.extract.variable", edit=both)
+//@codeaction(sum, "refactor.extract.variable", title="Extract variable")
+//@codeaction(sum, "refactor.extract.variable", action=act)
+//@codeaction(two, "refactor.inline.call", err=re"found 0 CodeActions")
+//@codeaction(stuck, "refactor.extract.variable", err=re"cannot find location to insert")
+-- @act --
+{
+	"title": "Extract variable",
+	"kind": "refactor.extract.variable",
+	"edit": {
+		"documentChanges": [
+			{
+				"textDocument": {
+					"version": 1,
+					"uri": "$WORKDIR/a.go"
+				},
+				"edits": [
+					{
+						"range": {
+							"start": {
+								"line": 15,
+								"character": 1
+							},
+							"end": {
+								"line": 15,
+								"character": 1
+							}
+						},
+						"newText": "newVar := a + b\n\t"
+					},
+					{
+						"range": {
+							"start": {
+								"line": 15,
+								"character": 10
+							},
+							"end": {
+								"line": 15,
+								"character": 15
+							}
+						},
+						"newText": "newVar"
+					}
+				]
+			}
+		]
+	}
+}
+-- @both/a.go --
+@@ -21 +21,2 @@
+-	return sum(1, 2) + sum(3, 4) //@loc(call, "sum"), loc(calls, re"sum.*4.")
++	newVar := sum(1, 2) + sum(3, 4)
++	return newVar //@loc(call, "sum"), loc(calls, re"sum.*4.")
+-- @declared/a.go --
+@@ -4 +4 @@
++	var missing int
+-- @extracted/a.go --
+@@ -16 +16,2 @@
+-	total := a + b //@loc(sum, "a + b"), loc(one, "a"), loc(two, "b")
++	newVar := a + b
++	total := newVar //@loc(sum, "a + b"), loc(one, "a"), loc(two, "b")
+-- @lacked/a.go --
+@@ -8 +8 @@
++	var lacking int
+-- @whole/b.go --
+package fix
+
+func product(a, b int) int {
+	newVar := a * b
+	total := newVar //@loc(product, "a * b")
+	return total
+}
+-- b.go --
+package fix
+
+func product(a, b int) int {
+	total := a * b //@loc(product, "a * b")
+	return total
+}

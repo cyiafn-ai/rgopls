@@ -17,8 +17,13 @@ rgopls, to see what it passes, or a reference gopls, to check the runner.
 - Against gopls v0.24.0 with go1.27.0 it passes exactly the tests listed in
   `crates/marker/ported.txt`.
 - Markers it runs: `loc`, `defloc`, `def`, `typedef`, `refs`,
-  `implementation`, `diag`, `hover`, `hovererr`, `rename`, `renameerr` and
-  `format`. A failed `rename` shows the diff the server's changes make.
+  `implementation`, `diag`, `hover`, `hovererr`, `rename`, `renameerr`,
+  `format`, `codeaction`, `quickfix` and `quickfixerr`. A failed `rename`
+  shows the diff the server's changes make.
+- `codeaction`, `quickfix` and `quickfixerr` take the one code action of a
+  kind, ask for its edit or run its command, answer the questions the
+  command asks, and check the changes against diffs or whole files. A
+  place with no such action lists the actions the server did offer.
 
 ## How to get to it (user POV)
 
@@ -68,6 +73,8 @@ $C capture "$RUN" marker-runner-gopls -- env PATH="$GO127/bin:$PATH" target/debu
   few tests bound the version of the `go` command. With go1.27.0, 6 tests
   are skipped.
 - The server gets the `PATH` of the runner. gopls v0.24.0 with an older
-  `go` fails tests that need go1.27, so put go1.27.0 first.
+  `go` fails tests that need go1.27, so put go1.27.0 first. Seven failures
+  that say `go.mod requires go >= 1.27` or `no package metadata` mean an
+  older `go` came first.
 - Once rgopls serves, the `rgopls` drive changes: update its expectation
   with the change that makes it so.

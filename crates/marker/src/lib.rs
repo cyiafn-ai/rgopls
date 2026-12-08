@@ -5,17 +5,22 @@
 //! expected output under `@name` files, and a few files that configure
 //! the run. [`Test::load`] reads one as upstream's marker runner does.
 
+mod action;
 mod archive;
 mod args;
 #[cfg(test)]
 mod cases;
 mod changes;
+mod codeaction;
+#[cfg(test)]
+mod crafted;
 mod fault;
 mod flags;
 mod golden;
 mod inspect;
 mod locate;
 mod markers;
+mod named;
 mod navigate;
 mod outcome;
 mod patch;

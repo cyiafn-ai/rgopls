@@ -275,6 +275,7 @@ fn diagnose(run: &mut Run<'_>, names: &[&str]) -> Result<(), Halt> {
                     uri: uri.clone(),
                     range: wire::range_of(diagnostic.get("range")?)?,
                     message: diagnostic.get("message")?.as_str()?.to_owned(),
+                    raw: diagnostic.clone(),
                 })
             }));
     }
@@ -290,6 +291,7 @@ fn finish(run: &mut Run<'_>, extra: &[Mark<'_>]) -> Result<(), Halt> {
                 uri,
                 range,
                 message,
+                ..
             } = diagnostic;
             let place = locate::show(run, &protocol::Location { uri, range });
             let message = quote(&message);

@@ -104,6 +104,15 @@ pub fn capabilities(overlay: Option<&[u8]>) -> Result<Value<'static>, EditorErro
     Ok(capabilities.into_owned())
 }
 
+/// Whether `capabilities` say that the editor asks for the edit of a code
+/// action that comes without one.
+pub fn resolves_edits(capabilities: &Value<'_>) -> bool {
+    let path = ["textDocument", "codeAction", "resolveSupport", "properties"];
+    let resolved = path.iter().try_fold(capabilities, |at, key| at.get(key));
+    let resolved = resolved.and_then(Value::as_array).unwrap_or_default();
+    resolved.iter().any(|name| name.as_str() == Some("edit"))
+}
+
 /// Gives `textDocument.foldingRange` its `rangeLimit`. Go writes that
 /// member even when it is zero, and it is the only such member that the
 /// capabilities of a vendored test reach.
