@@ -71,7 +71,7 @@ pub struct Pending<'c> {
 /// Locks `mutex`. A thread that panicked with the lock leaves nothing
 /// half done that the next holder could not use: a frame is rewritten
 /// whole, and the list of calls changes in one step.
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

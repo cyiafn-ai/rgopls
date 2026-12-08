@@ -148,7 +148,7 @@ fn code(text: &[u8], current: i64) -> Result<i64, Mismatch> {
 /// This is the `strings.EqualFold` that Go's `encoding/json` matches a
 /// member to a field with. The only other letter outside ASCII that folds
 /// to an ASCII one is U+212A, the kelvin sign, and no field has a `k`.
-fn is_name(written: &str, field: &str) -> bool {
+pub fn is_name(written: &str, field: &str) -> bool {
     let folded = || {
         written.chars().map(|ch| match ch {
             '\u{17f}' => 's',

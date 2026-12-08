@@ -43,6 +43,18 @@
 // The answer for a script is the bytes the end under test sent, a line for
 // each of its calls with how it ended, and the error that ended the
 // connection.
+//
+// With -queues it records scripts for a server end behind the handlers
+// gopls puts around its server, for src/tests/queues.rs. queue.go says
+// what a script is. The inputs are the seeds and 40,000 scripts built at
+// random:
+//
+//	(cd crates/jsonrpc/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -queues > /tmp/rpcqueues.tsv)
+//	JSONRPC_QUEUES=/tmp/rpcqueues.tsv cargo test --release -p jsonrpc queues
+//
+// The answer for a script is the bytes the end sent, where each of its
+// requests is when the script is over, and the error that ended the
+// connection, or - if it still reads.
 package main
 
 import (
@@ -199,6 +211,7 @@ var frameSeeds = []string{
 func main() {
 	frames := flag.Bool("frames", false, "record streams of framed messages instead of messages")
 	talks := flag.Bool("talks", false, "record scripted exchanges over a connection instead of messages")
+	queues := flag.Bool("queues", false, "record scripts for the queue of requests instead of messages")
 	only := flag.Bool("seeds", false, "record the seeds alone")
 	flag.Parse()
 	seeds, answer, alphabet := messageSeeds, describe, "{}[]\",:\\ \n0123456789.-+eEtrufalsnidmhodpcg\x00\xff\xc5\xbfu"
@@ -207,6 +220,9 @@ func main() {
 	}
 	if *talks {
 		seeds, answer = talkSeeds, talk
+	}
+	if *queues {
+		seeds, answer = queueSeeds, queue
 	}
 	out := bufio.NewWriter(os.Stdout)
 	defer out.Flush()
@@ -223,7 +239,10 @@ func main() {
 	for n := 0; *talks && n < 40000; n++ {
 		emit([]byte(script(rng)))
 	}
-	for round := 0; !*talks && round < 400; round++ {
+	for n := 0; *queues && n < 40000; n++ {
+		emit([]byte(queueScript(rng)))
+	}
+	for round := 0; !*talks && !*queues && round < 400; round++ {
 		for _, seed := range seeds {
 			emit(mutate(rng, []byte(seed), alphabet))
 		}

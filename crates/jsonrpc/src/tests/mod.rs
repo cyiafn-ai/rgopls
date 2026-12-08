@@ -4,8 +4,10 @@
 mod ends;
 mod frames;
 mod messages;
+mod queues;
 mod talks;
 mod wire;
+mod workers;
 
 use gosyntax::literal::{quote, quote_bytes};
 
@@ -36,6 +38,12 @@ fn parts(message: &Message<'_>) -> String {
             format!("response {id} {result} {error}")
         }
     }
+}
+
+/// The message `body` behind its header, as it arrives.
+fn framed(body: &[u8]) -> Vec<u8> {
+    let header = format!("Content-Length: {}\r\n\r\n", body.len());
+    [header.as_bytes(), body].concat()
 }
 
 /// The parts of an error.
