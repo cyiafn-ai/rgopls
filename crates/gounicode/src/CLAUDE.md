@@ -7,7 +7,11 @@
   for each invalid byte, as Go does when it reads a string.
 - `space.rs` is `is_space`, `trim_space` and `fields`: white space as
   `unicode.IsSpace`, `bytes.TrimSpace` and `bytes.Fields` have it. The set is 25 characters,
-  so it is a `match` and needs no table.
+  so it is a `match` and needs no table. It also has `decode_last`, the
+  last character of some bytes as `utf8.DecodeLastRune` reports it.
+- `punct.rs` is `is_punct`, `unicode.IsPunct`: a `match` for ASCII and the
+  packed table of category `P` for the rest, because its one user, the doc
+  comment parser, asks only about the character beside a bracket.
 - `table.rs` is `table`, which finds a general category or a script by
   name, and reads its ranges out of `tables.bin`.
 - `tables.bin` is every general category and script of Go's `unicode`
