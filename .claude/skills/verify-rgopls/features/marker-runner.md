@@ -16,6 +16,9 @@ rgopls, to see what it passes, or a reference gopls, to check the runner.
   named, no `go` command, no such directory.
 - Against gopls v0.24.0 with go1.27.0 it passes exactly the tests listed in
   `crates/marker/ported.txt`.
+- Markers it runs: `loc`, `defloc`, `def`, `typedef`, `refs`,
+  `implementation`, `diag`, `hover`, `hovererr`, `rename`, `renameerr` and
+  `format`. A failed `rename` shows the diff the server's changes make.
 
 ## How to get to it (user POV)
 
@@ -50,7 +53,8 @@ $C capture "$RUN" marker-runner-gopls -- env PATH="$GO127/bin:$PATH" target/debu
   missing directory.
 - Expected for `rgopls`, while rgopls does not serve: exit code 1, no line
   starts with `pass`, every `FAIL` has one reason, which starts with
-  `connecting:` and says the server sent `rgopls <version>` or hung up, and the last line counts 408 tests in all.
+  `connecting:` and says the server hung up (reading reached the end, or
+  writing met a broken pipe), and the last line counts 408 tests in all.
 - Expected for `only`: exit code 1, one `FAIL` line for
   `hover/basiclit.txt`, and counts of 0, 1, 0 and 0.
 - Expected for `gopls`: exit code 0, no `FAIL` line, and the `pass` lines

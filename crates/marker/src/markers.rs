@@ -5,6 +5,7 @@ use crate::args::Args;
 use crate::inspect;
 use crate::navigate;
 use crate::outcome::Halt;
+use crate::rewrite;
 use crate::run::{Bound, Mark, Run};
 
 /// A marker that binds its first argument to what this returns.
@@ -28,7 +29,7 @@ pub enum Marker {
 }
 
 /// The markers of upstream that this runner does not have yet.
-const LATER: [&str; 33] = [
+const LATER: [&str; 30] = [
     "item",
     "hiloc",
     "target",
@@ -38,7 +39,6 @@ const LATER: [&str; 33] = [
     "complete",
     "documentlink",
     "foldingrange",
-    "format",
     "highlight",
     "highlightall",
     "incomingcalls",
@@ -46,8 +46,6 @@ const LATER: [&str; 33] = [
     "outgoingcalls",
     "preparerename",
     "rank",
-    "rename",
-    "renameerr",
     "resolvetarget",
     "selectionrange",
     "signature",
@@ -71,10 +69,13 @@ pub fn find(name: &str) -> Marker {
         "defloc" => Marker::Value(navigate::defloc),
         "def" => Marker::Action(navigate::def, &[]),
         "diag" => Marker::Action(inspect::diag, &["exact"]),
+        "format" => Marker::Action(rewrite::format, &[]),
         "hover" => Marker::Action(inspect::hover, &[]),
         "hovererr" => Marker::Action(inspect::hovererr, &[]),
         "implementation" => Marker::Action(navigate::implementation, &["err"]),
         "refs" => Marker::Action(navigate::refs, &[]),
+        "rename" => Marker::Action(rewrite::rename, &[]),
+        "renameerr" => Marker::Action(rewrite::renameerr, &[]),
         "typedef" => Marker::Action(navigate::typedef, &["err"]),
         _ if LATER.contains(&name) => Marker::Later,
         _ => Marker::Extra,

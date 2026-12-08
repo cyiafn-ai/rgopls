@@ -113,15 +113,23 @@ fn with_newline(text: &[u8]) -> Cow<'_, [u8]> {
     Cow::Owned(text)
 }
 
-/// Compares `got` with the expected output `@id/path`, and reports the
-/// difference at `mark`.
-pub fn compare(run: &mut Run<'_>, mark: &Mark<'_>, id: &str, path: &str, got: &[u8]) {
+/// Notes that the server gave `got` for `@id/path`, and reports it when
+/// that is not what it gave for the same name before. This gives the
+/// expected output there, when the archive has it: upstream's
+/// `Golden.Get`.
+pub fn get<'t>(run: &mut Run<'t>, id: &str, path: &str, got: &[u8]) -> Option<&'t [u8]> {
     if !run.goldens.update(id, path, got) {
         // Upstream reports this one without the place of the marker.
         run.errors
             .push(format!("conflicting updates for golden data {id}/{path}:"));
     }
-    let Some(want) = run.test.golden(id, path) else {
+    run.test.golden(id, path)
+}
+
+/// Compares `got` with the expected output `@id/path`, and reports the
+/// difference at `mark`.
+pub fn compare(run: &mut Run<'_>, mark: &Mark<'_>, id: &str, path: &str, got: &[u8]) {
+    let Some(want) = get(run, id, path, got) else {
         run.error(mark, &format!("missing golden file {}", join(id, path)));
         return;
     };
@@ -138,8 +146,9 @@ pub fn compare(run: &mut Run<'_>, mark: &Mark<'_>, id: &str, path: &str, got: &[
 
 /// Checks that the archive is what the run would write: every expected
 /// output was used and holds what the server gave. This returns what is
-/// wrong. Upstream lets expected output that is a unified diff differ;
-/// no marker here makes one yet.
+/// wrong. Expected output that is a unified diff may differ from the
+/// diff the run would write, because one change has many diffs: the
+/// marker has checked what it does.
 pub fn unchanged(run: &Run<'_>) -> Vec<String> {
     let formatted = txtar::format(&run.goldens.formatted(run.test));
     if formatted == run.test.content {
@@ -152,7 +161,10 @@ pub fn unchanged(run: &Run<'_>) -> Vec<String> {
             wrong.push(format!("test failed to create file {}", file.name));
             continue;
         };
-        if file.data != made.data {
+        // Only expected output can differ under one name.
+        let diffs =
+            file.name == made.name && file.data.starts_with(b"@@") && made.data.starts_with(b"@@");
+        if !diffs && file.data != made.data {
             let (on_disk, made) = (quote_bytes(&file.data), quote_bytes(&made.data));
             wrong.push(format!("{} differs, got:{on_disk} want:{made}", file.name));
         }

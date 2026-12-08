@@ -116,12 +116,18 @@ fn go_value(arg: &Arg) -> String {
     }
 }
 
-/// The place an argument names.
-pub fn location(run: &Run<'_>, mark: &Mark<'_>, arg: &Arg) -> Result<Location, Halt> {
-    let bound = match arg {
+/// What an argument is bound to, when it is a name that a value marker
+/// has bound.
+fn bound<'r>(run: &'r Run<'_>, arg: &Arg) -> Option<&'r Bound> {
+    match arg {
         Arg::Ident(id) => run.value(id),
         Arg::Nil | Arg::Bool(_) | Arg::Int(_) | Arg::Float(_) | Arg::Str(_) | Arg::Regex(_) => None,
-    };
+    }
+}
+
+/// The place an argument names.
+pub fn location(run: &Run<'_>, mark: &Mark<'_>, arg: &Arg) -> Result<Location, Halt> {
+    let bound = bound(run, arg);
     let found = match (bound, arg) {
         (Some(Bound::Location(location)), _) => Ok(location.clone()),
         (None, Arg::Str(text)) => locate::find_on_line(run, mark, Pattern::Text(text)),
@@ -186,6 +192,17 @@ pub fn matcher<'t>(run: &mut Run<'t>, arg: &'t Arg) -> Result<Matcher<'t>, Halt>
             go_type(arg)
         ))),
     }
+}
+
+/// The report that a marker takes something else than `arg` where it is.
+/// A name that is bound is reported as what it is bound to.
+fn mismatch(run: &Run<'_>, arg: &Arg, wanted: &str) -> Halt {
+    let bound = bound(run, arg);
+    let (value, kind) = match bound {
+        Some(Bound::Location(location)) => (locate::go_value(location), "protocol.Location"),
+        None => (go_value(arg), go_type(arg)),
+    };
+    Halt::Error(format!("cannot convert {value} ({kind}) to {wanted}"))
 }
 
 /// The positional arguments of a note, taken one by one.
@@ -260,20 +277,36 @@ impl<'t> Args<'t> {
     /// The next argument as a regular expression.
     pub fn regex(&mut self, run: &Run<'_>) -> Result<&'t Regex, Halt> {
         let arg = self.next()?;
-        let (value, kind) = match arg {
-            Arg::Regex(regex) => return Ok(regex),
-            Arg::Ident(id) => match run.value(id) {
-                Some(Bound::Location(location)) => {
-                    (locate::go_value(location), "protocol.Location")
-                }
-                None => (go_value(arg), go_type(arg)),
-            },
-            Arg::Nil | Arg::Bool(_) | Arg::Int(_) | Arg::Float(_) | Arg::Str(_) => {
-                (go_value(arg), go_type(arg))
-            }
-        };
+        if let Arg::Regex(regex) = arg {
+            return Ok(regex);
+        }
+        Err(mismatch(run, arg, "*regexp.Regexp"))
+    }
+
+    /// The next argument as text.
+    pub fn text(&mut self, run: &Run<'_>) -> Result<&'t str, Halt> {
+        let arg = self.next()?;
+        if let Arg::Str(text) = arg {
+            return Ok(text);
+        }
+        if is_blank(arg) {
+            return Ok("");
+        }
+        Err(mismatch(run, arg, "string"))
+    }
+
+    /// The next argument as the id of expected output. Upstream panics
+    /// when a marker uses the expected output that `_` stands for. Here
+    /// `_` is an id like any other, of output the archive cannot have.
+    pub fn golden(&mut self, run: &mut Run<'t>) -> Result<&'t str, Halt> {
+        let arg = self.next()?;
+        if let Arg::Ident(id) = arg {
+            run.goldens.name(id);
+            return Ok(id);
+        }
         Err(Halt::Error(format!(
-            "cannot convert {value} ({kind}) to *regexp.Regexp"
+            "invalid input type {}: golden key must be an identifier",
+            go_type(arg)
         )))
     }
 

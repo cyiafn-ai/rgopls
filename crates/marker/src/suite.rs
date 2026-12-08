@@ -198,10 +198,10 @@ mod tests {
             ended("listed-fail.txt", failed),
             ended("skip.txt", Outcome::Skipped("no".to_owned())),
             ended("listed-skip.txt", Outcome::Skipped("no".to_owned())),
-            ended("later.txt", Outcome::Unsupported("@rename".to_owned())),
+            ended("later.txt", Outcome::Unsupported("@mcptool".to_owned())),
             ended(
                 "listed-later.txt",
-                Outcome::Unsupported("@rename".to_owned()),
+                Outcome::Unsupported("@mcptool".to_owned()),
             ),
         ];
         let list = "# The tests that pass.\n\n  dir/pass.txt  # a comment\nlisted-fail.txt\n\
@@ -210,7 +210,7 @@ mod tests {
             "gone.txt is listed and is no test",
             "pass.txt passes and is not listed",
             "listed-fail.txt is listed and fails:\n  one\n  two",
-            "listed-later.txt is listed and needs @rename",
+            "listed-later.txt is listed and needs @mcptool",
         ];
         assert_eq!(against_list(list, &all), wrong);
         assert_eq!(
@@ -230,7 +230,7 @@ mod tests {
             ("b.txt", source.replace("NOTE", "loc(a, \"a\")")),
             (
                 "sub/later.txt",
-                source.replace("NOTE", "rename(\"a\", \"b\", c)"),
+                source.replace("NOTE", "mcptool(\"a\", \"b\")"),
             ),
             ("a-skip.txt", format!("-- skip --\nNo.\n{source}")),
             (
@@ -292,7 +292,7 @@ mod tests {
             panic!("{all:?}");
         };
         assert_eq!(skipped.outcome, Outcome::Skipped("No.".to_owned()));
-        assert_eq!(later.outcome, Outcome::Unsupported("@rename".to_owned()));
+        assert_eq!(later.outcome, Outcome::Unsupported("@mcptool".to_owned()));
         assert_eq!(mcp.outcome, Outcome::Unsupported("-mcp".to_owned()));
         assert!(reason(connects).starts_with("connecting: "), "{connects:?}");
         assert!(reason(broken).contains("nonsense"), "{broken:?}");
