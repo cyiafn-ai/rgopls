@@ -53,6 +53,7 @@ dependencies = [
  "gosyntax",
  "gounicode",
  "recorded",
+ "stopwatch",
 ]
 
 [[package]]

@@ -85,7 +85,8 @@ fn is_safe(text: &str) -> bool {
 }
 
 /// `arg` with `dir` for each `${SRCDIR}`, or the same as an error when
-/// the result is not safe: Go's `expandSrcDir`.
+/// the result is not safe: Go's `expandSrcDir`. An argument that names
+/// the directory is safe only when the name of the directory is.
 fn expand_src_dir(arg: &str, dir: &str) -> Result<String, String> {
     let chunks: Vec<&str> = arg.split("${SRCDIR}").collect();
     let expanded = chunks.join(dir);
@@ -95,7 +96,7 @@ fn expand_src_dir(arg: &str, dir: &str) -> Result<String, String> {
         let chunks_safe = chunks
             .iter()
             .all(|chunk| chunk.is_empty() || is_safe(chunk));
-        chunks_safe && (dir.is_empty() || is_safe(dir)) && !expanded.is_empty()
+        chunks_safe && is_safe(dir)
     };
     if safe { Ok(expanded) } else { Err(expanded) }
 }
@@ -123,7 +124,7 @@ fn check_line(context: &Context, dir: &str, line: &str, trimmed: bool) -> Result
         return Ok(());
     }
     let wrong_line = || CgoFault::Line(shown.into());
-    let after_cgo = line.strip_prefix("#cgo").unwrap_or(line).trim();
+    let after_cgo = line.strip_prefix("#cgo").unwrap_or(line);
     let (before_colon, args) = after_cgo.split_once(':').ok_or_else(wrong_line)?;
     let words: Vec<&str> = before_colon.split_whitespace().collect();
     let (&verb, conditions) = words.split_last().ok_or_else(wrong_line)?;

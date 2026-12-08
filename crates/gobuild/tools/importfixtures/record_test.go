@@ -36,7 +36,8 @@ import (
 	"testing"
 )
 
-// The directory every record is read from. It is part of the answers.
+// The directory the records are read from, but for those of recUnsafeDir.
+// It is part of the answers.
 const recordDir = "/tmp/rgopls-gobuild/d"
 
 func TestRgoplsRecord(t *testing.T) {
@@ -52,14 +53,15 @@ func TestRgoplsRecord(t *testing.T) {
 	}
 	out := bufio.NewWriter(file)
 	records := 0
-	record := func(context string, files []recFile) {
-		recWrite(t, files)
+	recordIn := func(dir, context string, files []recFile) {
+		recWrite(t, dir, files)
 		for _, flavour := range []string{"build", "index"} {
-			input := flavour + " " + context + "\n" + recordDir + "\n" + recEncode(files)
-			fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(input), strconv.Quote(recAnswer(flavour, context, recordDir)))
+			input := flavour + " " + context + "\n" + dir + "\n" + recEncode(files)
+			fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(input), strconv.Quote(recAnswer(flavour, context, dir)))
 			records++
 		}
 	}
+	record := func(context string, files []recFile) { recordIn(recordDir, context, files) }
 	if tree := os.Getenv("RGOPLS_TREE"); tree != "" {
 		err := filepath.WalkDir(tree, func(dir string, entry os.DirEntry, err error) error {
 			if err != nil || !entry.IsDir() {
@@ -87,6 +89,12 @@ func TestRgoplsRecord(t *testing.T) {
 			record(recContexts[(i+j)%len(recContexts)], dir)
 		}
 		record(recContexts[0], dir)
+	}
+	for _, dir := range recUnsafeDirs {
+		if os.Getenv("RGOPLS_TREE") != "" {
+			break
+		}
+		recordIn(recUnsafeDir, recContexts[0], dir)
 	}
 	random := rand.New(rand.NewSource(seed))
 	for records < count {
@@ -119,16 +127,16 @@ func recEncode(files []recFile) string {
 	return b.String()
 }
 
-// recWrite makes recordDir hold files and nothing else.
-func recWrite(t *testing.T, files []recFile) {
-	if err := os.RemoveAll(recordDir); err != nil {
+// recWrite makes the directory dir hold files and nothing else.
+func recWrite(t *testing.T, dir string, files []recFile) {
+	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(recordDir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for _, file := range files {
-		path := filepath.Join(recordDir, file.name)
+		path := filepath.Join(dir, file.name)
 		var err error
 		if file.dangling {
 			err = os.Symlink("nothing-here", path)

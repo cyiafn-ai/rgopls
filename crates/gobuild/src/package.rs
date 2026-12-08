@@ -4,6 +4,7 @@
 use std::fmt::{self, Display, Formatter};
 
 use super::context::Context;
+use super::gofile::Place;
 use super::import::{Flavour, import};
 use super::list::{Declared, List, Part};
 use super::scan::Scanned;
@@ -52,9 +53,12 @@ pub struct Declaration {
     pub part: Part,
     /// The path or the pattern.
     pub text: Box<str>,
-    /// Where the files of the package have it first, in the order of
-    /// their names.
-    pub first: Position,
+    /// The first file that has it, in the order of the names, as its
+    /// place in [`Package::files`].
+    pub file: usize,
+    /// Where it is in that file. [`Package::position`] makes Go's
+    /// position of the two, which only an error needs.
+    pub place: Place,
 }
 
 /// One error of the parser: an entry of Go's `scanner.ErrorList`.
@@ -155,7 +159,9 @@ impl Package {
     /// What the directory `dir` holds as a package in the build
     /// `context`: Go's `ImportDir`.
     ///
-    /// `files` are the source files of the directory, each as
+    /// `dir` is the path of the directory, which is not empty: Go
+    /// refuses an empty one before it reads anything. `files` are the
+    /// source files of the directory, each as
     /// [`Scanned::scan`] read it. Their order does not matter: they are
     /// taken in the order of their names, as Go reads a directory.
     pub fn import<'a, I>(context: &Context, flavour: Flavour, dir: &str, files: I) -> Self
@@ -165,6 +171,44 @@ impl Package {
         let mut files: Vec<&Scanned> = files.into_iter().collect();
         files.sort_by_key(|file| &*file.name);
         import(context, flavour, dir, &files)
+    }
+
+    /// The path of the file `name` of the directory.
+    pub(crate) fn path(&self, name: &str) -> String {
+        gopath::join(&self.dir, name)
+    }
+
+    /// Go's position for `place` in the file `name` of the directory. A
+    /// `//line` directive names a file relative to the directory.
+    pub(crate) fn position_in(&self, name: &str, place: &Place) -> Position {
+        let file = match place.file.as_deref() {
+            None => self.path(name),
+            Some("") => String::new(),
+            Some(written) => {
+                let cleaned = gopath::clean(written);
+                if gopath::is_abs(&cleaned) {
+                    cleaned
+                } else {
+                    self.path(&cleaned)
+                }
+            }
+        };
+        Position {
+            file: file.into(),
+            line: place.line,
+            column: place.column,
+        }
+    }
+
+    /// Where the files of the package have `declaration` first, as Go
+    /// prints it.
+    #[must_use]
+    pub fn position(&self, declaration: &Declaration) -> Position {
+        let name = self
+            .files
+            .get(declaration.file)
+            .map_or("", |listed| &*listed.name);
+        self.position_in(name, &declaration.place)
     }
 
     /// The names of the files on `list`, in the order of the names.

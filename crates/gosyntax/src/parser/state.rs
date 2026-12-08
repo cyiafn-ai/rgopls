@@ -71,10 +71,11 @@ pub struct Parser<'src> {
     pub tree: Tree,
     /// The parser's own errors, in the order it found them.
     pub errors: Vec<Error>,
-    /// How many scanner errors there were when `last_error` was set.
+    /// How many scanner errors there were when `last_error_line` was set.
     pub scanner_errors: usize,
-    /// The offset of the error reported last, by scanner or parser.
-    pub last_error: Option<u32>,
+    /// The line of the error reported last, by scanner or parser, as Go
+    /// reported it. It is kept only without [`Mode::ALL_ERRORS`].
+    pub last_error_line: Option<u32>,
     /// The comment group that ends on the line before the current token.
     pub lead_comment: Option<Id<CommentGroup>>,
     /// The comment group on the line of the token before the current one.
@@ -128,7 +129,7 @@ impl<'src> Parser<'src> {
             tree: Tree::default(),
             errors: Vec::new(),
             scanner_errors: 0,
-            last_error: None,
+            last_error_line: None,
             lead_comment: None,
             line_comment: None,
             tok: Token::Illegal,
@@ -261,11 +262,6 @@ impl<'src> Parser<'src> {
         }
     }
 
-    /// The line of `offset` after line directives, as `go/token` gives it.
-    fn directed_line(&self, offset: u32) -> u32 {
-        adjusted(self.scanner.lines(), self.scanner.directives(), offset).line
-    }
-
     /// Gives up: every later token is the end of the source, so every
     /// production returns, and the caller throws the tree away.
     fn give_up(&mut self, why: Progress) {
@@ -284,22 +280,25 @@ impl<'src> Parser<'src> {
         }
         // As `go/token` does, put a position past the end at the end.
         let offset = offset_of(pos).min(self.source_len);
-        let scanned = self.scanner.errors().len();
-        if scanned > self.scanner_errors {
-            self.scanner_errors = scanned;
-            self.last_error = self.scanner.errors().last().map(|error| error.pos);
-        }
         if !self.mode.has(Mode::ALL_ERRORS) {
-            let line = self.directed_line(offset);
-            if self.last_error.map(|last| self.directed_line(last)) == Some(line) {
+            let scanned = self.scanner.errors();
+            if scanned.len() > self.scanner_errors {
+                self.scanner_errors = scanned.len();
+                let reported = |error| self.scanner.error_place(error).line;
+                self.last_error_line = scanned.last().map(reported);
+            }
+            // The line after line directives, as `go/token` gives it.
+            let (lines, directives) = (self.scanner.lines(), self.scanner.directives());
+            let line = adjusted(lines, directives, offset).line;
+            if self.last_error_line == Some(line) {
                 return;
             }
             if self.error_count() > 10 {
                 self.give_up(Progress::GaveUp);
                 return;
             }
+            self.last_error_line = Some(line);
         }
-        self.last_error = Some(offset);
         let message = message.into();
         self.errors.push(Error {
             pos: offset,

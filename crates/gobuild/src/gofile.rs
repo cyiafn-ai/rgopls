@@ -102,13 +102,44 @@ impl Places<'_> {
     }
 }
 
+/// Whether `ch` is a graphic character that no import path may have.
+const fn is_illegal(ch: char) -> bool {
+    matches!(
+        ch,
+        '!' | '"'
+            | '#'
+            | '$'
+            | '%'
+            | '&'
+            | '\''
+            | '('
+            | ')'
+            | '*'
+            | ','
+            | ':'
+            | ';'
+            | '<'
+            | '='
+            | '>'
+            | '?'
+            | '['
+            | '\\'
+            | ']'
+            | '^'
+            | '{'
+            | '|'
+            | '}'
+            | '`'
+            | '\u{fffd}'
+    )
+}
+
 /// Whether `path` can be imported: Go's `isValidImport`.
 fn is_valid_import(path: &[u8]) -> bool {
-    const ILLEGAL: &str = "!\"#$%&'()*,:;<=>?[\\]^{|}`\u{fffd}";
     !path.is_empty()
         && lossy(path)
             .chars()
-            .all(|ch| ch != ' ' && is_print(ch) && !ILLEGAL.contains(ch))
+            .all(|ch| ch != ' ' && is_print(ch) && !is_illegal(ch))
 }
 
 /// Whether `line` of a comment is a `#cgo` directive.
@@ -140,7 +171,12 @@ impl Reading<'_> {
         let import = self.tree().get(import);
         let literal = self.tree().get(import.path).value(self.places.source);
         let path = unquote_bytes(&literal).unwrap_or_default();
-        let place = self.places.at(self.tree().pos(spec).offset());
+        // Go's `ImportSpec.Pos`: the name, or the path without one.
+        let pos = import.name.map_or_else(
+            || self.tree().get(import.path).pos,
+            |name| self.tree().get(name).pos,
+        );
+        let place = self.places.at(pos.offset());
         if !is_valid_import(&path) {
             let text = format!("invalid import path: {}", lossy(&path));
             return Err(Located {
@@ -197,11 +233,14 @@ fn embeds(source: &[u8]) -> Vec<Located> {
         if lexeme.token == Token::Eof {
             return found;
         }
-        let text = scanner.text(lexeme);
-        if lexeme.token != Token::Comment || !text.starts_with(b"//go:embed") {
+        if lexeme.token != Token::Comment {
             continue;
         }
-        let text = strip_carriage_returns(text);
+        // Go looks at a comment without its carriage returns.
+        let text = strip_carriage_returns(scanner.text(lexeme));
+        if !text.starts_with(b"//go:embed") {
+            continue;
+        }
         let directive = Directive::parse(&text).filter(|directive| *directive.name == *b"embed");
         let Some(args) = directive.and_then(|directive| directive.parse_args()) else {
             continue;

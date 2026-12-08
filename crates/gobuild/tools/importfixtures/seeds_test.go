@@ -1,5 +1,10 @@
 package modindex
 
+import (
+	"fmt"
+	"strings"
+)
+
 // The builds the records are for: system, architecture, cgo, release,
 // build tags, tool tags.
 var recContexts = []string{
@@ -160,4 +165,91 @@ var recDirs = [][]recFile{
 	// A file that cannot be opened.
 	{recf("a.go", "package p\n"), {name: "b.go", dangling: true}},
 	{recf("a.go", "package p\n"), {name: "b_windows.go", dangling: true}, {name: "c.c", dangling: true}, {name: "o.syso", dangling: true}},
+	// Errors of the parser, which Go sorts by file, line, column and
+	// message. A //line directive without a column leaves none.
+	{recf("b.go", "//line /q.//7:9\npage p\n")},
+	{recf("a.go", "port p\n//line /abs/y.go:7:2\n/* open")},
+	{recf("a.go", "pa\nq")},
+	{recf("a.go", "p/*ace\n")},
+	{recf("a.go", "//line x.y:5\npackage p; import \"\\q\\xZZ\"\n")},
+	{recf("a.go", "package p\n//line ./a.y:5\nimport \"\\q\"\n//line a.y:5\nimport \"\\xZZ\"\n")},
+	{recf("a.go", "/*line q.y:9:3*/\xef\xbb\xbfpackage p\n")},
+	{recf("a.go", ":10/*line q.y:9:3*/\xef\xbb\xbfpackage p\n")},
+	// A NUL byte in a comment, and a comment that does not end.
+	{recf("a.go", "/* \x00 */\npackage p\n")},
+	{recf("a.go", "/*/ open")},
+	// A Go file that does not parse and has a wrong //go:build line.
+	{recf("a.go", "//go:build package p")},
+	{recf("S.S", "x\n"), recf("b.go", "//go:build linux &&\n\npackage p\n")},
+	// An import and an embed pattern with the same text.
+	{recf("a.go", "package p\nimport \"embed\"\n//go:embed embed\nvar x embed.FS\n")},
+	// Many imports in two files, in two orders.
+	{recf("a.go", recManyImports(false)), recf("b.go", recManyImports(true))},
+	// Embed lines with a carriage return, and of another tool.
+	{recf("a.go", "package p\nimport _ \"embed\"\n//go:embed a\rb\nvar x string\n")},
+	{recf("a.go", "package p\nimport _ \"embed\"\n//go:emb\red a\n//go:\rembed b\nvar x string\n")},
+	{recf("a.go", "package p\nimport _ \"embed\"\n//tool:embed a\nvar x string\n")},
+	// Import paths that are none.
+	{recf("a.go", "package p\nimport `a\tb`\n")},
+	{recf("a.go", "package p\nimport \"a\xffb\"\n")},
+	// What makes a comment line a #cgo line, and whose comment counts.
+	{recf("a.go", "package p\n\n// #cgo\tBAD: x\nimport \"C\"\n")},
+	{recf("a.go", "package p\n\n// #cgoBAD: x\nimport \"C\"\n")},
+	{recf("a.go", "package p\n\n// #cgo BAD: x\nimport (\n\t// #cgo CFLAGS: -DX\n\t\"C\"\n)\n")},
+	// The arguments of a #cgo line.
+	{recf("a.go", "package p\n\n// #cgo LDFLAGS: a\t&\nimport \"C\"\n")},
+	{recf("a.go", "package p\n\n// #cgo CFLAGS: \"\" -x\nimport \"C\"\n")},
+	{recf("a.go", "package p\n\n// #cgo CFLAGS: -D ''\nimport \"C\"\n")},
+	{recf("a.go", "package p\n\n// #cgo nocallback\nimport \"C\"\n")},
+	{recf("a.go", "package p\n\n// #cgo CFLAGS: -DX:1 ;\nimport \"C\"\n")},
+	// Conditions of a #cgo line that are a //go:build expression by one
+	// character, and no expression.
+	{recf("a.go", "package p\n\n// #cgo !(x BAD: a\nimport \"C\"\n")},
+	{recf("a.go", "package p\n\n// #cgo !x) BAD: a\nimport \"C\"\n")},
+	{recf("a.go", "package p\n\n// #cgo !a&b BAD: a\nimport \"C\"\n")},
+	{recf("a.go", "package p\n\n// #cgo !a|b BAD: a\nimport \"C\"\n")},
+}
+
+// recManyImports is a file with more imports than a sort takes in one
+// pass, in one order or the other.
+func recManyImports(reverse bool) string {
+	var b strings.Builder
+	b.WriteString("package p\n")
+	for i := range 40 {
+		if reverse {
+			i = 39 - i
+		}
+		fmt.Fprintf(&b, "import \"p%02d\"\n", i*7%40)
+	}
+	return b.String()
+}
+
+// Seeds with one character each: the characters no import path may have,
+// the characters an argument of a #cgo line may have, and its verbs.
+func init() {
+	for _, ch := range "!\"#$%&'()*,:;<=>?[\\]^{|}`\xef\xbf\xbd" {
+		quote := "\""
+		if ch == '"' || ch == '\\' {
+			quote = "`"
+		}
+		recDirs = append(recDirs, []recFile{recf("a.go", "package p\nimport "+quote+"a"+string(ch)+"b"+quote+"\n")})
+	}
+	for _, ch := range "+-.,/=_:$@%! ~^" {
+		recDirs = append(recDirs, []recFile{recf("a.go", "package p\n\n// #cgo CFLAGS: \"a"+string(ch)+"b\"\nimport \"C\"\n")})
+	}
+	for _, verb := range []string{"CFLAGS", "CPPFLAGS", "CXXFLAGS", "FFLAGS", "LDFLAGS", "pkg-config"} {
+		recDirs = append(recDirs, []recFile{recf("a.go", "package p\n\n// #cgo "+verb+": -x\nimport \"C\"\n")})
+	}
+}
+
+// A directory with a name that is not safe on a command line. cgo
+// refuses it where a #cgo line names it with ${SRCDIR}.
+const recUnsafeDir = "/tmp/rgopls-gobuild/d (x)"
+
+// The directories recorded in recUnsafeDir.
+var recUnsafeDirs = [][]recFile{
+	{recf("a.go", "package p\n\n// #cgo CFLAGS: -I${SRCDIR}/inc\nimport \"C\"\n")},
+	{recf("a.go", "package p\n\n// #cgo CFLAGS: -Iinc\nimport \"C\"\n")},
+	{recf("a.go", "package p\n\n// #cgo CFLAGS: ${SRCDIR}\nimport \"C\"\n")},
+	{recf("a.go", "pa\n"), recf("a_test.go", "package p\nimport \"C\"\n")},
 }

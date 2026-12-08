@@ -121,8 +121,8 @@ impl Context {
     }
 
     /// Whether the file `name` is part of a package in this build: Go's
-    /// `MatchFile`. `open` reads the file, and is not called when the name
-    /// alone decides.
+    /// `MatchFile`. `open` gives the contents of the file, owned or
+    /// borrowed, and is not called when the name alone decides.
     ///
     /// A Go file counts by its name and the build constraints at its top.
     /// Other sources, such as C and assembly, count the same way.
@@ -132,9 +132,10 @@ impl Context {
     /// When the file cannot be opened, holds a NUL byte before the end of
     /// its imports, or has a wrong `//go:build` line. A file of another
     /// kind may also not be cut off in a comment.
-    pub fn match_file<R>(&self, name: &str, open: R) -> Result<bool, Unmatched>
+    pub fn match_file<R, B>(&self, name: &str, open: R) -> Result<bool, Unmatched>
     where
-        R: FnOnce() -> Result<Vec<u8>, Box<str>>,
+        R: FnOnce() -> Result<B, Box<str>>,
+        B: AsRef<[u8]>,
     {
         if name.starts_with(['_', '.']) {
             return Ok(false);
@@ -149,7 +150,7 @@ impl Context {
             return Ok(true);
         }
         let source = open().map_err(|text| Unmatched::Unread(Unread::Open(text)))?;
-        let header = head(kind, &source)
+        let header = head(kind, source.as_ref())
             .and_then(Header::read)
             .map_err(Unmatched::Unread)?;
         let constraint = header.constraint.map_err(Unmatched::GoBuild)?;

@@ -36,13 +36,14 @@ impl Scanned {
     /// that is no source of a package: one whose name starts with `_` or
     /// `.`, and one with an extension that no build tool reads.
     ///
-    /// `read` gives the contents of the file. Its error is Go's text for
-    /// a file that cannot be opened, such as
+    /// `read` gives the contents of the file, owned or borrowed. Its
+    /// error is Go's text for a file that cannot be opened, such as
     /// `open /d/x.go: permission denied`. An object file, `.syso`, is not
     /// read.
-    pub fn scan<R>(name: &str, read: R) -> Option<Self>
+    pub fn scan<R, B>(name: &str, read: R) -> Option<Self>
     where
-        R: FnOnce() -> Result<Vec<u8>, Box<str>>,
+        R: FnOnce() -> Result<B, Box<str>>,
+        B: AsRef<[u8]>,
     {
         if name.starts_with(['_', '.']) {
             return None;
@@ -59,7 +60,7 @@ impl Scanned {
         } else {
             read()
                 .map_err(Unread::Open)
-                .and_then(|source| top(kind, &source))
+                .and_then(|source| top(kind, source.as_ref()))
         };
         Some(Self {
             name: name.into(),

@@ -55,7 +55,7 @@ fn files(mut rest: &[u8], dir: &str) -> Vec<Scanned> {
             |length| {
                 let (data, after) = rest.split_at(length);
                 rest = after;
-                Ok(data.to_vec())
+                Ok(data)
             },
         );
         scanned.extend(Scanned::scan(name, || data));
@@ -106,7 +106,8 @@ fn dump(package: &Package) -> String {
         }
         write!(text, "{name}=").unwrap();
         for declaration in declarations {
-            write!(text, " {}@{}", quote(&declaration.text), declaration.first).unwrap();
+            let first = package.position(declaration);
+            write!(text, " {}@{first}", quote(&declaration.text)).unwrap();
         }
         text.push('\n');
     }
@@ -151,7 +152,7 @@ fn import_answer(input: &[u8]) -> String {
 
 #[test]
 fn packages_agree_with_go_on_the_seeds() {
-    assert_eq!(compare(IMPORT_SEEDS, import_answer), Ok(696));
+    assert_eq!(compare(IMPORT_SEEDS, import_answer), Ok(1328));
 }
 
 #[test]

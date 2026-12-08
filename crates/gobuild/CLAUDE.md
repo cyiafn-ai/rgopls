@@ -18,8 +18,11 @@ resolve to are not decided here.
   of a Go file, `gopath` cleans the file names of `//line` directives,
   `gounicode` has Go's white space and its replacing of bytes that are
   not UTF-8. `recorded` is for tests only: it compares with what Go
-  answered.
+  answered. `stopwatch` is for the benchmark only.
 - `src/` holds the code.
+- `examples/` holds the benchmark.
+- `tools/gobench/` is the benchmark again, for Go's `go/build`. It is
+  its own Go module.
 - `tools/gofixtures/` is a Go program that records what `MatchFile`
   answers: `main.go` is the program and `seeds.go` the inputs it starts
   from. It is its own Go module. Nothing in the gate builds it.
@@ -59,9 +62,11 @@ a copy of the Go tree out of hard links, puts the recorder into it and
 runs `go test` there. A record is a flavour, a build, a directory and
 its files, and the package Go makes of them, written down by `recDump`.
 The second form records every directory under a tree as it is on disk,
-and the test reads the same directories. On 2026-12-08 all 200,000
-answers for edited seeds agreed, and all 8,214 for the 1,369
-directories of the Go 1.27 source tree.
+and the test reads the same directories. `RGOPLS_SEED` picks other
+edits. On 2026-12-08 all 400,000 answers of two runs agreed, and all
+8,214 for the 1,369 directories of the Go 1.27 source tree. The second
+run found two differences that the first had not, so run a new seed
+after a change.
 
 After adding a seed, record the gate's file again, and never edit it:
 
@@ -81,6 +86,58 @@ the seed for a break that passes, run the large file with
 `RECORDED_SHORTEST=<file>` set: `crates/recorded` then keeps the
 shortest input that fails.
 
+For `Package::import` and what it rests on in `gosyntax` and `gopath`,
+359 breaks were tried on 2026-12-08. The gate fails for 358. The last
+one cannot be seen: it ends the reading of the imports at a declaration
+that is no import declaration, and the parser gives none there. The
+first seeds let 68 of them pass, and 82 directories and 3 files were
+added for those. Six pieces of code that no break could show were dead
+and are gone.
+
+## Benchmark
+
+```sh
+G=$(GOTOOLCHAIN=go1.27.0 go env GOROOT)/src
+D="$G/net/http $G/runtime $G/..."
+cargo run --release -p gobuild --example bench -- $D > /tmp/rust.tsv
+(cd crates/gobuild/tools/gobench && GOTOOLCHAIN=go1.27.0 go run . $D > /tmp/go.tsv)
+join -t "$(printf '\t')" /tmp/rust.tsv /tmp/go.tsv
+```
+
+`crates/stopwatch` says how to read the lines. `$G/...` is the whole
+source tree of Go as one case: 1,369 directories and 8,889 source
+files. `disk` lists and reads the directories, `memory` has them in
+memory, and `judge`, which Go cannot do, makes the packages from files
+that were scanned before.
+
+Lowest medians of ten runs on 2026-12-08, in milliseconds:
+
+| case | here | `go/build` |
+| --- | --- | --- |
+| `disk/http` | 0.96 | 1.73 |
+| `memory/http` | 0.57 | 1.36 |
+| `judge/http` | 0.04 | |
+| `disk/runtime` | 6.0 | 7.9 |
+| `memory/runtime` | 3.3 | 6.3 |
+| `judge/runtime` | 0.21 | |
+| `disk/src` | 107 | 161 |
+| `memory/src` | 51 | 116 |
+| `judge/src` | 5.1 | |
+
+Half of `disk` is reading: the benchmark reads each file whole, 112 MB
+for the tree, where Go reads 4 KiB at a time and stops after the
+imports. Reading the first 8 KiB of each file instead takes 18 ms less
+in a Python loop over the same files. `Scanned::scan` takes the whole
+contents, so a caller that reads from disk cannot do that yet.
+
+Counted with `valgrind --tool=callgrind` on a program that scans and
+judges the tree once, scanning is 332 million instructions and judging
+26 million. Before four changes they were 394 and 96 million: the
+reader in `src/read.rs` searches a comment for its end, a character of an
+import path is matched and not searched for in a string, the place of
+an import is read off its spec, and a declaration keeps its place and
+makes Go's position, a path, only when asked.
+
 ## Differences from Go
 
 - A file name is text. Go takes any bytes. A name that is not UTF-8
@@ -94,7 +151,8 @@ shortest input that fails.
 - `Package::import` takes files that were read before. The caller lists
   the directory and leaves out directories and links to them.
 - A package keeps the first place of each import and embed pattern, not
-  every place. `go list` shows no other.
+  every place. `go list` shows no other. The place becomes Go's
+  position, with the path of the file, in `Package::position`.
 - The flags of `#cgo` lines, the doc comment, `//go:` directives and the
   import comment are not kept. `go list` prints them only when asked, or
   only outside module mode, and gopls does not ask.

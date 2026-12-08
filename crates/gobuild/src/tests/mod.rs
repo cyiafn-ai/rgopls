@@ -5,7 +5,7 @@ use recorded::{compare, compare_file};
 
 mod import;
 
-use super::{Context, Kind, List};
+use super::{Context, Kind, List, Scanned};
 
 /// Go's answers for the seeds of the recorder.
 const MATCH_SEEDS: &[u8] = include_bytes!("testdata/match.tsv");
@@ -39,7 +39,7 @@ fn match_answer(input: &[u8]) -> String {
     let context = context(str::from_utf8(parts.next().unwrap()).unwrap());
     let name = gounicode::lossy(parts.next().unwrap());
     let source = parts.next().unwrap();
-    match context.match_file(&name, || Ok(source.to_vec())) {
+    match context.match_file(&name, || Ok(source)) {
         Ok(matches) => matches.to_string(),
         Err(unmatched) => format!("error: {}", unmatched.message("/d", &name)),
     }
@@ -47,7 +47,7 @@ fn match_answer(input: &[u8]) -> String {
 
 #[test]
 fn matches_agree_with_go_on_the_seeds() {
-    assert_eq!(compare(MATCH_SEEDS, match_answer), Ok(733));
+    assert_eq!(compare(MATCH_SEEDS, match_answer), Ok(745));
 }
 
 #[test]
@@ -97,6 +97,15 @@ fn a_release_tag_is_a_plain_number_up_to_the_release() {
     .filter(|tag| context.match_tag(tag))
     .collect();
     assert_eq!(held, ["go1.1", "go1.27"]);
+}
+
+#[test]
+fn only_a_go_file_is_parsed() {
+    let scan = |name| Scanned::scan(name, || Ok("package p\n")).unwrap();
+    let parsed = |name| scan(name).top.unwrap().go.map(|go| go.package);
+    assert_eq!(parsed("a.go"), Some("p".into()));
+    assert_eq!(parsed("a.c"), None);
+    assert_eq!(parsed("a.s"), None);
 }
 
 #[test]

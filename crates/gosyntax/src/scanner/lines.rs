@@ -99,7 +99,7 @@ pub fn adjusted_error(
         directive.offset == error.pos
             && end.checked_sub(1).and_then(|at| src.get(at)) == Some(&b'/')
     };
-    if unreadable && before > 0 && last.first().is_some_and(after_block_comment) {
+    if unreadable && last.first().is_some_and(after_block_comment) {
         adjusted(lines, earlier, error.pos)
     } else {
         adjusted(lines, directives, error.pos)
@@ -165,6 +165,11 @@ mod tests {
                 "q.y:9:4 illegal character U+0000"
             ],
             "a byte later"
+        );
+        assert_eq!(
+            error_places("/*line q.y:9:3*/\u{feff}".as_bytes()),
+            ["-:1:17 illegal byte order mark"],
+            "a byte order mark is read ahead too"
         );
     }
 

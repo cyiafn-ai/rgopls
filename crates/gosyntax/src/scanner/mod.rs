@@ -120,6 +120,18 @@ impl<'src> Scanner<'src> {
         self.cursor.errors()
     }
 
+    /// Where `go/scanner` reported `error`, one of [`Self::errors`]: see
+    /// [`adjusted_error`].
+    #[must_use]
+    pub fn error_place(&self, error: &Error) -> Adjusted {
+        adjusted_error(
+            self.cursor.source(),
+            self.cursor.lines(),
+            &self.directives,
+            error,
+        )
+    }
+
     /// The offset of each line start read so far. The first is 0.
     #[must_use]
     pub fn lines(&self) -> &[u32] {

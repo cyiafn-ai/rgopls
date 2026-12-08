@@ -5,8 +5,8 @@ answers are recorded.
 
 - `mod.rs` compares `Context::match_file` with the records of
   `tools/gofixtures`, and tests what the records cannot: that a file is
-  opened only when its name does not decide, release tags, and the kind
-  of a file name.
+  opened only when its name does not decide, that only a Go file is
+  parsed, release tags, and the kind of a file name.
 - `import.rs` compares `Package::import` with the records of
   `tools/importfixtures`. It writes a package down as the recorder does,
   and for a record of a directory on disk it reads that directory.

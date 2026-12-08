@@ -28,7 +28,8 @@ directory for a build is cheap and done in `import.rs` on those answers.
   second half of Go's `readGoInfo`.
 - `scan.rs` is `Scanned`, everything one file says whatever the build.
 - `cgo.rs` checks `#cgo` lines: Go's `saveCgo`, without the flags.
-- `package.rs` is `Package` and what can be wrong with one, `Fault`.
+- `package.rs` is `Package`, what can be wrong with one, `Fault`, and
+  Go's position of a place in one of its files.
 - `import.rs` is `Package::import`, Go's `ImportDir`, and `Flavour`, the
   choice between the two ways the `go` command has of reading a
   directory.
@@ -47,7 +48,10 @@ directory for a build is cheap and done in `import.rs` on those answers.
 - A `.syso` file is never opened.
 - Nothing in a `Scanned` depends on the build or on the directory. A
   position is kept as the parser has it, with the name of a `//line`
-  directive as written, and becomes a path in `import.rs`.
+  directive as written. A package keeps that place for each import and
+  embed pattern too, and `Package::position` in `package.rs` makes the
+  path when an error has to name it: a path for every import was a
+  fifth of the work of judging a directory.
 - `Package::files` keeps every file once, with its list, in the order of
   the names. Go sorts two of its lists after adding the `.S` files. Here
   that is the same order, because the names come sorted.

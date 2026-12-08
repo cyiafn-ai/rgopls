@@ -64,7 +64,7 @@ fn body(comment: &[u8]) -> Option<&[u8]> {
         if let Some(spaced) = rest.strip_prefix(b" ") {
             return Some(spaced);
         }
-        return (rest.is_empty() || !is_directive(rest)).then_some(rest);
+        return (!is_directive(rest)).then_some(rest);
     }
     let end = comment.len().saturating_sub(2);
     Some(comment.get(2..end).unwrap_or_default())
@@ -91,12 +91,12 @@ pub fn tool_len(rest: &[u8]) -> Option<usize> {
     (!tool.is_empty() && tool.iter().all(lower_or_digit) && named).then_some(colon)
 }
 
-/// `line` without the spaces, tabs, newlines and carriage returns at its
-/// end: Go's `stripTrailingWhitespace`.
+/// `line` without the spaces, tabs and carriage returns at its end: Go's
+/// `stripTrailingWhitespace` for a text that has no newline.
 fn strip_trailing_whitespace(line: &[u8]) -> &[u8] {
     let kept = line
         .iter()
-        .rposition(|byte| !matches!(byte, b' ' | b'\t' | b'\n' | b'\r'))
+        .rposition(|byte| !matches!(byte, b' ' | b'\t' | b'\r'))
         .map_or(0, |last| last + 1);
     line.get(..kept).unwrap_or_default()
 }

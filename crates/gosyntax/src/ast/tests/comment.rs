@@ -5,7 +5,7 @@ use super::super::{group_text, is_directive};
 
 /// Each row is the comments of a group, joined with a NUL, and the text
 /// Go gives.
-const TEXTS: [[&str; 2]; 24] = [
+const TEXTS: [[&str; 2]; 25] = [
     ["//", ""],
     ["//   ", ""],
     ["//\0//\0//   ", ""],
@@ -28,9 +28,11 @@ const TEXTS: [[&str; 2]; 24] = [
     ["/* Foo\n Bar*/", " Foo\n Bar\n"],
     ["// foo\0//go:noinline\0// bar\0//:baz", "foo\nbar\n:baz\n"],
     ["// foo\0//lint123:ignore\0// bar", "foo\nbar\n"],
-    // Not in Go's table: a form feed is no space to strip, and a comment
-    // that the end of the file cuts short has no text.
+    // Not in Go's table: a form feed is no space to strip, a carriage
+    // return is, and a comment that the end of the file cuts short has
+    // no text.
     ["// a\x0c \t", "a\x0c\n"],
+    ["/* a \r\n b\r*/", " a\n b\n"],
     ["/*", ""],
 ];
 

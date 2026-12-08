@@ -45,8 +45,8 @@ struct Found<'a> {
     declared: Declared,
     part: Part,
     located: &'a Located,
-    /// The name of the file.
-    file: &'a str,
+    /// Where the file is among the files of the package.
+    file: usize,
 }
 
 /// A package while its files are judged one by one.
@@ -62,28 +62,12 @@ struct Importing<'a> {
 impl<'a> Importing<'a> {
     /// The path of the file `name` of the directory.
     fn path(&self, name: &str) -> String {
-        gopath::join(&self.package.dir, name)
+        self.package.path(name)
     }
 
     /// Go's position for `place` in the file `name`.
     fn position(&self, name: &str, place: &Place) -> Position {
-        let file = match place.file.as_deref() {
-            None => self.path(name),
-            Some("") => String::new(),
-            Some(written) => {
-                let cleaned = gopath::clean(written);
-                if gopath::is_abs(&cleaned) {
-                    cleaned
-                } else {
-                    self.path(&cleaned)
-                }
-            }
-        };
-        Position {
-            file: file.into(),
-            line: place.line,
-            column: place.column,
-        }
+        self.package.position_in(name, place)
     }
 
     /// Marks the file `name` invalid: Go's `badGoFile`. The first fault
@@ -262,6 +246,7 @@ impl<'a> Importing<'a> {
         } else {
             (List::Go, Some(Part::Package))
         };
+        let file = self.package.files.len();
         self.list(list, name);
         let Some(part) = part else {
             return;
@@ -273,7 +258,7 @@ impl<'a> Importing<'a> {
                 declared,
                 part,
                 located,
-                file: name,
+                file,
             }));
     }
 
@@ -315,7 +300,8 @@ impl<'a> Importing<'a> {
             declared: found.declared,
             part: found.part,
             text: found.located.text.clone(),
-            first: self.position(found.file, &found.located.place),
+            file: found.file,
+            place: found.located.place.clone(),
         };
         found.iter().map(declaration).collect()
     }
