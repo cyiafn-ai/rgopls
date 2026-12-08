@@ -15,6 +15,9 @@ stricter:
 
 - `cargo xtask check` is part of the verification step of every playbook that
   changes a file.
+- A change to behaviour a user can observe is also proven with the
+  `verify-rgopls` skill, and updates that skill's feature map in the same
+  change.
 - The skill's "Opening a PR" playbook ends with rule 8 here: you merge the
   pull request yourself, with a squash merge, once CI is green.
 
@@ -80,6 +83,9 @@ cargo xtask guard           # only the static checks; fast
   plain shell steps and no actions.
 - `.claude/` holds Claude Code settings: one hook installs the git hooks at
   session start, another blocks commands that would bypass them.
+  `.claude/skills/verify-rgopls/` is the skill that drives the real binary,
+  `cargo xtask` and the hooks in a sandbox, with one recipe per user-facing
+  feature.
 - `Cargo.toml` owns the lint levels for the whole workspace; `clippy.toml`
   owns the lint thresholds; `rustfmt.toml` the formatting; `rust-toolchain.toml`
   the pinned compiler, which tracks the latest stable release.
