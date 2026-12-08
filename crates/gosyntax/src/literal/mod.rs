@@ -11,4 +11,4 @@ mod encode;
 mod tests;
 
 pub use decode::{UnquoteError, unquote, unquote_bytes};
-pub use encode::{quote, quote_bytes};
+pub use encode::{is_print, quote, quote_bytes, quote_rune};

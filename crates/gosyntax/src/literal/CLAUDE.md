@@ -1,13 +1,15 @@
 # crates/gosyntax/src/literal
 
-`strconv.Unquote` and `strconv.Quote`, which read and write the text of Go
-string and rune literals.
+`strconv.Unquote`, `strconv.Quote` and `strconv.QuoteRune`, which read and
+write the text of Go string and rune literals.
 
 - `mod.rs` re-exports the public functions.
 - `decode.rs` is `Unquote`: `unquote`, `unquote_bytes` and `UnquoteError`.
-- `encode.rs` is `Quote`: `quote` and `quote_bytes`.
+- `encode.rs` is `Quote`: `quote`, `quote_bytes` and `quote_rune`, and
+  `is_print`, Go's `unicode.IsPrint`, which decides what they escape.
 - `tests.rs` holds the tables of upstream's `quote_test.go`: `quotetests`,
-  `unquotetests`, `misquoted` and the cases of `TestUnquoteInvalidUTF8`.
+  `quoterunetests`, `unquotetests`, `misquoted` and the cases of
+  `TestUnquoteInvalidUTF8`.
 
 A Go string is bytes, not UTF-8: the literal `"\xff"` has a value of one byte.
 The `_bytes` functions are the exact ports. `unquote` and `quote` are the same
@@ -18,5 +20,5 @@ UTF-8 as `UnquoteError::NotUtf8`, an error Go does not have.
 and allocates only to decode.
 
 Not ported, because nothing needs them yet: `QuoteToASCII`, `QuoteToGraphic`,
-the `QuoteRune` family, `CanBackquote`, `QuotedPrefix` and the `Append`
+`QuoteRuneToASCII`, `QuoteRuneToGraphic`, `CanBackquote`, `QuotedPrefix` and the `Append`
 variants.

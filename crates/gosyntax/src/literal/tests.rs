@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use super::{UnquoteError, quote, quote_bytes, unquote, unquote_bytes};
+use super::{UnquoteError, is_print, quote, quote_bytes, quote_rune, unquote, unquote_bytes};
 
 /// Bytes and text that belong together: a Go string and its quoted form, or
 /// a literal and its value.
@@ -181,4 +181,28 @@ fn strings_quote_to_the_literal_go_writes() {
         "mixed"
     );
     assert_eq!(quote_bytes(b"\xe4\xb8"), r#""\xe4\xb8""#, "a cut character");
+}
+
+#[test]
+fn runes_quote_to_the_literal_go_writes() {
+    let cases = [
+        ('a', "'a'"),
+        ('\x07', "'\\a'"),
+        ('\\', "'\\\\'"),
+        ('\'', "'\\''"),
+        ('"', "'\"'"),
+        ('\u{ff}', "'ÿ'"),
+        ('\u{263a}', "'☺'"),
+        ('\u{fffd}', "'\u{fffd}'"),
+        ('\u{10ffff}', "'\\U0010ffff'"),
+        ('\x04', "'\\x04'"),
+        ('\u{a0}', "'\\u00a0'"),
+        ('\u{2000}', "'\\u2000'"),
+        ('\u{3000}', "'\\u3000'"),
+    ];
+    for (ch, want) in cases {
+        assert_eq!(quote_rune(ch), want, "U+{:04X}", u32::from(ch));
+        let printable = want.chars().count() == 3 || ch == '\\' || ch == '\'';
+        assert_eq!(is_print(ch), printable, "is_print U+{:04X}", u32::from(ch));
+    }
 }

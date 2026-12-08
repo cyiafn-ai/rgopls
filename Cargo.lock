@@ -10,6 +10,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "json"
+version = "0.1.0"
+dependencies = [
+ "gosyntax",
+ "txtar",
+]
+
+[[package]]
 name = "rgopls"
 version = "0.1.0"
 

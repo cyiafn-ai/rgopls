@@ -3,7 +3,7 @@
 //! bounds, and every byte is in a lexeme or is white space.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::Path;
 
 use super::super::{Lexeme, Mode};
 use super::{scan_all, show};
@@ -14,21 +14,6 @@ const MARKER_TESTS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../third_party/gopls/marker/testdata"
 );
-
-/// Every file under [`MARKER_TESTS`].
-fn marker_archives() -> Vec<PathBuf> {
-    let mut pending = vec![PathBuf::from(MARKER_TESTS)];
-    let mut archives = Vec::new();
-    while let Some(path) = pending.pop() {
-        if path.is_dir() {
-            let entries = fs::read_dir(&path).unwrap();
-            pending.extend(entries.map(|entry| entry.unwrap().path()));
-        } else {
-            archives.push(path);
-        }
-    }
-    archives
-}
 
 /// `src` from `start` up to `end`.
 fn between(src: &[u8], start: u32, end: u32) -> &[u8] {
@@ -73,7 +58,7 @@ fn assert_covers(name: &str, src: &[u8], lexemes: &[Lexeme]) {
 #[test]
 fn every_go_file_of_the_marker_tests_is_covered_by_its_lexemes() {
     let mut scanned = 0;
-    for path in marker_archives() {
+    for path in txtar::files_under(Path::new(MARKER_TESTS)).unwrap() {
         let data = fs::read(&path).unwrap();
         let archive = txtar::parse(&data);
         for file in archive
