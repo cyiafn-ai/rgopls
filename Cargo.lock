@@ -12,6 +12,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "doccomment"
+version = "0.1.0"
+dependencies = [
+ "gosyntax",
+ "gounicode",
+ "recorded",
+]
+
+[[package]]
 name = "expect"
 version = "0.1.0"
 dependencies = [
