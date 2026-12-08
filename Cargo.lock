@@ -156,6 +156,7 @@ dependencies = [
  "json",
  "jsonrpc",
  "lsptypes",
+ "marker",
  "recorded",
 ]
 

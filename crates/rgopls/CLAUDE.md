@@ -6,12 +6,15 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   text as Go does in error messages, `jsonrpc` is the connection to the
   editor, `json` writes what goes over it and `lsptypes` decodes the
   parameters of a request as gopls does. For tests only, `recorded`
-  compares with what gopls answered and `goregexp` matches the patterns
-  of gopls's own tests. A dependency from outside the workspace needs
+  compares with what gopls answered, `goregexp` matches the patterns
+  of gopls's own tests and `marker` runs gopls's marker tests. A dependency from outside the workspace needs
   the project owner's approval.
 - `src/` holds the code: a library, and a binary that is a thin shell
   around it.
 - `tests/` holds the tests that run the built binary.
+- `passing.txt` lists the marker tests of gopls that rgopls passes. Add
+  a name with the change that makes its test pass: the gate fails when
+  a listed test fails.
 - `tools/gofixtures/` asks gopls itself. `record.sh` installs gopls
   v0.24.0 and builds a recorder inside a copy of the gopls module,
   because the recorder calls gopls's internal `cmd` package:

@@ -60,4 +60,4 @@ pub use flags::{FlagError, Flags, List, Switch, Text};
 pub use outcome::Outcome;
 pub use play::{Server, Setup, run};
 pub use skip::{GO_MINOR, Host};
-pub use suite::{Ended, Suite, against_list, names, run_all};
+pub use suite::{Ended, Suite, against_list, listed, names, run_all, run_named};

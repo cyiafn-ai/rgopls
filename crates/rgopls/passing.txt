@@ -1,0 +1,3 @@
+# The marker tests of gopls that rgopls passes, one name a line, in order.
+# `tests/marker.rs` holds rgopls to the list. A name here has to be in
+# `crates/marker/ported.txt`, the tests that gopls itself passes.

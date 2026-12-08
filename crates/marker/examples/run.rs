@@ -2,6 +2,8 @@
 //!
 //! Usage: `run <directory of tests> <server> [arguments of the server]`.
 //! With `RGOPLS_ONLY` set, only the tests whose name holds its value run.
+//! `RGOPLS_TIMEOUT` is how many seconds a test waits for the server
+//! before it fails, which is 120 without it.
 //! The server needs the `go` command it should use first in `PATH`.
 
 use std::env;
@@ -39,13 +41,19 @@ fn run(tests: &Path, server: &[String]) -> io::Result<bool> {
     let scratch = env::temp_dir().join(format!("rgopls-marker-run-{}", process::id()));
     fs::create_dir_all(&scratch)?;
     let only = env::var("RGOPLS_ONLY").unwrap_or_default();
+    let timeout = match env::var("RGOPLS_TIMEOUT") {
+        Ok(seconds) => seconds.parse().map_err(|error| {
+            io::Error::other(format!("RGOPLS_TIMEOUT is no number: {seconds}: {error}"))
+        })?,
+        Err(_) => 120,
+    };
     let suite = Suite {
         tests,
         scratch: &scratch,
         only: &only,
         jobs: thread::available_parallelism().map_or(4, usize::from),
         host,
-        timeout: Duration::from_secs(120),
+        timeout: Duration::from_secs(timeout),
     };
     let ended = marker::run_all(&suite, || {
         let mut command = Command::new(program);

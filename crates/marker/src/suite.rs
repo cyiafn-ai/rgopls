@@ -123,7 +123,7 @@ fn launch(
 }
 
 /// Runs every test of `suite`, each against a server of its own that is
-/// started with `server`. The result is in the order of the names.
+/// started with `server`. The result is sorted by name.
 ///
 /// # Errors
 ///
@@ -134,6 +134,18 @@ where
 {
     let mut names = names(suite.tests)?;
     names.retain(|name| name.contains(suite.only));
+    Ok(run_named(suite, &names, server))
+}
+
+/// Runs the tests `names` of `suite`, each against a server of its own.
+///
+/// The server is started with `server`. What the suite says of the
+/// tests to run does not count. The result is sorted by name, and a
+/// name that is no test fails.
+pub fn run_named<F>(suite: &Suite<'_>, names: &[String], server: F) -> Vec<Ended>
+where
+    F: Fn() -> Command + Sync,
+{
     let next = AtomicUsize::new(0);
     let ended = Mutex::new(Vec::with_capacity(names.len()));
     let work = || {
@@ -157,21 +169,27 @@ where
     });
     let mut ended = ended.into_inner().unwrap_or_else(PoisonError::into_inner);
     ended.sort_by(|left, right| left.name.cmp(&right.name));
-    Ok(ended)
+    ended
+}
+
+/// The names in a list of tests: one a line, and `#` starts a comment.
+#[must_use]
+pub fn listed(list: &str) -> Vec<&str> {
+    let lines = list
+        .lines()
+        .map(|line| line.split('#').next().unwrap_or(line).trim());
+    lines.filter(|line| !line.is_empty()).collect()
 }
 
 /// Compares how the tests ended with a list of the tests that pass.
 ///
-/// The list has one name a line, and `#` starts a comment. The result
-/// says what is wrong: a listed test that failed or does not exist, and
+/// The list is read as [`listed`] reads it. The result says what is
+/// wrong: a listed test that failed or does not exist, and
 /// a test that passed and is not listed. A test that did not run is
 /// neither.
 #[must_use]
 pub fn against_list(list: &str, ended: &[Ended]) -> Vec<String> {
-    let lines = list
-        .lines()
-        .map(|line| line.split('#').next().unwrap_or(line).trim());
-    let listed: Vec<&str> = lines.filter(|line| !line.is_empty()).collect();
+    let listed = listed(list);
     let mut wrong = Vec::new();
     for name in &listed {
         if ended.iter().all(|ended| ended.name != *name) {
@@ -201,7 +219,7 @@ mod tests {
     use std::process::Command;
     use std::time::Duration;
 
-    use super::{Ended, Suite, against_list, run_all};
+    use super::{Ended, Suite, against_list, run_all, run_named};
     use crate::{GO_MINOR, Host, Outcome};
 
     fn ended(name: &str, outcome: Outcome) -> Ended {
@@ -327,6 +345,14 @@ mod tests {
         // How a program that is no server fails to connect differs.
         let some: Vec<&str> = some.iter().map(|ended| &*ended.name).collect();
         assert_eq!(some, names.split_at(2).1);
+        // By name, whatever the suite picks, also a test that is none.
+        let picked = ["gone.txt", "a-skip.txt"].map(str::to_owned);
+        let picked = run_named(&suite, &picked, || Command::new("true"));
+        let [skipped, gone] = &*picked else {
+            panic!("{picked:?}");
+        };
+        assert!(reason(gone).contains("No such file"), "{gone:?}");
+        assert_eq!(skipped.outcome, Outcome::Skipped("No.".to_owned()));
         fs::remove_dir_all(&dir).unwrap();
     }
 
