@@ -387,3 +387,90 @@
 {"base": "complete.txt", "name": "accept-unknown-named", "edits": ["_ = f.Ap //@acceptcompletion(re\"Ap()\", \"Apricot\", accepted)", "_ = f.Ap //@acceptcompletion(re\"Ap()\", \"Apricot\", accepted, bogus=1)", "_ = f.Apricot //@acceptcompletion(re\"Ap()\", \"Apricot\", accepted)", "_ = f.Apricot //@acceptcompletion(re\"Ap()\", \"Apricot\", accepted, bogus=1)"]}
 {"base": "fix.txt", "name": "codeaction-end-item", "edits": ["loc(spare, \"untouched\")", "item(spare, \"x\", \"y\")", "codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\")", "codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\", end=spare)"]}
 {"base": "fix.txt", "name": "codeaction-place-item", "edits": ["loc(spare, \"untouched\")", "item(spare, \"x\"), codeaction(spare, \"quickfix\", edit=declared)"]}
+{"base": "ranges.txt", "name": "hiloc-few-arguments", "edits": ["loc(spare, \"untouched\")", "hiloc(extra, \"untouched\")"]}
+{"base": "ranges.txt", "name": "hiloc-many-arguments", "edits": ["loc(spare, \"untouched\")", "hiloc(extra, \"untouched\", read, 1)"]}
+{"base": "ranges.txt", "name": "hiloc-kind-text", "edits": ["loc(spare, \"untouched\")", "hiloc(extra, \"untouched\", \"read\")"]}
+{"base": "ranges.txt", "name": "hiloc-kind-unknown", "edits": ["loc(spare, \"untouched\")", "hiloc(extra, \"untouched\", bogus)"]}
+{"base": "ranges.txt", "name": "hiloc-kind-capital", "edits": ["loc(spare, \"untouched\")", "hiloc(extra, \"untouched\", Read)"]}
+{"base": "ranges.txt", "name": "hiloc-kind-bound", "edits": ["loc(spare, \"untouched\")", "hiloc(extra, \"untouched\", total)"]}
+{"base": "ranges.txt", "name": "hiloc-kind-blank", "edits": ["loc(spare, \"untouched\")", "hiloc(extra, \"untouched\", _)"]}
+{"base": "ranges.txt", "name": "hiloc-kind-number", "edits": ["loc(spare, \"untouched\")", "hiloc(extra, \"untouched\", 2)"]}
+{"base": "ranges.txt", "name": "hiloc-place-number", "edits": ["loc(spare, \"untouched\")", "hiloc(extra, 1, read)"]}
+{"base": "ranges.txt", "name": "hiloc-place-missing", "edits": ["loc(spare, \"untouched\")", "hiloc(extra, \"nowhere\", read)"]}
+{"base": "ranges.txt", "name": "hiloc-twice", "edits": ["loc(spare, \"untouched\")", "hiloc(unused, \"untouched\", read)"]}
+{"base": "ranges.txt", "name": "hiloc-unused-kinds", "edits": ["loc(spare, \"untouched\")", "hiloc(extra, \"untouched\", read), hiloc(more, \"untouched\", write), hiloc(last, \"untouched\", text)"]}
+{"base": "ranges.txt", "name": "highlight-place", "edits": ["loc(spare, \"untouched\")", "highlight(total)"]}
+{"base": "ranges.txt", "name": "highlight-text", "edits": ["loc(spare, \"untouched\")", "highlight(\"untouched\")"]}
+{"base": "ranges.txt", "name": "highlight-unbound", "edits": ["loc(spare, \"untouched\")", "highlight(nowhere)"]}
+{"base": "ranges.txt", "name": "highlight-no-arguments", "edits": ["loc(spare, \"untouched\")", "highlight()"]}
+{"base": "ranges.txt", "name": "highlight-want-place", "edits": ["loc(spare, \"untouched\")", "highlight(decl, total)"]}
+{"base": "ranges.txt", "name": "highlight-want-number", "edits": ["loc(spare, \"untouched\")", "highlight(decl, 1)"]}
+{"base": "ranges.txt", "name": "highlightall-place", "edits": ["loc(spare, \"untouched\")", "highlightall(total)"]}
+{"base": "ranges.txt", "name": "highlightall-text", "edits": ["loc(spare, \"untouched\")", "highlightall(decl, \"x\")"]}
+{"base": "ranges.txt", "name": "highlightall-nothing", "edits": ["loc(spare, \"untouched\")", "highlightall()"]}
+{"base": "ranges.txt", "name": "token-one-argument", "edits": ["loc(spare, \"untouched\")", "token(limit)"]}
+{"base": "ranges.txt", "name": "token-two-arguments", "edits": ["loc(spare, \"untouched\")", "token(limit, \"variable\")"]}
+{"base": "ranges.txt", "name": "token-four-arguments", "edits": ["loc(spare, \"untouched\")", "token(limit, \"variable\", \"\", \"x\")"]}
+{"base": "ranges.txt", "name": "token-type-number", "edits": ["loc(spare, \"untouched\")", "token(limit, 1, \"\")"]}
+{"base": "ranges.txt", "name": "token-mod-number", "edits": ["loc(spare, \"untouched\")", "token(limit, \"variable\", 2)"]}
+{"base": "ranges.txt", "name": "token-place-highlight", "edits": ["loc(spare, \"untouched\")", "token(decl, \"variable\", \"\")"]}
+{"base": "ranges.txt", "name": "signature-two-arguments", "edits": ["loc(spare, \"untouched\")", "signature(call, \"x\")"]}
+{"base": "ranges.txt", "name": "signature-four-arguments", "edits": ["loc(spare, \"untouched\")", "signature(call, \"x\", 0, 1)"]}
+{"base": "ranges.txt", "name": "signature-active-text", "edits": ["loc(spare, \"untouched\")", "signature(call, \"x\", \"0\")"]}
+{"base": "ranges.txt", "name": "signature-active-float", "edits": ["loc(spare, \"untouched\")", "signature(call, \"x\", 1.5)"]}
+{"base": "ranges.txt", "name": "signature-active-highlight", "edits": ["loc(spare, \"untouched\")", "signature(call, \"x\", decl)"]}
+{"base": "ranges.txt", "name": "signature-label-number", "edits": ["loc(spare, \"untouched\")", "signature(call, 1, 0)"]}
+{"base": "ranges.txt", "name": "foldingrange-no-arguments", "edits": ["loc(spare, \"untouched\")", "foldingrange()"]}
+{"base": "ranges.txt", "name": "foldingrange-text", "edits": ["loc(spare, \"untouched\")", "foldingrange(\"folded\")"]}
+{"base": "ranges.txt", "name": "foldingrange-two-arguments", "edits": ["loc(spare, \"untouched\")", "foldingrange(folded, 1)"]}
+{"base": "ranges.txt", "name": "selectionrange-one-argument", "edits": ["loc(spare, \"untouched\")", "selectionrange(\"untouched\")"]}
+{"base": "ranges.txt", "name": "selectionrange-golden-text", "edits": ["loc(spare, \"untouched\")", "selectionrange(\"untouched\", \"short\")"]}
+{"base": "ranges.txt", "name": "selectionrange-place-number", "edits": ["loc(spare, \"untouched\")", "selectionrange(1, short)"]}
+{"base": "ranges.txt", "name": "selectionrange-three-arguments", "edits": ["loc(spare, \"untouched\")", "selectionrange(\"untouched\", short, 1)"]}
+{"base": "ranges.txt", "name": "hiloc-read-as-write", "edits": ["hiloc(used, use, read)", "hiloc(used, use, write)"]}
+{"base": "ranges.txt", "name": "hiloc-read-as-text", "edits": ["hiloc(used, use, read)", "hiloc(used, use, text)"]}
+{"base": "ranges.txt", "name": "hiloc-read-as-unknown", "edits": ["hiloc(used, use, read)", "hiloc(used, use, bogus)"]}
+{"base": "ranges.txt", "name": "hiloc-write-as-read", "edits": ["hiloc(added, add, write)", "hiloc(added, add, read)"]}
+{"base": "ranges.txt", "name": "highlight-one-missing", "edits": ["highlight(decl, decl, added, used)", "highlight(decl, decl, used)"]}
+{"base": "ranges.txt", "name": "highlight-one-extra", "edits": ["highlight(decl, decl, added, used)", "highlight(decl, decl, added, used, unused)"]}
+{"base": "ranges.txt", "name": "highlight-none-wanted", "edits": ["highlight(decl, decl, added, used)", "highlight(decl)"]}
+{"base": "ranges.txt", "name": "highlight-any-order", "edits": ["highlight(decl, decl, added, used)", "highlight(decl, used, added, decl)"]}
+{"base": "ranges.txt", "name": "highlight-other-kind", "edits": ["highlight(decl, decl, added, used)", "highlight(decl, decl, added, other)"]}
+{"base": "ranges.txt", "name": "highlight-unknown-named", "edits": ["highlight(decl, decl, added, used)", "highlight(decl, decl, added, used, bogus=1)"]}
+{"base": "ranges.txt", "name": "highlight-blank", "edits": ["highlight(decl, decl, added, used)", "highlight(decl, decl, added, _)"]}
+{"base": "ranges.txt", "name": "highlight-twice", "edits": ["highlight(decl, decl, added, used)", "highlight(decl, decl, decl, added, used)"]}
+{"base": "ranges.txt", "name": "highlight-source-kind-free", "edits": ["highlight(used, used, decl, added)", "highlight(other, used, decl, added)"]}
+{"base": "ranges.txt", "name": "highlight-read-missing", "edits": ["highlight(used, used, decl, added)", "highlight(used, used, decl)"]}
+{"base": "ranges.txt", "name": "highlight-text-missing", "edits": ["highlight(used, used, decl, added)", "highlight(other, used, decl)"]}
+{"base": "ranges.txt", "name": "highlight-unknown-kind-missing", "edits": ["highlight(used, used, decl, added)", "highlight(other, used, decl)", "hiloc(other, use, text)", "hiloc(other, use, bogus)"]}
+{"base": "ranges.txt", "name": "highlightall-any-order", "edits": ["highlightall(used, decl, added)", "highlightall(added, used, decl)"]}
+{"base": "ranges.txt", "name": "highlightall-other-kind", "edits": ["highlightall(used, decl, added)", "highlightall(other, decl, added)"]}
+{"base": "ranges.txt", "name": "token-type-wrong", "edits": ["token(limit, \"variable\", \"definition readonly number\")", "token(limit, \"constant\", \"definition readonly number\")"]}
+{"base": "ranges.txt", "name": "token-mod-wrong", "edits": ["token(limit, \"variable\", \"definition readonly number\")", "token(limit, \"variable\", \"definition\")"]}
+{"base": "ranges.txt", "name": "token-mod-order", "edits": ["token(limit, \"variable\", \"definition readonly number\")", "token(limit, \"variable\", \"readonly definition number\")"]}
+{"base": "ranges.txt", "name": "token-both-wrong", "edits": ["token(limit, \"variable\", \"definition readonly number\")", "token(limit, \"x\\\"y\", \"z\")"]}
+{"base": "ranges.txt", "name": "token-mod-not-empty", "edits": ["token(ten, \"number\", \"\")", "token(ten, \"number\", \"readonly\")"]}
+{"base": "ranges.txt", "name": "token-blank", "edits": ["token(pkg, \"namespace\", \"\")", "token(pkg, _, _)"]}
+{"base": "ranges.txt", "name": "token-unknown-named", "edits": ["token(pkg, \"namespace\", \"\")", "token(pkg, \"namespace\", \"\", bogus=1)"]}
+{"base": "ranges.txt", "name": "signature-label-wrong", "edits": ["signature(call, \"Join(elems []string, sep string) string\", 0)", "signature(call, \"Join()\", 0)"]}
+{"base": "ranges.txt", "name": "signature-active-wrong", "edits": ["signature(call, \"Join(elems []string, sep string) string\", 0)", "signature(call, \"Join(elems []string, sep string) string\", 1)"]}
+{"base": "ranges.txt", "name": "signature-both-wrong", "edits": ["signature(call, \"Join(elems []string, sep string) string\", 0)", "signature(call, \"Join(\\\"x\\\")\", -1)"]}
+{"base": "ranges.txt", "name": "signature-none-wanted", "edits": ["signature(call, \"Join(elems []string, sep string) string\", 0)", "signature(call, \"\", 0)"]}
+{"base": "ranges.txt", "name": "signature-second-as-first", "edits": ["signature(arg, \"Join(elems []string, sep string) string\", 1)", "signature(arg, \"Join(elems []string, sep string) string\", 0)"]}
+{"base": "ranges.txt", "name": "signature-one-wanted", "edits": ["signature(limit, \"\", 0)", "signature(limit, \"x\", 0)"]}
+{"base": "ranges.txt", "name": "signature-none-active-free", "edits": ["signature(limit, \"\", 0)", "signature(limit, \"\", 5)"]}
+{"base": "ranges.txt", "name": "signature-blank-label", "edits": ["signature(limit, \"\", 0)", "signature(limit, _, 0)"]}
+{"base": "ranges.txt", "name": "signature-unknown-named", "edits": ["signature(limit, \"\", 0)", "signature(limit, \"\", 0, bogus=1)"]}
+{"base": "ranges.txt", "name": "foldingrange-kind-wrong", "edits": ["import (<0 kind=\"imports\">", "import (<0 kind=\"import\">"]}
+{"base": "ranges.txt", "name": "foldingrange-end-wrong", "edits": ["// with two lines of comment.</1>", "// with two lines of comment.</2>"]}
+{"base": "ranges.txt", "name": "foldingrange-no-golden", "edits": ["package ranges //@foldingrange(folded)\n\nimport (\n\t\"fmt\"", "package ranges //@foldingrange(nogold)\n\nimport (\n\t\"fmt\""]}
+{"base": "ranges.txt", "name": "foldingrange-other-golden", "edits": ["package ranges //@foldingrange(folded)\n\nimport (\n\t\"fmt\"", "package ranges //@foldingrange(short)\n\nimport (\n\t\"fmt\""]}
+{"base": "ranges.txt", "name": "foldingrange-unknown-named", "edits": ["package ranges //@foldingrange(folded)\n\nimport (\n\t\"fmt\"", "package ranges //@foldingrange(folded, bogus=1)\n\nimport (\n\t\"fmt\""]}
+{"base": "ranges.txt", "name": "selectionrange-range-wrong", "edits": ["3:6-3:35", "3:6-3:36"]}
+{"base": "ranges.txt", "name": "selectionrange-text-wrong", "edits": ["4:6-4:36 \"\\\"12345678901234...", "4:6-4:36 \"\\\"123456789012345..."]}
+{"base": "ranges.txt", "name": "selectionrange-cut-wrong", "edits": ["-- @cut --\nRanges 0:\n\t5:6-5:24 \"\\\"\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9...\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\\\"\"\n\t5:1-5:24 \"c := \\\"\u00e9\u00e9\u00e9\u00e9\\xc3", "-- @cut --\nRanges 0:\n\t5:6-5:24 \"\\\"\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9...\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\\\"\"\n\t5:1-5:24 \"c := \\\"\u00e9\u00e9\u00e9\u00e9"]}
+{"base": "ranges.txt", "name": "selectionrange-other-golden", "edits": ["selectionrange(\"\\\"\", long)", "selectionrange(\"\\\"\", short)"]}
+{"base": "ranges.txt", "name": "selectionrange-no-golden", "edits": ["selectionrange(\"\\\"\", long)", "selectionrange(\"\\\"\", nogld)"]}
+{"base": "ranges.txt", "name": "selectionrange-unknown-named", "edits": ["selectionrange(\"\\\"\", cut)", "selectionrange(\"\\\"\", cut, bogus=1)"]}
+{"base": "ranges.txt", "name": "selectionrange-elsewhere-wrong", "edits": ["-- @elsewhere --\nRanges 0:\n\t5:6-5:24", "-- @elsewhere --\nRanges 0:\n\t5:10-5:17"]}
+{"base": "ranges.txt", "name": "highlight-outside-file", "edits": ["selectionrange(pkg, elsewhere)", "selectionrange(pkg, elsewhere), highlight(used)"]}

@@ -17,9 +17,12 @@ mod completion;
 mod crafted;
 #[cfg(test)]
 mod crafted_completion;
+#[cfg(test)]
+mod crafted_ranges;
 mod fault;
 mod flags;
 mod golden;
+mod highlight;
 mod inspect;
 mod locate;
 mod markers;
@@ -28,6 +31,7 @@ mod navigate;
 mod outcome;
 mod patch;
 mod play;
+mod ranges;
 #[cfg(test)]
 mod replay;
 mod rewrite;
@@ -36,6 +40,7 @@ mod skip;
 mod suite;
 #[cfg(test)]
 mod tests;
+mod tokens;
 mod wire;
 
 pub use archive::{Kind, Placed, Test};

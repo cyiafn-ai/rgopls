@@ -34,6 +34,28 @@ impl Item {
     }
 }
 
+/// What `@hiloc` says of a highlight: a `DocumentHighlight` of the
+/// protocol.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Highlight {
+    pub range: Range,
+    /// 1 for text, 2 for a read and 3 for a write.
+    pub kind: u32,
+}
+
+impl Highlight {
+    /// The highlight as Go's `%v` writes the struct.
+    pub fn go_value(&self) -> String {
+        let kind = match self.kind {
+            1 => "Text".to_owned(),
+            2 => "Read".to_owned(),
+            3 => "Write".to_owned(),
+            other => format!("DocumentHighlightKind({other})"),
+        };
+        format!("{{{} {kind}}}", locate::go_range(self.range))
+    }
+}
+
 /// What a value marker binds a name to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Bound {
@@ -41,6 +63,8 @@ pub enum Bound {
     Location(Location),
     /// What a completion item should be: `@item`.
     Item(Item),
+    /// What a highlight should be: `@hiloc`.
+    Highlight(Highlight),
 }
 
 impl Bound {
@@ -49,6 +73,23 @@ impl Bound {
         match self {
             Self::Location(_) => "protocol.Location",
             Self::Item(_) => "marker.completionItem",
+            Self::Highlight(_) => "protocol.DocumentHighlight",
+        }
+    }
+
+    /// The completion item, when the value is one.
+    pub const fn item(&self) -> Option<&Item> {
+        match self {
+            Self::Item(item) => Some(item),
+            Self::Location(_) | Self::Highlight(_) => None,
+        }
+    }
+
+    /// The highlight, when the value is one.
+    pub const fn highlight(&self) -> Option<&Highlight> {
+        match self {
+            Self::Highlight(highlight) => Some(highlight),
+            Self::Location(_) | Self::Item(_) => None,
         }
     }
 
@@ -58,7 +99,7 @@ impl Bound {
     pub const fn rebound_type(&self) -> &'static str {
         match self {
             Self::Location(_) => "string",
-            Self::Item(_) => self.go_type(),
+            Self::Item(_) | Self::Highlight(_) => self.go_type(),
         }
     }
 
@@ -67,6 +108,7 @@ impl Bound {
         match self {
             Self::Location(location) => locate::go_value(location),
             Self::Item(item) => item.go_value(),
+            Self::Highlight(highlight) => highlight.go_value(),
         }
     }
 }

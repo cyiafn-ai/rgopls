@@ -45,6 +45,8 @@ fn compared(message: &str) -> &str {
         "conflicting updates",
         "completion rankings do not match",
         "returned unexpected results",
+        ") mismatch (-want +got):",
+        "foldingRange mismatch:",
     ];
     if diffs.iter().any(|diff| message.contains(diff)) {
         return message.lines().next().unwrap_or_default();
@@ -85,7 +87,7 @@ fn ending(base: &str, edits: &[&str]) -> String {
 }
 
 /// The archives of `testdata/cases`.
-const CASES: [&str; 7] = [
+const CASES: [&str; 8] = [
     "navigate.txt",
     "inspect.txt",
     "pull.txt",
@@ -93,6 +95,7 @@ const CASES: [&str; 7] = [
     "fix.txt",
     "command.txt",
     "complete.txt",
+    "ranges.txt",
 ];
 
 #[test]

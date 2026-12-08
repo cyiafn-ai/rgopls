@@ -9,7 +9,7 @@ use protocol::Location;
 use crate::golden;
 use crate::locate::{self, Pattern};
 use crate::outcome::Halt;
-use crate::run::{Bound, Item, Mark, Run};
+use crate::run::{Bound, Highlight, Item, Mark, Run};
 
 /// What a marker wants some text of the server to be.
 #[derive(Clone, Copy, Debug)]
@@ -132,7 +132,7 @@ pub fn location(run: &Run<'_>, mark: &Mark<'_>, arg: &Arg) -> Result<Location, H
         (Some(Bound::Location(location)), _) => Ok(location.clone()),
         (None, Arg::Str(text)) => locate::find_on_line(run, mark, Pattern::Text(text)),
         (None, Arg::Regex(regex)) => locate::find_on_line(run, mark, Pattern::Regex(regex)),
-        (Some(Bound::Item(_)), _)
+        (Some(Bound::Item(_) | Bound::Highlight(_)), _)
         | (None, Arg::Nil | Arg::Bool(_) | Arg::Int(_) | Arg::Float(_) | Arg::Ident(_)) => {
             Err(format!(
                 "cannot convert argument type {} to location (must be a string or regexp to match the preceding line)",
@@ -169,6 +169,9 @@ fn mismatch(run: &Run<'_>, arg: &Arg, wanted: &str) -> Halt {
     );
     Halt::Error(format!("cannot convert {value} ({kind}) to {wanted}"))
 }
+
+/// Takes from what a name is bound to the value of one kind.
+type Pick<T> = fn(&Bound) -> Option<&T>;
 
 /// The positional arguments of a note, taken one by one.
 #[derive(Clone, Debug)]
@@ -293,20 +296,67 @@ impl<'t> Args<'t> {
         Ok(labels)
     }
 
+    /// The next argument as what a value marker bound its name to, when
+    /// `pick` takes that. `_` is the zero value. `wanted` is the Go type.
+    fn value<T>(&mut self, run: &Run<'_>, wanted: &str, pick: Pick<T>) -> Result<T, Halt>
+    where
+        T: Clone + Default,
+    {
+        let arg = self.next()?;
+        match bound(run, arg) {
+            None if is_blank(arg) => Ok(T::default()),
+            bound => bound
+                .and_then(pick)
+                .cloned()
+                .ok_or_else(|| mismatch(run, arg, wanted)),
+        }
+    }
+
+    /// Every argument that is left, as [`Args::value`] reads one.
+    fn values<T>(&mut self, run: &Run<'_>, wanted: &str, pick: Pick<T>) -> Result<Vec<T>, Halt>
+    where
+        T: Clone + Default,
+    {
+        let mut values = Vec::with_capacity(self.rest.len());
+        while !self.rest.is_empty() {
+            values.push(self.value(run, wanted, pick)?);
+        }
+        Ok(values)
+    }
+
     /// Every argument that is left, as what `@item` bound each name to.
     pub fn items(&mut self, run: &Run<'_>) -> Result<Vec<Item>, Halt> {
-        let mut items = Vec::with_capacity(self.rest.len());
-        while !self.rest.is_empty() {
-            let arg = self.next()?;
-            items.push(match bound(run, arg) {
-                Some(Bound::Item(item)) => item.clone(),
-                None if is_blank(arg) => Item::default(),
-                Some(Bound::Location(_)) | None => {
-                    return Err(mismatch(run, arg, "marker.completionItem"));
-                }
-            });
+        self.values(run, "marker.completionItem", Bound::item)
+    }
+
+    /// The next argument as what `@hiloc` bound its name to.
+    pub fn highlight(&mut self, run: &Run<'_>) -> Result<Highlight, Halt> {
+        self.value(run, "protocol.DocumentHighlight", Bound::highlight)
+    }
+
+    /// Every argument that is left, as what `@hiloc` bound each name to.
+    pub fn highlights(&mut self, run: &Run<'_>) -> Result<Vec<Highlight>, Halt> {
+        self.values(run, "protocol.DocumentHighlight", Bound::highlight)
+    }
+
+    /// The next argument as a whole number.
+    pub fn int(&mut self, run: &Run<'_>) -> Result<i64, Halt> {
+        let arg = self.next()?;
+        if let Arg::Int(number) = arg {
+            return Ok(*number);
         }
-        Ok(items)
+        Err(mismatch(run, arg, "int64"))
+    }
+
+    /// The next argument as a name that no value marker has bound, which
+    /// is empty for `_`.
+    pub fn name(&mut self, run: &Run<'_>) -> Result<&'t str, Halt> {
+        let arg = self.next()?;
+        match (bound(run, arg), arg) {
+            (None, Arg::Ident(_)) if is_blank(arg) => Ok(""),
+            (None, Arg::Ident(id)) => Ok(id),
+            _ => Err(mismatch(run, arg, "expect.Identifier")),
+        }
     }
 
     /// The next argument as the id of expected output. Upstream panics
