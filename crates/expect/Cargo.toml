@@ -1,0 +1,18 @@
+[package]
+name = "expect"
+description = "Test expectations written as //@ comments, as Go's golang.org/x/tools/internal/expect package reads them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gomodfile = { path = "../gomodfile" }
+goregexp = { path = "../goregexp" }
+gosyntax = { path = "../gosyntax" }
+
+[dev-dependencies]
+txtar = { path = "../txtar" }
+
+[lints]
+workspace = true

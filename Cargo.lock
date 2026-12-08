@@ -3,6 +3,16 @@
 version = 4
 
 [[package]]
+name = "expect"
+version = "0.1.0"
+dependencies = [
+ "gomodfile",
+ "goregexp",
+ "gosyntax",
+ "txtar",
+]
+
+[[package]]
 name = "gomodfile"
 version = "0.1.0"
 dependencies = [
