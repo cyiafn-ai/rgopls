@@ -12,15 +12,18 @@
 //! `tools/gobench` is the same program for Go's `go/types`, with the same
 //! cases and the same output.
 
+mod members;
+mod sizes;
+
 use std::error::Error;
 use std::hint::black_box;
 
 use gosyntax::ast::Pos;
 use gotypes::{
     Array, Basic, Chan, ChanDir, Len, Map, ObjId, Object, PkgId, Qualifier, ScopeId, Signature,
-    Sizes, Store, Term, Type, TypeId, VarKind, add_method, comparable, identical, insert,
-    lookup_parent, new_interface, new_named, new_package, new_scope, new_signature, new_struct,
-    new_type_param, object_string, type_set, type_string,
+    Store, Term, Type, TypeId, VarKind, add_method, comparable, identical, insert, lookup_parent,
+    new_interface, new_named, new_package, new_scope, new_signature, new_struct, new_type_param,
+    object_string, type_set, type_string,
 };
 use stopwatch::{memory, report, weigh};
 
@@ -102,22 +105,6 @@ fn strukt(store: &mut Store, pkg: PkgId) -> Option<TypeId> {
     record(store, pkg, [Basic::Int.id(); 8])
 }
 
-/// A struct of seven fields of different sizes and of `last`.
-fn mixed(store: &mut Store, pkg: PkgId, last: TypeId) -> Option<TypeId> {
-    let int = Basic::Int.id();
-    let any = store.objects.get(store.universe.any)?.typ?;
-    let array = Type::Array(Array {
-        elem: Basic::Int32.id(),
-        len: Len::new(4),
-    });
-    let made = [Type::Slice(int), array, Type::Pointer(int)].map(|typ| store.types.push(typ));
-    let [slice, array, pointer] = made;
-    let basics = [Basic::Bool, Basic::Int64, Basic::String].map(Basic::id);
-    let [bool, int64, string] = basics;
-    let types = [bool, int64, string, slice, array, pointer, any, last];
-    record(store, pkg, types)
-}
-
 /// Five functions `m0` to `m4` of type `sig`.
 fn methods(store: &mut Store, pkg: PkgId, sig: TypeId) -> [ObjId; 5] {
     ["m0", "m1", "m2", "m3", "m4"].map(|text| {
@@ -127,17 +114,26 @@ fn methods(store: &mut Store, pkg: PkgId, sig: TypeId) -> [ObjId; 5] {
     })
 }
 
-/// The defined type `text` over `int` with five methods.
-fn named(store: &mut Store, pkg: PkgId, text: &str, sig: TypeId) -> Option<TypeId> {
+/// The defined type `text` over `under`.
+fn named_over(store: &mut Store, pkg: PkgId, text: &str, under: TypeId) -> Option<TypeId> {
     let name = store.names.intern(text);
-    let obj = store
-        .objects
-        .push(Object::type_name(Pos::NONE, Some(pkg), name));
-    let typ = new_named(store, obj, Some(Basic::Int.id()), &[])?;
+    let obj = Object::type_name(Pos::NONE, Some(pkg), name);
+    let obj = store.objects.push(obj);
+    new_named(store, obj, Some(under), &[])
+}
+
+/// Gives `typ` the five methods of type `sig`.
+fn with_methods(store: &mut Store, pkg: PkgId, typ: TypeId, sig: TypeId) -> TypeId {
     for method in methods(store, pkg, sig) {
         add_method(store, typ, method);
     }
-    Some(typ)
+    typ
+}
+
+/// The defined type `text` over `int` with five methods.
+fn named(store: &mut Store, pkg: PkgId, text: &str, sig: TypeId) -> Option<TypeId> {
+    let typ = named_over(store, pkg, text, Basic::Int.id())?;
+    Some(with_methods(store, pkg, typ, sig))
 }
 
 /// `count` times a map, a pointer to it, a slice of those, an array of
@@ -413,58 +409,6 @@ fn holding() -> Result<(), Box<dyn Error>> {
     })
 }
 
-/// A size as the work of a case.
-fn bytes(answer: Option<i64>) -> usize {
-    let size = answer.and_then(|size| usize::try_from(size).ok());
-    size.unwrap_or(REFUSED)
-}
-
-/// The defined type `N` over `under`.
-fn wrapped(store: &mut Store, pkg: PkgId, under: TypeId) -> Option<TypeId> {
-    let name = store.names.intern("N");
-    let obj = Object::type_name(Pos::NONE, Some(pkg), name);
-    let obj = store.objects.push(obj);
-    new_named(store, obj, Some(under), &[])
-}
-
-/// The cases that measure a type: a struct of eight `int`, one of
-/// fields of different sizes, that one four deep in its last field, and
-/// the same with a defined type at each level.
-fn measuring() -> Result<(), Box<dyn Error>> {
-    let (mut store, pkg, _) = package().ok_or("the store is full")?;
-    let ints = strukt(&mut store, pkg).ok_or("no struct")?;
-    let flat = mixed(&mut store, pkg, Basic::Int8.id()).ok_or("no struct")?;
-    let nested = (0..3).try_fold(flat, |inner, _| mixed(&mut store, pkg, inner));
-    let nested = nested.ok_or("no struct")?;
-    let defined = (0..3).try_fold(flat, |inner, _| {
-        let inner = wrapped(&mut store, pkg, inner)?;
-        mixed(&mut store, pkg, inner)
-    });
-    let defined = defined.ok_or("no defined type")?;
-    let (store, sizes) = (&store, Sizes::DEFAULT);
-    let cases = [
-        ("size/struct", ints),
-        ("size/mixed", flat),
-        ("size/nested", nested),
-        ("size/defined", defined),
-    ];
-    for (name, typ) in cases {
-        report(name, || bytes(sizes.sizeof(store, black_box(typ))))?;
-    }
-    report("size/align", || {
-        bytes(sizes.alignof(store, black_box(nested)))
-    })?;
-    let Type::Struct(outer) = store.types.get(nested) else {
-        return Err("no struct".into());
-    };
-    let fields = outer.fields.of(&store.types.pools().objs);
-    report("size/offsets", || {
-        let offsets = sizes.offsetsof(store, black_box(fields));
-        bytes(offsets.and_then(|offsets| offsets.last().copied()))
-    })?;
-    Ok(())
-}
-
 fn main() -> Result<(), Box<dyn Error>> {
     holding()?;
     let names = texts("name", COUNT);
@@ -472,5 +416,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     looking(&names)?;
     writing()?;
     comparing()?;
-    measuring()
+    sizes::measuring()?;
+    members::selecting()
 }

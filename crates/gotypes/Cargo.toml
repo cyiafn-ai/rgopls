@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 goconstant = { path = "../goconstant" }
 gosyntax = { path = "../gosyntax" }
+gounicode = { path = "../gounicode" }
 
 [dev-dependencies]
 recorded = { path = "../recorded" }

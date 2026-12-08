@@ -28,11 +28,13 @@
   `Compare` for a type that is read without a substitution.
 - `typestring.rs` is the text of a type: Go's `typestring.go`.
 - `nesting.rs` is `Nesting`, a list of what a walk is inside or has
-  met: the types the writer of a text is inside, the types
-  `comparable` has seen, the ids of fields.
+  met, which finds an item again and says where it is: the types the
+  writer of a text is inside, the types `comparable` has seen, the ids
+  of fields and methods.
 - `ids.rs` is the id of an object as a pair of numbers: `same_id`,
-  `same_pkg`, `Ids`, the set that finds a second object of one id,
-  `distinct`, and the order Go sorts methods in.
+  `same_pkg`, `Ids`, the set that finds a second object of one id and
+  the place of the first, `distinct`, and the order of two ids as
+  texts, which Go sorts methods and method sets by.
 - `compare.rs` is `In`, a type read under a substitution, and
   `Compare`, the state of one question about types.
 - `terms.rs` is the lists of type terms: Go's `typeterm.go` and
@@ -48,6 +50,20 @@
 - `sizes.rs` is `Sizes`, the size and the alignment of a type and the
   offsets of fields for a compiler and an architecture: Go's
   `sizes.go`, `gcsizes.go` and `gccgosizes.go`.
+- `path.rs` is `Path`, the indices from a type to a field or a method
+  of it: Go's `index` of a selection.
+- `embedded.rs` is `Walk`, the walk through what a type embeds, one
+  depth after the other, which the lookup and the method set share,
+  and `members`, the fields or the interface that a type on the walk
+  has under it.
+- `lookup.rs` is the lookup of a field or method by name: `Lookup`,
+  `lookup_field_or_method` and, for the crate, `Wanted`, `find` and
+  `member`. Go's `lookup.go` without its second half.
+- `missing.rs` is `missing_method`, the method of an interface that a
+  type does not have, and `Why`: the second half of Go's `lookup.go`.
+- `selection.rs` is `Selection`, what `x.f` selects, with
+  `lookup_selection` and `selection_string`: Go's `selection.go`.
+- `methodset.rs` is `MethodSet` and `method_set`: Go's `methodset.go`.
 - `tests/` holds the comparison with Go and the unit tests.
 
 ## The store
@@ -196,6 +212,57 @@ field. Here every field is measured once.
 A type that is not declared is measured from its 16 bytes. Only a
 defined type or an alias is asked what it stands for.
 
+## Fields and methods
+
+A lookup and a method set go through a type the same way: the type
+itself, then what it embeds, then what those embed, and a name that is
+found at one depth hides the same name further down. `Walk` is that
+way for both. A type that is met gets a place, a number in the order
+of meeting, and keeps the place of the type that embeds it and the
+index of the field. Go copies the list of indices for every embedded
+type it meets. Here the list is made once, for what was found, by
+going back from place to place. A `Path` holds five indices in its 24
+bytes, so only a field behind more than four embedded fields
+allocates. The root of a walk is not in the `Vec`, so a lookup that
+ends in the type itself allocates nothing.
+
+The walk goes into a defined type once. It keeps three of them without
+memory of its own, as Go does, and the rest in a `Vec`. Two types that
+are embedded at one depth and identical are one type that is marked
+`multiples`, and anything found in it is a collision: Go's
+`consolidateMultiples`.
+
+`Wanted` is the name that is looked for. The store is asked for its
+`Name` once, and a field or a method is then compared by that number.
+The texts are compared only where case does not count, which is how
+the checker finds what to suggest for a name written in the wrong
+case, with `gounicode::equal_fold` as Go's `strings.EqualFold`.
+
+`Lookup` has the four things that Go's three results can say: found,
+two of that name at one depth (with the way to the second, as in Go),
+a method that needs a pointer, nothing. `missing_method` says which
+method of an interface a type lacks and `Why`, the states of Go's
+`missingMethod` that the checker makes its message from.
+
+A method set is gathered in a `Table`: every id that is met gets a
+place through `Ids::place` and one state there. What an id names is
+decided at the first depth that has it: a method, or nothing where the
+depth has a field of the id, a second method, a method of a type that
+is embedded twice, or a method that needs a pointer the walk did not
+pass. An id of a depth above is left alone. Go makes two maps for each
+depth, of methods and of fields, and joins them into the set when the
+depth ends, which comes to the same. The first table here kept the
+depths of the last method and field for each id, and the deliberate
+breaks showed that nothing depended on them. The selections are sorted
+by the texts of their ids at the end, as Go sorts them, and `by_id`
+compares the two names alone where both ids have one path, which they
+have unless unexported methods of two packages are in one set.
+
+`Walk::enter` tells defined types apart by their number. That is Go's
+`Identical` as long as there are no instances: two instances of one
+generic type with identical arguments are one type to Go and will be
+two numbers here, so instances have to change it.
+
 ## Differences from Go
 
 - Where Go panics a constructor returns `None` or `false`:
@@ -223,6 +290,15 @@ defined type or an alias is asked what it stands for.
 - A defined type that is inside itself without a pointer on the way
   has no size. Go's checker reports it before it measures, and
   `Sizeof` does not return for it, here as in Go.
+- Where Go panics in a lookup, the lookup here leaves the part out
+  and answers: an embedded field without a type has no fields and no
+  methods, and a field that is found needs no type. The recorded
+  answers are compared through `Compare::broken`. `missing_method`
+  asked with something that is no interface finds nothing missing.
+- A `Selection` has no `Type()`, which makes a function type and so
+  needs a store that can be written, and there is no selection of a
+  method expression (`T.m`), which only the checker makes.
+  `MethodSet` has no `String()`.
 - A channel direction has three values. Go's is an int and prints a
   fourth value as a channel without a text.
 - A type inside a type is never nil, except where the field is an
@@ -259,12 +335,21 @@ defined type or an alias is asked what it stands for.
   type met a second time is comparable where it is.
 - `has_nil` and `all_basic` take the underlying type of a term only
   where the term has no tilde.
+- A defined type over a pointer has the fields of what the pointer
+  points to and no methods, and a pointer to an interface has no
+  methods either.
+- The name `_` is never found, and a lookup where case does not count
+  ignores the package of an unexported name too.
+- `MissingMethod` does not look at the type when the interface has no
+  methods: a type parameter without a constraint, which it otherwise
+  panics for, then lacks nothing.
 
 ## Not here yet
 
-Method sets and the lookup of fields and methods, instances,
-substitution that makes types, unification, core types
-(`commonUnder`), and the checker. Go's `sizes_test.go` checks sources
+Instances, substitution that makes types, unification, core types
+(`commonUnder`), the questions of `instantiate.go` that are asked with
+them (`implements`, `AssertableTo`, `Satisfies`), and the checker,
+which also has the text that says why a method is missing. Go's `sizes_test.go` checks sources
 and is ported with the checker. `Identical` with a `Context`, and
 the `ignoreInvalids` mode of the comparer that unification uses, come
 with those.

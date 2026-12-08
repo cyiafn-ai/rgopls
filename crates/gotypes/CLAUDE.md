@@ -6,8 +6,9 @@ checker. The type checker fills a store with them, and hover, completion
 and the diagnostics print them, so the texts are held to Go's own.
 
 - `Cargo.toml` inherits everything from the workspace. `goconstant` is
-  the values of constants and `gosyntax` the positions, the quoting and
-  the test for an exported name. `recorded` is for the tests and
+  the values of constants, `gosyntax` the positions, the quoting and
+  the test for an exported name, and `gounicode` the comparison of two
+  names without their case. `recorded` is for the tests and
   `stopwatch` for the benchmark.
 - `src/` holds the code. Its `CLAUDE.md` has the design, what differs
   from Go and what is not here yet.
@@ -18,18 +19,22 @@ and the diagnostics print them, so the texts are held to Go's own.
   result, `scopes.go` does the same for scopes, `sets.go` says what is
   recorded of a type set, the predicates and two types that are
   compared, `sizes.go` what is recorded of the size of a type and makes
-  the programs for it, `programs.go` makes the programs, the ones
-  written by hand first, and `pairs.go` makes those of two types and of
-  type sets. It is its own Go module. Nothing in the gate builds it.
+  the programs for it, `members.go` what is recorded of the fields
+  and methods of a type and makes the programs for them, `programs.go`
+  makes the programs, the ones written by hand first, and `pairs.go`
+  makes those of two types and of type sets. It is its own Go module.
+  Nothing in the gate builds it.
 - `tools/gobench/` is the benchmark again, for Go's `go/types`:
-  `main.go` is the program. It is its own Go module.
+  `main.go` is the program and `members.go` its cases of fields and
+  methods. It is its own Go module.
 
 ## Checking against Go
 
 Of Go's own tests only `TestIsAlias` runs without the checker. It is
 ported in `src/tests/alias.rs`. The gate compares with Go's recorded
-answers for 6,307 observations, in `src/tests/recorded.tsv`, without
-needing Go. After a change, compare on a large recorded file too:
+answers for 7,939 observations, in `src/tests/recorded.tsv` and
+`src/tests/members.tsv`, without needing Go. After a change, compare
+on a large recorded file too:
 
 ```sh
 cd crates/gotypes/tools/gofixtures
@@ -39,14 +44,17 @@ GOTYPES_FIXTURES=/tmp/gotypes.tsv cargo test --release -p gotypes recorded
 
 That takes Go ten seconds and the comparison four. `-seed` picks other
 programs, and `-run "same basic:2 basic:3"` prints Go's answer for one
-record. After changing the recorder, record the gate's file again:
+record. After changing the recorder, record the gate's files again,
+which are the two parts of one run:
 
 ```sh
-GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate > ../../src/tests/recorded.tsv
+GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate types > ../../src/tests/recorded.tsv
+GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate members > ../../src/tests/members.tsv
 ```
 
-The flag lets `sets.go` reach by `//go:linkname` the predicates and the
-type set that `go/types` does not export.
+The flag lets `sets.go` and `members.go` reach by `//go:linkname` the
+predicates, the type set and the checker's `missingMethod`, which
+`go/types` does not export.
 
 On 2026-12-08 all 562,801 answers of the command above agreed. The first
 comparison of the gate's file had 92 of 3,384 that differed, and the
@@ -73,6 +81,19 @@ random programs every recording has each pair of 22 types of different
 sizes as fields around each other and as the element of an array, and
 86 programs written by hand for arrays and structs that are too large
 and for what Go panics on.
+
+The lookup of fields and methods, method sets and missing methods
+came after that: all 2,032,081 answers agree for seeds 1 and 2, and
+600,264 of them are lookups, method sets and missing methods. The
+first comparison had one that differed: `MissingMethod` does not look
+at the type when the interface has no methods. A program of members
+gets its own random numbers too. Every recording also has 22 types
+written by hand, 16 pairs of a type and an interface for each reason
+that a method is missing, and seven programs that are too long to
+write: a field behind seven embedded structs, a walk through five
+defined types that ends in two which embed each other, a type with 40
+methods, and two types embedded side by side that share 39, 29, 30 and
+31 methods.
 
 The recorder leaves out a `set` and a `size` of something that is no
 type, and a `same` where Go panics inside its substitution, which is
@@ -130,6 +151,16 @@ names up. The two `held` lines are bytes.
 | `size/defined` | 227 | 6,028 | 26.6 |
 | `size/align` | 204 | 332 | 1.6 |
 | `size/offsets` | 184 | 3,067 | 16.7 |
+| `member/field` | 41 | 62 | 1.5 |
+| `member/method` | 35 | 51 | 1.5 |
+| `member/embedded` | 132 | 602 | 4.6 |
+| `member/promoted` | 110 | 532 | 4.8 |
+| `member/miss` | 112 | 511 | 4.6 |
+| `mset/named` | 119 | 1,484 | 12.5 |
+| `mset/embedded` | 295 | 4,457 | 15.1 |
+| `missing/none` | 127 | 289 | 2.3 |
+| `missing/promoted` | 499 | 2,932 | 5.9 |
+| `missing/all` | 88 | 111 | 1.3 |
 
 The `same` cases compare two types that were made the same way and are
 identical: a struct of eight fields, `func(a int, b string) (bool,
@@ -148,6 +179,45 @@ at each level. `size/align` asks for the alignment of the deep one and
 answer. Their rows are from the run for sizes, in which the cases
 above were measured again against a build of the commit before and
 none moved.
+
+The `member` cases look up the last of eight fields of a struct, the
+last of five methods of a defined type, that field and that method
+through three embedded fields, and a name that is not there. `mset`
+is the method set of the type with five methods and of the one that
+gets them through three embedded fields. `missing` asks which of the
+five methods of an interface a type lacks: the type that has them,
+the one that gets them through the embedded fields, and a struct
+without methods. The lookups print how many indices lead to what was
+found, the method sets how many methods they have, and `missing` 1
+where a method is missing. Their rows are from the run for them, in
+which the cases above were measured again against a build of the
+commit before.
+
+What bounds them: a lookup in the type itself is the search for the
+`Name` of the text and one comparison of two numbers for each field or
+method, about 1,100 instructions, and nothing is allocated. Go compares
+texts, so the two are close. Behind embedded fields this allocates one
+`Vec` for the walk, and Go a list of indices and a map for each depth.
+A method set took 320 ns at first: a profile showed the sort comparing
+ids byte by byte through three chained iterators, and three vectors
+that grew. `by_id` now compares the names alone where the paths are
+one, and the table starts with room for 16 ids. `missing/promoted` is
+five lookups through the embedded fields, here and in Go.
+
+A lookup once took 10 ns more for the same instructions: the type at
+a place of the walk had become 8 bytes and was returned by value, so
+it was read as one word right after its three fields were written one
+by one, which the processor has to wait for. `Walk::get` returns a
+reference and the callers read the fields they need.
+
+The older cases moved by up to 6 in 100 either way in that run, which
+this machine does between two runs of one program. Two were looked at
+closer. `comparable/struct` read between 38 and 52 ns from one build
+to the next against 41, with 1,152 instructions for a call against
+1,158 before and the same time in a program that does nothing else.
+`text/deep` is 5 in 100 slower: a type nested deeper than 32 now keeps
+the place of each type it is inside, 2 in 100 instructions more, and
+no type of a real program is that deep.
 
 What bounds the sizes: here a field costs 6 ns, which is reading its
 object, its type and adding up, and a type is measured once. Go
@@ -258,3 +328,32 @@ The first run had 52 of 329 that passed. What they showed to be
 unneeded is gone: an alignment of 1 for a type without a size, which
 only arrays and structs can be and those are not aligned by their
 size, and a way of its own for the empty struct.
+
+For the lookup of fields and methods, 336 one-line breaks of the eight
+files of `src/` that were added or changed (lookup, embedded, path,
+selection, missing, methodset, nesting and ids) were run the same
+day: 140 fail a test, 5 of them by running out of time, 178 do not
+compile, and 18 pass. The 18 change no answer:
+
+- 9 decide which of two equal ways is taken or how much room is set
+  aside: how many defined types a walk keeps without memory of its
+  own, `SHORT` in `src/nesting.rs` and in `src/path.rs`, `ROOM` in
+  `src/methodset.rs`, and the slow way for names with a dot taken
+  always.
+- 2 change what a `Path` holds before it is filled.
+- 5 are a branch that no id of this store reaches: an object without
+  an entry.
+- 2 are about what cannot be told apart: whether an embedded field
+  without a type counts as a pointer, for which Go panics when it
+  looks at the field, and whether a defined pointer type is looked up
+  as a value with an address, which changes nothing behind a pointer.
+
+The first run had 35 of 358 that passed. What they showed to be
+unneeded is gone: the depths that the table of a method set kept for
+each id, the place and the index of a field that the start of a walk
+carried, and a second result of `Ids::place`. `lookup_selection` now
+asks `lookup_field_or_method`, and a missing method of an interface is
+found by the search that the lookup has. 9 programs for the recorder
+and 3 unit tests were added, the program with the deep field got
+indices that are not all 0, and the recorder now records the panic for
+a missing method that is asked of what is no interface.

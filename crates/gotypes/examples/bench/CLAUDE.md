@@ -1,0 +1,19 @@
+# crates/gotypes/examples/bench
+
+One program, split by what the cases ask so that no file grows past
+the limit. The Go program has a function of the same name for each
+group of cases.
+
+- `main.rs` makes the types that the cases share and has the cases
+  that declare 1,000 names in a package, make types, signatures,
+  structs and defined types with methods, look names up in one scope
+  and through nested scopes, write types and objects, compare two
+  types of a kind, ask whether a struct is comparable and compute type
+  sets. Its first two lines are the memory that 100,000 declarations
+  and 100,000 signatures hold.
+- `sizes.rs` has the cases named size, which measure structs.
+- `members.rs` has the cases named member, mset and missing: the
+  lookup of a field and of a method, in the type itself and
+  through three embedded fields, a name that is not there, the method
+  set of a defined type and of one that gets its methods through three
+  embedded fields, and the method of an interface that a type lacks.

@@ -23,9 +23,21 @@
   new type parameters, interfaces inside themselves, objects with a dot
   in the name, a struct field without a type, a constraint for a type
   that is no type parameter.
+- `members.rs` says what is observed of a type for `look` (the
+  lookup of each of its names by three askers, of a value with and
+  without an address), for `mset` (its method set and that of the
+  pointer to it) and of a type and an interface for `missing`.
+- `selects.rs` tests the lookup where the records do not reach: a
+  method that has no type yet and only remembers whether its receiver
+  is a pointer, which a checker makes and Go's API cannot, and
+  `missing_method` asked with what is no interface.
 - `recorded.rs` says what is observed of a result and compares it with
   Go's answers.
-- `recorded.tsv` is what the recorder wrote with `-gate`.
+- `recorded.tsv` is what the recorder wrote with `-gate types`, and
+  `members.tsv` what it wrote with `-gate members`: the records of
+  `look`, `mset` and `missing` of the same run. They are two files
+  because one would be over the megabyte that a file read into a test
+  may have.
 - `text.rs` tests what Go's API cannot make or the records do not
   reach: a type nested 100,000 deep, a type inside itself or inside any
   type around it, an empty union, many names, the places names start
@@ -71,8 +83,32 @@ only the gc compiler rounds up, or `nil`. Packages 4 and 5 of a
 program are `sync/atomic` and `internal/runtime/atomic`, for the empty
 struct `align64`.
 
+`look` records of the type on top what `LookupFieldOrMethod` finds
+for the first six names the program gives to fields, functions and
+types, and for `_` and `Missing`: `a@1false=[0 1] true field a int
+field (T) a int` is the name, the asking package (1, 2 or none as 0)
+and whether the value has an address, then the indices, whether a
+pointer was on the way, the object and the text of the selection.
+`A[0 1]` is an ambiguous name with the indices Go returns, `P` a
+method that needs a pointer, `!` a panic, and a name that is not found
+is left out. `mset` records each method of the method set that way,
+then what `Lookup` finds for the names, for the type and after ` | `
+for the pointer to it. `missing` takes a type under an interface and
+records the id of the method that `MissingMethod` and the checker's
+`missingMethod` name, whether its type is wrong and which of the seven
+reasons the checker has, for `static` false and then true (`=` where
+both are the same). The recorder reaches `missingMethod` by
+`//go:linkname`, checks that `MissingMethod` returns the same, and
+records `!` for a top that is no interface, which only `missingMethod`
+can be asked with and panics for.
+
+Go refuses two things that the programs of members avoid: a defined
+type over a defined type (`NewNamed` panics) and a method of another
+package than its type (`AddMethod` asserts it).
+
 A new function gets a word in the recorder (`types.go` or `scopes.go`
 under the crate's `tools/gofixtures`) and in `machine.rs`, `words.rs`
 or `scopes.rs`. A break of the sources that no test catches gets a
-program in `written`, `fixedScopes`, `writtenSets`, `writtenPairs` or
-`writtenSizes` of the recorder, and the gate's file is recorded again.
+program in `written`, `fixedScopes`, `writtenSets`, `writtenPairs`, `writtenSizes`,
+`writtenMembers`, `writtenMissing` or `builtMembers` of the recorder,
+and the gate's files are recorded again.

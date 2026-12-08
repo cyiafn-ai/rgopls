@@ -8,16 +8,22 @@ mod basic;
 mod compare;
 mod construct;
 mod declare;
+mod embedded;
 mod id;
 mod identical;
 mod ids;
+mod lookup;
+mod methodset;
+mod missing;
 mod names;
 mod nesting;
 mod object;
 mod objstring;
 mod package;
+mod path;
 mod predicates;
 mod scope;
+mod selection;
 mod sizes;
 mod store;
 mod terms;
@@ -43,15 +49,20 @@ pub use id::{
 };
 pub use identical::{identical, identical_ignore_tags};
 pub use ids::{same_id, same_pkg};
+pub use lookup::{Lookup, lookup_field_or_method};
+pub use methodset::{MethodSet, method_set};
+pub use missing::{Missing, Why, missing_method};
 pub use names::{BuildMix, Mix, Name, Names};
 pub use object::{Builtin, ObjKind, Object, Objects, VarKind};
 pub use objstring::{full_name, is_alias, object_string};
 pub use package::{Package, Packages};
+pub use path::Path;
 pub use predicates::{
     all_basic, comparable, default_type, has_name, has_nil, is_basic, is_generic, is_interface,
     is_type_lit, is_type_param, is_typed, is_untyped_numeric, is_valid, max_type,
 };
 pub use scope::{Scope, Scopes};
+pub use selection::{Selection, SelectionKind, lookup_selection, selection_string};
 pub use sizes::Sizes;
 pub use store::{Store, Universe};
 pub use terms::{Terms, Typed};
