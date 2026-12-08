@@ -77,6 +77,9 @@ cargo xtask guard           # only the static checks; fast
 ## Layout
 
 - `crates/` holds the product. `crates/rgopls/` is the language server binary.
+  `crates/txtar/` reads the archive format the gopls tests are written in.
+- `third_party/gopls/` holds test data copied from upstream gopls, with its
+  licence. It is read-only: see its `README.md`.
 - `xtask/` is the gate: the static checks and the commands the hooks run.
 - `.githooks/` holds the tracked `pre-commit` and `pre-push` hooks.
 - `.github/workflows/` holds CI. `gate.yml` runs `cargo xtask check` with
