@@ -5,7 +5,11 @@
   what comes back with gopls: with `sessions.tsv` in the gate, and with
   a file of 12,000 more when `RGOPLS_SESSIONS` names one. It also tests
   what the recorder cannot record: requests that pile up behind one that
-  waits for the editor, a closed output, and what follows `exit`.
+  waits for the editor, one of them cancelled before its turn, a closed
+  output, what follows `exit`, that the threads end with the input, and
+  that broken input decides the exit code also while a request waits
+  for the editor. A session that gets too few messages after a step is
+  given up, so a server that says nothing fails the test in seconds.
 - `sessions.tsv` is what gopls does in the seed sessions of the
   recorder. It is written by `../../../tools/gofixtures/record.sh seeds`,
   never by hand.

@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":1,"method":"gopls/handshake","params":{"logfile":"editor.log","debugAddr":"localhost:6060"}}
+{"jsonrpc":"2.0","id":2,"method":"gopls/sessions"}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{}}

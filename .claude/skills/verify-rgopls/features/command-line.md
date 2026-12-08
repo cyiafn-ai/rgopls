@@ -1,8 +1,8 @@
 # Command line
 
 The `rgopls` binary reads its arguments as gopls does: the same commands
-and flags, the same help, the same errors and exit codes. No command runs
-yet.
+and flags, the same help, the same errors and exit codes. Of the commands
+only `serve` runs, which the language server feature covers.
 
 ## Sub-features
 
@@ -19,7 +19,8 @@ yet.
   placed before or after the command it belongs to.
 - Where gopls would run a command, `rgopls` prints
   `rgopls: the command '<path>' is not built yet` on stderr and exits
-  with 1. With no arguments the command is `gopls serve`.
+  with 1. With no arguments the command is `gopls serve`, which runs: see
+  [Language server](./language-server.md).
 - Output that cannot be written does not change the exit code.
 
 ## How to get to it (user POV)
@@ -43,7 +44,7 @@ $C capture "$RUN" command-line-help-nonesuch -- target/release/rgopls help remot
 $C capture "$RUN" command-line-unknown-flag -- target/release/rgopls serve --unknown-flag
 $C capture "$RUN" command-line-misplaced-flag -- target/release/rgopls version -v
 $C capture "$RUN" command-line-bad-value -- target/release/rgopls -listen.timeout=soon
-$C capture "$RUN" command-line-serve -- target/release/rgopls
+$C capture "$RUN" command-line-not-built -- target/release/rgopls version
 $C capture "$RUN" command-line-full-stdout -- sh -c 'target/release/rgopls -h > /dev/full'
 ```
 
@@ -60,8 +61,8 @@ $C capture "$RUN" command-line-full-stdout -- sh -c 'target/release/rgopls -h > 
   `gopls version: flag -v must be placed before subcommand version (after gopls)`.
 - Expected for `bad-value`: exit code 2, stderr starts with
   `gopls serve: invalid value "soon" for flag -listen.timeout: parse error`.
-- Expected for `serve`: exit code 1, stdout is empty, stderr is
-  `rgopls: the command 'gopls serve' is not built yet`.
+- Expected for `not-built`: exit code 1, stdout is empty, stderr is
+  `rgopls: the command 'gopls version' is not built yet`.
 - Expected for `full-stdout`: exit code 0, stdout and stderr empty.
 
 To compare with gopls itself on any argument list, build it outside the
@@ -75,5 +76,5 @@ and run both with the same arguments. Run gopls in an empty directory.
   binary is a different build from `cargo run`. Drive both.
 - `sh -c "a | cmp - file"` exits with the code of `cmp`. The exit code of
   `rgopls` in those lines is not judged; `help-command` judges it.
-- gopls writes a daemon log and a cache when a command runs. None runs in
-  `rgopls` yet, so the sandbox stays clean.
+- gopls writes a daemon log and a cache when a command runs. `rgopls`
+  writes neither, so the sandbox stays clean.

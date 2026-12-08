@@ -145,6 +145,8 @@ var sessionSeeds = [][]step{
 	{raw("Content-Length: 2\r\n\r\n{}")},
 	{initialized, raw("Content-Length: 2\r\n\r\n[]")},
 	{initialize, shutdown, raw("Content-Length: 4\r\n\r\nnull")},
+	{call(1, "gopls/handshake", `{"logfile":"a","debugAddr":"b"}`), call(2, "gopls/handshake", `{"logfile":"c","logfile":null,"debugAddr":null}`), call(3, "gopls/sessions")},
+	{call(1, "gopls/handshake", `{"logfile":"a"}`), initialize, initialized, shutdown, call(3, "gopls/sessions"), call(4, "gopls/handshake", `{"logfile":"b"}`), call(5, "gopls/sessions")},
 }
 
 // unimplemented are some of the methods gopls knows and does not have.

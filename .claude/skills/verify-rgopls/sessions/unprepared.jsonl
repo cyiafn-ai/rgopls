@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":1,"method":"initialized","params":{}}
+{"jsonrpc":"2.0","id":1,"result":null}
+{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"no"}}
+{"jsonrpc":"2.0","method":"exit"}

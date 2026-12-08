@@ -4,7 +4,7 @@
 //! messages with the exit code and the standard error.
 
 use std::io::{self, Read};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -19,6 +19,9 @@ use crate::cli::Exit;
 /// than it needs, so that a server that sends too little fails a test
 /// instead of stopping it.
 const LIMIT: Duration = Duration::from_secs(5);
+
+/// What stands in for a message that did not come.
+const SILENCE: &str = "nothing came";
 
 /// The time of every log message of a session here, which is the time
 /// the recorder puts in place of gopls's.
@@ -83,7 +86,7 @@ fn take(from: &Receiver<Vec<u8>>, count: usize) -> Vec<String> {
     let mut got = Vec::new();
     for _ in 0..count {
         let Ok(frame) = from.recv_timeout(LIMIT) else {
-            got.push("nothing came".into());
+            got.push(SILENCE.into());
             break;
         };
         let text = String::from_utf8_lossy(&frame);
@@ -166,8 +169,14 @@ fn answer(input: &[u8]) -> String {
         } else {
             framed(&body)
         };
-        let got = session.step(bytes, count.parse().unwrap());
+        let count: usize = count.parse().unwrap();
+        let got = session.step(bytes, count);
+        // A server that said too little once is not waited for again.
+        let silent = got.len() < count || got.last().is_some_and(|last| last == SILENCE);
         lines.push(ordered(&body, got).join(" "));
+        if silent {
+            break;
+        }
     }
     let exit = session.end(closes);
     let more = session.from_server.try_iter().map(|_| "more came".into());
@@ -181,7 +190,7 @@ fn answer(input: &[u8]) -> String {
 #[test]
 fn the_seeds_get_the_answers_of_gopls() {
     let recorded = include_bytes!("sessions.tsv");
-    assert_eq!(recorded::compare(recorded, answer), Ok(63));
+    assert_eq!(recorded::compare(recorded, answer), Ok(65));
 }
 
 /// With `RGOPLS_SESSIONS` naming the file that `record.sh sessions`
@@ -216,16 +225,26 @@ fn requests_wait_behind_one_that_waits_for_the_editor() {
         registers.concat().contains("didChangeWatchedFiles"),
         "{registers:?}"
     );
-    for (id, method) in [(7, "x"), (8, "shutdown"), (9, "initialize")] {
-        assert_eq!(session.step(framed(&request(Some(id), method)), 0), [""; 0]);
+    let waiting = [
+        request(Some(6), "nonesuch"),
+        r#"{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":6}}"#.into(),
+        request(Some(7), "x"),
+        request(Some(8), "shutdown"),
+        request(Some(9), "initialize"),
+    ];
+    for body in waiting {
+        assert_eq!(session.step(framed(&body), 0), [""; 0]);
     }
     let registers = session.step(done(1), 1);
     assert!(
         registers.concat().contains("didChangeConfiguration"),
         "{registers:?}"
     );
-    let answers = session.step(done(2), 4);
+    let answers = session.step(done(2), 5);
     let want = [
+        // gopls does not look at a request that was cancelled before its
+        // turn, not even at whether it has the method.
+        r#"{"jsonrpc":"2.0","error":{"code":-32800,"message":"JSON RPC cancelled"},"id":6}"#,
         r#"{"jsonrpc":"2.0","error":{"code":-32601,"message":"JSON RPC method not found: \"x\""},"id":7}"#,
         r#"{"jsonrpc":"2.0","method":"window/logMessage","params":{"type":3,"message":"2006/01/02 15:04:05 Shutdown session\n\tshutdown_session=1\n"}}"#,
         r#"{"jsonrpc":"2.0","result":null,"id":8}"#,
@@ -257,11 +276,54 @@ fn nothing_is_handled_after_exit() {
     let mut session = Session::start();
     assert_eq!(session.step(framed(&request(Some(1), "exit")), 0), [""; 0]);
     assert_eq!(session.end(false).code, 1);
-    let later = [request(Some(2), "shutdown"), request(Some(3), "x")];
+    let asked = r#"{"jsonrpc":"2.0","id":4,"method":"$/cancelRequest","params":{"id":1}}"#;
+    let later = [
+        request(Some(2), "shutdown"),
+        request(Some(3), "x"),
+        // The thread that reads answers this one itself, while it reads.
+        asked.into(),
+    ];
+    let to_server = session.to_server.take().unwrap();
     for body in later {
-        let sent = session.to_server.as_ref().map(|to| to.send(framed(&body)));
-        assert_eq!(sent, Some(Ok(())));
+        // The server may have stopped reading, and then nothing is sent.
+        if to_server.send(framed(&body)).is_err() {
+            break;
+        }
     }
     thread::sleep(Duration::from_millis(20));
     assert_eq!(session.from_server.try_iter().count(), 0);
+}
+
+/// The threads of a server end when its input does, and let go of its
+/// output: a program that runs a server in a thread gets both back.
+#[test]
+fn the_server_lets_go_of_its_output_when_the_input_ends() {
+    let mut session = Session::start();
+    let answers = session.step(framed(&request(Some(1), "x")), 1);
+    assert_eq!(answers.len(), 1, "{answers:?}");
+    assert_eq!(session.end(true).code, 0);
+    let more = session.from_server.recv_timeout(LIMIT);
+    assert_eq!(more, Err(RecvTimeoutError::Disconnected));
+}
+
+/// Input that is no message decides how the server ends, also while a
+/// request waits for the editor and gives up because of it. The thread
+/// that handles the request must not report an end of its own, and
+/// which thread is first is a matter of luck, so this runs many times.
+#[test]
+fn broken_input_decides_the_end_while_a_request_waits() {
+    for answered in [0, 1] {
+        for _ in 0..100 {
+            let mut session = Session::start();
+            let asked = session.step(framed(&request(Some(9), "initialized")), 1);
+            assert_eq!(asked.len(), 1, "{asked:?}");
+            for id in 1..=answered {
+                assert_eq!(session.step(done(id), 1).len(), 1);
+            }
+            assert_eq!(session.step(b"hello\r\n\r\n".to_vec(), 0), [""; 0]);
+            let exit = session.end(false);
+            let want = (2, "gopls: invalid header line \"hello\"\n");
+            assert_eq!((exit.code, &*exit.err), want);
+        }
+    }
 }

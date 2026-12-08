@@ -255,10 +255,13 @@ fn a_handler_that_returns_nothing_ends_the_work() {
         server.arrive(&body).unwrap();
     }
     let (conn, queue) = (Arc::clone(&server.conn), Arc::clone(&server.queue));
-    let work = queue.work(&conn, |job| {
-        (job.method() != "exit").then(|| Ok("1".into()))
+    let (ended, work) = mpsc::channel();
+    thread::spawn(move || {
+        let handle = |job: &mut Job| (job.method() != "exit").then(|| Ok("1".into()));
+        ended.send(queue.work(&conn, handle).map_err(|error| error.kind()))
     });
-    work.unwrap();
+    assert_eq!(work.recv_timeout(LIMIT), Ok(Ok(())));
+    let queue = &server.queue;
     assert_eq!(server.sent(), result(1, "1"));
     assert_eq!(server.sent.try_recv(), Err(TryRecvError::Empty));
     // The turn stays taken.

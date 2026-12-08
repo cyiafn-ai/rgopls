@@ -270,3 +270,30 @@ impl fmt::Display for CallError {
 }
 
 impl Error for CallError {}
+
+#[cfg(test)]
+mod tests {
+    use json::Shape;
+
+    use super::{Mismatch, Place};
+
+    /// A mismatch holds the number's text and the path in one text, and
+    /// neither of the two ways to set one of them loses the other.
+    #[test]
+    fn a_mismatch_keeps_the_number_and_the_path_apart() {
+        let wrong = Mismatch::new(Shape::Number, Place::CODE, "a.b");
+        let cases = [
+            (wrong.clone(), " ", "a.b"),
+            (wrong.clone().of_number("1.5"), " 1.5 ", "a.b"),
+            (wrong.clone().of_number("1.5").at("c"), " 1.5 ", "c"),
+            (wrong.clone().at("").of_number("2e9"), " 2e9 ", ""),
+            (wrong.of_number("1.5").of_number(""), " ", "a.b"),
+        ];
+        for (wrong, number, path) in cases {
+            let want = format!(
+                "json: cannot unmarshal number{number}into Go struct field wireCombined.{path} of type int64"
+            );
+            assert_eq!(wrong.to_string(), want);
+        }
+    }
+}
