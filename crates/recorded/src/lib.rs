@@ -14,10 +14,12 @@ use std::thread::{self, ScopedJoinHandle};
 use gosyntax::literal::unquote_bytes;
 
 mod limit;
+mod program;
 mod wire;
 mod words;
 
 pub use limit::{compare_within, within};
+pub use program::program;
 pub use wire::Wire;
 pub use words::unescape;
 

@@ -249,6 +249,7 @@ dependencies = [
  "gopath",
  "goregexp",
  "gosyntax",
+ "gounicode",
  "json",
  "jsonrpc",
  "lsptypes",

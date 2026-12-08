@@ -13,6 +13,10 @@ import (
 // session runs in, and in what gopls sends for the path of it.
 const place = "$DIR"
 
+// above stands in what gopls sends for the directory that holds the
+// one of the session, and the directory bin that is its PATH.
+const above = "$HOME"
+
 // furnish makes the directory ws with the files every session finds
 // there: b.txt and the directory sub. The test in
 // src/serve/tests/sessions.rs makes the same.

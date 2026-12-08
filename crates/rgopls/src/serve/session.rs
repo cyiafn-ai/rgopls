@@ -4,12 +4,14 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
-use std::io::{self, ErrorKind};
+use std::io::ErrorKind;
 use std::sync::OnceLock;
 use std::{fs, mem};
 
 use gosyntax::parser::{self, Mode};
 use protocol::{Lines, MapError, Mapper, Range};
+
+use crate::oserror::path_error;
 
 /// A file the editor has open: gopls's `overlay`.
 #[derive(Debug)]
@@ -141,25 +143,6 @@ pub fn is_named(uri: &str, names: &[&str]) -> bool {
 /// workspace are: gopls's `isGoMod` and `isGoWork`.
 pub fn is_module_file(uri: &str) -> bool {
     is_named(uri, &["go.mod", "go.work"])
-}
-
-/// The system's error `error` as Go words it: the text of the error
-/// number, which starts in lower case there.
-fn worded(error: &io::Error) -> String {
-    if error.kind() == ErrorKind::InvalidInput {
-        return "invalid argument".into();
-    }
-    let text = error.to_string();
-    let text = text.split(" (os error").next().unwrap_or_default();
-    let mut letters = text.chars();
-    let first = letters.next().map(|first| first.to_ascii_lowercase());
-    first.into_iter().chain(letters).collect()
-}
-
-/// Go's error for the step `step` that failed with `error` on the file
-/// at `path`: its `fs.PathError`.
-fn path_error(step: &str, path: &str, error: &io::Error) -> String {
-    format!("{step} {path}: {}", worded(error))
 }
 
 /// The bytes of the file at `path` on disk, or Go's error for the step

@@ -17,9 +17,10 @@ and the diagnostics print them, so the texts are held to Go's own.
   `types.go` runs a program of types and says what is recorded of the
   result, `scopes.go` does the same for scopes, `sets.go` says what is
   recorded of a type set, the predicates and two types that are
-  compared, `programs.go` makes the programs, the ones written by hand
-  first, and `pairs.go` makes those of two types and of type sets. It
-  is its own Go module. Nothing in the gate builds it.
+  compared, `sizes.go` what is recorded of the size of a type and makes
+  the programs for it, `programs.go` makes the programs, the ones
+  written by hand first, and `pairs.go` makes those of two types and of
+  type sets. It is its own Go module. Nothing in the gate builds it.
 - `tools/gobench/` is the benchmark again, for Go's `go/types`:
   `main.go` is the program. It is its own Go module.
 
@@ -27,7 +28,7 @@ and the diagnostics print them, so the texts are held to Go's own.
 
 Of Go's own tests only `TestIsAlias` runs without the checker. It is
 ported in `src/tests/alias.rs`. The gate compares with Go's recorded
-answers for 3,976 observations, in `src/tests/recorded.tsv`, without
+answers for 6,307 observations, in `src/tests/recorded.tsv`, without
 needing Go. After a change, compare on a large recorded file too:
 
 ```sh
@@ -64,8 +65,18 @@ of methods panics for an unexported method without a package beside
 one with a package, and the set of `comparable` was computed again as
 every type when it was read under a substitution.
 
-The recorder leaves out a `set` of something that is no type, and a
-`same` where Go panics inside its substitution, which is not here.
+Sizes came next: all 1,431,817 answers agree for seeds 1 and 2, and
+341,144 of them are sizes, alignments and offsets. They agreed at the
+first comparison. A program of sizes gets its own random numbers, so
+the other programs of a seed are the ones they were. Besides the
+random programs every recording has each pair of 22 types of different
+sizes as fields around each other and as the element of an array, and
+86 programs written by hand for arrays and structs that are too large
+and for what Go panics on.
+
+The recorder leaves out a `set` and a `size` of something that is no
+type, and a `same` where Go panics inside its substitution, which is
+not here.
 
 ## Benchmark
 
@@ -113,6 +124,12 @@ names up. The two `held` lines are bytes.
 | `same/deep` | 2,111 | 5,496 | 2.6 |
 | `comparable/struct` | 41 | 118 | 2.9 |
 | `sets/compute` | 647,035 | 1,550,855 | 2.4 |
+| `size/struct` | 48 | 332 | 6.9 |
+| `size/mixed` | 50 | 280 | 5.6 |
+| `size/nested` | 205 | 6,034 | 29.4 |
+| `size/defined` | 227 | 6,028 | 26.6 |
+| `size/align` | 204 | 332 | 1.6 |
+| `size/offsets` | 184 | 3,067 | 16.7 |
 
 The `same` cases compare two types that were made the same way and are
 identical: a struct of eight fields, `func(a int, b string) (bool,
@@ -123,7 +140,24 @@ and `sets/compute` makes 1,000 interfaces of five methods, `error` and
 `~int | ~string` and computes the type set of each. Both programs
 print 1 for an answer of true.
 
-What bounds them: a comparison follows one id to the next and reads 16
+The `size` cases ask the gc compiler on amd64 for the size of a struct
+of eight `int`, of one with eight fields of different sizes, and of
+that one four deep in its last field, without and with a defined type
+at each level. `size/align` asks for the alignment of the deep one and
+`size/offsets` for the offsets of its fields. Both programs print the
+answer. Their rows are from the run for sizes, in which the cases
+above were measured again against a build of the commit before and
+none moved.
+
+What bounds the sizes: here a field costs 6 ns, which is reading its
+object, its type and adding up, and a type is measured once. Go
+measures the last field of a struct twice for its size and the gc
+compiler all fields again for the alignment, so its time doubles with
+each level: the deep struct takes it 22 times as long as the flat one,
+and 4 times here. `size/align` is the closest because the walk here
+finds the size with the alignment, which Go does not need for it.
+
+What bounds the others: a comparison follows one id to the next and reads 16
 bytes for each type, where Go follows pointers and switches on the
 dynamic type. `same/interface` reads a kept type set here and in Go,
 and Go then compares the ids of the methods as texts. `same/generic`
@@ -207,3 +241,20 @@ implementation of `under` and `unalias`, an early return in
 `intersect`, a count of terms, a shortcut for one object compared with
 itself, and passing on that a kept type set is broken. 16 programs
 for the recorder and 11 unit tests were added.
+
+For sizes, 320 one-line breaks of `src/sizes.rs` were run the same
+day: 250 fail a test, 29 do not compile, and 41 pass. The 41 change no
+answer:
+
+- 39 make the largest alignment of an architecture 9 where it is 8.
+  Nothing is aligned to more than 8 bytes, so only a smaller number
+  shows.
+- 1 is the number that marks a struct as too large for its next field:
+  any negative number does.
+- 1 lets an element of an array be 0 bytes after rounding, which it is
+  not at that place.
+
+The first run had 52 of 329 that passed. What they showed to be
+unneeded is gone: an alignment of 1 for a type without a size, which
+only arrays and structs can be and those are not aligned by their
+size, and a way of its own for the empty struct.

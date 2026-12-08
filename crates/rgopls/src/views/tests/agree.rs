@@ -62,6 +62,7 @@ fn folder(value: &Value<'_>) -> Folder {
             go111module: text(&env, "GO111MODULE").to_owned(),
             gowork: text(&env, "GOWORK").to_owned(),
             driver: text(&env, "GOPACKAGESDRIVER").to_owned(),
+            ..GoEnv::default()
         },
     }
 }

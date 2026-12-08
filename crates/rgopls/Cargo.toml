@@ -11,6 +11,7 @@ gobuild = { path = "../gobuild" }
 gomodfile = { path = "../gomodfile" }
 gopath = { path = "../gopath" }
 gosyntax = { path = "../gosyntax" }
+gounicode = { path = "../gounicode" }
 json = { path = "../json" }
 jsonrpc = { path = "../jsonrpc" }
 lsptypes = { path = "../lsptypes" }

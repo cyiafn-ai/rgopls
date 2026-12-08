@@ -14,6 +14,10 @@
 - `sets.rs` says what is observed of a type for `set` (the predicates
   and the type set) and of two types for `same` (identity both ways
   round, without tags, and `max_type`).
+- `sizes.rs` says what is observed of a type for `size` (alignment,
+  size and the offsets of the fields of a struct, for five pairs of
+  compiler and architecture) and of a compiler and an architecture for
+  `sizesfor`, and tests what Go measures with when it is told nothing.
 - `same.rs` tests identity and the predicates where the records do
   not reach: function types read under a substitution that both get
   new type parameters, interfaces inside themselves, objects with a dot
@@ -56,8 +60,19 @@ the predicates that Go does not export by `//go:linkname`. It leaves
 out a `set` of something that is no type, and a `same` where Go panics
 inside its substitution, which this crate does not have.
 
+`size` records the alignment and the size of the type on top as
+`8/16`, and of a struct the offsets of its fields after them as
+`8/16/0,8`, once for each of gc on amd64 and 386 and gccgo on arm, m68k
+and amd64: both ways to lay types out, with words of 4 and 8 bytes and
+largest alignments of 2, 4 and 8. A `!` stands where Go panics for one
+of the three. `sizesfor gc 386` records what `SizesFor` knows: the
+size of a word, the alignment of `int64` and the size of a struct that
+only the gc compiler rounds up, or `nil`. Packages 4 and 5 of a
+program are `sync/atomic` and `internal/runtime/atomic`, for the empty
+struct `align64`.
+
 A new function gets a word in the recorder (`types.go` or `scopes.go`
 under the crate's `tools/gofixtures`) and in `machine.rs`, `words.rs`
 or `scopes.rs`. A break of the sources that no test catches gets a
-program in `written`, `fixedScopes`, `writtenSets` or `writtenPairs`
-of the recorder, and the gate's file is recorded again.
+program in `written`, `fixedScopes`, `writtenSets`, `writtenPairs` or
+`writtenSizes` of the recorder, and the gate's file is recorded again.

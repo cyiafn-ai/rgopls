@@ -135,7 +135,8 @@ impl TypeId {
     /// name Go gives it, such as `ParamInitialize`, or the type that
     /// the editor's answer to a call decodes into, by the method of
     /// gopls's `protocol.Client` that makes the call, such as
-    /// `Client.Configuration`.
+    /// `Client.Configuration`, or `Go.Env`, the map that gopls decodes
+    /// the output of `go env -json` into.
     #[must_use]
     pub fn named(name: &str) -> Option<Self> {
         let at = ROOTS.binary_search_by(|(root, _)| (*root).cmp(name)).ok()?;

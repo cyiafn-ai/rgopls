@@ -116,6 +116,14 @@ func clientRoots(roots map[string]reflect.Type) map[string]reflect.Type {
 	return roots
 }
 
+// commandRoots adds the types gopls decodes the output of the go
+// command into, each under "Go." and the name of the command: "Go.Env"
+// is the map that takes what `go env -json` prints.
+func commandRoots(roots map[string]reflect.Type) map[string]reflect.Type {
+	roots["Go.Env"] = reflect.TypeFor[map[string]string]()
+	return roots
+}
+
 func newSchema(roots map[string]reflect.Type) *schema {
 	s := &schema{byTyp: map[reflect.Type]*node{}, roots: roots}
 	names := make([]string, 0, len(roots))

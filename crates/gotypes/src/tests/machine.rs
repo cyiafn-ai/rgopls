@@ -24,7 +24,7 @@ pub struct Machine {
     /// Where everything is made.
     pub store: Store,
     /// The packages a word names by number, after no package.
-    pub pkgs: [PkgId; 3],
+    pub pkgs: [PkgId; 5],
     /// The stack.
     pub stack: Vec<Item>,
 }
@@ -62,6 +62,8 @@ impl Machine {
             new_package(&mut store, "example.com/a", "a"),
             new_package(&mut store, "example.com/long/b", "b"),
             new_package(&mut store, "", "c"),
+            new_package(&mut store, "sync/atomic", "atomic"),
+            new_package(&mut store, "internal/runtime/atomic", "atomic"),
         ];
         Self {
             store,
