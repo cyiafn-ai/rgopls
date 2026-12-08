@@ -6,7 +6,7 @@
 use std::env;
 use std::fs;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -84,14 +84,20 @@ fn tree(root: &Path) -> Vec<String> {
     lines
 }
 
-/// What a sandbox made from the archive `content` holds, and the `go.sum`
-/// that `go list` writes in each directory the comment of the archive
-/// names, in the notation of the Go program.
-fn answer(content: &[u8]) -> String {
+/// A new, empty directory for a sandbox.
+pub fn scratch() -> PathBuf {
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let count = COUNT.fetch_add(1, Ordering::Relaxed);
     let root = env::temp_dir().join(format!("rgopls-fake-{}-{count}", process::id()));
     fs::create_dir_all(&root).unwrap();
+    root
+}
+
+/// What a sandbox made from the archive `content` holds, and the `go.sum`
+/// that `go list` writes in each directory the comment of the archive
+/// names, in the notation of the Go program.
+fn answer(content: &[u8]) -> String {
+    let root = scratch();
     let archive = txtar::parse(content);
     let mut files = Vec::new();
     let mut proxy = Vec::new();

@@ -7,8 +7,20 @@
 - `proxy.rs` writes the Go proxy: upstream's `WriteProxy` and
   `proxydir.WriteModuleVersion`.
 - `zip.rs` is the zip writer for module zips, and `crc32`.
+- `config.rs` is `Config`, the settings the editor gives the server and
+  the capabilities it announces: upstream's `EditorConfig`, `makeSettings`
+  and `clientCapabilities`.
+- `editor.rs` is `Editor`: the handshake, open files, calls and
+  notifications, the answers to what a server asks, and waiting.
+- `state.rs` is `State`, what the server has told the editor: upstream's
+  `integration.State`, as far as the marker tests ask about it.
+- `fault.rs` is `EditorError`.
 - `tests.rs` compares with what upstream's sandbox writes.
-- `testdata/sandbox.tsv` holds upstream's answers.
+- `recorder.rs` is the server the editor's tests run against, and
+  `replay.rs` holds those tests: the comparison with what upstream's
+  editor sends, the state, waiting, and a run against a real server.
+- `testdata/sandbox.tsv` and `testdata/editor.tsv` hold upstream's
+  answers.
 
 ## What the code alone does not show
 
@@ -24,3 +36,23 @@
   when there is one.
 - A proxy file named without an `@` is a module with an empty version.
   Upstream has the same odd answer, and no test relies on it.
+- The editor makes one call at a time and counts its ids from 1. While it
+  waits for the answer it answers what the server asks and takes the
+  notifications in, so `State` is as new as the last wait. When
+  `crates/jsonrpc` has a connection that pairs answers with calls, the
+  editor should use it instead of its own loop.
+- Capabilities are laid over the defaults like this: an object is merged
+  member by member; an array, a string, a number or `true` replaces what
+  was there; `false` and `null` take the member away, because Go leaves
+  such a field out when it writes the struct. `textDocument.foldingRange`
+  gets `"rangeLimit": 0`, the one field Go writes even when it is zero that
+  a vendored test reaches. `"formats": null` in the defaults is what Go
+  writes for upstream's nil slice.
+- Verbose progress is on in the settings because tests wait for the titles
+  of the server's work: "diagnosing initial workspace load" ends once
+  after the handshake, and "diagnosing opened files" once for each file
+  that was opened.
+- A server the editor started is killed when the editor is dropped, so a
+  test that fails leaves no process behind.
+- A step of the test server's script that starts with `tell ` is a
+  notification; any other is a call whose answer is written down.
