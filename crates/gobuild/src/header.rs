@@ -4,7 +4,7 @@ use buildconstraint::{Expr, ParseError};
 use gounicode::trim_space;
 
 use super::list::Kind;
-use super::read::{self, ReadFault};
+use super::read::{self, GoHeader, ReadFault};
 
 /// Why the top of a file cannot be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -12,13 +12,21 @@ pub enum Unread {
     /// The file cannot be opened. The text is Go's, such as
     /// `open /d/x.go: permission denied`.
     Open(Box<str>),
+    /// It is no regular file, such as a link to nothing, and cannot be
+    /// opened. The text is Go's.
+    Irregular(Box<str>),
     /// It has a NUL byte before the end of what Go reads of it.
     Nul,
     /// It is no Go file and a comment at its top is cut off, or a `/`
     /// there starts no comment.
     Syntax,
     /// It has two `//go:build` lines.
-    MultipleGoBuild,
+    MultipleGoBuild {
+        /// Whether it is a Go file that does not start as one and has a
+        /// NUL byte after that place: the module loader's reader stops
+        /// there before it looks at the lines.
+        nul_follows: bool,
+    },
 }
 
 /// Why the reader stopped, as the reason a file is unread.
@@ -34,10 +42,10 @@ impl Unread {
     #[must_use]
     pub fn message(&self, dir: &str, name: &str) -> String {
         match self {
-            Self::Open(text) => text.to_string(),
+            Self::Open(text) | Self::Irregular(text) => text.to_string(),
             Self::Nul => format!("read {}: {}", gopath::join(dir, name), ReadFault::Nul),
             Self::Syntax => format!("read {}: {}", gopath::join(dir, name), ReadFault::Syntax),
-            Self::MultipleGoBuild => format!("{name}: multiple //go:build comments"),
+            Self::MultipleGoBuild { .. } => format!("{name}: multiple //go:build comments"),
         }
     }
 }
@@ -149,7 +157,7 @@ fn top(content: &[u8]) -> Result<Top<'_>, Unread> {
         ended |= !line.starts_with(b"//");
         if !in_block && is_go_build_comment(line) {
             if top.go_build.is_some() {
-                return Err(Unread::MultipleGoBuild);
+                return Err(Unread::MultipleGoBuild { nul_follows: false });
             }
             top.go_build = Some(line);
         }
@@ -197,21 +205,37 @@ impl Header {
     }
 }
 
-/// How much of the file `source` of kind `kind` Go reads: for a Go file
-/// the package clause and the imports, for another source the comments it
-/// starts with.
+/// The white space and comments that `source` starts with: what Go reads
+/// of a source that is not Go.
 ///
 /// # Errors
 ///
-/// When that part has a NUL byte, or the comments of a file that is not
-/// Go are cut off.
+/// When they have a NUL byte or are cut off.
+pub fn comments(source: &[u8]) -> Result<&[u8], Unread> {
+    read::comments(source).map_err(unread)
+}
+
+/// What Go reads of the Go file `source`: the package clause and the
+/// imports.
+///
+/// # Errors
+///
+/// When that part has a NUL byte.
+pub fn go_header(source: &[u8]) -> Result<GoHeader<'_>, Unread> {
+    read::go_header(source).map_err(unread)
+}
+
+/// How much of the file `source` of kind `kind` Go reads to judge it.
+///
+/// # Errors
+///
+/// As [`comments`] and [`go_header`].
 pub fn head(kind: Kind, source: &[u8]) -> Result<&[u8], Unread> {
-    let head = if kind == Kind::Go {
-        read::go_header(source)
+    if kind == Kind::Go {
+        go_header(source).map(|header| header.text)
     } else {
-        read::comments(source)
-    };
-    head.map_err(unread)
+        comments(source)
+    }
 }
 
 /// What the `// +build` lines among `lines` ask for together.
