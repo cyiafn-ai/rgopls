@@ -20,7 +20,9 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 
 pub use punct::is_punct;
-pub use space::{Fields, decode_last, fields, is_space, trim_space, trim_space_start};
+pub use space::{
+    Fields, decode_last, fields, is_space, trim_space, trim_space_end, trim_space_start,
+};
 pub use table::{Table, table};
 
 /// A set of characters as sorted inclusive ranges, split at U+10000 so that

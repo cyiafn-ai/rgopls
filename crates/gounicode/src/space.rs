@@ -57,7 +57,15 @@ pub fn trim_space_start(bytes: &[u8]) -> &[u8] {
 /// UTF-8 is not white space.
 #[must_use]
 pub fn trim_space(bytes: &[u8]) -> &[u8] {
-    let mut rest = trim_space_start(bytes);
+    trim_space_end(trim_space_start(bytes))
+}
+
+/// `bytes` without the white space at its end, as
+/// `strings.TrimRightFunc(s, unicode.IsSpace)` cuts it. A byte that is
+/// not UTF-8 is not white space.
+#[must_use]
+pub fn trim_space_end(bytes: &[u8]) -> &[u8] {
+    let mut rest = bytes;
     while let Some((ch, size)) = decode_last(rest)
         && is_space(ch)
     {

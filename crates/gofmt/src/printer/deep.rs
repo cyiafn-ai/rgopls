@@ -1,0 +1,139 @@
+//! Trees that nest deep: how much stack the printer may take, and where
+//! it gets more.
+//!
+//! The printer calls itself for each level of the tree, as Go's does. A
+//! goroutine's stack grows as needed. A thread's does not, and running
+//! out of it ends the process. So each expression and each statement
+//! first asks whether the stack has room for it.
+
+use std::error::Error;
+use std::{fmt, mem, ptr, thread};
+
+use gosyntax::ast::{Node, Tree, children};
+
+use super::{Source, attempt};
+use crate::Config;
+use crate::imports::Sorted;
+
+/// How much stack a tree of the usual depth may take on the stack of
+/// the caller: an eighth of the 2 MiB that Rust gives a thread. The
+/// `CLAUDE.md` beside this file says how much real files take.
+const SHALLOW_STACK: usize = 256 << 10;
+
+/// An upper bound of the stack that one level of a tree takes, in bytes:
+/// three times what the worst nesting takes in a debug build. The
+/// `CLAUDE.md` beside this file has the measurements.
+const STACK_PER_LEVEL: usize = 8 << 10;
+
+/// Stack for what printing needs besides the levels of the tree. Half of
+/// it stays free as a margin.
+const STACK_BASE: usize = 1 << 20;
+
+/// A tree that nests deeper than the stack has room for, where the
+/// system gives no thread with a larger stack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TooDeep;
+
+impl fmt::Display for TooDeep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the syntax tree nests too deep to print")
+    }
+}
+
+impl Error for TooDeep {}
+
+/// How much stack the printer may take, measured from where it started.
+#[derive(Clone, Copy, Debug)]
+pub struct Stack {
+    /// The address of a local variable of the function that started.
+    base: usize,
+    /// How far from `base` a local variable may be.
+    budget: usize,
+    /// Whether a node was left out for lack of stack. The output is
+    /// wrong then, and the file is printed again with more.
+    spent: bool,
+}
+
+impl Stack {
+    /// No limit: for a printer that takes the limit of another.
+    pub const UNLIMITED: Self = Self {
+        base: 0,
+        budget: usize::MAX,
+        spent: false,
+    };
+
+    /// A stack that may grow by `budget` bytes from where the caller is.
+    pub fn here(budget: usize) -> Self {
+        let local = 0_u8;
+        Self {
+            base: ptr::from_ref(&local).addr(),
+            budget,
+            spent: false,
+        }
+    }
+
+    /// Whether the stack has no room for another level of the tree. The
+    /// node that asks is left out then, and so is every node after it.
+    pub fn is_spent(&mut self) -> bool {
+        let local = 0_u8;
+        let used = self.base.abs_diff(ptr::from_ref(&local).addr());
+        self.spent |= used > self.budget;
+        self.spent
+    }
+
+    /// Takes over what a printer inside this one found: it shares the
+    /// stack.
+    pub const fn join(&mut self, inner: Self) {
+        self.spent |= inner.spent;
+    }
+}
+
+/// How many nodes hold one another in `tree` at most.
+fn depth(tree: &Tree) -> usize {
+    let mut depth = 0;
+    // The nodes of one level, and those that they hold.
+    let mut level = vec![Node::File];
+    let mut held = Vec::new();
+    while !level.is_empty() {
+        depth += 1;
+        for &node in &level {
+            children(tree, node, &mut held);
+        }
+        level.clear();
+        mem::swap(&mut level, &mut held);
+    }
+    depth
+}
+
+/// Go's `Config.Fprint` for an `*ast.File`: the file of `source` as Go
+/// source text.
+///
+/// # Errors
+///
+/// [`TooDeep`] when the tree nests deeper than the caller's stack has
+/// room for and the system gives no thread with a larger one.
+pub fn print_file(config: Config, source: Source<'_>) -> Result<Vec<u8>, TooDeep> {
+    print(config, source, None)
+}
+
+/// [`print_file`] after `ast.SortImports`, which left `sorted`.
+///
+/// A tree of the usual depth is printed on the caller's stack. One that
+/// is deeper is printed again on a thread whose stack is sized for it.
+pub fn print<'src>(
+    config: Config,
+    source: Source<'src>,
+    sorted: Option<&'src Sorted<'src>>,
+) -> Result<Vec<u8>, TooDeep> {
+    if let Some(out) = attempt(config, source, sorted, Stack::here(SHALLOW_STACK)) {
+        return Ok(out);
+    }
+    let size = STACK_BASE + depth(source.tree) * STACK_PER_LEVEL;
+    let deep = || attempt(config, source, sorted, Stack::here(size - STACK_BASE / 2));
+    let printed = thread::scope(|scope| {
+        let builder = thread::Builder::new().stack_size(size);
+        let handle = builder.spawn_scoped(scope, deep).ok()?;
+        handle.join().ok()?
+    });
+    printed.ok_or(TooDeep)
+}

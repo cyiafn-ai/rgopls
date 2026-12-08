@@ -5,11 +5,11 @@
   `FOLD_MIN` and `FOLD_MAX`, `next_folding`, `decode_first`,
   `rune_count` and `lossy`, which turns bytes into text with one U+FFFD
   for each invalid byte, as Go does when it reads a string.
-- `space.rs` is `is_space`, `trim_space`, `trim_space_start` and `fields`:
-  white space as `unicode.IsSpace`, `bytes.TrimSpace` and `bytes.Fields`
-  have it. The set is 25 characters, so it is a `match` and needs no
-  table. It also has `decode_last`, the last character of some bytes as
-  `utf8.DecodeLastRune` reports it.
+- `space.rs` is `is_space`, `trim_space`, `trim_space_start`,
+  `trim_space_end` and `fields`: white space as `unicode.IsSpace`,
+  `bytes.TrimSpace` and `bytes.Fields` have it. The set is 25 characters,
+  so it is a `match` and needs no table. It also has `decode_last`, the
+  last character of some bytes as `utf8.DecodeLastRune` reports it.
 - `punct.rs` is `is_punct`, `unicode.IsPunct`: a `match` for ASCII and the
   packed table of category `P` for the rest, because its one user, the doc
   comment parser, asks only about the character beside a bracket.

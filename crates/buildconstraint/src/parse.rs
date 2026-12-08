@@ -22,12 +22,33 @@ const NO_CLOSE: &str = "missing close paren";
 /// Why the line holds no build constraint.
 pub fn parse(line: &[u8]) -> Result<Expr, ParseError> {
     if let Some(text) = split_go_build(line) {
-        return parse_expr(text).map_err(ParseError::Syntax);
+        return match parse_expr(text) {
+            GoBuild::Whole(expr) => Ok(expr),
+            GoBuild::Start(_, error) | GoBuild::Wrong(error) => Err(ParseError::Syntax(error)),
+        };
     }
     if let Some(text) = split_plus_build(line) {
         return parse_plus_build_expr(text).map_err(|_complex| ParseError::TooComplex);
     }
     Err(ParseError::NotConstraint)
+}
+
+/// The expression that Go's `constraint.Parse` returns for `line`, also
+/// where it returns an error beside it.
+///
+/// For a `//go:build` line whose expression is followed by a token that
+/// cannot follow it, as in `//go:build a b`, that is the expression
+/// before the token. gofmt goes by the expression and does not look at
+/// the error.
+#[must_use]
+pub fn parse_start(line: &[u8]) -> Option<Expr> {
+    let Some(text) = split_go_build(line) else {
+        return parse(line).ok();
+    };
+    match parse_expr(text) {
+        GoBuild::Whole(expr) | GoBuild::Start(expr, _) => Some(expr),
+        GoBuild::Wrong(_) => None,
+    }
 }
 
 /// Whether `line` is a `//go:build` line: Go's `constraint.IsGoBuild`.
@@ -120,10 +141,23 @@ struct Parser<'text> {
     pos: usize,
     size: usize,
     levels: Vec<Level>,
+    /// Whether the whole expression is read and a token follows it.
+    followed: bool,
     out: Builder,
 }
 
-fn parse_expr(text: &[u8]) -> Result<Expr, SyntaxError> {
+/// What Go's `parseExpr` returns for the expression of a `//go:build`
+/// line.
+enum GoBuild {
+    /// The text is an expression.
+    Whole(Expr),
+    /// The text starts with an expression, and a token that cannot
+    /// follow it is next. Go returns both.
+    Start(Expr, SyntaxError),
+    Wrong(SyntaxError),
+}
+
+fn parse_expr(text: &[u8]) -> GoBuild {
     let mut parser = Parser {
         text,
         next: 0,
@@ -132,10 +166,14 @@ fn parse_expr(text: &[u8]) -> Result<Expr, SyntaxError> {
         pos: 0,
         size: 0,
         levels: vec![Level::default()],
+        followed: false,
         out: Builder::default(),
     };
-    parser.run()?;
-    Ok(parser.out.finish())
+    match parser.run() {
+        Ok(()) => GoBuild::Whole(parser.out.finish()),
+        Err(error) if parser.followed => GoBuild::Start(parser.out.finish(), error),
+        Err(error) => GoBuild::Wrong(error),
+    }
 }
 
 fn error(offset: usize, message: &str) -> SyntaxError {
@@ -230,11 +268,13 @@ impl Parser<'_> {
         Ok(After::Closed(self.negate(operand, negated)))
     }
 
-    /// The end of the whole expression, where no token may be left.
-    fn end(&self) -> Result<After, SyntaxError> {
+    /// The end of the whole expression, where no token may be left. The
+    /// expression is whole by now: its last node is its root.
+    fn end(&mut self) -> Result<After, SyntaxError> {
         if self.tok.is_empty() {
             return Ok(After::End);
         }
+        self.followed = true;
         Err(self.unexpected())
     }
 

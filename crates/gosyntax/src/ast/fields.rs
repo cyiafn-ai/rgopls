@@ -292,3 +292,30 @@ pub fn visit<V: Visitor>(tree: &Tree, node: Node, visitor: &mut V) -> &'static s
         Node::File => tell(&tree.file(), tree, visitor),
     }
 }
+
+/// A [`Visitor`] that keeps the child nodes and nothing else.
+struct Children<'out>(&'out mut Vec<Node>);
+
+impl Visitor for Children<'_> {
+    fn pos(&mut self, _name: &'static str, _pos: Pos) {}
+
+    fn token(&mut self, _name: &'static str, _token: Token) {}
+
+    fn flag(&mut self, _name: &'static str, _flag: bool) {}
+
+    fn dir(&mut self, _name: &'static str, _dir: e::ChanDir) {}
+
+    fn node<N: Into<Node>>(&mut self, _name: &'static str, node: Option<N>) {
+        self.0.extend(node.map(Into::into));
+    }
+
+    fn nodes<I: Iterator<Item = Node>>(&mut self, _name: &'static str, nodes: I) {
+        self.0.extend(nodes);
+    }
+}
+
+/// Appends the nodes that `node` holds to `out`, in source order: what
+/// `ast.Walk` goes on to from `node`.
+pub fn children(tree: &Tree, node: Node, out: &mut Vec<Node>) {
+    visit(tree, node, &mut Children(out));
+}

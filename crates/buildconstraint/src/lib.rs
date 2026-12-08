@@ -17,7 +17,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use build::Builder;
-pub use parse::{is_go_build, is_plus_build, parse};
+pub use parse::{is_go_build, is_plus_build, parse, parse_start};
 
 /// A piece of the text of an expression.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

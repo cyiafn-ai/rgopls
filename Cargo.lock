@@ -65,6 +65,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "gofmt"
+version = "0.1.0"
+dependencies = [
+ "buildconstraint",
+ "doccomment",
+ "gosyntax",
+ "gounicode",
+ "recorded",
+ "tabwriter",
+]
+
+[[package]]
 name = "gomodfile"
 version = "0.1.0"
 dependencies = [
