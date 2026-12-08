@@ -1,0 +1,17 @@
+[package]
+name = "goregexp"
+description = "Regular expressions with the syntax and matching rules of Go's regexp package."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gounicode = { path = "../gounicode" }
+
+[dev-dependencies]
+gosyntax = { path = "../gosyntax" }
+txtar = { path = "../txtar" }
+
+[lints]
+workspace = true

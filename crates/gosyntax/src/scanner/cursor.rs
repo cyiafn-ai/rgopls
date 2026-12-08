@@ -6,7 +6,6 @@
 //! the character becomes the current one.
 
 use super::{Error, classes};
-use crate::unicode;
 
 /// The byte order mark, which is legal only as the first character.
 pub const BYTE_ORDER_MARK: char = '\u{feff}';
@@ -134,7 +133,7 @@ impl<'src> Cursor<'src> {
     /// two kinds that can be errors in themselves.
     fn read_special(&mut self, byte: u8) {
         let rest = self.src.get(self.read_offset..).unwrap_or_default();
-        let (ch, width) = unicode::decode_first(rest).unwrap_or(('\0', 1));
+        let (ch, width) = gounicode::decode_first(rest).unwrap_or(('\0', 1));
         if byte == 0 {
             self.error(self.offset, "illegal character NUL");
         } else if ch == char::REPLACEMENT_CHARACTER && width == 1 {

@@ -4,8 +4,6 @@ use std::borrow::Cow;
 use std::error::Error;
 use std::fmt;
 
-use crate::unicode;
-
 /// Why a literal could not be unquoted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnquoteError {
@@ -104,7 +102,7 @@ fn is_plain(quote: u8, inner: &[u8], is_utf8: bool) -> bool {
         return is_utf8 || str::from_utf8(inner).is_ok();
     }
     // `strconv` takes the empty rune literal for plain as well.
-    unicode::decode_first(inner).is_none_or(|(ch, width)| {
+    gounicode::decode_first(inner).is_none_or(|(ch, width)| {
         width == inner.len() && (ch != char::REPLACEMENT_CHARACTER || width != 1)
     })
 }
@@ -146,7 +144,7 @@ fn unquote_char(input: &mut &[u8], quote: u8, value: &mut Vec<u8>) -> Result<(),
         return Ok(());
     }
     if !first.is_ascii() {
-        let (ch, width) = unicode::decode_first(input).ok_or(UnquoteError::Syntax)?;
+        let (ch, width) = gounicode::decode_first(input).ok_or(UnquoteError::Syntax)?;
         *input = input.get(width..).unwrap_or_default();
         push_char(value, ch);
         return Ok(());
