@@ -314,7 +314,7 @@ fn the_seeds_with_documents_get_the_answers_of_gopls() {
 #[test]
 fn the_seeds_with_folders_get_the_answers_of_gopls() {
     let recorded = include_bytes!("folders.tsv");
-    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(25));
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(33));
 }
 
 /// With `RGOPLS_SESSIONS` naming the file that `record.sh sessions`

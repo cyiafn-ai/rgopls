@@ -244,8 +244,9 @@ impl Session {
         }
     }
 
-    /// Forgets which views were looked for: the session is over.
-    pub fn shut_down(&mut self) {
+    /// Forgets which views were looked for, as gopls does at the end
+    /// of the session and when a folder goes.
+    pub fn forget(&mut self) {
         self.sought.clear();
     }
 

@@ -48,17 +48,9 @@ fn wishes<'a>(params: Option<Value<'_, 'a>>) -> Option<&'a [u8]> {
 /// `initialize`: its `workspaceFolders`, or else its `rootUri`, which
 /// is named after the last part of its path.
 fn pending(params: Option<Value<'_, '_>>) -> Vec<Folder> {
-    let text = |value: Option<Value<'_, '_>>| value.map_or("", Value::text).to_owned();
-    let listed = params.and_then(|params| params.field("workspaceFolders"));
-    let mut folders: Vec<Folder> = listed
-        .into_iter()
-        .flat_map(Value::items)
-        .map(|folder| Folder {
-            uri: text(folder.field("uri")),
-            name: text(folder.field("name")),
-        })
-        .collect();
-    let root = text(params.and_then(|params| params.field("rootUri")));
+    let field = |name| params?.field(name);
+    let mut folders = folders::listed(field("workspaceFolders"));
+    let root = field("rootUri").map_or("", Value::text).to_owned();
     if folders.is_empty() && !root.is_empty() {
         // The decoder has read the URI as that of a file.
         let path = protocol::path_of(&root).unwrap_or_default();
@@ -160,7 +152,7 @@ pub fn shutdown<W: Write>(server: &mut Server<W>) -> String {
         let text = format!("Shutdown session\n\tshutdown_session={SESSION}");
         server.link.log(Level::Info, &text);
         server.state = State::ShutDown;
-        server.session.shut_down();
+        server.session.forget();
     }
     String::new()
 }

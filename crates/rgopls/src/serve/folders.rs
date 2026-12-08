@@ -8,7 +8,8 @@ use std::ffi::OsStr;
 use std::io::Write;
 
 use gosyntax::literal::quote;
-use jsonrpc::{Job, ResponseError};
+use jsonrpc::{Job, Reply, ResponseError};
+use lsptypes::Value;
 
 use super::client::{Level, Refusal};
 use super::options::Ability;
@@ -23,6 +24,20 @@ pub struct Folder {
     pub uri: String,
     /// What the editor calls it.
     pub name: String,
+}
+
+/// The folders of the list `list` an editor sent, or none without a
+/// list.
+pub fn listed(list: Option<Value<'_, '_>>) -> Vec<Folder> {
+    let text = |value: Option<Value<'_, '_>>| value.map_or("", Value::text).to_owned();
+    let folder = |folder: Value<'_, '_>| Folder {
+        uri: text(folder.field("uri")),
+        name: text(folder.field("name")),
+    };
+    list.into_iter()
+        .flat_map(Value::items)
+        .map(folder)
+        .collect()
 }
 
 /// The registration for changes to the files that every workspace
@@ -211,4 +226,39 @@ pub fn add<W: Write>(server: &mut Server<W>, job: &Job, folders: &[Folder]) -> O
     }
     load.end(&server.link, DONE);
     Some(())
+}
+
+/// `workspace/didChangeWorkspaceFolders`: the editor closed some of its
+/// folders and opened others. gopls's `DidChangeWorkspaceFolders`. It
+/// returns nothing if the connection ended meanwhile.
+///
+/// No folder has a view yet, so the first folder that goes and is a
+/// file is an error, and the folders that came with it are not tried.
+pub fn did_change<W: Write>(
+    server: &mut Server<W>,
+    job: &Job,
+    params: Option<Value<'_, '_>>,
+) -> Option<Reply> {
+    let of = |name| listed(params.and_then(|params| params.at(&["event", name])));
+    // gopls passes over a folder that is no file: it never tried one.
+    let gone = of("removed");
+    if let Some(folder) = gone.iter().find(|folder| folder.uri.starts_with("file://")) {
+        let uri = &folder.uri;
+        if let Err(error) = protocol::parse_document_uri(uri) {
+            let message = format!("invalid folder {}: {error}", quote(uri));
+            return Some(Err(ResponseError::new(0, message)));
+        }
+        // gopls looks through its views for the one of the folder,
+        // which makes it forget where it looked for views before.
+        // After shutdown it does not look.
+        if server.state != State::ShutDown {
+            server.session.forget();
+            let text = "removing view: removed 0 views, want exactly 1";
+            server.link.log(Level::Error, text);
+        }
+        let message = format!("view {} for {uri} not found", quote(&folder.name));
+        return Some(Err(ResponseError::new(0, message)));
+    }
+    add(server, job, &of("added"))?;
+    Some(Ok(String::new()))
 }

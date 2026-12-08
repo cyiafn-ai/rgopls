@@ -82,6 +82,15 @@ func onDisk(id any, names ...string) step {
 	return call(id, "workspace/didChangeWatchedFiles", `{"changes":[`+strings.Join(events, ",")+`]}`)
 }
 
+// folder is a workspace folder as an editor writes one.
+func folder(uri, name string) string { return fmt.Sprintf(`{"uri":%q,"name":%q}`, uri, name) }
+
+// moved is a didChangeWorkspaceFolders with the folders that came and
+// those that went, each a list with commas between.
+func moved(id any, added, removed string) step {
+	return call(id, "workspace/didChangeWorkspaceFolders", `{"event":{"added":[`+added+`],"removed":[`+removed+`]}}`)
+}
+
 // plain starts a session with an editor that announces nothing, so
 // gopls neither asks it for settings nor registers anything.
 func plain(steps ...step) []step {
@@ -272,9 +281,10 @@ func folderSeeds() [][]step {
 		return append([]step{call("i", "initialize", "{"+members+"}")}, steps...)
 	}
 	root := `"rootUri":"file://` + place + `"`
-	folder := func(uri, name string) string { return fmt.Sprintf(`{"uri":%q,"name":%q}`, uri, name) }
 	folders := func(list ...string) string { return `"workspaceFolders":[` + strings.Join(list, ",") + `]` }
 	here := folder("file://"+place, "here")
+	sub := folder("file://"+place+"/sub", "sub")
+	web := folder("http://x/y", "web")
 	return [][]step{
 		with(root+`,"capabilities":{}`, initialized, opened(1, "a.go", "go", 1, a), stop),
 		with(folders(here)+`,"capabilities":{}`, call(5, "initialized", "{}"), opened(1, "sub/a.go", "go", 1, a), stop),
@@ -313,6 +323,32 @@ func folderSeeds() [][]step {
 		with(root+`,"initializationOptions":{"verboseWorkDoneProgress":true},"capabilities":{}`, initialized, opened(1, "a.go", "go", 1, a), stop),
 		with(root+`,"initializationOptions":{"verboseWorkDoneProgress":true},"capabilities":{`+token+`,"workspace":{"configuration":true,"didChangeConfiguration":{"dynamicRegistration":true},"didChangeWatchedFiles":{"dynamicRegistration":true}}}`,
 			call(5, "initialized", "{}"), done(1), done(2), result(3, "[]"), done(4), done(5), done(6), stop),
+		// A folder that comes is tried as those of initialize are,
+		// every time it comes.
+		with(root+`,"capabilities":{}`, initialized, moved(1, sub, ""), moved(2, sub+","+web+","+here, ""), moved(3, "", ""),
+			call(4, "workspace/didChangeWorkspaceFolders", `{}`), call(5, "workspace/didChangeWorkspaceFolders", `{"event":{"added":null,"removed":null}}`), stop),
+		// A folder that goes has no view to lose, which is an error
+		// that ends the message before any folder comes. One that is
+		// no file is passed over.
+		with(root+`,"capabilities":{}`, initialized, moved(1, "", web), moved(2, sub, here), moved(3, sub, web+","+sub+","+here),
+			moved(4, "", folder("file://%zz", "bad")), moved(5, "", folder("file:", "short")), moved(6, "", folder("", "none")),
+			moved(7, sub, folder("file://%zz", "bad")), moved(8, "", folder("file://"+place+"/sub/../sub", "dots")), stop),
+		// Looking for the view of a folder that goes makes gopls
+		// forget which folders it remembers. Passing one over does not.
+		plain(onDisk(1, "sub"), moved(2, "", here), opened(3, "sub/a.go", "go", 1, a)),
+		plain(onDisk(1, "sub"), moved(2, "", web), opened(3, "sub/a.go", "go", 1, a)),
+		plain(onDisk(1, "sub"), moved(2, sub, ""), moved(3, "", folder("file://%zz", "bad")), opened(4, "sub/a.go", "go", 1, a)),
+		// A message without folders still registers for the files
+		// gopls watches, once.
+		{moved("a", "", ""), done(1), moved("b", "", "")},
+		// Before initialize and before initialized there is no view
+		// to add, and after shutdown the folders are still tried.
+		{moved(1, here, ""), done(1), call("i", "initialize", `{"capabilities":{}}`), moved(2, here, sub), moved(3, here, ""), initialized, moved(4, here, ""),
+			stop, moved(5, sub, ""), moved(6, "", sub), onDisk(7, "sub"), moved(8, sub, "")},
+		// The settings of a folder that comes are asked for, and its
+		// work is told.
+		with(root+`,"initializationOptions":{"verboseWorkDoneProgress":true},"capabilities":{`+token+`,`+asks+`}`, initialized, done(1), done(2), result(3, "[]"), done(4),
+			moved(7, sub, ""), done(5), done(6), result(7, `[{"hoverKind":"x"}]`), moved(8, "", sub), note("$/cancelRequest", `{"id":8}`)),
 		// Cancelled while it waits for the settings of a folder,
 		// initialized gives up that folder and what it asks after it.
 		with(root+`,"capabilities":{`+asks+`,"workspace":{"configuration":true,"didChangeConfiguration":{"dynamicRegistration":true}}}`,
@@ -332,8 +368,8 @@ var texts = []string{
 }
 
 // documentStep is one step a session built at random takes with a
-// file: of every kind, and with ranges that are in the file, past it,
-// or the wrong way round.
+// file or with the folders of the editor: of every kind, and with
+// ranges that are in the file, past it, or the wrong way round.
 func documentStep(rng *rand.Rand, id any) step {
 	name := files[rng.Intn(len(files))]
 	text := texts[rng.Intn(len(texts))]
@@ -349,7 +385,17 @@ func documentStep(rng *rand.Rand, id any) step {
 			return span(line, at(), line+rng.Intn(2), at(), []string{"", "x", "\n", "\u00e9y"}[rng.Intn(4)])
 		}
 	}
-	switch roll := rng.Intn(20); {
+	// Folders that come and go: the directory of the session, one
+	// in it under two names, and URIs that are no folder of files.
+	someFolders := func() string {
+		uris := []string{"file://" + place, in("sub"), in("sub"), in("sub/../sub"), "http://x/y", "file://%zz", ""}
+		list := make([]string, rng.Intn(3))
+		for i := range list {
+			list[i] = folder(uris[rng.Intn(len(uris))], []string{"a", "b c"}[rng.Intn(2)])
+		}
+		return strings.Join(list, ",")
+	}
+	switch roll := rng.Intn(22); {
 	case roll < 6:
 		return opened(id, name, []string{"go", "go", "go.mod", "x"}[rng.Intn(4)], rng.Intn(4), text)
 	case roll < 9:
@@ -367,11 +413,13 @@ func documentStep(rng *rand.Rand, id any) step {
 		return saved(id, name, text)
 	case roll < 17:
 		return shut(id, name)
-	default:
+	case roll < 20:
 		names := make([]string, rng.Intn(4))
 		for i := range names {
 			names[i] = files[rng.Intn(len(files))]
 		}
 		return onDisk(id, names...)
+	default:
+		return moved(id, someFolders(), someFolders())
 	}
 }
