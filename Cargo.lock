@@ -9,6 +9,7 @@ dependencies = [
  "gomodfile",
  "goregexp",
  "gosyntax",
+ "hexcode",
  "txtar",
 ]
 
@@ -53,11 +54,23 @@ name = "gounicode"
 version = "0.1.0"
 
 [[package]]
+name = "hexcode"
+version = "0.1.0"
+
+[[package]]
 name = "json"
 version = "0.1.0"
 dependencies = [
  "gosyntax",
  "txtar",
+]
+
+[[package]]
+name = "protocol"
+version = "0.1.0"
+dependencies = [
+ "gounicode",
+ "hexcode",
 ]
 
 [[package]]

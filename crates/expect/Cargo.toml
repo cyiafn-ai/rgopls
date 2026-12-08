@@ -12,6 +12,7 @@ goregexp = { path = "../goregexp" }
 gosyntax = { path = "../gosyntax" }
 
 [dev-dependencies]
+hexcode = { path = "../hexcode" }
 txtar = { path = "../txtar" }
 
 [lints]
