@@ -4,8 +4,9 @@ The Go front end of the language server. It will hold tokens, scanner, syntax
 tree, parser and printer. Today it holds the first layer: tokens, the scanner,
 and the decoding and quoting of literals.
 
-- `Cargo.toml` inherits everything from the workspace. Its one dependency is
-  `txtar`, for tests only: the corpus test reads the vendored marker archives.
+- `Cargo.toml` inherits everything from the workspace. `gounicode` supplies
+  Go's character classes and UTF-8 decoding. `txtar` is for tests only: the
+  corpus test reads the vendored marker archives.
 - `src/` holds the code.
 
 Every keystroke goes through this crate, so it follows two rules. A token is a

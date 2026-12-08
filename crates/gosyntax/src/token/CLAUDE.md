@@ -18,4 +18,4 @@ identifier, then compares once. No keyword pair shares all three, which the
 keyword test checks by looking every keyword up.
 
 `is_exported` and `is_identifier` use Go's letter, digit and upper case
-classes from the `unicode` module, not the standard library's.
+classes from the `gounicode` crate, not the standard library's.

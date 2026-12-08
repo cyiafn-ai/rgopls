@@ -18,7 +18,6 @@ use cursor::{BYTE_ORDER_MARK, Cursor, position};
 pub use lines::{LineColumn, line_column};
 
 use crate::token::{self, Token};
-use crate::unicode;
 
 /// What [`Scanner::scan`] does with comments.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -204,7 +203,7 @@ impl<'src> Scanner<'src> {
             let more = self
                 .cursor
                 .ch()
-                .is_some_and(|ch| !ch.is_ascii() && (is_letter(ch) || unicode::is_digit(ch)));
+                .is_some_and(|ch| !ch.is_ascii() && (is_letter(ch) || gounicode::is_digit(ch)));
             if !more {
                 return token::lookup(self.cursor.text_from(start));
             }
@@ -362,7 +361,7 @@ fn is_letter(ch: char) -> bool {
     if ch.is_ascii() {
         classes::is(Some(ch), classes::LETTER)
     } else {
-        unicode::is_letter(ch)
+        gounicode::is_letter(ch)
     }
 }
 
@@ -370,7 +369,7 @@ fn is_letter(ch: char) -> bool {
 /// the character is not printable.
 fn unicode_notation(ch: char) -> String {
     let code = u32::from(ch);
-    if unicode::is_print(ch) {
+    if gounicode::is_print(ch) {
         format!("U+{code:04X} '{ch}'")
     } else {
         format!("U+{code:04X}")

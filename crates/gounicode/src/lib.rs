@@ -1,12 +1,14 @@
-//! Unicode character classes exactly as Go defines them, and UTF-8 decoding
-//! with Go's handling of invalid bytes.
+//! Unicode character classes and case folding exactly as Go defines them,
+//! and UTF-8 decoding with Go's handling of invalid bytes.
 //!
 //! The standard library's `char` predicates answer different questions
 //! (`is_alphabetic` accepts combining marks, `is_numeric` accepts fractions),
-//! so identifiers and quoted strings would differ from gopls without these
-//! tables.
+//! and it has no simple case folding at all, so identifiers, quoted strings
+//! and case-insensitive regular expressions would differ from gopls without
+//! these tables.
 
 mod digit;
+mod fold;
 mod letter;
 mod print;
 mod upper;
@@ -70,6 +72,7 @@ fn in_ranges<T: Copy + Ord>(pairs: &[T], value: T) -> bool {
 }
 
 /// Whether `ch` is a letter (category L), as `unicode.IsLetter` reports.
+#[must_use]
 pub fn is_letter(ch: char) -> bool {
     if ch.is_ascii() {
         return ch.is_ascii_alphabetic();
@@ -79,6 +82,7 @@ pub fn is_letter(ch: char) -> bool {
 
 /// Whether `ch` is a decimal digit (category Nd), as `unicode.IsDigit`
 /// reports.
+#[must_use]
 pub fn is_digit(ch: char) -> bool {
     if ch.is_ascii() {
         return ch.is_ascii_digit();
@@ -88,6 +92,7 @@ pub fn is_digit(ch: char) -> bool {
 
 /// Whether `ch` is an upper case letter (category Lu), as `unicode.IsUpper`
 /// reports.
+#[must_use]
 pub fn is_upper(ch: char) -> bool {
     if ch.is_ascii() {
         return ch.is_ascii_uppercase();
@@ -98,6 +103,7 @@ pub fn is_upper(ch: char) -> bool {
 /// Whether Go prints `ch` as itself in a quoted string, as `strconv.IsPrint`
 /// reports: letters, marks, numbers, punctuation, symbols and the ASCII
 /// space.
+#[must_use]
 pub fn is_print(ch: char) -> bool {
     if ch.is_ascii() {
         return ch == ' ' || ch.is_ascii_graphic();
@@ -105,9 +111,57 @@ pub fn is_print(ch: char) -> bool {
     LETTER.contains(ch) || DIGIT.contains(ch) || OTHER_PRINT.contains(ch)
 }
 
+/// The first character that folds to another one. Below it, [`simple_fold`]
+/// returns its argument.
+pub const FOLD_MIN: char = fold::MIN;
+/// The last character that folds to another one. Above it, [`simple_fold`]
+/// returns its argument.
+pub const FOLD_MAX: char = fold::MAX;
+
+/// The next character in the case-folding orbit of `ch`, as
+/// `unicode.SimpleFold` reports it.
+///
+/// That is the smallest character above `ch` that is equal to it when case
+/// is ignored, or the smallest one overall when there is none above. A
+/// character with no case variants folds to itself.
+///
+/// `simple_fold('A')` is `'a'` and `simple_fold('a')` is `'A'`. The orbit of
+/// `'k'` has three members: `'K'`, `'k'` and `'\u{212A}'`, the Kelvin sign.
+#[must_use]
+pub fn simple_fold(ch: char) -> char {
+    let code = u32::from(ch).cast_signed();
+    let (runs, _) = fold::RUNS.as_chunks::<3>();
+    let found = runs.binary_search_by(|&[low, high, _]| {
+        if high < code {
+            Ordering::Less
+        } else if low > code {
+            Ordering::Greater
+        } else {
+            Ordering::Equal
+        }
+    });
+    let folded = found
+        .ok()
+        .and_then(|index| runs.get(index))
+        .map(|&[low, _, delta]| {
+            if delta != 0 {
+                code + delta
+            } else if (code - low) % 2 == 0 {
+                code + 1
+            } else {
+                code - 1
+            }
+        });
+    folded
+        .and_then(|code| u32::try_from(code).ok())
+        .and_then(char::from_u32)
+        .unwrap_or(ch)
+}
+
 /// The first character of `bytes` and its encoded length, as
 /// `utf8.DecodeRune` reports them: a byte that starts no valid encoding
 /// decodes as U+FFFD with length 1. `None` when `bytes` is empty.
+#[must_use]
 pub fn decode_first(bytes: &[u8]) -> Option<(char, usize)> {
     let head = bytes.get(..4).unwrap_or(bytes);
     let chunk = head.utf8_chunks().next()?;
@@ -121,7 +175,9 @@ pub fn decode_first(bytes: &[u8]) -> Option<(char, usize)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{decode_first, is_digit, is_letter, is_print, is_upper};
+    use super::{
+        FOLD_MAX, FOLD_MIN, decode_first, is_digit, is_letter, is_print, is_upper, simple_fold,
+    };
 
     /// How many characters `predicate` accepts, and the sum of their code
     /// points.
@@ -158,6 +214,49 @@ mod tests {
             assert!(!is_print(ch), "U+{:04X} is not printable", u32::from(ch));
         }
         assert!(is_print(' ') && is_print('☺') && is_print('~'), "printable");
+    }
+
+    #[test]
+    fn folding_walks_the_orbits_go_reports() {
+        let orbits: [&[char]; 6] = [
+            &['A', 'a'],
+            &['K', 'k', '\u{212a}'],
+            &['S', 's', '\u{17f}'],
+            &['\u{df}', '\u{1e9e}'],
+            &['\u{3a3}', '\u{3c2}', '\u{3c3}'],
+            &['\u{1c4}', '\u{1c5}', '\u{1c6}'],
+        ];
+        for orbit in orbits {
+            let mut shifted = orbit.to_vec();
+            shifted.rotate_left(1);
+            let folded: Vec<char> = orbit.iter().copied().map(simple_fold).collect();
+            assert_eq!(folded, shifted, "orbit of {:?}", orbit.first());
+        }
+        for ch in ['1', '_', '\u{130}', '\u{131}', '世', char::MAX] {
+            assert_eq!(
+                simple_fold(ch),
+                ch,
+                "U+{:04X} has no variants",
+                u32::from(ch)
+            );
+        }
+    }
+
+    #[test]
+    fn folding_changes_the_characters_go_reports() {
+        // Counted with Go 1.27.0 (Unicode 17.0.0) over every code point: how
+        // many characters fold to another one, and the sum of what they
+        // fold to.
+        let moved = (0..=u32::from(char::MAX))
+            .filter_map(char::from_u32)
+            .filter(|&ch| simple_fold(ch) != ch);
+        let (count, sum, first, last) = moved.fold((0, 0, char::MAX, '\0'), |acc, ch| {
+            let (count, sum, first, last) = acc;
+            let folded = u64::from(u32::from(simple_fold(ch)));
+            (count + 1, sum + folded, first.min(ch), last.max(ch))
+        });
+        assert_eq!((count, sum), (2994, 75_629_568), "folding census");
+        assert_eq!((first, last), (FOLD_MIN, FOLD_MAX), "folding bounds");
     }
 
     #[test]

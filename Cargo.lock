@@ -3,11 +3,25 @@
 version = 4
 
 [[package]]
+name = "goregexp"
+version = "0.1.0"
+dependencies = [
+ "gosyntax",
+ "gounicode",
+ "txtar",
+]
+
+[[package]]
 name = "gosyntax"
 version = "0.1.0"
 dependencies = [
+ "gounicode",
  "txtar",
 ]
+
+[[package]]
+name = "gounicode"
+version = "0.1.0"
 
 [[package]]
 name = "json"

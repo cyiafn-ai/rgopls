@@ -3,8 +3,6 @@
 //! The variants keep `go/token`'s order, so the three classes (literals,
 //! operators, keywords) are contiguous and class tests are range checks.
 
-use crate::unicode;
-
 /// Declares [`Token`] and the text of each variant from one list, so that a
 /// token and its spelling cannot drift apart.
 macro_rules! define_tokens {
@@ -250,7 +248,7 @@ const fn candidate(ident: &[u8]) -> Option<Token> {
 /// Whether `name` starts with an upper case letter, which exports a Go name.
 #[must_use]
 pub fn is_exported(name: &str) -> bool {
-    name.chars().next().is_some_and(unicode::is_upper)
+    name.chars().next().is_some_and(gounicode::is_upper)
 }
 
 /// Whether `name` is a Go keyword, such as `func` or `return`.
@@ -264,7 +262,7 @@ pub fn is_keyword(name: &str) -> bool {
 #[must_use]
 pub fn is_identifier(name: &str) -> bool {
     let well_formed = name.chars().enumerate().all(|(index, ch)| {
-        unicode::is_letter(ch) || ch == '_' || (index > 0 && unicode::is_digit(ch))
+        gounicode::is_letter(ch) || ch == '_' || (index > 0 && gounicode::is_digit(ch))
     });
     !name.is_empty() && well_formed && !is_keyword(name)
 }

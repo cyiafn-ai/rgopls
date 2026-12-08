@@ -1,7 +1,5 @@
 //! Quoting: a port of `strconv.Quote` and `strconv.QuoteRune`.
 
-use crate::unicode;
-
 /// `text` as a double-quoted Go string literal, as `strconv.Quote` writes it:
 /// printable characters as they are, and escapes for the rest.
 #[must_use]
@@ -29,7 +27,7 @@ pub fn quote_rune(ch: char) -> String {
 /// marks, numbers, punctuation, symbols and the ASCII space.
 #[must_use]
 pub fn is_print(ch: char) -> bool {
-    unicode::is_print(ch)
+    gounicode::is_print(ch)
 }
 
 /// The Go string `text` as a double-quoted literal, as [`quote`] writes it,
@@ -55,7 +53,7 @@ fn push_escaped(quoted: &mut String, ch: char, delimiter: char) {
     if ch == delimiter || ch == '\\' {
         quoted.push('\\');
         quoted.push(ch);
-    } else if unicode::is_print(ch) {
+    } else if gounicode::is_print(ch) {
         quoted.push(ch);
     } else {
         push_escape(quoted, ch);
