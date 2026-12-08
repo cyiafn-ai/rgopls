@@ -123,7 +123,7 @@ impl Writer<'_, '_> {
             Value::Null => self.out.push_str("null"),
             Value::Bool(true) => self.out.push_str("true"),
             Value::Bool(false) => self.out.push_str("false"),
-            Value::Number(Number::Int(int)) => push_int(self.out, *int),
+            Value::Number(Number::Int(int)) => write_int(self.out, *int),
             Value::Number(Number::Float(float)) => push_float(self.out, *float),
             Value::String(text) => write_str(self.out, text),
             Value::Array(elements) => self.array(elements, depth),
@@ -180,8 +180,8 @@ impl Writer<'_, '_> {
     }
 }
 
-/// Appends the decimal digits of `int`.
-fn push_int(out: &mut String, int: i64) {
+/// Appends `int` in decimal, as Go's encoder writes an integer.
+pub fn write_int(out: &mut String, int: i64) {
     if int < 0 {
         out.push('-');
     }

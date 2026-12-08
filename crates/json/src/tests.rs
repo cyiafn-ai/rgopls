@@ -419,6 +419,9 @@ fn as_go_any(value: &Value<'_>) -> Value<'static> {
 }
 
 fn agrees_with_go(fixture: &Fixture<'_>) -> bool {
+    if !crate::scan::agrees_with_parse(&fixture.input) {
+        return false;
+    }
     match (fixture.verdict, parse(&fixture.input)) {
         ("E", Err(error)) => {
             error.offset == fixture.offset && error.to_string().as_bytes() == fixture.outputs[0]

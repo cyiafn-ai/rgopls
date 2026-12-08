@@ -1,0 +1,13 @@
+[package]
+name = "recorded"
+description = "Test support: compares a crate's answers with the answers a Go program recorded."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gosyntax = { path = "../gosyntax" }
+
+[lints]
+workspace = true
