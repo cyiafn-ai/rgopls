@@ -11,11 +11,13 @@ mod digit;
 mod fold;
 mod letter;
 mod print;
+mod space;
 mod table;
 mod upper;
 
 use std::cmp::Ordering;
 
+pub use space::{is_space, trim_space};
 pub use table::{Table, table};
 
 /// A set of characters as sorted inclusive ranges, split at U+10000 so that

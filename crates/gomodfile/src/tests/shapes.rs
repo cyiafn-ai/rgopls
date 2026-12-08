@@ -1,0 +1,232 @@
+//! Go's `TestParsePunctuation` and `TestComments`, and the errors.
+
+use std::fmt::Write as _;
+
+use super::super::{Comments, FileSyntax, LineBlock, Stmt, parse};
+use super::dump;
+
+/// From Go's `TestParsePunctuation`: a text and its tokens.
+const PUNCTUATION: [(&str, &str); 5] = [
+    ("require ()", "require ( )"),
+    ("require []{},", "require [ ] { } ,"),
+    ("require a[b]c{d}e,", "require a [ b ] c { d } e ,"),
+    ("require (\n\ta[b]\n)", "require ( a [ b ] )"),
+    ("require [v1.0.0, v1.1.0)", "require [ v1.0.0 , v1.1.0 )"),
+];
+
+/// From Go's `TestComments`: a text and where each comment ends up.
+const COMMENTS: [(&str, &str); 4] = [
+    (
+        "\n// a\n// b\n",
+        "comments before \"// a\"\ncomments before \"// b\"\n",
+    ),
+    (
+        "\n// a\n\n// b\nmodule m // c\n// d\n\n// e\n",
+        "comments before \"// a\"\nline before \"// b\"\nline suffix \"// c\"\n\
+         comments before \"// d\"\ncomments before \"// e\"\n",
+    ),
+    (
+        "\n// a\n\n// b\nblock ( // c\n\t// d\n\n\t// e\n\tx // f\n\t// g\n\n\t// h\n) // i\n// j\n\n// k\n",
+        "comments before \"// a\"\nblock before \"// b\"\nlparen suffix \"// c\"\n\
+         blockline before \"// d\"\nblockline before \"\"\nblockline before \"// e\"\n\
+         blockline suffix \"// f\"\nrparen before \"// g\"\nrparen before \"\"\n\
+         rparen before \"// h\"\nrparen suffix \"// i\"\ncomments before \"// j\"\n\
+         comments before \"// k\"\n",
+    ),
+    ("// a\r\r\n", "comments before \"// a\\r\"\n"),
+];
+
+/// Texts that are not files, and Go 1.27.0's error for each with
+/// `line:rune:byte` before it.
+const ERRORS: [(&str, &str); 14] = [
+    ("x \"abc", "1:3:2 go.mod:1:3: unexpected EOF in string"),
+    ("x \"abc\\", "1:3:2 go.mod:1:3: unexpected EOF in string"),
+    ("x `abc\n", "1:7:6 go.mod:1:7: unexpected newline in string"),
+    (
+        "x /* y */",
+        "1:3:2 go.mod:1:3: mod files must use // comments (not /* */ comments)",
+    ),
+    (
+        "x y/*z",
+        "1:4:3 go.mod:1:4: mod files must use // comments (not /* */ comments)",
+    ),
+    (
+        "x\x0by",
+        "1:2:1 go.mod:1:2: unexpected input character '\\v'",
+    ),
+    (
+        "a\u{a0}",
+        "1:2:1 go.mod:1:2: unexpected input character '\\u00a0'",
+    ),
+    (
+        "a\x00",
+        "1:2:1 go.mod:1:2: unexpected input character '\\x00'",
+    ),
+    (
+        "a \x7f",
+        "1:3:2 go.mod:1:3: unexpected input character '\\x7f'",
+    ),
+    (
+        "\u{e0001}",
+        "1:1:0 go.mod:1: unexpected input character '\\U000e0001'",
+    ),
+    (
+        "x (\n",
+        "2:1:4 go.mod:2: syntax error (unterminated block started at go.mod:1:1)",
+    ),
+    (
+        "\n  x (\n y",
+        "3:3:9 go.mod:3:3: syntax error (unterminated block started at go.mod:2:3)",
+    ),
+    (
+        "x (\n) y",
+        "2:4:7 go.mod:2:4: syntax error (expected newline after closing paren)",
+    ),
+    (
+        "x (\n) (",
+        "2:4:7 go.mod:2:4: syntax error (expected newline after closing paren)",
+    ),
+];
+
+/// The tokens of a file, with the parentheses of its blocks.
+fn words(file: &FileSyntax) -> String {
+    let mut tokens = Vec::new();
+    for stmt in &file.stmts {
+        match stmt {
+            Stmt::Comments(_) => tokens.push(b"//".as_slice()),
+            Stmt::Line(line) => tokens.extend(line.tokens.iter().map(|&token| file.text(token))),
+            Stmt::Block(block) => {
+                tokens.extend(block.tokens.iter().map(|&token| file.text(token)));
+                tokens.push(b"(");
+                let lines = block.lines.iter().flat_map(|line| &line.tokens);
+                tokens.extend(lines.map(|&token| file.text(token)));
+                tokens.push(b")");
+            }
+        }
+    }
+    String::from_utf8(tokens.join(b" ".as_slice())).unwrap()
+}
+
+/// One line for each comment of a node, as Go's test prints them.
+fn listed(out: &mut String, file: &FileSyntax, node: &str, comments: &Comments) {
+    let groups = [("before", &comments.before), ("suffix", &comments.suffix)];
+    for (group, list) in groups {
+        for comment in list {
+            let token = file.text(comment.token).escape_ascii();
+            writeln!(out, "{node} {group} \"{token}\"").unwrap();
+        }
+    }
+}
+
+/// [`listed`] for a block and its parts.
+fn listed_block(out: &mut String, file: &FileSyntax, block: &LineBlock) {
+    listed(out, file, "block", &block.comments);
+    listed(out, file, "lparen", &block.lparen.comments);
+    for line in &block.lines {
+        listed(out, file, "blockline", &line.comments);
+    }
+    listed(out, file, "rparen", &block.rparen.comments);
+}
+
+#[test]
+fn brackets_and_commas_are_tokens_of_their_own() {
+    for (text, want) in PUNCTUATION {
+        let file = parse("go.mod", text.as_bytes()).unwrap();
+        assert_eq!(words(&file), want, "{text:?}");
+    }
+}
+
+#[test]
+fn a_comment_belongs_to_the_node_go_gives_it_to() {
+    for (text, want) in COMMENTS {
+        let file = parse("go.mod", text.as_bytes()).unwrap();
+        let mut out = String::new();
+        listed(&mut out, &file, "file", &file.comments);
+        for stmt in &file.stmts {
+            match stmt {
+                Stmt::Comments(block) => listed(&mut out, &file, "comments", &block.comments),
+                Stmt::Line(line) => listed(&mut out, &file, "line", &line.comments),
+                Stmt::Block(block) => listed_block(&mut out, &file, block),
+            }
+        }
+        assert_eq!(out, want, "{text:?}");
+    }
+}
+
+#[test]
+fn an_error_has_the_message_and_place_of_go() {
+    for (text, want) in ERRORS {
+        assert_eq!(dump(text.as_bytes()), format!("error 1 {want}"), "{text:?}");
+    }
+}
+
+#[test]
+fn an_error_without_a_line_names_only_the_file() {
+    let mut error = parse("go.work", b"x \"").unwrap_err();
+    assert_eq!(error.to_string(), "go.work:1:3: unexpected EOF in string");
+    error.pos = super::super::Position::default();
+    assert_eq!(error.to_string(), "go.work: unexpected EOF in string");
+    error.filename = "".into();
+    assert_eq!(error.to_string(), "unexpected EOF in string");
+}
+
+/// Texts where Go's rules are easy to get wrong, and what Go 1.27.0
+/// makes of each, in the form of [`dump`]: a line that spans two lines
+/// takes no comment, a block on one line takes the comment its `)` would
+/// get otherwise, a node can take two comments, a `(` in the middle of a
+/// line is a token, and a printed comment loses the white space at its
+/// end.
+const ODD: [(&str, &str); 5] = [
+    (
+        "x \"a\\\nb\" y // c\nz ( ) // d\n",
+        "file go.mod before(2:6:11 true \"// c\")\n\
+         line 1:1:0 2:5:10 false \"x\" \"\\\"a\\\\\\nb\\\"\" \"y\"\n\
+         span 1:1:0 2:5:10\n\
+         block 3:1:16 \"z\" suffix(3:7:22 true \"// d\")\n\
+         lparen 3:3:18\n\
+         rparen 3:5:20\n\
+         span 3:1:16 3:6:21\n\
+         format \"// c\\nx \\\"a\\\\\\nb\\\" y\\n\\nz (\\n) // d\\n\"",
+    ),
+    (
+        "a // 1\n\"b\\\nc\" // 2\n",
+        "file go.mod\n\
+         line 1:1:0 1:2:1 false \"a\" suffix(1:3:2 true \"// 1\") suffix(3:4:14 true \"// 2\")\n\
+         span 1:1:0 1:2:1\n\
+         line 2:1:7 3:3:13 false \"\\\"b\\\\\\nc\\\"\"\n\
+         span 2:1:7 3:3:13\n\
+         format \"a // 1\\n// 2\\n\\n\\\"b\\\\\\nc\\\"\\n\"",
+    ),
+    (
+        "x ( ) y // c\n",
+        "file go.mod\n\
+         line 1:1:0 1:8:7 false \"x\" \"(\" \")\" \"y\" suffix(1:9:8 true \"// c\")\n\
+         span 1:1:0 1:8:7\n\
+         format \"x () y // c\\n\"",
+    ),
+    (
+        "x ( y // c\n",
+        "file go.mod\n\
+         line 1:1:0 1:6:5 false \"x\" \"(\" \"y\" suffix(1:7:6 true \"// c\")\n\
+         span 1:1:0 1:6:5\n\
+         format \"x (y // c\\n\"",
+    ),
+    (
+        "x // a \t\r\n// b\u{a0}\r\n(\n) // c\u{3000}\n",
+        "file go.mod\n\
+         line 1:1:0 1:2:1 false \"x\" suffix(1:3:2 true \"// a \\t\")\n\
+         span 1:1:0 1:2:1\n\
+         line 3:1:18 3:2:19 false \"(\" before(2:1:10 false \"// b\\u00a0\")\n\
+         span 3:1:18 3:2:19\n\
+         line 4:1:20 4:2:21 false \")\" suffix(4:3:22 true \"// c\\u3000\")\n\
+         span 4:1:20 4:2:21\n\
+         format \"x // a\\n\\n// b\\n(\\n\\n) // c\\n\"",
+    ),
+];
+
+#[test]
+fn the_tree_and_the_printed_file_are_those_of_go() {
+    for (text, want) in ODD {
+        assert_eq!(dump(text.as_bytes()), want, "{text:?}");
+    }
+}
