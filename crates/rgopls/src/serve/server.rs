@@ -7,8 +7,8 @@ use std::io::Write;
 use std::sync::Arc;
 
 use gosyntax::literal::quote;
-use json::Shape;
-use jsonrpc::{Job, Mismatch, Place, Reply, ResponseError};
+use jsonrpc::{Job, Reply, ResponseError};
+use lsptypes::Failure;
 
 use super::client::Link;
 use super::table::{self, Method};
@@ -91,13 +91,16 @@ pub struct Server<W> {
     pub left: Option<u8>,
 }
 
-/// The error for parameters of `method` that are no object: gopls
-/// decodes them into a struct before it calls the method.
+/// The error for parameters that do not fit `method`. gopls decodes
+/// them into the method's Go type before it calls the method, also when
+/// it does not have the method, and answers what Go's decoder says.
 fn misfit(method: &Method, params: &[u8]) -> Option<ResponseError<'static>> {
-    let first = params.first().copied()?;
-    let found = Shape::starting(first).filter(|shape| *shape != Shape::Object)?;
-    let wrong = Mismatch::new(found, Place::value(method.params), "");
-    Some(ResponseError::parse(&wrong.to_string()))
+    match lsptypes::decode(method.kind()?, params) {
+        Err(Failure::Error(text)) => Some(ResponseError::parse(&text)),
+        // gopls dies of the parameters that end in `Failure::Panic`.
+        // The server here carries on to the method instead.
+        Ok(_) | Err(Failure::Panic) => None,
+    }
 }
 
 impl<W: Write> Server<W> {
@@ -130,9 +133,7 @@ impl<W: Write> Server<W> {
         let Some(method) = table::method(job.method()) else {
             return Some(Err(ResponseError::method_not_found(job.method())));
         };
-        if !method.params.is_empty()
-            && let Some(wrong) = misfit(method, job.params())
-        {
+        if let Some(wrong) = misfit(method, job.params()) {
             return Some(Err(wrong));
         }
         let function = quote(method.function);

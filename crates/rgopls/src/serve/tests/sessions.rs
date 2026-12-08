@@ -190,7 +190,7 @@ fn answer(input: &[u8]) -> String {
 #[test]
 fn the_seeds_get_the_answers_of_gopls() {
     let recorded = include_bytes!("sessions.tsv");
-    assert_eq!(recorded::compare(recorded, answer), Ok(65));
+    assert_eq!(recorded::compare(recorded, answer), Ok(73));
 }
 
 /// With `RGOPLS_SESSIONS` naming the file that `record.sh sessions`
@@ -251,6 +251,30 @@ fn requests_wait_behind_one_that_waits_for_the_editor() {
         r#"{"jsonrpc":"2.0","error":{"code":-32600,"message":"JSON RPC invalid request: initialize called while server in shutDown state"},"id":9}"#,
     ];
     assert_eq!(answers, want);
+    assert_eq!(session.end(true).code, 0);
+}
+
+/// gopls dies of a completion item whose `textEdit` has one of the two
+/// ranges of an `InsertReplaceEdit`: its decoder follows a nil pointer.
+/// No recording can hold that. The server here carries on to the
+/// method, which gopls does not have, and the session goes on.
+#[test]
+fn the_parameters_that_kill_gopls_reach_the_method() {
+    let mut session = Session::start();
+    let range = r#"{"start":{"line":1,"character":2},"end":{"line":1,"character":3}}"#;
+    for (id, edit) in [(1, "insert"), (2, "replace")] {
+        let body = format!(
+            r#"{{"jsonrpc":"2.0","id":{id},"method":"completionItem/resolve","params":{{"label":"x","textEdit":{{"newText":"n","{edit}":{range}}}}}}}"#
+        );
+        let want = format!(
+            r#"{{"jsonrpc":"2.0","error":{{"code":-32601,"message":"JSON RPC method not found: \"ResolveCompletionItem\" not yet implemented"}},"id":{id}}}"#
+        );
+        assert_eq!(session.step(framed(&body), 1), [want]);
+    }
+    assert_eq!(
+        session.step(framed(&request(Some(3), "shutdown")), 3).len(),
+        3
+    );
     assert_eq!(session.end(true).code, 0);
 }
 
@@ -316,7 +340,9 @@ fn broken_input_decides_the_end_while_a_request_waits() {
         for _ in 0..100 {
             let mut session = Session::start();
             let asked = session.step(framed(&request(Some(9), "initialized")), 1);
-            assert_eq!(asked.len(), 1, "{asked:?}");
+            // Without this a server that does not ask is waited for 200
+            // times.
+            assert!(asked.concat().contains("registerCapability"), "{asked:?}");
             for id in 1..=answered {
                 assert_eq!(session.step(done(id), 1).len(), 1);
             }

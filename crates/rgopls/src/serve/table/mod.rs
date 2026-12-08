@@ -4,6 +4,8 @@
 mod methods;
 mod modules;
 
+use lsptypes::TypeId;
+
 pub use methods::METHODS;
 pub use modules::{DEPS, GO_VERSION, MAIN};
 
@@ -21,6 +23,15 @@ pub struct Method {
     /// Whether gopls has the method. It answers the others with an
     /// error, after decoding their parameters.
     pub implemented: bool,
+}
+
+impl Method {
+    /// The type the parameters decode into, or nothing for a method
+    /// without parameters.
+    #[must_use]
+    pub fn kind(&self) -> Option<TypeId> {
+        TypeId::named(self.params.strip_prefix("protocol.")?)
+    }
 }
 
 /// One Go module of a build.
@@ -43,7 +54,7 @@ pub fn method(name: &str) -> Option<&'static Method> {
 
 #[cfg(test)]
 mod tests {
-    use super::{METHODS, method};
+    use super::{METHODS, Method, method};
 
     #[test]
     fn every_method_is_found_by_its_name() {
@@ -57,5 +68,22 @@ mod tests {
         }
         assert!(method("textDocument/nosuch").is_none());
         assert!(method("").is_none());
+    }
+
+    #[test]
+    fn the_parameters_of_every_method_have_a_type() {
+        let bare: Vec<&str> = METHODS
+            .iter()
+            .filter(|known| known.kind().is_none())
+            .map(|known| known.name)
+            .collect();
+        assert_eq!(bare, ["exit", "shutdown"]);
+        let hover = method("textDocument/hover").and_then(Method::kind);
+        assert_eq!(hover, lsptypes::TypeId::named("HoverParams"));
+        assert!(
+            METHODS
+                .iter()
+                .all(|known| known.kind().is_some() != known.params.is_empty())
+        );
     }
 }

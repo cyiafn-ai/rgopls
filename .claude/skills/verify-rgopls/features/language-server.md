@@ -20,8 +20,17 @@ questions about Go code yet.
   `shutdown`, and 1 without one.
 - A method gopls does not have is refused with code -32601, `JSON RPC
   method not found: "<method>"`. A method gopls has and leaves
-  unimplemented says so with the same code. Parameters that are no object
-  are refused with code -32700 and the error of Go's JSON decoder.
+  unimplemented says so with the same code.
+- Parameters that do not fit the method are refused with code -32700 and
+  the error of Go's JSON decoder, which names the member that is wrong:
+  `JSON RPC parse error: json: cannot unmarshal number -1 into Go struct
+  field HoverParams.position.line of type uint32`. That comes before
+  everything else the method does, also for `initialize` and for a
+  method gopls leaves unimplemented. A notification with such
+  parameters is dropped.
+- A completion item whose `textEdit` has one of `insert` and `replace`
+  makes gopls crash. rgopls answers it like any other
+  `completionItem/resolve` and keeps running.
 - A method gopls answers and rgopls does not yet is refused with code 0,
   `rgopls: the method "<Function>" is not built yet`. A notification for
   one is dropped.
@@ -62,12 +71,15 @@ $C capture "$RUN" language-server-serve -- $V/scripts/lsp.sh $V/sessions/lifecyc
 $C capture "$RUN" language-server-refusals -- $V/scripts/lsp.sh $V/sessions/refusals.jsonl target/release/rgopls
 $C capture "$RUN" language-server-unprepared -- $V/scripts/lsp.sh $V/sessions/unprepared.jsonl target/release/rgopls
 $C capture "$RUN" language-server-handshake -- $V/scripts/lsp.sh $V/sessions/handshake.jsonl target/release/rgopls
+$C capture "$RUN" language-server-misfits -- $V/scripts/lsp.sh $V/sessions/misfits.jsonl target/release/rgopls
+$C capture "$RUN" language-server-one-range -- $V/scripts/lsp.sh $V/sessions/one-range.jsonl target/release/rgopls
 $C capture "$RUN" language-server-no-message -- sh -c 'printf "hello\r\n\r\n" | target/release/rgopls'
 $C capture "$RUN" language-server-argument -- target/release/rgopls serve extra
 $C capture "$RUN" language-server-flag -- target/release/rgopls serve -rpc.trace
 $C capture "$RUN" language-server-same-lifecycle -- $V/scripts/lsp-same.sh $V/sessions/lifecycle.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 $C capture "$RUN" language-server-same-refusals -- $V/scripts/lsp-same.sh $V/sessions/refusals.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 $C capture "$RUN" language-server-same-unprepared -- $V/scripts/lsp-same.sh $V/sessions/unprepared.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
+$C capture "$RUN" language-server-same-misfits -- $V/scripts/lsp-same.sh $V/sessions/misfits.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 ```
 
 - Expected for `build`: exit code 0.
@@ -96,6 +108,25 @@ $C capture "$RUN" language-server-same-unprepared -- $V/scripts/lsp-same.sh $V/s
   `clients` hold `"logfile":"editor.log","debugAddr":"localhost:6060"`,
   and the error `rgopls: the method \"Hover\" is not built yet` with
   code 0. The `textDocument/didOpen` has no answer.
+- Expected for `misfits`: exit code 0 and ten lines. Six are errors
+  with code -32700, for ids 1 to 6 in turn: `cannot unmarshal string
+  into Go struct field
+  ParamInitialize.capabilities.workspace.configuration of type bool`,
+  `DocumentURI scheme is not 'file': http://x`, `cannot unmarshal number
+  -1 into Go struct field HoverParams.position.line of type uint32`,
+  `invalid URL escape \"%zz\"`, `unmarshal failed to match one of
+  [InsertReplaceEdit TextEdit]` and `cannot unmarshal string into Go
+  struct field CodeAction.edit.changes.file:~1~1~1a.0.range.start of
+  type protocol.Position`. Id 7 is `\"ColorPresentation\" not yet
+  implemented`, because `null` parameters are not decoded. Then two log
+  messages and `null` for id 8. The `textDocument/didChange` has no
+  answer.
+- Expected for `one-range`: exit code 0 and four lines: the error
+  `JSON RPC method not found: \"ResolveCompletionItem\" not yet
+  implemented` for id 1, two log messages, and `null` for id 2. gopls
+  ends this session with exit code 2 and
+  `panic: runtime error: invalid memory address or nil pointer
+  dereference` on stderr.
 - Expected for `no-message`: exit code 2, stdout empty, stderr is
   `gopls: invalid header line "hello"`. gopls says the same. Input that
   ends inside a header line is the end of the input, with exit code 0.
@@ -103,9 +134,9 @@ $C capture "$RUN" language-server-same-unprepared -- $V/scripts/lsp-same.sh $V/s
   `gopls: server does not take arguments, got [extra]`.
 - Expected for `flag`: exit code 1, stdout empty, stderr is
   `rgopls: the flag -rpc.trace is not built yet`.
-- Expected for the three `same` drives: exit code 0 and one line that
+- Expected for the four `same` drives: exit code 0 and one line that
   starts with `same:` and ends with the exit code both servers ended
-  with: 0, 0 and 1.
+  with: 0, 0, 1 and 0.
 
 The sessions that both servers answer the same are compared by the
 thousand in `crates/rgopls/src/serve/tests/`, from recordings of gopls.

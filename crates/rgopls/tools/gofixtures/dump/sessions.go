@@ -149,6 +149,72 @@ var sessionSeeds = [][]step{
 	{call(1, "gopls/handshake", `{"logfile":"a"}`), initialize, initialized, shutdown, call(3, "gopls/sessions"), call(4, "gopls/handshake", `{"logfile":"b"}`), call(5, "gopls/sessions")},
 }
 
+// A misfit is a request with parameters that gopls cannot decode. It
+// decodes them before anything else, so its answer is the error of the
+// decoder, whether it has the method or not and whatever state it is in.
+type misfit struct{ method, params string }
+
+var misfits = []misfit{
+	{"textDocument/hover", `{"position":{"line":-1}}`},
+	{"textDocument/hover", `{"textDocument":{"uri":"http://x"}}`},
+	{"textDocument/hover", `{"textDocument":{"uri":5}}`},
+	{"textDocument/hover", `{"TEXTDOCUMENT":[],"position":5}`},
+	{"textDocument/definition", `{"position":{"character":1.5}}`},
+	{"textDocument/completion", `{"context":{"triggerKind":"x"}}`},
+	{"textDocument/didOpen", `{"textDocument":{"uri":"file:///a%zz","languageId":"go","version":1,"text":""}}`},
+	{"textDocument/didOpen", `{"textDocument":{"version":2147483648}}`},
+	{"textDocument/didChange", `{"contentChanges":[{},{"text":5}]}`},
+	{"textDocument/didChange", `{"contentChanges":{"0":1}}`},
+	{"textDocument/didSave", `{"text":5}`},
+	{"textDocument/didClose", `{"textDocument":"x"}`},
+	{"textDocument/codeAction", `{"context":{"diagnostics":[{"message":5}]}}`},
+	{"textDocument/codeAction", `{"context":{"only":["a",1]}}`},
+	{"codeAction/resolve", `{"edit":{"documentChanges":[{"kind":"x"}]}}`},
+	{"codeAction/resolve", `{"edit":{"documentChanges":[{"kind":"create","uri":5}]}}`},
+	{"codeAction/resolve", `{"edit":{"changes":{"file:///a":[{"range":{"start":"x"}}]}}}`},
+	{"codeAction/resolve", `{"edit":{"changeAnnotations":{"a/b~c":{"label":5}}}}`},
+	{"codeAction/resolve", `{"title":"t","title":5,"kind":[]}`},
+	{"completionItem/resolve", `{"textEdit":5}`},
+	{"completionItem/resolve", `{"documentation":[]}`},
+	{"workspace/executeCommand", `{"command":5}`},
+	{"workspace/executeCommand", `{"arguments":{}}`},
+	{"workspace/didChangeConfiguration", `{"settings":1e999}`},
+	{"workspace/didChangeWatchedFiles", `{"changes":[{"uri":"file:///a","type":"x"}]}`},
+	{"workspace/didChangeWorkspaceFolders", `{"event":{"added":[{"uri":"file:///a","name":5}]}}`},
+	{"workspace/symbol", `{"query":5}`},
+	{"textDocument/rename", `{"newName":null,"position":[]}`},
+	{"textDocument/formatting", `{"options":{"tabSize":-1}}`},
+	{"textDocument/semanticTokens/range", `{"range":{"end":{"line":4294967296}}}`},
+	{"textDocument/inlayHint", `{"range":5}`},
+	{"inlayHint/resolve", `{"label":"x"}`},
+	{"window/workDoneProgress/cancel", `{"token":1e999}`},
+	{"$/setTrace", `{"value":5}`},
+	{"$/progress", `{"token":{"a":[1e999]}}`},
+	{"initialize", `{"capabilities":5}`},
+	{"initialize", `{"processId":"x"}`},
+	{"initialize", `{"rootUri":"http://x","capabilities":{}}`},
+	{"initialize", `{"capabilities":{"workspace":{"configuration":"yes"}}}`},
+	{"initialize", `{"workspaceFolders":[{"uri":"file:///a","name":"a"},{"uri":5}]}`},
+}
+
+// misfitSeeds are sessions that send every misfit once, five to a
+// session, between an initialize and a shutdown that must still work.
+func misfitSeeds() [][]step {
+	var seeds [][]step
+	for at := 0; at < len(misfits); at += 5 {
+		steps := []step{call("i", "initialize", "{}")}
+		for n, m := range misfits[at:min(at+5, len(misfits))] {
+			if n == 3 {
+				steps = append(steps, note(m.method, m.params))
+			} else {
+				steps = append(steps, call(at+n, m.method, m.params))
+			}
+		}
+		seeds = append(seeds, append(steps, call("s", "shutdown")))
+	}
+	return seeds
+}
+
 // unimplemented are some of the methods gopls knows and does not have.
 var unimplemented = []string{
 	"$/progress", "$/setTrace", "textDocument/colorPresentation", "textDocument/declaration", "workspace/diagnostic",
@@ -161,7 +227,7 @@ var unimplemented = []string{
 }
 
 var (
-	shapes       = []string{"5", "[]", `"x"`, "true", "null", "{}", "{}", "{}"}
+	shapes      = []string{"5", "[]", `"x"`, "true", "null", "{}", "{}", "{}"}
 	unknown     = []string{"x", "$/x", "textDocument/nosuch", "gopls/nosuch", "Initialize", "exit ", "shutDown"}
 	handshakes  = []string{"{}", "{}", `{"logfile":"a"}`, `{"debugAddr":"b"}`, `{"logfile":"l","debugAddr":"d","serverID":"s","goplsPath":"p"}`, `{"logfile":5}`, `{"DebugAddr":"B","LogFile":null}`, `{"goplsPath":[]}`, "5", "[]", "null"}
 	cancels     = []string{`{"id":1}`, `{"id":2}`, `{"id":"3"}`, "5", `{"id":null}`, "{}"}
@@ -197,7 +263,10 @@ func randomSession(rng *rand.Rand) []step {
 		return []string{pick(from)}
 	}
 	for n := 1 + rng.Intn(9); n > 0; n-- {
-		switch roll := rng.Intn(100); {
+		switch roll := rng.Intn(110); {
+		case roll >= 100:
+			m := misfits[rng.Intn(len(misfits))]
+			send(m.method, m.params)
 		case roll < 16:
 			send("initialize", maybe(initParams)...)
 		case roll < 32:
@@ -574,7 +643,7 @@ func (s session) answer() string {
 
 // sessions records the seeds, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls string, count int) {
-	scripts := append([][]step{}, sessionSeeds...)
+	scripts := append(append([][]step{}, sessionSeeds...), misfitSeeds()...)
 	rng := rand.New(rand.NewSource(1))
 	for n := 0; n < count; n++ {
 		scripts = append(scripts, randomSession(rng))
