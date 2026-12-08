@@ -16,6 +16,12 @@
   empty one, then a body of the announced length.
 - `conn.rs` is `Conn`, one end of a connection, and `Pending`, a call
   without its answer yet: Go's `conn.go`.
+- `queue.rs` is `Queue`, the requests that have arrived and are not
+  answered yet, and `Job`, one of them: Go's `handler.go` with gopls's
+  `protocol.Handlers` and `protocol.ServerHandler` around it.
+- `cancel.rs` reads the parameters of a `$/cancelRequest` as gopls's
+  `protocol.CancelHandler` does, and words its errors, which print a
+  value with Go's `%v`.
 - `fault.rs` holds `DecodeError`, `ReadError` and `Stop`, with Go's text,
   and `CallError`.
 - `tests/` holds the tests.
@@ -75,6 +81,43 @@ an id, which is why no parser is written here.
   text `failed reading header line: EOF`.
 - A handler runs before the next message is read.
 
+## What gopls's handlers do, and the queue copies
+
+- The thread that reads never runs a handler. It queues each request
+  and reads on, and it deals with a `$/cancelRequest` itself.
+- Requests start in the order they arrived, calls and notifications
+  alike, and one starts when the one before it is answered or has
+  released its turn (`jsonrpc2.Async`). A notification is "answered"
+  when its handler returns.
+- A call can be cancelled from its arrival to its answer. One entry is
+  kept for an id: a second call with the same id takes the entry over,
+  and the answer to either removes it, so the other can no longer be
+  cancelled.
+- A call that was cancelled before its turn is answered with -32800,
+  `JSON RPC cancelled`, and its handler does not run. One that was
+  cancelled while it ran is answered with that error if its handler
+  made a result, and with the handler's error if it made one. A Go
+  handler that gives up returns the error of its context, so that
+  answer is code 0, `context canceled`.
+- Cancelling an id that no call has, or a call that is answered, does
+  nothing. A notification cannot be cancelled.
+- The parameters of `$/cancelRequest` decode into a struct with one
+  field, `id`, of any type. A member is that field if its name is `id`
+  in any case, and the last one counts. A number is a float there, so
+  the id is the float without its fraction: `1.9` names 1, and an
+  integer beyond 2^53 names the float nearest to it. A string names the
+  id of that text, and the empty string the id 0.
+- Anything else is answered with -32700 if the message has an id, and
+  with nothing if not: `JSON RPC parse error: request ID <nil>
+  malformed` with the value as Go's `%v` prints it, the error of
+  `encoding/json` for parameters that are no object, or its error for a
+  number in `id` that no float holds, which names the way to the
+  number.
+- A `$/cancelRequest` with an id is answered `null`, at once.
+- The end of the connection stops nothing: requests that wait are still
+  handled, and their answers are still written. gopls exits then, so
+  whether they are is a race there.
+
 ## Invariants
 
 - A `Message` borrows from the body it was decoded from, and a body
@@ -91,3 +134,10 @@ an id, which is why no parser is written here.
   not send on the same connection.
 - `Frame` keeps 32 bytes free in front of the body and writes the header
   into their end, so header and body are one slice and one write.
+- `Queue` has one lock, and never holds it while it writes to the
+  connection or while a handler runs.
+- At most one request that has started holds the turn: `State::busy`.
+  A `Job` knows whether it has given the turn up, so `Queue::finish`
+  after `Queue::release` does not take the turn from a later request.
+- Every `Job` that `Queue::next` hands out goes to `Queue::finish`, or
+  the queue stays busy for ever.

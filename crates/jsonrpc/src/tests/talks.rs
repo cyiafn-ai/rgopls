@@ -14,7 +14,7 @@ use gosyntax::literal::{quote, quote_bytes, unquote_bytes};
 
 use super::super::frame::copy;
 use super::super::{CallError, Conn, Pending, Reader, Request, ResponseError};
-use super::failure;
+use super::{failure, framed};
 
 /// Answers a request by its method, as the handler of the recorder does.
 fn answer<W: Write>(conn: &Conn<W>, request: &Request<'_>) {
@@ -99,11 +99,9 @@ fn talk(script: &[u8]) -> String {
                 conn.notify(text(method), copy(params)).unwrap();
                 None
             }
-            b"in" => {
-                let header = format!("Content-Length: {}\r\n\r\n", rest.len());
-                let framed = [header.as_bytes(), rest].concat();
-                conn.receive(&mut Reader::new(&*framed), handler).err()
-            }
+            b"in" => conn
+                .receive(&mut Reader::new(&*framed(rest)), handler)
+                .err(),
             b"raw" => conn
                 .serve(&mut Reader::new(&*unquote_bytes(rest).unwrap()), handler)
                 .err(),

@@ -77,6 +77,8 @@ pub enum Place {
     Error,
     /// The `code` member of the error, an integer.
     Code,
+    /// The parameters of a `$/cancelRequest`, which must be an object.
+    Cancel,
 }
 
 impl Mismatch {
@@ -123,6 +125,7 @@ impl fmt::Display for Mismatch {
         let kind = match self.place {
             Place::Message => return f.write_str(" into Go value of type jsonrpc2.wireCombined"),
             Place::Text => return f.write_str(" into Go value of type string"),
+            Place::Cancel => return f.write_str(" into Go value of type protocol.CancelParams"),
             Place::String => "string",
             Place::Error => "jsonrpc2.WireError",
             Place::Code => "int64",

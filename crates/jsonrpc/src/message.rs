@@ -80,6 +80,10 @@ pub struct ResponseError<'a> {
 impl<'a> ResponseError<'a> {
     /// The code of Go's `ErrMethodNotFound`.
     pub const METHOD_NOT_FOUND: i64 = -32601;
+    /// The code of Go's `ErrParse`.
+    pub const PARSE: i64 = -32700;
+    /// The code of gopls's `RequestCancelledError`.
+    pub const CANCELLED: i64 = -32800;
 
     /// An error with a code and a message, and no data.
     #[must_use]
@@ -102,6 +106,19 @@ impl<'a> ResponseError<'a> {
         let method = quote(method);
         let message = format!("JSON RPC method not found: {method}");
         Self::new(Self::METHOD_NOT_FOUND, message)
+    }
+
+    /// The error gopls answers a message with that it cannot read, which
+    /// is Go's `ErrParse` around the reason `detail`.
+    #[must_use]
+    pub fn parse(detail: &str) -> Self {
+        Self::new(Self::PARSE, format!("JSON RPC parse error: {detail}"))
+    }
+
+    /// The error gopls answers a call with that was cancelled.
+    #[must_use]
+    pub fn cancelled() -> Self {
+        Self::new(Self::CANCELLED, "JSON RPC cancelled")
     }
 
     /// The same error, borrowing nothing.

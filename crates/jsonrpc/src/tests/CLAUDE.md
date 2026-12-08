@@ -3,7 +3,8 @@
 - `mod.rs` declares the test modules and has what the two comparisons
   share: `parts`, which writes a message in the form that
   `../../tools/gofixtures` writes for Go, and `marshalled`, which writes
-  the message back, or `-` where Go would rewrite its JSON text.
+  the message back, or `-` where Go would rewrite its JSON text, and
+  `framed`, a message behind its header.
 - `messages.rs` compares `decode` and `Frame::message` with Go's
   `DecodeMessage` and `json.Marshal`: with `messages.tsv` in the gate, and
   with a file of 108,000 answers when `JSONRPC_MESSAGES` names one.
@@ -14,6 +15,20 @@
   notifications and arriving messages: with `talks.tsv` in the gate, and
   with a file of 40,000 answers when `JSONRPC_TALKS` names one. It runs a
   script on one thread, a message at a time.
+- `queues.rs` compares `Queue` with the handlers gopls puts around its
+  server, on scripts of requests, cancellations and handlers that wait:
+  with `queues.tsv` in the gate, and with a file of 40,000 answers when
+  `JSONRPC_QUEUES` names one. It runs a script on one thread, and sets a
+  handler that would wait aside with its request.
+- `workers.rs` is the queue with threads, for what a script on one
+  thread cannot show: a thread that waits for its turn is woken, a
+  handler sees its call cancelled while it runs, a released request runs
+  beside the next one, a closed queue hands out nothing, and a writer
+  that fails stops the work. It also has gopls's
+  `TestRequestCancellation` (`lsprpc_test.go`) without the forwarder: a
+  client and a server over pipes, and a call cancelled while its handler
+  waits. Its threads are not joined, so a queue that never wakes one
+  fails a test instead of hanging it.
 - `ends.rs` is Go's `jsonrpc2_test.go` (`TestCall`), two ends on threads
   that call each other over pipes, and tests of what Go has no answer
   for: a wait with a limit, calls on a closed end, a handler that closes
@@ -24,9 +39,10 @@
   `TestIDDecode`, `TestErrorEncode`, `TestErrorResponse`), and tests of
   what recorded answers cannot show: the header a frame writes, reuse of
   a frame and a reader, input that fails with an I/O error.
-- `messages.tsv`, `frames.tsv` and `talks.tsv` are Go's answers for the seeds of the
-  recorder. They are written by that program with `-seeds`, never by
-  hand. See `../../CLAUDE.md`.
+- `messages.tsv`, `frames.tsv`, `talks.tsv` and `queues.tsv` are Go's
+  answers for the seeds of the recorder. They are written by that
+  program with `-seeds`, never by hand. See `../../CLAUDE.md`.
 
 Go's `serve_test.go` tests the listener, which this crate does not have
-yet.
+yet. Go has no test of `handler.go`, and gopls has the one above for its
+handlers.

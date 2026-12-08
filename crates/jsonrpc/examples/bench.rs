@@ -10,7 +10,9 @@
 //! header, and its work is the bytes written. The `serve` case is one end
 //! of a connection that reads a stream of 64 hover requests and answers
 //! each with a result that is already JSON text, and its work is the
-//! requests.
+//! requests. The `queue` case is the same end with a [`Queue`] behind
+//! it: the thread that reads hands each request to the queue, and a
+//! second thread answers them in order, which is how gopls serves.
 //!
 //! `tools/gobench` is the same program for Go's `jsonrpc2`, with the same
 //! messages and the same output.
@@ -18,9 +20,11 @@
 use std::error::Error;
 use std::fmt::{self, Write as _};
 use std::hint::black_box;
-use std::io;
+use std::io::{self, Write};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread::{self, Thread};
 
-use jsonrpc::{Conn, Frame, Message, Reader, Request, decode};
+use jsonrpc::{Conn, Frame, Message, Queue, Reader, Request, decode};
 
 /// The messages in a stream.
 const STREAM: usize = 64;
@@ -126,9 +130,65 @@ fn serve() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// A writer that counts the messages written to it, and wakes the thread
+/// that waits for them each time a stream of them is complete. A message
+/// is one write.
+struct Counted<'a> {
+    answered: &'a AtomicUsize,
+    waiting: Thread,
+}
+
+impl Write for Counted<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let answered = self.answered.fetch_add(1, Ordering::Release) + 1;
+        if answered.is_multiple_of(STREAM) {
+            self.waiting.unpark();
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Times a connection that reads a stream of hover requests on one
+/// thread and answers them from a queue on another.
+fn queue() -> Result<(), Box<dyn Error>> {
+    let framed = format!("Content-Length: {}\r\n\r\n{HOVER}", HOVER.len());
+    let stream = framed.repeat(STREAM);
+    let answered = AtomicUsize::new(0);
+    let conn = Conn::new(Counted {
+        answered: &answered,
+        waiting: thread::current(),
+    });
+    let queue = Queue::new();
+    thread::scope(|scope| {
+        scope.spawn(|| queue.work(&conn, |_| Ok(HOVERED.into())));
+        let reported = stopwatch::report("queue/hover", || {
+            let all = answered.load(Ordering::Acquire) + STREAM;
+            let mut reader = Reader::new(black_box(stream.as_bytes()));
+            let mut requests = 0;
+            // The writer never fails, so neither does accepting.
+            let mut accept = |request: &Request<'_>| drop(queue.accept(&conn, request));
+            while conn.receive(&mut reader, &mut accept).is_ok() {
+                requests += 1;
+            }
+            while answered.load(Ordering::Acquire) < all {
+                thread::park();
+            }
+            requests
+        });
+        queue.close();
+        reported
+    })?;
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     measure("hover", HOVER)?;
     serve()?;
+    queue()?;
     measure("change", &change()?)?;
     measure("list", &list()?)?;
     Ok(())

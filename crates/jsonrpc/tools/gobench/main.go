@@ -5,7 +5,9 @@
 //
 // A decode case is DecodeMessage, a read case is the header stream's Read
 // on 64 framed messages, and an encode case is the header stream's Write.
-// The serve case is a connection whose handler answers 64 hover requests.
+// The serve case is a connection whose handler answers 64 hover requests,
+// and the queue case is the same behind gopls's protocol.Handlers, which
+// run the handler off the goroutine that reads.
 package main
 
 import (
@@ -15,7 +17,9 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 
+	"golang.org/x/tools/gopls/internal/protocol"
 	"golang.org/x/tools/internal/jsonrpc2"
 	"rgopls.local/stopwatch"
 )
@@ -132,9 +136,31 @@ func serve() {
 	})
 }
 
+// queue times a connection that answers a stream of hover requests
+// behind the handlers gopls puts around its server.
+func queue() {
+	ctx := context.Background()
+	framed := fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(hover), hover)
+	stream := []byte(strings.Repeat(framed, 64))
+	result := json.RawMessage(hovered)
+	stopwatch.Report("queue/hover", func() int {
+		var answered sync.WaitGroup
+		answered.Add(64)
+		c := jsonrpc2.NewConn(jsonrpc2.NewHeaderStream(&conn{Reader: bytes.NewReader(stream)}))
+		c.Go(ctx, protocol.Handlers(func(ctx context.Context, reply jsonrpc2.Replier, req jsonrpc2.Request) error {
+			defer answered.Done()
+			return reply(ctx, result, nil)
+		}))
+		<-c.Done()
+		answered.Wait()
+		return 64
+	})
+}
+
 func main() {
 	measure("hover", hover)
 	serve()
+	queue()
 	measure("change", change())
 	measure("list", list())
 }
