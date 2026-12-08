@@ -210,3 +210,25 @@ fn a_file_that_cannot_be_opened_stops_the_reader_and_counts_for_the_index() {
         Ok(indexed)
     );
 }
+
+#[test]
+fn a_go_debug_line_above_the_package_clause_is_noted() {
+    // From reading Go: `readGoInfo` keeps the `//go:` comments above
+    // the package clause, and the builder checks those that start with
+    // `//go:debug`. `crates/golist` compares the outcome with `go list`.
+    let context = context("linux amd64 1 27 - -");
+    let noted = |name: &str, source: &str| {
+        let scanned = [Scanned::scan(name, || Ok(source.as_bytes())).unwrap()];
+        Package::import(&context, Flavour::Build, "/d", &scanned).go_debug
+    };
+    assert!(noted("a.go", "//go:debug panicnil=1\npackage p\n"));
+    assert!(noted("a.go", "// Doc.\n\n//go:debugx\n\npackage p\n"));
+    assert!(!noted("a.go", "package p\n//go:debug panicnil=1\n"));
+    assert!(!noted("a.go", "/*\n//go:debug panicnil=1\n*/\npackage p\n"));
+    assert!(!noted("a.go", "// go:debug panicnil=1\npackage p\n"));
+    assert!(!noted("a_test.go", "//go:debug panicnil=1\npackage p\n"));
+    assert!(!noted(
+        "a.go",
+        "//go:build ignore\n\n//go:debug panicnil=1\npackage p\n"
+    ));
+}

@@ -1,0 +1,45 @@
+//! The packages of a Go module and what they import, as `go list`
+//! reports them to gopls, found without running the `go` command.
+//!
+//! [`list()`] answers one call of `go list -e -deps -compiled -json` for a
+//! module that requires no other module. It reads directories and files
+//! through [`Files`], so the caller decides what a file holds: the disk
+//! ([`Disk`]), or the text an editor has open. For anything it cannot
+//! answer exactly as the `go` command does, it answers [`NeedsGo`] with
+//! the reason, and the caller runs the `go` command.
+
+mod checks;
+mod disk;
+mod embed;
+mod fault;
+mod files;
+mod glob;
+mod gomod;
+mod gover;
+mod linking;
+mod list;
+mod load;
+mod loader;
+mod modpath;
+mod needs;
+mod package;
+mod paths;
+mod pattern;
+mod print;
+mod request;
+mod resolve;
+mod roots;
+mod session;
+mod tree;
+mod visible;
+
+#[cfg(test)]
+mod tests;
+
+pub use disk::Disk;
+pub use files::{Entry, Files, Folder, Kind};
+pub use gomod::Module;
+pub use list::{Listing, list};
+pub use needs::NeedsGo;
+pub use package::{Compiled, ErrorId, Mapped, Package, PackageError};
+pub use request::{Request, Toolchain};

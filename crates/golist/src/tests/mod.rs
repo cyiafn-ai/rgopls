@@ -1,0 +1,172 @@
+//! Comparisons with what the `go` command answered, recorded by
+//! `tools/gofixtures`.
+
+use std::collections::HashMap;
+use std::io::{self, ErrorKind};
+use std::sync::LazyLock;
+use std::time::Duration;
+
+use gobuild::Context;
+use recorded::{compare_file, compare_within, within};
+
+use super::{Entry, Files, Folder, Kind, Request, Toolchain, list};
+
+mod edges;
+
+/// The made-up GOROOT that the recorder gave the `go` command.
+const GOROOT: &[u8] = include_bytes!("testdata/goroot.txtar");
+
+/// Go's answers for the seeds of the recorder.
+const SEEDS: &[u8] = include_bytes!("testdata/seeds.tsv");
+
+/// Where the recorder worked: its answers name the directory.
+const WORK: &str = "/tmp/rgopls-golist";
+
+/// How long a test waits for the crate. Each test takes a second or
+/// two, and a mistake in a loop of the loader may make it endless.
+const LIMIT: Duration = Duration::from_secs(60);
+
+/// What `work` returns. The work runs on a thread of its own, so that
+/// work that never ends fails the test instead of holding the gate.
+pub fn limited<T, F>(work: F) -> T
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    within(LIMIT, work).expect("the work ends within the limit")
+}
+
+/// A file system in memory.
+#[derive(Clone, Default)]
+struct Memory {
+    /// What each directory holds.
+    dirs: HashMap<String, Folder>,
+    /// What each file holds.
+    files: HashMap<String, Vec<u8>>,
+}
+
+impl Memory {
+    /// Notes the entry `path` in its directory, and that directory in
+    /// the one above, up to the root.
+    fn enter(&mut self, path: &str, kind: Kind) {
+        let Some((dir, name)) = path.rsplit_once('/') else {
+            return;
+        };
+        let dir = if dir.is_empty() { "/" } else { dir };
+        let folder = self.dirs.entry(dir.into()).or_default();
+        if folder.entries.iter().all(|entry| *entry.name != *name) {
+            folder.entries.push(Entry {
+                name: name.into(),
+                kind,
+            });
+            folder
+                .entries
+                .sort_by(|one, other| one.name.cmp(&other.name));
+        }
+        if dir != "/" {
+            self.enter(dir, Kind::Dir);
+        }
+    }
+
+    /// Adds the files of a txtar archive under `root`. A path that ends
+    /// in a slash is a directory. With `fresh` the files have just been
+    /// written.
+    fn add(&mut self, root: &str, archive: &[u8], fresh: bool) {
+        for file in txtar::parse(archive).files {
+            let path = format!("{root}/{}", file.name);
+            if let Some(dir) = path.strip_suffix('/') {
+                self.enter(dir, Kind::Dir);
+                self.dirs.entry(dir.into()).or_default();
+                continue;
+            }
+            self.enter(&path, Kind::File);
+            let dir = path.rsplit_once('/').unwrap().0;
+            self.dirs.get_mut(dir).unwrap().fresh = fresh;
+            self.files.insert(path, file.data.into_owned());
+        }
+    }
+}
+
+impl Files for Memory {
+    fn read_dir(&self, dir: &str) -> io::Result<Folder> {
+        match self.dirs.get(dir) {
+            Some(folder) => Ok(folder.clone()),
+            None if self.files.contains_key(dir) => Err(ErrorKind::NotADirectory.into()),
+            None => Err(ErrorKind::NotFound.into()),
+        }
+    }
+
+    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
+        self.files
+            .get(path)
+            .cloned()
+            .ok_or_else(|| ErrorKind::NotFound.into())
+    }
+}
+
+/// The made-up GOROOT, which no record changes.
+static STANDARD: LazyLock<Memory> = LazyLock::new(|| {
+    let mut memory = Memory::default();
+    memory.add(&format!("{WORK}/goroot"), GOROOT, false);
+    memory
+});
+
+/// The tags of a record, where `-` stands for none.
+fn tags(list: &str) -> Vec<Box<str>> {
+    list.split(',')
+        .filter(|&tag| tag != "-" && !tag.is_empty())
+        .map(Box::from)
+        .collect()
+}
+
+/// What `go list` answers for a record: its exit code, its complaints
+/// and the packages, or why the `go` command has to answer.
+fn answer(input: &[u8]) -> String {
+    let (head, archive) = input.split_at(input.iter().position(|&byte| byte == b'\n').unwrap() + 1);
+    let words: Vec<&str> = str::from_utf8(head)
+        .unwrap()
+        .trim_end()
+        .split('\t')
+        .collect();
+    let context = Context {
+        goos: words[0].into(),
+        goarch: words[1].into(),
+        compiler: "gc".into(),
+        cgo_enabled: words[2] == "cgo",
+        release: 27,
+        build_tags: tags(words[3]),
+        tool_tags: tags(words[4]),
+    };
+    let mut memory = STANDARD.clone();
+    let root = format!("{WORK}/k0");
+    memory.add(&root, archive, words[5] == "new");
+    let goroot = format!("{WORK}/goroot");
+    let request = Request {
+        toolchain: Toolchain {
+            goroot: &goroot,
+            version: "1.27.0",
+        },
+        context: &context,
+        dir: &gopath::join(&root, words[7]),
+        patterns: &words[8..],
+        tests: words[6] == "test",
+    };
+    match list(&memory, &request) {
+        Ok(listing) => format!("exit 0\n{}--\n{}", listing.warnings, listing.json()),
+        Err(reason) => format!("needs go: {reason}"),
+    }
+}
+
+#[test]
+fn listings_agree_with_go_on_the_seeds() {
+    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(153));
+}
+
+#[test]
+fn listings_agree_with_go_on_recorded_fixtures() {
+    let compared = compare_file("GOLIST_FIXTURES", answer);
+    assert!(
+        matches!(compared, Ok(None | Some(10_000..))),
+        "{compared:?}"
+    );
+}

@@ -1,0 +1,161 @@
+//! What every step of a listing shares: the request, the main module and
+//! the directories read so far.
+
+use gobuild::{Flavour, Package};
+use gopath::{is_abs, join};
+
+use super::files::{Files, Kind};
+use super::gomod::{Module, find};
+use super::needs::{NeedsGo, Step};
+use super::paths::{has_path_prefix, in_dir, parent, relative, trim_path_prefix};
+use super::request::Request;
+use super::tree::Tree;
+
+/// The state of one listing.
+#[derive(Debug)]
+pub struct Session<'a, F> {
+    /// What was asked.
+    pub request: &'a Request<'a>,
+    /// The directories read so far.
+    pub tree: Tree<'a, F>,
+    /// The main module.
+    pub module: Module,
+    /// `GOROOT/src`.
+    pub goroot_src: String,
+}
+
+/// A directory of the main module.
+#[derive(Clone, Debug)]
+pub struct InModule {
+    /// Its path.
+    pub dir: String,
+    /// Whether it has Go files.
+    pub has_go: bool,
+}
+
+impl<'a, F: Files> Session<'a, F> {
+    /// Starts a listing: finds the main module of the request.
+    pub(crate) fn new(files: &'a F, request: &'a Request<'a>) -> Step<Self> {
+        let mut tree = Tree::new(files);
+        let go_files = request
+            .patterns
+            .iter()
+            .filter(|pattern| pattern.strip_suffix(".go").is_some());
+        for pattern in go_files {
+            // Go files named on the command line make a package of
+            // their own, whatever the module is.
+            let path = if is_abs(pattern) {
+                gopath::clean(pattern)
+            } else {
+                join(request.dir, pattern)
+            };
+            if tree.is_file(&path)? {
+                return Err(NeedsGo::Pattern((*pattern).into()));
+            }
+        }
+        let module = find(&mut tree, request)?;
+        Ok(Self {
+            request,
+            tree,
+            module,
+            goroot_src: request.goroot_src(),
+        })
+    }
+
+    /// The absolute path of a path that may be relative to the working
+    /// directory.
+    pub(crate) fn absolute(&self, path: &str) -> String {
+        if is_abs(path) {
+            gopath::clean(path)
+        } else {
+            join(self.request.dir, path)
+        }
+    }
+
+    /// Go's `base.ShortPath`: `path` as seen from the working directory
+    /// where that is shorter.
+    pub(crate) fn short_path(&mut self, path: &str) -> Step<String> {
+        if !is_abs(path) || path.contains('\0') {
+            return Ok(path.into());
+        }
+        let short = relative(self.request.dir, &gopath::clean(path));
+        // Go takes the shorter path only if it names the same file, and
+        // two paths that are both under a file are not known to.
+        if short.len() >= path.len() || self.tree.is_under_file(path)? {
+            return Ok(path.into());
+        }
+        Ok(short)
+    }
+
+    /// The directory of the package `path` in the main module and whether
+    /// it has Go files, or `None` for a path that is not in the module or
+    /// is in a module nested in it: Go's `dirInModule`.
+    pub(crate) fn dir_in_module(&mut self, path: &str) -> Step<Option<InModule>> {
+        if !has_path_prefix(path, &self.module.path) {
+            return Ok(None);
+        }
+        let root = self.module.root.clone();
+        let dir = join(&root, trim_path_prefix(path, &self.module.path));
+        let mut at = dir.as_str();
+        while at.len() > root.len() {
+            if self.tree.is_file(&join(at, "go.mod"))? {
+                return Ok(None);
+            }
+            at = parent(at);
+        }
+        let id = self.tree.open(&dir)?;
+        let has_go = id
+            .and_then(|id| self.tree.dir(id))
+            .is_some_and(super::tree::Dir::has_go);
+        Ok(Some(InModule { dir, has_go }))
+    }
+
+    /// The directory of the package `path` of the standard library, or
+    /// `None` where it has none: Go's `findStandardImportPath`.
+    pub(crate) fn standard_dir(&mut self, path: &str) -> Step<Option<String>> {
+        if !super::paths::is_standard_import_path(path) {
+            return Ok(None);
+        }
+        let dir = join(&self.goroot_src, path);
+        let Some(id) = self.tree.open(&dir)? else {
+            return Ok(None);
+        };
+        let is_package = self.tree.dir(id).is_some_and(|dir| match dir.flavour() {
+            Flavour::Index => dir.has_go_source(),
+            // Without the index Go takes any entry that is named as a
+            // Go file, a directory too.
+            Flavour::Build => dir.entries.iter().any(|entry| entry.name.ends_with(".go")),
+        });
+        Ok(is_package.then_some(dir))
+    }
+
+    /// Whether `dir` is in the standard library.
+    pub(crate) fn is_in_goroot(&self, dir: &str) -> bool {
+        in_dir(dir, &self.goroot_src).is_some_and(|rest| !rest.contains('@'))
+    }
+
+    /// What the directory `dir` holds as a package for the reader
+    /// `flavour`, or `None` where there is no such directory: Go's
+    /// `ImportDir`.
+    pub(crate) fn import(&mut self, dir: &str, flavour: Option<Flavour>) -> Step<Option<Package>> {
+        let context = self.request.context;
+        let Some(scanned) = self.tree.scan(dir)? else {
+            return Ok(None);
+        };
+        let flavour = flavour.unwrap_or_else(|| scanned.flavour());
+        Ok(Some(Package::import(
+            context,
+            flavour,
+            dir,
+            &scanned.scanned,
+        )))
+    }
+
+    /// Whether something is at `path`.
+    pub(crate) fn exists(&mut self, path: &str) -> Step<bool> {
+        Ok(matches!(
+            self.tree.kind(path)?,
+            Some(Kind::File | Kind::Dir)
+        ))
+    }
+}

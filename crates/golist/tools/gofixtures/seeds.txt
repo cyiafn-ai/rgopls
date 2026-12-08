@@ -1,0 +1,2068 @@
+The seeds of the recorder. A seed starts with a line
+
+	==== <working directory> <patterns and options>
+
+and goes on with the files of a txtar archive. A file is in the module
+directory m unless its path starts with a slash, which puts it beside m.
+A path that ends in a slash is a directory. Without a go.mod file the
+module is example.com/m with go 1.27. The options are goos=, goarch=,
+tags=, cgo, old, test, and last on the line declined=<the reason rgopls
+gives for leaving the seed to the go command>. $M in a pattern is the
+module directory and $G is the made-up GOROOT.
+
+==== m ./...
+-- a.go --
+package a
+
+import (
+	"fmt"
+	"example.com/m/sub"
+)
+
+var _ = fmt.Sprint(sub.X)
+-- a_test.go --
+package a
+
+import "testing"
+
+func TestA(t *testing.T) {}
+-- sub/sub.go --
+package sub
+
+import "strings"
+
+var X = strings.ToUpper("x")
+==== m ./... builtin
+-- a.go --
+package a
+
+import (
+	"nosuch"
+	"example.com/m/missing"
+	"example.org/other"
+	"net"
+)
+-- b/b.go --
+package b
+
+import "example.com/m"
+-- c/c.go --
+package c
+
+import "example.com/m/c"
+-- d/d.go --
+package d
+
+import "internal/abi"
+-- e/e.go --
+package main
+
+func main() {}
+-- f/f.go --
+package f
+
+import "example.com/m/e"
+==== m .
+-- a.go --
+package a
+-- sub/sub.go --
+package sub
+==== m
+-- a.go --
+package a
+
+import "example.com/m/sub"
+-- sub/sub.go --
+package sub
+==== m ./sub ./sub/... ./sub/ ./sub/../sub
+-- a.go --
+package a
+-- sub/sub.go --
+package sub
+-- sub/deep/deep.go --
+package deep
+
+import "example.com/m"
+==== m/sub ./... .. ../...
+-- a.go --
+package a
+
+import "nosuch/x"
+-- sub/sub.go --
+package sub
+
+import "example.com/m"
+-- sub/deep/deep.go --
+package deep
+
+import "example.com/m"
+==== m ./nosuch ./nosuch/... ./a.go/x ./a.go/...
+-- a.go --
+package a
+==== m ./empty ./empty/... ./onlytests ./excluded ./txt
+-- a.go --
+package a
+-- empty/ --
+-- onlytests/x_test.go --
+package x
+-- excluded/x.go --
+//go:build ignore
+
+package x
+-- txt/readme.txt --
+hello
+==== m ./...
+-- a.go --
+package a
+-- empty/ --
+-- onlytests/x_test.go --
+package x
+-- excluded/x.go --
+//go:build ignore
+
+package x
+-- txt/readme.txt --
+hello
+-- testdata/t.go --
+package t
+-- _hidden/h.go --
+package h
+-- .dot/d.go --
+package d
+-- sub/testdata/t.go --
+package t
+-- sub/vendor/v/v.go --
+package v
+-- sub/internal/i/i.go --
+package i
+-- nested/go.mod --
+module example.com/nested
+-- nested/n.go --
+package n
+-- broken/b.go --
+package b
+
+func {
+-- two/a.go --
+package a
+-- two/b.go --
+package b
+==== m $M/sub $M/... $M $M/nosuch
+-- a.go --
+package a
+-- sub/sub.go --
+package sub
+==== m example.com/m/sub fmt example.com/m/nosuch nosuch example.com/other example.com/m
+-- a.go --
+package a
+-- sub/sub.go --
+package sub
+==== m $G/src/fmt $G/src/builtin $G/src/nosuch $G/src $G/src/cmd/hello $G/src/vendor/golang.org/x/net/idna $G
+-- a.go --
+package a
+==== m ../other ../other/... ../.. /nosuchdir/x
+-- a.go --
+package a
+-- /other/o.go --
+package o
+==== m fmt@v1 example.com/m@v1.0.0 mod/x ./sub@v1 example.com/m/sub@latest
+-- a.go --
+package a
+-- sub/sub.go --
+package sub
+==== m . . ./... ./sub fmt fmt
+-- a.go --
+package a
+
+import "fmt"
+-- sub/sub.go --
+package sub
+==== m ./sub/vendor/... ./sub/vendor/v ./testdata ./testdata/... ./_hidden ./.dot/...
+-- a.go --
+package a
+-- testdata/t.go --
+package t
+-- _hidden/h.go --
+package h
+-- .dot/d.go --
+package d
+-- sub/vendor/v/v.go --
+package v
+==== m ./nested ./nested/... example.com/m/nested example.com/nested
+-- a.go --
+package a
+
+import "example.com/m/nested"
+-- nested/go.mod --
+module example.com/nested
+-- nested/n.go --
+package n
+==== m builtin unsafe C
+-- a.go --
+package a
+==== m ./...
+-- a/a.go --
+package a
+
+import "example.com/m/b"
+-- b/b.go --
+package b
+
+import "example.com/m/c"
+-- c/c.go --
+package c
+
+import "example.com/m/a"
+-- d/d.go --
+package d
+
+import (
+	"example.com/m/a"
+	"example.com/m/c"
+)
+==== m ./...
+-- a/a.go --
+package a
+
+import (
+	"example.com/m/a/internal/x"
+	"example.com/m/b/internal/y"
+	"example.com/m/internal/z"
+)
+-- a/internal/x/x.go --
+package x
+-- a/sub/s.go --
+package s
+
+import "example.com/m/a/internal/x"
+-- b/internal/y/y.go --
+package y
+-- internal/z/z.go --
+package z
+-- b/b.go --
+package b
+
+import "example.com/m/a/internal"
+-- a/internal/i.go --
+package internal
+==== m ./...
+-- a.go --
+package a
+
+import (
+	"cmd/hello"
+	"cmd/internal/greet"
+	"golang.org/x/net/idna"
+	"vendor/golang.org/x/net/idna"
+	"testing/internal/testdeps"
+	"runtime/internal/sys"
+	"golang.org/x/mod/semver"
+	"cmd/vendor/golang.org/x/mod/semver"
+)
+==== m ./...
+-- a.go --
+package a
+
+import (
+	""
+	"./x"
+	"../x"
+	"/abs"
+	"a b"
+	"a@v1"
+	"mod/x"
+	"std"
+	"cmd"
+	"all"
+	"appengine"
+	"appengine/datastore"
+	"appengine_internal/x"
+	"C"
+	"unsafe"
+	"builtin"
+)
+-- x/x.go --
+package x
+==== m ./...
+-- a.go --
+package a
+
+import (
+	"example.com/m/sub"
+	"example.com/m/SUB"
+	"Example.com/m/sub"
+	"example.com/m/sub/"
+	"example.com//m/sub"
+	"example.com/m/./sub"
+	"example.com/m/-x"
+	"example.com/m/x."
+	"example.com/m/.x"
+	"example.com/m/a~1"
+	"example.com/m/con"
+	"example.com/m/é"
+	"-x/y"
+	"x..y/z"
+	"example.com/m/a!b"
+)
+-- sub/sub.go --
+package sub
+==== m ./...
+-- a.go --
+package a
+
+import "example.com/m/x"
+-- b.go --
+package a
+
+import "example.com/m/x"
+-- x/x.go --
+package x
+
+func {
+-- y/y.go --
+package y
+
+import "example.com/m/two"
+-- two/a.go --
+package a
+-- two/b.go --
+package b
+-- z/z.go --
+package z
+
+import (
+	"example.com/m/empty"
+	"example.com/m/onlytests"
+	"example.com/m/excluded"
+	"example.com/m/txt"
+)
+-- empty/ --
+-- onlytests/x_test.go --
+package x
+-- excluded/x.go --
+//go:build ignore
+
+package x
+-- txt/readme.txt --
+hello
+==== m ./...
+-- a.go --
+package a
+-- a_test.go --
+package a
+
+import (
+	"testing"
+	"nosuch/t"
+	"example.com/m/sub"
+)
+-- x_test.go --
+package a_test
+
+import (
+	"testing"
+	"example.com/m"
+	"example.com/m/missing"
+	"net"
+)
+-- sub/sub.go --
+package sub
+==== m ./...
+-- a.go --
+package main
+
+import "fmt"
+
+func main() { fmt.Println() }
+-- lib/lib.go --
+package lib
+
+import "example.com/m"
+-- cmd/x/main.go --
+package main
+
+import "example.com/m/cmd/y"
+-- cmd/y/main.go --
+package main
+-- cmd/y/main_test.go --
+package main
+
+import "example.com/m/cmd/x"
+==== m ./...
+-- a.go --
+package a
+-- A.go --
+package a
+-- sub/b.go --
+package b
+-- sub/b.c --
+int x;
+-- sub/b.h --
+-- sub/b.s --
+-- sub/b.syso --
+-- sub/b.swig --
+-- sub/b.swigcxx --
+-- sub/b.cc --
+-- sub/b.m --
+-- sub/b.f --
+-- sub/b.S --
+-- s/s.go --
+package s
+-- s/s.s --
+-- s/s_arm64.s --
+-- s/s.h --
+-- s/s.syso --
+==== m ./... cgo
+-- a.go --
+package a
+-- sub/b.go --
+package b
+-- sub/b.c --
+int x;
+-- sub/b.h --
+-- sub/b.s --
+-- sub/b.cc --
+-- sub/b.m --
+-- sub/b.f --
+-- sub/b.S --
+-- c/c.go --
+package c
+
+// #include <stdlib.h>
+import "C"
+
+var X = C.int(1)
+-- c/d.go --
+package c
+
+import "fmt"
+-- c/x.c --
+int y;
+-- c/x.h --
+-- user/u.go --
+package u
+
+import "example.com/m/c"
+==== m ./...
+-- c/c.go --
+package c
+
+import "C"
+-- c/d.go --
+package c
+-- c/x.c --
+int y;
+-- user/u.go --
+package u
+
+import "example.com/m/c"
+-- only/c.go --
+package only
+
+import "C"
+==== m ./...
+-- a.go --
+//go:binary-only-package
+
+package a
+-- b/b.go --
+package b
+
+import "example.com/m"
+==== m ./...
+-- a.go --
+package a
+
+import _ "embed"
+
+//go:embed hello.txt data
+var s string
+
+//go:embed all:data
+var t string
+-- hello.txt --
+hi
+-- data/x.txt --
+x
+-- data/.hidden --
+h
+-- data/_under --
+u
+-- data/sub/y.txt --
+y
+-- data/sub/.git/z --
+z
+-- data/mod/go.mod --
+module x
+-- data/mod/f.txt --
+f
+-- b/b.go --
+package b
+
+import _ "embed"
+
+//go:embed nosuch.txt
+var s string
+-- c/c.go --
+package c
+
+import _ "embed"
+
+//go:embed [
+var s string
+-- d/d.go --
+package d
+
+import _ "embed"
+
+//go:embed empty
+var s string
+
+//go:embed *.go
+var u string
+-- d/empty/ --
+-- e/e.go --
+package e
+
+import _ "embed"
+
+//go:embed ../hello.txt
+var s string
+-- f/f.go --
+package f
+
+import _ "embed"
+
+//go:embed sub/go.mod
+var s string
+-- f/sub/go.mod --
+module y
+-- g/g.go --
+package g
+
+import _ "embed"
+
+//go:embed *.txt d*
+var s string
+
+//go:embed x/..
+var u string
+-- g/a.txt --
+-- g/b.txt --
+-- g/dir/q --
+-- g/dir/.r --
+-- h/h.go --
+package h
+
+import _ "embed"
+
+//go:embed .git
+var s string
+-- h/.git/config --
+-- i/i.go --
+package i
+
+import _ "embed"
+
+//go:embed vendor
+var s string
+-- i/vendor/x --
+-- j/j.go --
+package j
+-- j/j_test.go --
+package j
+
+import _ "embed"
+
+//go:embed nosuch
+var s string
+==== m ./...
+-- go.mod --
+module m
+-- a.go --
+package a
+
+import (
+	"m/sub"
+	"m/nosuch"
+	"fmt"
+)
+-- sub/sub.go --
+package sub
+==== m ./... fmt errors
+-- go.mod --
+module fmt
+
+go 1.21
+-- a.go --
+package a
+
+import "errors"
+-- sub/sub.go --
+package sub
+
+import "fmt"
+==== m ./... errors
+-- go.mod --
+module errors
+-- sub/sub.go --
+package sub
+
+import "errors"
+==== m ./...
+-- go.mod --
+// A comment.
+module example.com/m/v2 // the path
+
+go 1.27.0
+
+toolchain go1.27.0
+-- a.go --
+package a
+
+import (
+	"example.com/m/v2/sub"
+	"example.com/m/sub"
+)
+-- sub/sub.go --
+package sub
+==== m ./...
+-- go.mod --
+module "example.com/quoted"
+
+go 1.16
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.28
+-- a.go --
+package a
+==== m ./... declined=go.mod asks for a newer Go
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+toolchain go1.28.0
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+frob x
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+go 1.27
+-- a.go --
+package a
+==== m ./... declined=the directive require in go.mod
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+==== m ./... declined=a go.work file
+-- /go.work --
+go 1.27
+
+use ./m
+-- a.go --
+package a
+==== m ./... declined=a vendor directory
+-- a.go --
+package a
+-- vendor/modules.txt --
+==== m all declined=the pattern all
+-- a.go --
+package a
+==== m std declined=the pattern std
+-- a.go --
+package a
+==== m example.com/... declined=the pattern example.com/...
+-- a.go --
+package a
+==== m a.go declined=the pattern a.go
+-- a.go --
+package a
+==== . ./... declined=no go.mod file
+-- /x.go --
+package x
+-- go.mod --
+module example.com/m
+==== m/sub/deep . ../.. ./nosuch
+-- a.go --
+package a
+
+import "example.com/m/sub/deep"
+-- sub/deep/deep.go --
+package deep
+
+import (
+	"example.com/m/sub/broken"
+	"nosuch"
+)
+-- sub/broken/b.go --
+package b
+
+var x = 
+==== m ./... goos=windows goarch=arm64
+-- a.go --
+package a
+
+import (
+	"net"
+	"os"
+	"runtime/cgo"
+)
+-- a_windows.go --
+package a
+-- a_linux.go --
+package a
+-- a_arm64.go --
+package a
+-- a_amd64.s --
+-- cmd/main.go --
+package main
+==== m ./... goos=js goarch=wasm
+-- a.go --
+package a
+
+import "syscall"
+-- cmd/main.go --
+package main
+==== m ./... goos=linux goarch=arm
+-- cmd/main.go --
+package main
+==== m ./... cgo goos=linux goarch=amd64
+-- cmd/main.go --
+package main
+-- cmd2/main.go --
+package main
+
+import "C"
+==== m ./... tags=foo,bar
+-- a.go --
+//go:build foo && !baz
+
+package a
+-- b.go --
+//go:build baz
+
+package a
+
+import "nosuch"
+-- c.go --
+//go:build goexperiment.jsonv2 && amd64.v1 && go1.27 && !go1.28
+
+package a
+
+import "fmt"
+==== m ./... old
+-- a.go --
+package a
+
+import "example.com/m/x"
+-- x/x.go --
+package x
+
+func {
+-- two/a.go --
+package a
+-- two/b.go --
+package b
+-- nul/a.go --
+package a
+ 
+-- bad/a.go --
+package a
+
+import "
+-- cons/a.go --
+//go:build !
+
+package a
+-- nopkg/a.go --
+// nothing
+-- user/u.go --
+package u
+
+import (
+	"example.com/m/two"
+	"example.com/m/bad"
+	"example.com/m/cons"
+	"example.com/m/nopkg"
+)
+==== m ./...
+-- a.go --
+package a
+
+import "example.com/m/x"
+-- x/x.go --
+package x
+
+func {
+-- bad/a.go --
+package a
+
+import "
+-- cons/a.go --
+//go:build !
+
+package a
+-- nopkg/a.go --
+// nothing
+-- user/u.go --
+package u
+
+import (
+	"example.com/m/bad"
+	"example.com/m/cons"
+	"example.com/m/nopkg"
+)
+-- line/l.go --
+package l
+
+//line /elsewhere/x.go:10
+import "nosuch"
+
+/*line y.go:5:3*/ import "nosuch2"
+-- dbg2/d.go --
+/*
+//go:debug nosuchsetting=1
+*/
+package main
+
+//go:debug nosuchsetting=2
+-- dbg3/d.go --
+// go:debug nosuchsetting=1
+
+package d
+-- dbg3/d_test.go --
+//go:debug nosuchsetting=1
+
+package d
+-- dbg3/e.go --
+//go:build ignore
+
+//go:debug nosuchsetting=1
+
+package d
+-- dbg4/d.go --
+//go:debug nosuchsetting=1
+package d
+
+import "nosuch"
+-- dbg5/d.go --
+//go:debug nosuchsetting=1
+//go:binary-only-package
+
+package d
+-- dbg6/d.go --
+//go:debug nosuchsetting=1
+package d
+
+import "example.com/m/dbg4"
+==== m ./...
+-- a.go --
+package a
+
+import "example.com/m/b"
+-- b/b.go --
+package b
+
+import "example.com/m/c"
+-- c/c.go --
+package c
+
+import "nosuch"
+-- d/d.go --
+package d
+
+import (
+	"example.com/m/c"
+	"example.com/m/e"
+)
+-- e/e.go --
+package e
+
+func {
+==== m ./z ./a ./b
+-- a/a.go --
+package a
+
+import "example.com/m/c"
+-- b/b.go --
+package b
+
+import "example.com/m/c"
+-- c/c.go --
+package c
+
+import "example.com/m/d"
+-- d/d.go --
+package d
+
+import "example.com/m/nosuch"
+-- z/z.go --
+package z
+
+import (
+	"example.com/m/y"
+)
+-- y/y.go --
+package y
+
+import "example.com/m/c"
+==== m ./... declined=a //go:debug line in example.com/m/sub
+-- a.go --
+package a
+-- sub/s.go --
+// Package s is here.
+
+//go:debug nosuchsetting=1
+
+package s
+==== m ./... declined=a //go:debug line in example.com/m
+-- a.go --
+//go:debug panicnil=1
+package main
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.26
+
+toolchain go1.27.0
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+toolchain go1.27.0
+-- a.go --
+package a
+==== m ./... declined=go.mod needs an update
+-- go.mod --
+module example.com/m
+
+go 1.27.0
+
+toolchain go1.26.0
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+toolchain go1.27.0
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.20
+
+toolchain go1.21.0
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.21rc1
+
+toolchain go1.21.0-custom
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+toolchain default
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.2
+-- a.go --
+package a
+==== m/sub ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+frob x
+-- sub/a.go --
+package a
+==== m ./... declined=a //go:debug line in example.com/m
+-- a.go --
+//go:debug panicnil=1
+package d
+==== m ./... cgo
+-- a.go --
+package a
+-- sub/b.go --
+package b
+-- sub/b.swig --
+-- bin/b.go --
+//go:binary-only-package
+
+package b
+-- bin/b.swig --
+-- broken/b.go --
+package b
+
+import "nosuch"
+-- broken/b.swigcxx --
+==== m ./... test declined=the flag -test
+-- a.go --
+package a
+==== m ./...
+-- a.go --
+package a
+
+import "embed"
+
+//go:embed d*/x*.txt */*/deep.txt d?/[x-y]1.txt
+var f embed.FS
+-- top.txt --
+-- d1/x1.txt --
+-- d1/y1.txt --
+-- d2/x2.txt --
+-- d2/e/deep.txt --
+-- e/f/deep.txt --
+-- e/f/other.txt --
+==== m ./...
+-- a.go --
+package a
+
+import "embed"
+
+//go:embed */x1.txt
+//go:embed d*/[
+var f embed.FS
+-- top.txt --
+-- d1/x1.txt --
+==== m ./...
+-- a.go --
+package a
+
+import "embed"
+
+//go:embed d*/*/*/*/n*
+var f embed.FS
+-- d1/a/b/c/n1 --
+-- d1/a/b/c/m1 --
+-- d2/a/b/n2 --
+-- d3/a/b/c/n3/n4 --
+==== m ./...
+-- a.go --
+package a
+
+import "embed"
+
+//go:embed d\*/x d[*/x d*/nosuch/x
+var f embed.FS
+-- d*/x --
+-- d1/x --
+==== m ./...
+-- go.mod --
+module code.google.com/p/go.tools
+
+go 1.27
+-- cmd/x/main.go --
+package main
+
+func main() {}
+-- cmd/y/y.go --
+package y
+-- cmd/z/main.go --
+package main
+
+import _ "code.google.com/p/go.tools/cmd/y"
+
+func main() {}
+==== m ./...
+-- a.go --
+package a
+
+import _ "simd"
+==== m ./... goarch=arm64
+-- a.go --
+package a
+
+import _ "simd"
+==== m ./... goos=js goarch=wasm
+-- a.go --
+package a
+
+import _ "simd"
+==== m ./... goarch=386
+-- a.go --
+package a
+
+import _ "simd"
+==== m ./... cgo
+-- user/a.go --
+package a
+
+import _ "os/user"
+-- race/a.go --
+package a
+
+import _ "runtime/race"
+-- msan/a.go --
+package a
+
+import _ "runtime/msan"
+-- asan/a.go --
+package a
+
+import _ "runtime/asan"
+-- cgo/a.go --
+package a
+
+import _ "runtime/cgo"
+-- net/a.go --
+package a
+
+import _ "net"
+==== m ./...
+-- p1/a.go --
+package p
+
+import _ "embed"
+
+//go:embed a.go x.txt
+var s []byte
+-- p1/b.go --
+package p
+-- p1/x.txt --
+x
+-- p2/-x.go --
+package p
+-- p2/y.go --
+package p
+-- p3/a.go --
+package p
+
+import "embed"
+
+//go:embed _cgo_x.txt
+var s embed.FS
+-- p3/_cgo_x.txt --
+x
+-- p4/a.go --
+package p
+
+import "embed"
+
+//go:embed sub/A.txt sub/a.txt
+var s embed.FS
+-- p4/sub/A.txt --
+x
+-- p4/sub/a.txt --
+x
+-- p5/A.go --
+package p
+-- p5/a.go --
+package p
+-- p6/a.go --
+package p
+
+import "embed"
+
+//go:embed -y.txt
+var s embed.FS
+-- p6/-y.txt --
+x
+==== m ./... ./-x
+-- -x/x.go --
+package x
+-- q/q.go --
+package q
+
+import _ "example.com/m/-x"
+==== m ./... cgo
+-- c/a.go --
+package p
+-- c/x.c --
+int x;
+-- objc/a.go --
+package p
+-- objc/x.m --
+int x;
+-- f/a.go --
+package p
+-- f/x.f --
+      end
+-- cc/a.go --
+package p
+-- cc/x.cc --
+int x;
+-- two/a.go --
+package p
+-- two/x.c --
+int x;
+-- two/y.c --
+int y;
+-- two/z.m --
+int z;
+-- top/t.go --
+package top
+
+import _ "example.com/m/mid"
+-- mid/m.go --
+package mid
+
+import _ "example.com/m/c"
+==== m ./...
+-- c/a.go --
+package p
+-- c/x.c --
+int x;
+-- objc/a.go --
+package p
+-- objc/x.m --
+int x;
+-- f/a.go --
+package p
+-- f/x.f --
+      end
+-- top/t.go --
+package top
+
+import _ "example.com/m/f"
+==== m ./...
+-- p1/a.go --
+package p
+
+import "embed"
+
+//go:embed all:data
+var s embed.FS
+-- p1/data/ok.txt --
+x
+-- p1/data/.bzr/x --
+x
+-- p1/data/.hg/x --
+x
+-- p1/data/.git/x --
+x
+-- p1/data/.svn/x --
+x
+-- p1/data/_u/x --
+x
+-- p1/data/.d/x --
+x
+-- p1/data/_f.txt --
+x
+-- p1/data/.g.txt --
+x
+-- p1/data/z_ --
+x
+-- p2/a.go --
+package p
+
+import "embed"
+
+//go:embed data
+var s embed.FS
+-- p2/data/ok.txt --
+x
+-- p2/data/.bzr/x --
+x
+-- p2/data/.hg/x --
+x
+-- p2/data/_u/x --
+x
+-- p2/data/.d/x --
+x
+-- p2/data/_f.txt --
+x
+-- p2/data/.g.txt --
+x
+-- p2/data/z_ --
+x
+-- p2/data/y. --
+x
+==== m ./...
+-- p3/a.go --
+package p
+
+import "embed"
+
+//go:embed .git/x.txt
+var s embed.FS
+-- p3/.git/x.txt --
+x
+-- p4/a.go --
+package p
+
+import "embed"
+
+//go:embed data
+var s embed.FS
+-- p4/data/a*b.txt --
+x
+-- p4/data/c?d.txt --
+x
+-- p4/data/ok.txt --
+x
+-- p5/a.go --
+package p
+
+import "embed"
+
+//go:embed a[/]b
+var s embed.FS
+-- p5/a[/x --
+x
+-- p6/a.go --
+package p
+
+import "embed"
+
+//go:embed .bzr
+var s embed.FS
+-- p6/.bzr/x.txt --
+x
+-- p7/a.go --
+package p
+
+import "embed"
+
+//go:embed d/.hg/x.txt
+var s embed.FS
+-- p7/d/.hg/x.txt --
+x
+-- p8/a.go --
+package p
+
+import "embed"
+
+//go:embed d/.svn
+var s embed.FS
+-- p8/d/.svn/x.txt --
+x
+==== m ./... ./only
+-- only/_x.go --
+package only
+-- imp/i.go --
+package imp
+
+import _ "example.com/m/only"
+==== m ./... declined=the directive exclude in go.mod
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+exclude example.com/x v1.0.0
+-- a.go --
+package a
+==== m ./... declined=the directive tool in go.mod
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+tool example.com/m/cmd/x
+-- a.go --
+package a
+==== m ./... declined=the directive godebug in go.mod
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+godebug panicnil=1
+-- a.go --
+package a
+==== m ./... declined=the directive retract in go.mod
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+retract v1.0.0
+-- a.go --
+package a
+==== m ./... declined=the directive ignore in go.mod
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+ignore ./node_modules
+-- a.go --
+package a
+==== m ./... declined=the directive replace in go.mod
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+replace example.com/x => ../x
+-- a.go --
+package a
+==== m ./... declined=the module path
+-- go.mod --
+module go
+
+go 1.27
+-- a.go --
+package a
+==== m ./... declined=the module path
+-- go.mod --
+module toolchain
+
+go 1.27
+-- a.go --
+package a
+==== m cmd declined=the pattern cmd
+-- a.go --
+package a
+==== m tool declined=the pattern tool
+-- a.go --
+package a
+==== m work declined=the pattern work
+-- a.go --
+package a
+==== m ./... goos=android goarch=arm
+-- main.go --
+package main
+
+func main() {}
+==== m ./... goos=android goarch=arm64
+-- main.go --
+package main
+
+func main() {}
+==== m ./... goos=android goarch=amd64
+-- main.go --
+package main
+
+func main() {}
+==== m ./... goos=ios goarch=arm64
+-- main.go --
+package main
+
+func main() {}
+==== m ./... goos=ios goarch=amd64
+-- main.go --
+package main
+
+func main() {}
+==== m ./... goos=windows goarch=386
+-- main.go --
+package main
+
+func main() {}
+==== m ./... goos=darwin goarch=arm64
+-- main.go --
+package main
+
+func main() {}
+==== m ./a ./b
+-- a/a.go --
+package a
+
+import _ "example.com/m/z"
+-- b/b.go --
+package b
+
+import (
+	_ "example.com/m/c"
+	_ "example.com/m/z"
+)
+-- c/c.go --
+package c
+
+import _ "example.com/m/missing/b"
+-- z/z.go --
+package z
+
+import _ "example.com/m/missing/a"
+==== m ./...
+-- a.go --
+package a
+
+import (
+	_ "all"
+	_ "cmd"
+	_ "std"
+	_ "tool"
+	_ "work"
+)
+==== m ./...
+-- a.go --
+package a
+
+import (
+	_ "appengine"
+	_ "appengine/datastore"
+	_ "appengine_internal/x"
+	_ "appenginex"
+	_ "fmt"
+)
+==== m ./...
+-- a/a.go --
+package a
+
+import _ "fmt@v1"
+-- b/b.go --
+package b
+
+import _ "mod/internal/x"
+-- c/c.go --
+package c
+
+import _ "mod/vendor/x"
+-- d/d.go --
+package d
+
+import _ "x@v1/internal/y"
+-- e/e.go --
+package e
+
+import _ "example.com/m/internal@v1"
+==== m ./...
+-- a.go --
+package a
+
+import (
+	_ "example.com/m/Sub"
+	_ "example.com/m/sub"
+)
+-- Sub/s.go --
+package sub
+-- sub/s.go --
+package sub
+==== m ./...
+-- a/a.go --
+package a
+
+import _ "./sub"
+-- a/sub/s.go --
+package sub
+-- b/b.go --
+package b
+
+import _ "."
+-- c/c.go --
+package c
+
+import _ "../a"
+-- d/d.go --
+package d
+
+import _ "/abs/path"
+==== m ./...
+-- sub/vendor/v/v.go --
+package v
+-- sub/in.go --
+package sub
+
+import _ "example.com/m/sub/vendor/v"
+-- other/o.go --
+package other
+
+import _ "example.com/m/sub/vendor/v"
+==== m ./...
+-- x/vendor/y/vendor/z/z.go --
+package z
+-- x/vendor/y/y.go --
+package y
+
+import _ "example.com/m/x/vendor/y/vendor/z"
+-- x/w/w.go --
+package w
+
+import _ "example.com/m/x/vendor/y/vendor/z"
+-- o/o.go --
+package o
+
+import _ "example.com/m/x/vendor/y/vendor/z"
+==== m ./...
+-- a/a.go --
+package a
+
+import _ "vendor/golang.org/x/net/idna"
+-- b/b.go --
+package b
+
+import _ "golang.org/x/net/idna"
+-- c/c.go --
+package c
+
+import _ "cmd/vendor/golang.org/x/mod/semver"
+-- d/d.go --
+package d
+
+import _ "cmd/internal/greet"
+==== m ./...
+-- go.mod --
+module crypto/x
+
+go 1.27
+-- a/a.go --
+package a
+
+import _ "crypto/internal/fips140/sha"
+-- b/b.go --
+package b
+
+import _ "crypto/internal/rand"
+==== m ./...
+-- go.mod --
+module crypto/internal/fips140/z
+
+go 1.27
+-- a/a.go --
+package a
+
+import _ "crypto/internal/rand"
+-- b/b.go --
+package b
+
+import _ "internal/abi"
+==== m ./...
+-- go.mod --
+module cryptox
+
+go 1.27
+-- a/a.go --
+package a
+
+import _ "crypto/internal/fips140/sha"
+==== m ./...
+-- go.mod --
+module testmain
+
+go 1.27
+-- a.go --
+package a
+
+import _ "testing/internal/testdeps"
+-- sub/s.go --
+package s
+
+import _ "testing/internal/testdeps"
+-- b/b.go --
+package b
+
+import _ "internal/abi"
+==== m ./...
+-- go.mod --
+module testmain/x
+
+go 1.27
+-- a.go --
+package a
+
+import _ "testing/internal/testdeps"
+==== m ./...
+-- go.mod --
+module bootstrap/x
+
+go 1.27
+-- a.go --
+package a
+
+import _ "internal/abi"
+-- in/in.go --
+package in
+
+import _ "bootstrap/x/internal/y"
+-- internal/y/y.go --
+package y
+-- z/internal/w/w.go --
+package w
+-- o/o.go --
+package o
+
+import _ "bootstrap/x/z/internal/w"
+==== m ./...
+-- go.mod --
+module bootstrap
+
+go 1.27
+-- a.go --
+package a
+
+import _ "internal/abi"
+==== m ./...
+-- a.go --
+package a
+-- a.m --
+//go:build (
+-- b/b.go --
+package b
+-- b/b.c --
+// +build !
+-- c/c.go --
+//go:build (
+
+package c
+==== m ./... old
+-- a.go --
+package a
+-- a.m --
+//go:build (
+-- b/b.go --
+package b
+-- b/b.c --
+// +build !
+-- c/c.go --
+//go:build (
+
+package c
+==== m ./... fmt
+-- go.mod --
+module m
+-- a.go --
+package a
+
+import (
+	_ "fmt"
+	_ "m/sub"
+)
+-- sub/s.go --
+package sub
+
+import _ "net"
+==== m example.com/m/sub example.com/m/_hidden example.com/m/.dot example.com/m/under example.com/m/dir
+-- a.go --
+package a
+-- _hidden/h.go --
+package h
+-- .dot/d.go --
+package d
+-- sub/vendor/v/v.go --
+package v
+-- under/_u.go --
+package under
+-- dir/x.go/y.txt --
+x
+==== m example.com/m/sub example.com/m/_hidden example.com/m/.dot example.com/m/under example.com/m/dir old
+-- a.go --
+package a
+-- _hidden/h.go --
+package h
+-- .dot/d.go --
+package d
+-- sub/vendor/v/v.go --
+package v
+-- under/_u.go --
+package under
+-- dir/x.go/y.txt --
+x
+==== m/line ./... ../other
+-- line/l.go --
+package l
+
+//line /elsewhere/x.go:10
+import "nosuch"
+
+/*line y.go:5:3*/ import "nosuch2"
+-- other/o.go --
+package o
+
+//line ../line/z.go:7
+import "nosuch3"
+==== m ./... net
+-- a.go --
+package a
+-- a_test.go --
+package a
+
+import (
+	_ "./rel"
+	_ "fmt@v1"
+	_ "golang.org/x/net/idna"
+	_ "nosuch"
+	_ "os"
+)
+-- x_test.go --
+package a_test
+
+import (
+	_ "../rel"
+	_ "golang.org/x/net/dns/dnsmessage"
+	_ "strings"
+)
+==== m/a@b . ./...
+-- a@b/x.go --
+package x
+==== m ./vendor/x ./vendor/... ./sub/vendor/...
+-- a.go --
+package a
+-- vendor --
+a file
+-- sub/vendor/v/v.go --
+package v
+==== m ./s.../d... ./.../deep ./...b/...
+-- a.go --
+package a
+-- sub/deep/d.go --
+package deep
+-- sub/dx/d.go --
+package dx
+-- sab/dy/d.go --
+package dy
+-- sab/deep/d.go --
+package deep
+==== m ../...
+-- a.go --
+package a
+-- /other/o.go --
+package o
+==== m/sub ../../... ../../other/...
+-- sub/s.go --
+package s
+-- /other/o.go --
+package o
+==== m ./...
+-- go.mod --
+module ~m
+
+go 1.27
+-- a.go --
+package a
+-- sub/s.go --
+package s
+
+import _ "~m"
+==== ../goroot/src/fmt . declined=a module inside GOROOT
+-- a.go --
+package a
+==== m ./... ./vendor/x ./vendor/...
+-- go.mod --
+module example.com/m
+-- a.go --
+package a
+
+import (
+	_ "example.com/m/vendor/x"
+	_ "example.com/x"
+	_ "nosuch"
+	_ "x"
+)
+-- vendor/x/x.go --
+package x
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit
+example.com/x
+==== m ./... ./vendor/x
+-- go.mod --
+module example.com/m
+
+go 1.13
+-- a.go --
+package a
+
+import (
+	_ "example.com/m/vendor/x"
+	_ "example.com/x"
+)
+-- vendor/x/x.go --
+package x
+==== m ./... declined=a vendor directory
+-- go.mod --
+module example.com/m
+
+go 1.14
+-- a.go --
+package a
+-- vendor/x/x.go --
+package x
+==== m/vendor/x . ./...
+-- go.mod --
+module example.com/m
+-- a.go --
+package a
+-- vendor/x/x.go --
+package x
+==== m ./...
+-- p/-x.go --
+package p
+-- p/-y.go --
+package p
+-- p/z.go --
+package p
+==== m ./top cgo
+-- top/t.go --
+package top
+
+import _ "example.com/m/mid"
+-- mid/m.go --
+package mid
+
+import _ "example.com/m/c"
+-- c/a.go --
+package p
+-- c/x.c --
+int x;
+==== m ./a
+-- a/a.go --
+package a
+
+import (
+	_ "example.com/m/b"
+	_ "example.com/m/zbad"
+)
+-- b/b.go --
+package b
+
+import _ "example.com/m/zbad"
+-- zbad/z.go --
+package z
+
+import "
+==== m ./z
+-- z/z.go --
+package z
+
+import (
+	_ "example.com/m/a"
+	_ "example.com/m/b"
+)
+-- a/a.go --
+package a
+
+import _ "example.com/m/b"
+-- b/b.go --
+package b
+
+import _ "example.com/m/c"
+-- c/c.go --
+package c
+
+import _ "example.com/m/c/internal/x"
+-- c/internal/x/x.go --
+package main
+==== m $G/src/f... $G/src/internal/... $G/src/vendor/...
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module m
+-- a/a.go --
+package a
+
+import _ "golang.org/x/net/idna"
+-- b/b.go --
+package b
+
+import _ "vendor/golang.org/x/net/idna"
+==== m ./...
+-- a/a.go --
+package a
+
+import (
+	_ "internal/abi"
+	_ "simd"
+)
+-- b/b.go --
+package b
+
+import _ "simd/internal/bridge"
+-- c/c.go --
+package c
+
+import (
+	_ "simd"
+	_ "simd/internal/bridge"
+)
+==== m ./... goarch=386
+-- b/b.go --
+package b
+
+import _ "simd/internal/bridge"
+-- c/c.go --
+package c
+
+import (
+	_ "simd"
+	_ "simd/internal/bridge"
+)
+==== m ./...
+-- a.go --
+package a
+-- vendor --
+a file
+-- b/b.go --
+package b
+
+import _ "example.com/m/vendor/v"
+-- c/c.go --
+package c
+
+import _ "example.com/m/a.go/x"
+-- d/d.go --
+package d
+
+import _ "example.com/m/a.go"
+-- e/e.go --
+package e
+
+import _ "fmt/print.go/x"
+-- f/f.go --
+package f
+
+import _ "fmt/print.go"
+==== m ./... goarch=arm
+-- a.go --
+package a
+-- cmd/x/main.go --
+package main
+
+import _ "example.com/m/cmd/y"
+
+func main() {}
+-- cmd/y/main_test.go --
+package main
+-- lib/l.go --
+package l
+
+import _ "example.com/m/only"
+-- only/o_test.go --
+package only
+==== m fmt@v1@v2 ./sub@v1@v2
+-- a.go --
+package a
+==== m ./... declined=a vendor directory
+-- go.mod --
+module example.com/m
+
+go 1.20
+-- a.go --
+package a
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit
+example.com/x

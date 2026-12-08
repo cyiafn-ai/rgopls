@@ -6,7 +6,7 @@
 //! start of the file that `read.rs` cut out, and for a file that imports
 //! `embed` the scanner reads the whole file for `//go:embed` comments.
 
-use gosyntax::ast::{CommentGroup, Decl, Directive, Id, Spec, SpecId, Tree};
+use gosyntax::ast::{Comment, CommentGroup, Decl, Directive, Id, Spec, SpecId, Tree};
 use gosyntax::literal::{is_print, unquote_bytes};
 use gosyntax::parser::{Mode, Parsed, parse_file};
 use gosyntax::scanner::{
@@ -110,6 +110,9 @@ pub struct GoFile {
     /// What the module loader's reader makes of the imports, where that
     /// is not what `imports` has.
     pub raw: Option<Box<Raw>>,
+    /// Whether a comment above the package clause starts with
+    /// `//go:debug`.
+    pub go_debug: bool,
 }
 
 /// The tables that turn an offset in a source into a [`Place`].
@@ -378,11 +381,17 @@ impl GoFile {
                 ..Self::default()
             };
         }
+        let above = tree.all::<Comment>().iter();
+        let above = above.take_while(|comment| comment.slash < tree.file().package_pos);
+        let go_debug = above
+            .filter_map(|comment| header.get(comment.slash.offset()..))
+            .any(|text| text.starts_with(b"//go:debug"));
         let mut reading = Reading {
             parsed: &parsed,
             places,
             found: Self {
                 package,
+                go_debug,
                 ..Self::default()
             },
             imports_embed: false,

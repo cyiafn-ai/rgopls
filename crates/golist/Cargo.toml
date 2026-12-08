@@ -1,0 +1,23 @@
+[package]
+name = "golist"
+description = "The packages of a Go module and what they import, as `go list` reports them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gobuild = { path = "../gobuild" }
+gomodfile = { path = "../gomodfile" }
+gopath = { path = "../gopath" }
+gosyntax = { path = "../gosyntax" }
+gounicode = { path = "../gounicode" }
+json = { path = "../json" }
+
+[dev-dependencies]
+recorded = { path = "../recorded" }
+stopwatch = { path = "../stopwatch" }
+txtar = { path = "../txtar" }
+
+[lints]
+workspace = true
