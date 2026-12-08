@@ -4,7 +4,7 @@ The marker tests of gopls, and the runner that proves rgopls with them. The
 408 tests are in `third_party/gopls/marker/testdata`. This crate is a port
 of `gopls/internal/test/marker/marker_test.go`, one part at a time. It
 loads a test and runs it against a server over the test editor of
-`crates/fake`. It has 15 of upstream's 42 markers, which is all that 262 of
+`crates/fake`. It has 20 of upstream's 42 markers, which is all that 335 of
 the tests need. The other markers come in later changes.
 
 - `Cargo.toml` inherits everything from the workspace. `txtar` reads the

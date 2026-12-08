@@ -262,3 +262,128 @@
 {"base": "command.txt", "name": "command-quickfix-apply-fails", "edits": ["quickfixerr(wrong, re\"does not implement\", \"already exists but has the wrong type\")", "quickfix(wrong, re\"does not implement\", declared)"]}
 {"base": "command.txt", "name": "command-quickfixerr-apply-wrong", "edits": ["quickfixerr(wrong, re\"does not implement\", \"already exists but has the wrong type\")", "quickfixerr(wrong, re\"does not implement\", \"other\")"]}
 {"base": "command.txt", "name": "command-codeaction-no-check", "edits": ["loc(spare, \"untouched\")", "codeaction(\"untouched\", \"quickfix\", answers=\"{}\")"]}
+{"base": "complete.txt", "name": "item-too-many-unused", "edits": ["loc(spare, \"untouched\")", "item(extra, \"a\", \"b\", \"c\", \"d\", \"e\")"]}
+{"base": "complete.txt", "name": "item-no-label", "edits": ["loc(spare, \"untouched\")", "item(extra)"]}
+{"base": "complete.txt", "name": "item-no-arguments", "edits": ["loc(spare, \"untouched\")", "item()"]}
+{"base": "complete.txt", "name": "item-label-number", "edits": ["loc(spare, \"untouched\")", "item(extra, 1)"]}
+{"base": "complete.txt", "name": "item-detail-number", "edits": ["loc(spare, \"untouched\")", "item(extra, \"a\", 1)"]}
+{"base": "complete.txt", "name": "item-doc-place", "edits": ["loc(spare, \"untouched\")", "item(extra, \"a\", \"b\", \"c\", dot)"]}
+{"base": "complete.txt", "name": "item-name-text", "edits": ["loc(spare, \"untouched\")", "item(\"extra\", \"a\")"]}
+{"base": "complete.txt", "name": "item-twice", "edits": ["loc(spare, \"untouched\")", "item(unused, \"x\")"]}
+{"base": "complete.txt", "name": "item-after-place", "edits": ["loc(spare, \"untouched\")", "loc(unused, \"untouched\")"]}
+{"base": "complete.txt", "name": "item-shadows", "edits": ["loc(spare, \"untouched\")", "item(short, \"x\")"]}
+{"base": "complete.txt", "name": "item-blank-label", "edits": ["loc(spare, \"untouched\")", "item(extra, _)"]}
+{"base": "complete.txt", "name": "complete-place-item", "edits": ["loc(spare, \"untouched\")", "complete(apple)"]}
+{"base": "complete.txt", "name": "complete-item-unbound", "edits": ["loc(spare, \"untouched\")", "complete(dot, nowhere)"]}
+{"base": "complete.txt", "name": "complete-item-text", "edits": ["loc(spare, \"untouched\")", "complete(dot, \"Apple\")"]}
+{"base": "complete.txt", "name": "complete-item-place", "edits": ["loc(spare, \"untouched\")", "complete(dot, ap)"]}
+{"base": "complete.txt", "name": "complete-item-number", "edits": ["loc(spare, \"untouched\")", "complete(dot, apple, 3)"]}
+{"base": "complete.txt", "name": "complete-no-arguments", "edits": ["loc(spare, \"untouched\")", "complete()"]}
+{"base": "complete.txt", "name": "complete-place-missing", "edits": ["loc(spare, \"untouched\")", "complete(\"nowhere\")"]}
+{"base": "complete.txt", "name": "rank-label-number", "edits": ["loc(spare, \"untouched\")", "rank(dot, 1)"]}
+{"base": "complete.txt", "name": "rank-label-place", "edits": ["loc(spare, \"untouched\")", "rank(dot, apple, ap)"]}
+{"base": "complete.txt", "name": "rank-label-regexp", "edits": ["loc(spare, \"untouched\")", "rank(dot, re\"A\")"]}
+{"base": "complete.txt", "name": "rank-label-unbound", "edits": ["loc(spare, \"untouched\")", "rank(dot, nowhere)"]}
+{"base": "complete.txt", "name": "rank-no-arguments", "edits": ["loc(spare, \"untouched\")", "rank()"]}
+{"base": "complete.txt", "name": "rank-place-item", "edits": ["loc(spare, \"untouched\")", "rank(apple, \"Apple\")"]}
+{"base": "complete.txt", "name": "snippet-few-arguments", "edits": ["loc(spare, \"untouched\")", "snippet(dot, avocado)"]}
+{"base": "complete.txt", "name": "snippet-many-arguments", "edits": ["loc(spare, \"untouched\")", "snippet(dot, avocado, \"a\", \"b\")"]}
+{"base": "complete.txt", "name": "snippet-label-number", "edits": ["loc(spare, \"untouched\")", "snippet(dot, 1, \"a\")"]}
+{"base": "complete.txt", "name": "snippet-label-place", "edits": ["loc(spare, \"untouched\")", "snippet(dot, ap, \"a\")"]}
+{"base": "complete.txt", "name": "snippet-want-item", "edits": ["loc(spare, \"untouched\")", "snippet(dot, \"Avocado\", avocado)"]}
+{"base": "complete.txt", "name": "snippet-want-number", "edits": ["loc(spare, \"untouched\")", "snippet(dot, \"Avocado\", 2)"]}
+{"base": "complete.txt", "name": "accept-few-arguments", "edits": ["loc(spare, \"untouched\")", "acceptcompletion(dot, \"Apple\")"]}
+{"base": "complete.txt", "name": "accept-many-arguments", "edits": ["loc(spare, \"untouched\")", "acceptcompletion(dot, \"Apple\", accepted, 1)"]}
+{"base": "complete.txt", "name": "accept-label-item", "edits": ["loc(spare, \"untouched\")", "acceptcompletion(dot, apple, accepted)"]}
+{"base": "complete.txt", "name": "accept-label-item-with-doc", "edits": ["loc(spare, \"untouched\")", "acceptcompletion(dot, avocado, accepted)"]}
+{"base": "complete.txt", "name": "accept-golden-text", "edits": ["loc(spare, \"untouched\")", "acceptcompletion(dot, \"Apple\", \"accepted\")"]}
+{"base": "complete.txt", "name": "accept-place-number", "edits": ["loc(spare, \"untouched\")", "acceptcompletion(1, \"Apple\", accepted)"]}
+{"base": "complete.txt", "name": "item-too-many", "edits": ["item(avocado, \"Avocado\", \"func(ripe bool) int\", \"method\", \"Avocado is green.\")", "item(avocado, \"Avocado\", \"func(ripe bool) int\", \"method\", \"Avocado is green.\", \"more\")"]}
+{"base": "complete.txt", "name": "item-detail-wrong", "edits": ["item(apple, \"Apple\", \"int\", \"field\")", "item(apple, \"Apple\", \"string\", \"field\")"]}
+{"base": "complete.txt", "name": "item-kind-wrong", "edits": ["item(apple, \"Apple\", \"int\", \"field\")", "item(apple, \"Apple\", \"int\", \"var\")"]}
+{"base": "complete.txt", "name": "item-kind-number", "edits": ["item(apple, \"Apple\", \"int\", \"field\")", "item(apple, \"Apple\", \"int\", \"5\")"]}
+{"base": "complete.txt", "name": "item-detail-blank", "edits": ["item(apple, \"Apple\", \"int\", \"field\")", "item(apple, \"Apple\", \"\", \"field\")"]}
+{"base": "complete.txt", "name": "item-kind-left-out", "edits": ["item(apple, \"Apple\", \"int\", \"field\")", "item(apple, \"Apple\", \"int\")"]}
+{"base": "complete.txt", "name": "item-doc-not-there", "edits": ["item(apple, \"Apple\", \"int\", \"field\")", "item(apple, \"Apple\", \"int\", \"field\", \"A doc.\")"]}
+{"base": "complete.txt", "name": "item-label-wrong", "edits": ["item(apple, \"Apple\", \"int\", \"field\")", "item(apple, \"Apples\", \"int\", \"field\")"]}
+{"base": "complete.txt", "name": "item-label-case", "edits": ["item(apple, \"Apple\", \"int\", \"field\")", "item(apple, \"apple\", \"int\", \"field\")"]}
+{"base": "complete.txt", "name": "item-doc-untrimmed", "edits": ["item(avocado, \"Avocado\", \"func(ripe bool) int\", \"method\", \"Avocado is green.\")", "item(avocado, \"Avocado\", \"func(ripe bool) int\", \"method\", \"Avocado is green.\\n\")"]}
+{"base": "complete.txt", "name": "item-doc-wrong", "edits": ["item(avocado, \"Avocado\", \"func(ripe bool) int\", \"method\", \"Avocado is green.\")", "item(avocado, \"Avocado\", \"func(ripe bool) int\", \"method\", \"Avocado is yellow.\")"]}
+{"base": "complete.txt", "name": "item-doc-left-out", "edits": ["item(avocado, \"Avocado\", \"func(ripe bool) int\", \"method\", \"Avocado is green.\")", "item(avocado, \"Avocado\", \"func(ripe bool) int\", \"method\")"]}
+{"base": "complete.txt", "name": "item-doc-blank", "edits": ["item(avocado, \"Avocado\", \"func(ripe bool) int\", \"method\", \"Avocado is green.\")", "item(avocado, \"Avocado\", \"func(ripe bool) int\", \"method\", \"\")"]}
+{"base": "complete.txt", "name": "item-method-as-func", "edits": ["item(avocado, \"Avocado\", \"func(ripe bool) int\", \"method\", \"Avocado is green.\")", "item(avocado, \"Avocado\", \"func(ripe bool) int\", \"func\", \"Avocado is green.\")"]}
+{"base": "complete.txt", "name": "item-func-as-method", "edits": ["item(zfunc, \"zzFunc\", \"func(zzArg zzParam)\", \"func\")", "item(zfunc, \"zzFunc\", \"func(zzArg zzParam)\", \"method\")"]}
+{"base": "complete.txt", "name": "item-param-kind", "edits": ["item(zparam, \"zzParam\")", "item(zparam, \"zzParam\", \"\", \"typeParam\")"]}
+{"base": "complete.txt", "name": "item-param-interface", "edits": ["item(zparam, \"zzParam\")", "item(zparam, \"zzParam\", \"interface{...}\", \"interface\")"]}
+{"base": "complete.txt", "name": "item-kind-not-const", "edits": ["\"const\")", "\"text\")"]}
+{"base": "complete.txt", "name": "item-kind-not-interface", "edits": ["\"interface\")", "\"text\")"]}
+{"base": "complete.txt", "name": "item-kind-not-struct", "edits": ["\"struct\")", "\"text\")"]}
+{"base": "complete.txt", "name": "item-kind-not-type", "edits": ["\"type\")", "\"text\")"]}
+{"base": "complete.txt", "name": "item-kind-not-var", "edits": ["\"var\")", "\"text\")"]}
+{"base": "complete.txt", "name": "complete-order", "edits": ["complete(dot, apple, apricot, avocado)", "complete(dot, apricot, apple, avocado)"]}
+{"base": "complete.txt", "name": "complete-one-missing", "edits": ["complete(dot, apple, apricot, avocado)", "complete(dot, apple, apricot)"]}
+{"base": "complete.txt", "name": "complete-one-extra", "edits": ["complete(dot, apple, apricot, avocado)", "complete(dot, apple, apricot, avocado, unused)"]}
+{"base": "complete.txt", "name": "complete-none-wanted", "edits": ["complete(dot, apple, apricot, avocado)", "complete(dot)"]}
+{"base": "complete.txt", "name": "complete-blank-item", "edits": ["complete(dot, apple, apricot, avocado)", "complete(dot, apple, _, avocado)"]}
+{"base": "complete.txt", "name": "complete-short-first", "edits": ["complete(dot, apple, apricot, avocado)", "complete(dot, short, apricot, avocado)"]}
+{"base": "complete.txt", "name": "complete-short-second", "edits": ["complete(dot, apple, apricot, avocado)", "complete(dot, apple, short, avocado)"]}
+{"base": "complete.txt", "name": "complete-short-only", "edits": ["complete(dot, apple, apricot, avocado)", "complete(dot, short)"]}
+{"base": "complete.txt", "name": "complete-twice", "edits": ["complete(dot, apple, apricot, avocado)", "complete(dot, apple, apple, apricot, avocado)"]}
+{"base": "complete.txt", "name": "complete-full-for-short", "edits": ["complete(ap, short, apricot)", "complete(ap, apple, apricot)"]}
+{"base": "complete.txt", "name": "complete-ap-order", "edits": ["complete(ap, short, apricot)", "complete(ap, apricot, short)"]}
+{"base": "complete.txt", "name": "complete-unknown-named", "edits": ["complete(ret)", "complete(ret, bogus=1)"]}
+{"base": "complete.txt", "name": "complete-something-for-nothing", "edits": ["complete(ret)", "complete(ret, unused)"]}
+{"base": "complete.txt", "name": "complete-zz-order", "edits": ["complete(zz, zconst, zface, zstruct, ztype, zvar, zfunc)", "complete(zz, zconst, zface, zstruct, ztype, zfunc, zvar)"]}
+{"base": "complete.txt", "name": "complete-builtins-kept", "edits": ["-ignore_extra_diags\n", "-ignore_extra_diags -filter_builtins=false\n"]}
+{"base": "complete.txt", "name": "complete-keywords-kept", "edits": ["-ignore_extra_diags\n", "-ignore_extra_diags -filter_keywords=false\n"]}
+{"base": "complete.txt", "name": "complete-all-kept", "edits": ["-ignore_extra_diags\n", "-ignore_extra_diags -filter_keywords=false -filter_builtins=false\n"]}
+{"base": "complete.txt", "name": "complete-keyword-wanted", "edits": ["-ignore_extra_diags\n", "-ignore_extra_diags -filter_keywords=false\n", "complete(ret)", "complete(ret, unused)", "item(unused, \"Unused\")", "item(unused, \"return\", \"\", \"keyword\")"]}
+{"base": "complete.txt", "name": "complete-keyword-other-kind", "edits": ["-ignore_extra_diags\n", "-ignore_extra_diags -filter_keywords=false\n", "complete(ret)", "complete(ret, unused)", "item(unused, \"Unused\")", "item(unused, \"return\", \"\", \"snippet\")"]}
+{"base": "complete.txt", "name": "complete-builtins-wanted", "edits": ["-ignore_extra_diags\n", "-ignore_extra_diags -filter_builtins=false\n", "complete(pr)", "complete(pr, unused, extra)", "item(unused, \"Unused\")", "item(unused, \"print\", \"func(args ...Type)\", \"func\")", "loc(spare, \"untouched\")", "item(extra, \"println\")"]}
+{"base": "complete.txt", "name": "complete-filters-on-by-name", "edits": ["-ignore_extra_diags\n", "-ignore_extra_diags -filter_keywords=true -filter_builtins=true\n"]}
+{"base": "complete.txt", "name": "rank-order", "edits": ["rank(dot, apple, \"Avocado\", \"!Banana\")", "rank(dot, \"Avocado\", apple, \"!Banana\")"]}
+{"base": "complete.txt", "name": "rank-missing", "edits": ["rank(dot, apple, \"Avocado\", \"!Banana\")", "rank(dot, apple, \"Banana\")"]}
+{"base": "complete.txt", "name": "rank-unwanted", "edits": ["rank(dot, apple, \"Avocado\", \"!Banana\")", "rank(dot, apple, \"!Avocado\")"]}
+{"base": "complete.txt", "name": "rank-two-unwanted", "edits": ["rank(dot, apple, \"Avocado\", \"!Banana\")", "rank(dot, \"!Apple\", \"!Avocado\", \"!Apple\")"]}
+{"base": "complete.txt", "name": "rank-unwanted-and-missing", "edits": ["rank(dot, apple, \"Avocado\", \"!Banana\")", "rank(dot, \"!Apple\", \"Cherry\")"]}
+{"base": "complete.txt", "name": "rank-nothing", "edits": ["rank(dot, apple, \"Avocado\", \"!Banana\")", "rank(dot)"]}
+{"base": "complete.txt", "name": "rank-all", "edits": ["rank(dot, apple, \"Avocado\", \"!Banana\")", "rank(dot, short, apricot, avocado)"]}
+{"base": "complete.txt", "name": "rank-twice", "edits": ["rank(dot, apple, \"Avocado\", \"!Banana\")", "rank(dot, apple, apple)"]}
+{"base": "complete.txt", "name": "rank-bare-bang", "edits": ["rank(dot, apple, \"Avocado\", \"!Banana\")", "rank(dot, \"!\")"]}
+{"base": "complete.txt", "name": "rank-blank", "edits": ["rank(dot, apple, \"Avocado\", \"!Banana\")", "rank(dot, _)"]}
+{"base": "complete.txt", "name": "rank-unknown-named", "edits": ["rank(dot, apple, \"Avocado\", \"!Banana\")", "rank(dot, apple, bogus=1)"]}
+{"base": "complete.txt", "name": "rank-keeps-builtins", "edits": ["complete(pr)", "rank(pr, \"print\", \"println\")"]}
+{"base": "complete.txt", "name": "rank-builtins-order", "edits": ["complete(pr)", "rank(pr, \"println\", \"print\")"]}
+{"base": "complete.txt", "name": "rank-keeps-keywords", "edits": ["complete(ret)", "rank(ret, \"return\")"]}
+{"base": "complete.txt", "name": "rank-keyword-unwanted", "edits": ["complete(ret)", "rank(ret, \"!return\")"]}
+{"base": "complete.txt", "name": "snippet-wrong", "edits": ["snippet(dot, avocado, \"Avocado(${1:})\")", "snippet(dot, avocado, \"Avocado()\")"]}
+{"base": "complete.txt", "name": "snippet-empty", "edits": ["snippet(dot, avocado, \"Avocado(${1:})\")", "snippet(dot, avocado, \"\")"]}
+{"base": "complete.txt", "name": "snippet-quotes", "edits": ["snippet(dot, avocado, \"Avocado(${1:})\")", "snippet(dot, avocado, \"a\\tb\\\"c\")"]}
+{"base": "complete.txt", "name": "snippet-no-item", "edits": ["snippet(dot, avocado, \"Avocado(${1:})\")", "snippet(dot, \"Banana\", \"x\")"]}
+{"base": "complete.txt", "name": "snippet-label-text", "edits": ["snippet(dot, avocado, \"Avocado(${1:})\")", "snippet(dot, \"Avocado\", \"Avocado(${1:})\")"]}
+{"base": "complete.txt", "name": "snippet-label-unused", "edits": ["snippet(dot, avocado, \"Avocado(${1:})\")", "snippet(dot, unused, \"x\")"]}
+{"base": "complete.txt", "name": "snippet-label-blank", "edits": ["snippet(dot, avocado, \"Avocado(${1:})\")", "snippet(dot, _, \"x\")"]}
+{"base": "complete.txt", "name": "snippet-field", "edits": ["snippet(dot, avocado, \"Avocado(${1:})\")", "snippet(dot, apple, \"Apple\")"]}
+{"base": "complete.txt", "name": "snippet-field-wrong", "edits": ["snippet(dot, avocado, \"Avocado(${1:})\")", "snippet(dot, apple, \"apple\")"]}
+{"base": "complete.txt", "name": "snippet-builtin-filtered", "edits": ["complete(pr)", "snippet(pr, \"print\", \"x\")"]}
+{"base": "complete.txt", "name": "snippet-builtin-kept", "edits": ["complete(pr)", "snippet(pr, \"print\", \"x\")", "-ignore_extra_diags\n", "-ignore_extra_diags -filter_builtins=false\n"]}
+{"base": "complete.txt", "name": "snippet-keyword-filtered", "edits": ["complete(ret)", "snippet(ret, \"return\", \"return\")"]}
+{"base": "complete.txt", "name": "snippet-keyword-kept", "edits": ["complete(ret)", "snippet(ret, \"return\", \"return\")", "-ignore_extra_diags\n", "-ignore_extra_diags -filter_keywords=false\n"]}
+{"base": "complete.txt", "name": "snippet-keyword-kept-wrong", "edits": ["complete(ret)", "snippet(ret, \"return\", \"x\")", "-ignore_extra_diags\n", "-ignore_extra_diags -filter_keywords=false\n"]}
+{"base": "complete.txt", "name": "snippet-unknown-named", "edits": ["snippet(dot, avocado, \"Avocado(${1:})\")", "snippet(dot, avocado, \"Avocado(${1:})\", bogus=1)"]}
+{"base": "complete.txt", "name": "accept-no-item", "edits": ["_ = f.Ap //@acceptcompletion(re\"Ap()\", \"Apricot\", accepted)", "_ = f.Ap //@acceptcompletion(re\"Ap()\", \"Banana\", accepted)"]}
+{"base": "complete.txt", "name": "accept-other-item", "edits": ["_ = f.Ap //@acceptcompletion(re\"Ap()\", \"Apricot\", accepted)", "_ = f.Ap //@acceptcompletion(re\"Ap()\", \"Apple\", accepted)"]}
+{"base": "complete.txt", "name": "accept-golden-wrong", "edits": ["_ = f.Apricot //@", "_ = f.Apple //@"]}
+{"base": "complete.txt", "name": "accept-golden-other-file", "edits": ["_ = f.Ap //@acceptcompletion(re\"Ap()\", \"Apricot\", accepted)", "_ = f.Ap //@acceptcompletion(re\"Ap()\", \"Apricot\", looped)"]}
+{"base": "complete.txt", "name": "accept-no-golden", "edits": ["_ = f.Ap //@acceptcompletion(re\"Ap()\", \"Apricot\", accepted)", "_ = f.Ap //@acceptcompletion(re\"Ap()\", \"Apricot\", nogold)"]}
+{"base": "complete.txt", "name": "accept-more-edits-wrong", "edits": ["for ${1:}, ${2:} := range pieces {", "for ${1:} := range pieces {"]}
+{"base": "complete.txt", "name": "accept-more-edits-kept-text", "edits": ["} //@acceptcompletion(re\"rang()\"", "pieces.rang} //@acceptcompletion(re\"rang()\""]}
+{"base": "complete.txt", "name": "accept-no-item-postfix", "edits": ["pieces.rang //@acceptcompletion(re\"rang()\", \"range!\", looped)", "pieces.rang //@acceptcompletion(re\"rang()\", \"range\", looped)"]}
+{"base": "complete.txt", "name": "accept-misplaced-short-line", "edits": ["// 3456789 and so on.", "// 3456"]}
+{"base": "complete.txt", "name": "accept-misplaced-short-file", "edits": ["//\n//\n//\n//\n//\n//\n//\n//\n// 3456789 and so on.\n//\n", ""]}
+{"base": "complete.txt", "name": "accept-misplaced-wrong", "edits": ["// 3456Apricot9 and so on.", "// 3456789 and so on."]}
+{"base": "complete.txt", "name": "accept-misplaced-no-item", "edits": ["// 3456789 and so on.\n//\n//@acceptcompletion(ap, \"Apricot\", misplaced)", "// 3456789 and so on.\n//\n//@acceptcompletion(ap, \"Cherry\", misplaced)"]}
+{"base": "complete.txt", "name": "accept-unfiltered-builtin", "edits": ["complete(pr)", "acceptcompletion(pr, \"print\", nogold)"]}
+{"base": "complete.txt", "name": "accept-unknown-named", "edits": ["_ = f.Ap //@acceptcompletion(re\"Ap()\", \"Apricot\", accepted)", "_ = f.Ap //@acceptcompletion(re\"Ap()\", \"Apricot\", accepted, bogus=1)", "_ = f.Apricot //@acceptcompletion(re\"Ap()\", \"Apricot\", accepted)", "_ = f.Apricot //@acceptcompletion(re\"Ap()\", \"Apricot\", accepted, bogus=1)"]}
+{"base": "fix.txt", "name": "codeaction-end-item", "edits": ["loc(spare, \"untouched\")", "item(spare, \"x\", \"y\")", "codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\")", "codeaction(sum, \"refactor.extract.variable\", title=\"Extract variable\", end=spare)"]}
+{"base": "fix.txt", "name": "codeaction-place-item", "edits": ["loc(spare, \"untouched\")", "item(spare, \"x\"), codeaction(spare, \"quickfix\", edit=declared)"]}

@@ -9,7 +9,7 @@ use protocol::Location;
 use crate::golden;
 use crate::locate::{self, Pattern};
 use crate::outcome::Halt;
-use crate::run::{Bound, Mark, Run};
+use crate::run::{Bound, Item, Mark, Run};
 
 /// What a marker wants some text of the server to be.
 #[derive(Clone, Copy, Debug)]
@@ -132,10 +132,11 @@ pub fn location(run: &Run<'_>, mark: &Mark<'_>, arg: &Arg) -> Result<Location, H
         (Some(Bound::Location(location)), _) => Ok(location.clone()),
         (None, Arg::Str(text)) => locate::find_on_line(run, mark, Pattern::Text(text)),
         (None, Arg::Regex(regex)) => locate::find_on_line(run, mark, Pattern::Regex(regex)),
-        (None, Arg::Nil | Arg::Bool(_) | Arg::Int(_) | Arg::Float(_) | Arg::Ident(_)) => {
+        (Some(Bound::Item(_)), _)
+        | (None, Arg::Nil | Arg::Bool(_) | Arg::Int(_) | Arg::Float(_) | Arg::Ident(_)) => {
             Err(format!(
                 "cannot convert argument type {} to location (must be a string or regexp to match the preceding line)",
-                go_type(arg)
+                bound.map_or_else(|| go_type(arg), Bound::go_type)
             ))
         }
     };
@@ -162,11 +163,10 @@ pub fn matcher<'t>(run: &mut Run<'t>, arg: &'t Arg) -> Result<Matcher<'t>, Halt>
 /// The report that a marker takes something else than `arg` where it is.
 /// A name that is bound is reported as what it is bound to.
 fn mismatch(run: &Run<'_>, arg: &Arg, wanted: &str) -> Halt {
-    let bound = bound(run, arg);
-    let (value, kind) = match bound {
-        Some(Bound::Location(location)) => (locate::go_value(location), "protocol.Location"),
-        None => (go_value(arg), go_type(arg)),
-    };
+    let (value, kind) = bound(run, arg).map_or_else(
+        || (go_value(arg), go_type(arg)),
+        |bound| (bound.go_value(), bound.go_type()),
+    );
     Halt::Error(format!("cannot convert {value} ({kind}) to {wanted}"))
 }
 
@@ -258,6 +258,55 @@ impl<'t> Args<'t> {
             return Ok("");
         }
         Err(mismatch(run, arg, "string"))
+    }
+
+    /// Every argument that is left, as text.
+    pub fn texts(&mut self, run: &Run<'_>) -> Result<Vec<&'t str>, Halt> {
+        let mut texts = Vec::with_capacity(self.rest.len());
+        while !self.rest.is_empty() {
+            texts.push(self.text(run)?);
+        }
+        Ok(texts)
+    }
+
+    /// The next argument as the label of a completion item: text, or a
+    /// name that `@item` bound. Upstream's `convertCompletionLabel`.
+    pub fn label(&mut self, run: &Run<'_>) -> Result<String, Halt> {
+        let arg = self.next()?;
+        match (bound(run, arg), arg) {
+            (Some(Bound::Item(item)), _) => Ok(item.label.clone()),
+            (None, Arg::Str(text)) => Ok(text.clone()),
+            (None, _) if is_blank(arg) => Ok(String::new()),
+            (bound, _) => Err(Halt::Error(format!(
+                "cannot convert argument type {} to completion label (must be a string or completion item)",
+                bound.map_or_else(|| go_type(arg), Bound::go_type)
+            ))),
+        }
+    }
+
+    /// Every argument that is left, as labels of completion items.
+    pub fn labels(&mut self, run: &Run<'_>) -> Result<Vec<String>, Halt> {
+        let mut labels = Vec::with_capacity(self.rest.len());
+        while !self.rest.is_empty() {
+            labels.push(self.label(run)?);
+        }
+        Ok(labels)
+    }
+
+    /// Every argument that is left, as what `@item` bound each name to.
+    pub fn items(&mut self, run: &Run<'_>) -> Result<Vec<Item>, Halt> {
+        let mut items = Vec::with_capacity(self.rest.len());
+        while !self.rest.is_empty() {
+            let arg = self.next()?;
+            items.push(match bound(run, arg) {
+                Some(Bound::Item(item)) => item.clone(),
+                None if is_blank(arg) => Item::default(),
+                Some(Bound::Location(_)) | None => {
+                    return Err(mismatch(run, arg, "marker.completionItem"));
+                }
+            });
+        }
+        Ok(items)
     }
 
     /// The next argument as the id of expected output. Upstream panics

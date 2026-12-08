@@ -3,6 +3,7 @@
 
 use crate::args::Args;
 use crate::codeaction;
+use crate::completion;
 use crate::inspect;
 use crate::navigate;
 use crate::outcome::Halt;
@@ -30,13 +31,10 @@ pub enum Marker {
 }
 
 /// The markers of upstream that this runner does not have yet.
-const LATER: [&str; 27] = [
-    "item",
+const LATER: [&str; 22] = [
     "hiloc",
     "target",
-    "acceptcompletion",
     "codelenses",
-    "complete",
     "documentlink",
     "foldingrange",
     "highlight",
@@ -45,11 +43,9 @@ const LATER: [&str; 27] = [
     "inlayhints",
     "outgoingcalls",
     "preparerename",
-    "rank",
     "resolvetarget",
     "selectionrange",
     "signature",
-    "snippet",
     "subtypes",
     "supertypes",
     "symbol",
@@ -70,7 +66,10 @@ pub fn find(name: &str) -> Marker {
     match name {
         "loc" => Marker::Value(navigate::loc),
         "defloc" => Marker::Value(navigate::defloc),
+        "item" => Marker::Value(completion::item),
+        "acceptcompletion" => Marker::Action(completion::acceptcompletion, &[]),
         "codeaction" => Marker::Action(codeaction::codeaction, &CODEACTION),
+        "complete" => Marker::Action(completion::complete, &[]),
         "def" => Marker::Action(navigate::def, &[]),
         "diag" => Marker::Action(inspect::diag, &["exact"]),
         "format" => Marker::Action(rewrite::format, &[]),
@@ -79,9 +78,11 @@ pub fn find(name: &str) -> Marker {
         "implementation" => Marker::Action(navigate::implementation, &["err"]),
         "quickfix" => Marker::Action(codeaction::quickfix, &[]),
         "quickfixerr" => Marker::Action(codeaction::quickfixerr, &[]),
+        "rank" => Marker::Action(completion::rank, &[]),
         "refs" => Marker::Action(navigate::refs, &[]),
         "rename" => Marker::Action(rewrite::rename, &[]),
         "renameerr" => Marker::Action(rewrite::renameerr, &[]),
+        "snippet" => Marker::Action(completion::snippet, &[]),
         "typedef" => Marker::Action(navigate::typedef, &["err"]),
         _ if LATER.contains(&name) => Marker::Later,
         _ => Marker::Extra,

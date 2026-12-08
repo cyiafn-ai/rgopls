@@ -8,7 +8,7 @@ use protocol::Location;
 
 use crate::outcome::Halt;
 use crate::run::{Mark, Run};
-use crate::wire::{self, member, text};
+use crate::wire::{self, fit, member, text};
 
 /// Calls the server. An error it answers with is one a marker may expect.
 fn call(run: &mut Run<'_>, method: &str, params: &Value<'_>) -> Result<Value<'static>, Halt> {
@@ -80,21 +80,6 @@ fn resolve_command(run: &mut Run<'_>, command: &Value<'_>) -> Result<Value<'stat
         ));
     }
     Ok(resolved)
-}
-
-/// Whether Go's `json` reads `value` into `go_type`, a struct or a map,
-/// which it does with an object and with `null`. If not, what it says.
-fn fit(value: &Value<'_>, go_type: &str) -> Result<(), String> {
-    let kind = match value {
-        Value::Null | Value::Object(_) => return Ok(()),
-        Value::Bool(_) => "bool",
-        Value::Number(_) => "number",
-        Value::String(_) => "string",
-        Value::Array(_) => "array",
-    };
-    Err(format!(
-        "json: cannot unmarshal {kind} into Go value of type {go_type}"
-    ))
 }
 
 /// The answers that `written` holds, as Go reads JSON into a map: none

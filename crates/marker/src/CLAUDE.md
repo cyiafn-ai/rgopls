@@ -24,7 +24,8 @@
   place in a report as upstream's `fmtLoc` does.
 - `golden.rs` is the expected output: comparing with it, and the check
   that the archive is what the run would write.
-- `wire.rs` turns positions and places into JSON and back.
+- `wire.rs` turns positions and places into JSON and back, and says
+  whether Go reads a JSON value into a struct.
 - `navigate.rs` has the markers `loc`, `defloc`, `def`, `typedef`, `refs`
   and `implementation`.
 - `inspect.rs` has `diag`, `hover` and `hovererr`.
@@ -38,6 +39,8 @@
   `resolveCodeAction`, which finds the one action of a kind and asks for
   its edit, and `applyCodeAction`, which takes the changes of the edit or
   runs the command, with answers to the questions the command asks.
+- `completion.rs` has `item`, `complete`, `rank`, `snippet` and
+  `acceptcompletion`, and upstream's `filterBuiltinsAndKeywords`.
 - `changes.rs` is upstream's `changedFiles`: what a list of document
   changes (edits, and files created, renamed and deleted) leaves in each
   file, without changing anything.
@@ -52,17 +55,19 @@
 - `cases.rs` tests the runner on `testdata/cases`.
 - `crafted.rs` tests it on answers that gopls does not give, each put in
   the place of a recorded one.
+- `crafted_completion.rs` does the same for the completion markers.
 - `testdata/` holds upstream's answers: `vendored.tsv` for the 408
   vendored tests and `cases.tsv` for 75 small archives, 31 of which
   upstream refuses, both for the loader.
-- `testdata/cases/` holds six small tests written for the runner, with
+- `testdata/cases/` holds seven small tests written for the runner, with
   every marker it has: `navigate.txt`, `inspect.txt`, `pull.txt` for a
   server that is asked for its diagnostics, `rewrite.txt` for the
   markers that check edits, `fix.txt` for the markers that apply a code
-  action, and `command.txt` for the same markers when the editor does
-  not ask for the edit of an action and has to run its command. Beside
+  action, `command.txt` for the same markers when the editor does
+  not ask for the edit of an action and has to run its command, and
+  `complete.txt` for the completion markers. Beside
   each are the messages of a run under upstream's runner.
-  `variants.jsonl` lists 264 changes to the six, one
+  `variants.jsonl` lists 389 changes to the seven, one
   JSON object a line: the archive, a name, and pairs of old and new text.
   `verdicts.jsonl` says how upstream's runner ends on each and what it
   reports.
@@ -99,8 +104,8 @@
   the place of the spare `loc` marker, which asks nothing.
 - Each report is compared with upstream's word for word, in sorted order,
   because upstream reports some things in the order of a Go map. Where
-  upstream goes on with a diff of two texts, only the first line is
-  compared.
+  upstream goes on with a diff of two texts or two lists, only the first
+  line is compared.
 - The runner does not have upstream's line diff. Where upstream shows the
   diff between a file before and after a change, `patch::unified` writes
   one change from the first line that differs to the last. That is
@@ -113,6 +118,9 @@
   of `rewrite.txt` that the variants change are on lines of their own.
   `fix.txt` and `command.txt` do the same, and their expected output
   that holds a whole file is of `b.go`, which no variant changes.
+  `@acceptcompletion` finds its place on the line of its note, so in
+  `complete.txt` each such note has a file of its own, and a variant
+  that changes the note changes the expected output with it.
 - A code action, a diagnostic and a command go back to the server as
   the JSON it sent. Upstream reads each into a Go struct and writes it
   again, which drops members the struct does not know and lists that
@@ -140,12 +148,28 @@
   arrives. Here it fails where the runner uses it, so the same text can
   follow another prefix, `changedFiles failed` for `resolveCodeAction
   failed`.
+- `complete` and `snippet` leave out the names of Go's universe, which
+  upstream asks `go/types` for. `completion.rs` lists the 44 names of
+  go1.27. The list moves to the type checker once rgopls has one.
+- Go reads the edit of a completion item as one with a range to insert
+  at and a range to replace, whatever the server sent, and
+  `acceptcompletion` inserts. An edit with one `range` is therefore
+  made at the start of the file. gopls sends both ranges.
+- `acceptcompletion` makes the edit in the file of its note, also when
+  the place it completes at is in another file. `d.go` of
+  `complete.txt` holds the runner to that.
+- Of an answer to `textDocument/completion` only the outermost value is
+  checked as Go's `json` would: a list in the place of the object ends
+  the test. An item with a member of the wrong type is read as an item
+  without it, where upstream's editor fails.
 - Upstream panics on `nil` where a marker takes text, on `_` where it
   takes expected output, and in `ApplyUnified` on a line that starts
   with `@` and names no line of the file. It also panics when
   `@codeaction` gets `answers` that are no string, a check whose value
   does not convert on an action that works, or a command the server
-  resolves to `null`. The runner reports an error.
+  resolves to `null`, when the server completes with `null`, and when
+  `acceptcompletion` picks an item without an edit. The runner reports
+  an error.
 - The check of the archive at the end does not add expected output that
   the archive lacks, as upstream does: a marker that names such output
   fails, and then nothing is compared.

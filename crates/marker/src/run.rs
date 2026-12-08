@@ -11,20 +11,62 @@ use crate::golden::Goldens;
 use crate::locate;
 use crate::outcome::Halt;
 
+/// What `@item` says of a completion item: upstream's `completionItem`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Item {
+    pub label: String,
+    pub detail: String,
+    /// The kind as upstream names it, such as `func`.
+    pub kind: String,
+    pub documentation: String,
+}
+
+impl Item {
+    /// The item as Go's `%v` writes the struct.
+    pub fn go_value(&self) -> String {
+        let Self {
+            label,
+            detail,
+            kind,
+            documentation,
+        } = self;
+        format!("{{{label} {detail} {kind} {documentation}}}")
+    }
+}
+
 /// What a value marker binds a name to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Bound {
     /// A place: `@loc` and `@defloc`.
     Location(Location),
+    /// What a completion item should be: `@item`.
+    Item(Item),
 }
 
 impl Bound {
+    /// The Go type of the value.
+    pub const fn go_type(&self) -> &'static str {
+        match self {
+            Self::Location(_) => "protocol.Location",
+            Self::Item(_) => "marker.completionItem",
+        }
+    }
+
     /// The Go type that upstream reports for the value when its name is
     /// bound again. Upstream shows a place as text before it asks for the
     /// type.
-    pub const fn go_type(&self) -> &'static str {
+    pub const fn rebound_type(&self) -> &'static str {
         match self {
             Self::Location(_) => "string",
+            Self::Item(_) => self.go_type(),
+        }
+    }
+
+    /// The value as Go's `%v` writes it.
+    pub fn go_value(&self) -> String {
+        match self {
+            Self::Location(location) => locate::go_value(location),
+            Self::Item(item) => item.go_value(),
         }
     }
 }

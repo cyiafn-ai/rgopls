@@ -43,6 +43,8 @@ fn compared(message: &str) -> &str {
         "incorrect result locations",
         "does not match @",
         "conflicting updates",
+        "completion rankings do not match",
+        "returned unexpected results",
     ];
     if diffs.iter().any(|diff| message.contains(diff)) {
         return message.lines().next().unwrap_or_default();
@@ -83,13 +85,14 @@ fn ending(base: &str, edits: &[&str]) -> String {
 }
 
 /// The archives of `testdata/cases`.
-const CASES: [&str; 6] = [
+const CASES: [&str; 7] = [
     "navigate.txt",
     "inspect.txt",
     "pull.txt",
     "rewrite.txt",
     "fix.txt",
     "command.txt",
+    "complete.txt",
 ];
 
 #[test]
