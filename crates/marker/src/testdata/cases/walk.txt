@@ -1,0 +1,52 @@
+A test of the runner itself, not of gopls: the markers about the calls
+of a function, the types around a type, what a rename would rename and
+what a name resolves to. `variants.jsonl` changes it in ways that make
+it fail.
+
+-- flags --
+-ignore_extra_diags
+
+-- go.mod --
+module example.com/walk
+
+go 1.21
+-- a.go --
+package walk
+
+type Shape interface{ Area() int } //@loc(shape, "Shape"), loc(method, "Area")
+
+type Square int //@loc(square, "Square")
+
+func (Square) Area() int { return 0 } //@loc(area, "Area"), loc(zero, "0")
+
+type Circle int //@loc(circle, "Circle")
+
+func (Circle) Area() int { return 1 }
+
+func top() { middle() } //@loc(top, "top")
+
+func middle() { bottom(); bottom() } //@loc(middle, "middle")
+
+func bottom() {} //@loc(bottom, "bottom")
+
+var untouched = 1 //@loc(spare, "untouched")
+
+//@incomingcalls(middle, top)
+//@incomingcalls(top)
+//@outgoingcalls(middle, bottom)
+//@outgoingcalls(bottom)
+//@subtypes(shape, circle, square)
+//@supertypes(square, shape)
+//@supertypes(shape)
+//@preparerename(square, "Square", span=square)
+//@preparerename(area, "Area")
+//@preparerename(zero, "")
+-- b.go --
+package walk
+
+//@target(tsquare, "example.com/walk", "Square", square)
+//@target(tarea, "example.com/walk", "Area", method)
+//@resolvetarget("example.com/walk.Square", "", tsquare)
+//@resolvetarget("Square", "example.com/walk", tsquare)
+//@resolvetarget("example.com/walk.Shape.Area", "", tarea)
+//@resolvetarget("example.com/walk.Missing", "", err="not found")

@@ -8,6 +8,7 @@ use gosyntax::literal::quote;
 use protocol::Location;
 
 use crate::args::{self, Matcher};
+use crate::locate;
 use crate::outcome::Halt;
 use crate::run::{Bound, Mark, Run};
 
@@ -20,6 +21,16 @@ fn refuse(run: &mut Run<'_>, mark: &Mark<'_>, name: &str, wanted: &str) {
         mark,
         &format!("invalid value for {name}: could not convert <nil> (<nil>) to {wanted}"),
     );
+}
+
+/// Reports each named argument of `mark` that its marker does not take.
+/// The marker runs all the same.
+pub fn unexpected(run: &mut Run<'_>, mark: &Mark<'_>, allowed: &[&str]) {
+    let named = mark.note.named.iter();
+    for arg in named.filter(|arg| !allowed.contains(&&*arg.name)) {
+        let name = quote(&arg.name);
+        run.error(mark, &format!("unexpected named argument {name}"));
+    }
 }
 
 /// The named argument `name` as a switch, which is off without one.
@@ -72,6 +83,19 @@ where
             None
         }
     }
+}
+
+/// The place that the named argument `name` gives, when it gives one.
+/// What is no place is reported as [`switch`] reports what is no switch.
+pub fn place(run: &mut Run<'_>, mark: &Mark<'_>, name: &str) -> Option<Location> {
+    let found = args::location(run, mark, mark.note.named_arg(name)?);
+    if found.is_err() {
+        // Upstream's report shows the place it falls back to, which is
+        // none, as it shows any place: as text, and with a complaint.
+        locate::show(run, &Location::default());
+        refuse(run, mark, name, "string");
+    }
+    found.ok().filter(|place| *place != Location::default())
 }
 
 /// The matcher that the named argument `name` gives, which is empty

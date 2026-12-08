@@ -18,12 +18,18 @@ mod crafted;
 #[cfg(test)]
 mod crafted_completion;
 #[cfg(test)]
+mod crafted_outline;
+#[cfg(test)]
 mod crafted_ranges;
+#[cfg(test)]
+mod crafted_walk;
 mod fault;
 mod flags;
 mod golden;
+mod hierarchy;
 mod highlight;
 mod inspect;
+mod lenses;
 mod locate;
 mod markers;
 mod named;
@@ -38,6 +44,8 @@ mod rewrite;
 mod run;
 mod skip;
 mod suite;
+mod symbols;
+mod targets;
 #[cfg(test)]
 mod tests;
 mod tokens;

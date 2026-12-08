@@ -19,9 +19,11 @@
 - `args.rs` turns the arguments of a note into what a marker takes:
   places, matchers, expressions and names. Upstream's `convertArgs`.
 - `named.rs` does the same for the named arguments: upstream's `namedArg`
-  and `namedArgFunc`.
+  and `namedArgFunc`. It also reports the named arguments a marker does
+  not take.
 - `locate.rs` finds the place a marker names on its line, and shows a
-  place in a report as upstream's `fmtLoc` does.
+  place in a report as upstream's `fmtLoc` does and in expected output
+  as its `fmtLocForGolden` does.
 - `golden.rs` is the expected output: comparing with it, and the check
   that the archive is what the run would write.
 - `wire.rs` turns positions and places into JSON and back, and says
@@ -29,8 +31,8 @@
 - `navigate.rs` has the markers `loc`, `defloc`, `def`, `typedef`, `refs`
   and `implementation`.
 - `inspect.rs` has `diag`, `hover`, `hovererr` and `signature`.
-- `rewrite.rs` has `rename`, `renameerr` and `format`, and upstream's
-  `checkDiffs`: the diffs of the expected output have to make of each
+- `rewrite.rs` has `rename`, `renameerr`, `preparerename` and `format`,
+  and upstream's `checkDiffs`: the diffs of the expected output have to make of each
   file what the server's changes make of it. `check_changed_files` is
   upstream's `checkChangedFiles`, for expected output that holds whole
   files.
@@ -44,7 +46,15 @@
 - `highlight.rs` has `hiloc`, `highlight` and `highlightall`.
 - `tokens.rs` has `token`, and what upstream's editor makes of the
   numbers a server sends for semantic tokens: `interpretTokens`.
-- `ranges.rs` has `foldingrange` and `selectionrange`.
+- `ranges.rs` has `foldingrange`, `selectionrange`, `inlayhints` and
+  `documentlink`: the markers that write what the server says of a whole
+  file into text.
+- `hierarchy.rs` has `incomingcalls`, `outgoingcalls`, `subtypes` and
+  `supertypes`.
+- `symbols.rs` has `symbol` and `workspacesymbol`.
+- `lenses.rs` has `codelenses`, which reads the `codelens` notes of its
+  file: upstream's `consumeExtraNotes`.
+- `targets.rs` has `target` and `resolvetarget`.
 - `changes.rs` is upstream's `changedFiles`: what a list of document
   changes (edits, and files created, renamed and deleted) leaves in each
   file, without changing anything.
@@ -59,23 +69,28 @@
 - `cases.rs` tests the runner on `testdata/cases`.
 - `crafted.rs` tests it on answers that gopls does not give, each put in
   the place of a recorded one.
-- `crafted_completion.rs` does the same for the completion markers, and
+- `crafted_completion.rs` does the same for the completion markers,
   `crafted_ranges.rs` for the markers of `highlight.rs`, `tokens.rs`,
-  `ranges.rs` and for `signature`.
+  for `signature`, `foldingrange` and `selectionrange`,
+  `crafted_walk.rs` for the markers of `hierarchy.rs` and `targets.rs`
+  and for `preparerename`, and `crafted_outline.rs` for the markers of
+  `symbols.rs` and `lenses.rs` and for `inlayhints` and `documentlink`.
 - `testdata/` holds upstream's answers: `vendored.tsv` for the 408
   vendored tests and `cases.tsv` for 75 small archives, 31 of which
   upstream refuses, both for the loader.
-- `testdata/cases/` holds eight small tests written for the runner, with
+- `testdata/cases/` holds ten small tests written for the runner, with
   every marker it has: `navigate.txt`, `inspect.txt`, `pull.txt` for a
   server that is asked for its diagnostics, `rewrite.txt` for the
   markers that check edits, `fix.txt` for the markers that apply a code
   action, `command.txt` for the same markers when the editor does
   not ask for the edit of an action and has to run its command,
-  `complete.txt` for the completion markers, and `ranges.txt` for
+  `complete.txt` for the completion markers, `ranges.txt` for
   highlights, semantic tokens, signatures, folding ranges and selection
-  ranges. Beside
+  ranges, `walk.txt` for call and type hierarchies, `preparerename` and
+  the target markers, and `outline.txt` for symbols, inlay hints,
+  document links and code lenses. Beside
   each are the messages of a run under upstream's runner.
-  `variants.jsonl` lists 476 changes to the eight, one
+  `variants.jsonl` lists 641 changes to the ten, one
   JSON object a line: the archive, a name, and pairs of old and new text.
   `verdicts.jsonl` says how upstream's runner ends on each and what it
   reports.
@@ -170,8 +185,8 @@
   checked as Go's `json` would: a list in the place of the object ends
   the test. An item with a member of the wrong type is read as an item
   without it, where upstream's editor fails.
-- A value marker binds a name to a place, a completion item or a
-  highlight: `run::Bound`. A marker that takes one kind reports a name
+- A value marker binds a name to a place, a completion item, a
+  highlight or a target: `run::Bound`. A marker that takes one kind reports a name
   of another kind with its Go type and value, as upstream's `convert`.
 - `highlight` and `highlightall` ask about the file of their note, with
   the range of the highlight, wherever `hiloc` found it. The request
@@ -197,9 +212,30 @@
   `acceptcompletion` picks an item without an edit. It panics when the
   server answers `null` for semantic tokens or sends numbers that are
   no groups of five, and when a folding range lacks a line or a
-  character. The runner reports an error.
+  character. It panics on an inlay hint without a label, on a document
+  symbol that is no object, and when `preparerename` wants a rename
+  without a `span` and the server prepares none. The runner reports an
+  error.
 - The check of the archive at the end does not add expected output that
   the archive lacks, as upstream does: a marker that names such output
   fails, and then nothing is compared.
 - `show` reports an error itself when it is given no place at all, as
-  `fmtLoc` does. That is why it takes the run to change.
+  `fmtLoc` does, and when the place is not in the file, which it then
+  shows at line 0. That is why it takes the run to change.
+- A note that is no marker waits in `Run::extra` for a marker that reads
+  it. `codelenses` takes the `codelens` notes of its file and reports
+  what is wrong with one at that note. What is left at the end is
+  reported as unused, a line for each name in each file.
+- A hierarchy item goes back to the server as the JSON it sent, like a
+  code action. The types around a type are compared in the order the
+  server gives them, the calls of a function in any order.
+- `preparerename` ignores where the rename is unless the note gives
+  `span`. A `span` that is no place is reported twice, as upstream
+  does: its report function shows the place it fell back to, which is
+  none, and complains about that too.
+- `resolvetarget` tells a list of targets that is not there from an
+  empty one, as Go does: a note that wants no target passes on `null`
+  and fails on `[]`.
+- `symbol` compares byte for byte, like `foldingrange`. A place in the
+  expected output of `workspacesymbol` and `documentlink` has no line
+  of the archive in it, and a file outside the test is `<external>`.

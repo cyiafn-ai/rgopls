@@ -1,16 +1,18 @@
 //! The markers that check what the server would change in the files:
-//! `rename`, `renameerr` and `format`.
+//! `rename`, `renameerr`, `preparerename` and `format`.
 
 use std::fs;
 use std::io;
 use std::path::Path;
 
 use json::Value;
-use protocol::Mapper;
+use protocol::{Mapper, Range};
 
 use crate::args::{self, Args};
 use crate::changes::{self, Changed};
 use crate::golden;
+use crate::locate;
+use crate::named;
 use crate::navigate::place;
 use crate::outcome::{Halt, soft};
 use crate::patch;
@@ -161,6 +163,57 @@ pub fn renameerr<'t>(run: &mut Run<'t>, mark: &Mark<'t>, args: &mut Args<'t>) ->
     args.end()?;
     let answer = renamed(run, &params)?;
     args::check_error(run, mark, matcher, answer);
+    Ok(())
+}
+
+/// `@preparerename(location, placeholder, span=location)` checks what
+/// the server says a rename at a place would rename: the text, and with
+/// `span` where it is. An empty placeholder wants no rename there.
+pub fn preparerename<'t>(
+    run: &mut Run<'t>,
+    mark: &Mark<'t>,
+    args: &mut Args<'t>,
+) -> Result<(), Halt> {
+    let source = args.location(run, mark)?;
+    let placeholder = args.text(run)?;
+    args.end()?;
+    let answer = run.call("textDocument/prepareRename", &place(&source, source.range))?;
+    let answer = answer.map_err(Halt::Fatal)?;
+    wire::fit(&answer, "protocol.PrepareRenamePlaceholder")
+        .map_err(|error| Halt::Fatal(format!("unmarshaling result: {error}")))?;
+    let got = answer.as_object().map(|_| {
+        let range = answer.get("range").and_then(wire::range_of);
+        (
+            range.unwrap_or_default(),
+            wire::text(&answer, "placeholder"),
+        )
+    });
+    let shown = |(range, text): (Range, &str)| format!("&{{{} {text}}}", locate::go_range(range));
+    if placeholder.is_empty() {
+        if let Some(got) = got {
+            let got = shown(got);
+            run.error(mark, &format!("PrepareRename(...) = {got}, want nil"));
+        }
+        return Ok(());
+    }
+    let span = named::place(run, mark, "span");
+    let got = match (got, &span) {
+        // Upstream panics.
+        (None, None) => return Err(Halt::Error("the server prepares no rename".to_owned())),
+        (Some((_, text)), None) => Some((Range::default(), text)),
+        (got, Some(_)) => got,
+    };
+    let want = (
+        span.map_or_else(Range::default, |span| span.range),
+        placeholder,
+    );
+    if got != Some(want) {
+        let (want, got) = (shown(want), got.map_or_else(|| "<nil>".to_owned(), shown));
+        run.error(
+            mark,
+            &format!("mismatching PrepareRename result:\nwant: {want}\ngot:  {got}"),
+        );
+    }
     Ok(())
 }
 

@@ -114,13 +114,31 @@ fn summarize(name: &str, [line, column, end_line, end_column]: [usize; 4]) -> St
 }
 
 /// The lines and columns of `location` in the open file `name`, counted
-/// from 1 and in bytes.
-fn line_columns(run: &Run<'_>, name: &str, location: &Location) -> Option<[usize; 4]> {
-    let mapper = Mapper::new(run.editor.buffer(name)?);
-    let (start, end) = mapper.range_offsets(location.range).ok()?;
-    let (line, column) = mapper.offset_line_col8(start);
-    let (end_line, end_column) = mapper.offset_line_col8(end);
-    Some([line, column, end_line, end_column])
+/// from 1 and in bytes: upstream's `mapLocation`. A place that is not in
+/// the file is at zeros, and why goes to `problems`.
+fn line_columns(
+    run: &Run<'_>,
+    name: &str,
+    location: &Location,
+    problems: &mut Vec<String>,
+) -> [usize; 4] {
+    let Some(content) = run.editor.buffer(name) else {
+        problems.push(format!("internal error: no mapper for {}", quote(name)));
+        return [0; 4];
+    };
+    let mapper = Mapper::new(content);
+    match mapper.range_offsets(location.range) {
+        Ok((start, end)) => {
+            let (line, column) = mapper.offset_line_col8(start);
+            let (end_line, end_column) = mapper.offset_line_col8(end);
+            [line, column, end_line, end_column]
+        }
+        Err(error) => {
+            let place = go_value(location);
+            problems.push(format!("error formatting location {place}: {error}"));
+            [0; 4]
+        }
+    }
 }
 
 /// The pseudo-location a place in Go's `builtin` or `unsafe` package is
@@ -149,19 +167,39 @@ pub fn go_value(location: &Location) -> String {
 }
 
 /// A place for a report, and for comparing places: for a file of the
-/// test, where it is in the file and in the archive. No place at all is
-/// reported as an error of the test, as upstream does.
+/// test, where it is in the file and in the archive. No place at all,
+/// and a place the file does not have, are reported as errors of the
+/// test, as upstream does.
 pub fn show(run: &mut Run<'_>, location: &Location) -> String {
-    if *location == Location::default() {
-        let message = format!("unable to find {} in test archive", go_value(location));
-        run.errors.push(message);
-    }
-    shown(run, location)
+    let mut problems = Vec::new();
+    let shown = shown(run, location, &mut problems);
+    run.errors.append(&mut problems);
+    shown
 }
 
-/// A place for a report.
-fn shown(run: &Run<'_>, location: &Location) -> String {
+/// A place as expected output holds it: upstream's `fmtLocForGolden`,
+/// which leaves out where the place is in the archive and anything
+/// about a file outside the test.
+pub fn for_golden(run: &mut Run<'_>, location: &Location) -> String {
     if *location == Location::default() {
+        return "<invalid location>".to_owned();
+    }
+    let name = rel_path(run, &location.uri);
+    if name.starts_with('/') {
+        return "<external>".to_owned();
+    }
+    let mut problems = Vec::new();
+    let span = line_columns(run, &name, location, &mut problems);
+    run.errors.append(&mut problems);
+    summarize(&name, span)
+}
+
+/// A place for a report. What is wrong with the place goes to
+/// `problems`.
+fn shown(run: &Run<'_>, location: &Location, problems: &mut Vec<String>) -> String {
+    if *location == Location::default() {
+        let place = go_value(location);
+        problems.push(format!("unable to find {place} in test archive"));
         return "<invalid location>".to_owned();
     }
     let location = &pseudo(location).unwrap_or_else(|| location.clone());
@@ -184,9 +222,7 @@ fn shown(run: &Run<'_>, location: &Location) -> String {
         return summarize(&location.uri, [line, column, end_line, end_column]);
     }
     let name = rel_path(run, &location.uri);
-    let Some([line, column, end_line, end_column]) = line_columns(run, &name, location) else {
-        return "<invalid location>".to_owned();
-    };
+    let [line, column, end_line, end_column] = line_columns(run, &name, location, problems);
     let inner = summarize(&name, [line, column, end_line, end_column]);
     let outer = [lines + line, column, lines + end_line, end_column];
     format!("{inner} ({})", summarize(&run.test.name, outer))
@@ -203,5 +239,5 @@ pub fn show_mark(run: &Run<'_>, mark: &Mark<'_>) -> String {
         return format!("{name}: <invalid location>");
     };
     let uri = run.editor.uri(name);
-    shown(run, &Location { uri, range })
+    shown(run, &Location { uri, range }, &mut Vec::new())
 }

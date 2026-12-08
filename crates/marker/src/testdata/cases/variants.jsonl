@@ -474,3 +474,168 @@
 {"base": "ranges.txt", "name": "selectionrange-unknown-named", "edits": ["selectionrange(\"\\\"\", cut)", "selectionrange(\"\\\"\", cut, bogus=1)"]}
 {"base": "ranges.txt", "name": "selectionrange-elsewhere-wrong", "edits": ["-- @elsewhere --\nRanges 0:\n\t5:6-5:24", "-- @elsewhere --\nRanges 0:\n\t5:10-5:17"]}
 {"base": "ranges.txt", "name": "highlight-outside-file", "edits": ["selectionrange(pkg, elsewhere)", "selectionrange(pkg, elsewhere), highlight(used)"]}
+{"base": "walk.txt", "name": "incomingcalls-no-arguments", "edits": ["loc(spare, \"untouched\")", "incomingcalls()"]}
+{"base": "walk.txt", "name": "incomingcalls-place-number", "edits": ["loc(spare, \"untouched\")", "incomingcalls(1)"]}
+{"base": "walk.txt", "name": "incomingcalls-place-missing", "edits": ["loc(spare, \"untouched\")", "incomingcalls(\"nowhere\")"]}
+{"base": "walk.txt", "name": "incomingcalls-want-number", "edits": ["loc(spare, \"untouched\")", "incomingcalls(top, 1)"]}
+{"base": "walk.txt", "name": "outgoingcalls-no-arguments", "edits": ["loc(spare, \"untouched\")", "outgoingcalls()"]}
+{"base": "walk.txt", "name": "outgoingcalls-want-missing", "edits": ["loc(spare, \"untouched\")", "outgoingcalls(top, \"nowhere\")"]}
+{"base": "walk.txt", "name": "outgoingcalls-place-target", "edits": ["loc(spare, \"untouched\")", "outgoingcalls(tsquare)"]}
+{"base": "walk.txt", "name": "subtypes-no-arguments", "edits": ["loc(spare, \"untouched\")", "subtypes()"]}
+{"base": "walk.txt", "name": "subtypes-want-missing", "edits": ["loc(spare, \"untouched\")", "subtypes(shape, \"nowhere\")"]}
+{"base": "walk.txt", "name": "supertypes-no-arguments", "edits": ["loc(spare, \"untouched\")", "supertypes()"]}
+{"base": "walk.txt", "name": "supertypes-place-number", "edits": ["loc(spare, \"untouched\")", "supertypes(1)"]}
+{"base": "walk.txt", "name": "supertypes-want-target", "edits": ["loc(spare, \"untouched\")", "supertypes(shape, tsquare)"]}
+{"base": "walk.txt", "name": "preparerename-one-argument", "edits": ["loc(spare, \"untouched\")", "preparerename(square)"]}
+{"base": "walk.txt", "name": "preparerename-placeholder-number", "edits": ["loc(spare, \"untouched\")", "preparerename(square, 1)"]}
+{"base": "walk.txt", "name": "preparerename-three-arguments", "edits": ["loc(spare, \"untouched\")", "preparerename(square, \"x\", 1)"]}
+{"base": "walk.txt", "name": "preparerename-place-number", "edits": ["loc(spare, \"untouched\")", "preparerename(1, \"x\")"]}
+{"base": "walk.txt", "name": "target-one-argument", "edits": ["loc(spare, \"untouched\")", "target(extra)"]}
+{"base": "walk.txt", "name": "target-two-arguments", "edits": ["loc(spare, \"untouched\")", "target(extra, \"p\")"]}
+{"base": "walk.txt", "name": "target-three-arguments", "edits": ["loc(spare, \"untouched\")", "target(extra, \"p\", \"n\")"]}
+{"base": "walk.txt", "name": "target-five-arguments", "edits": ["loc(spare, \"untouched\")", "target(extra, \"p\", \"n\", \"untouched\", 1)"]}
+{"base": "walk.txt", "name": "target-package-number", "edits": ["loc(spare, \"untouched\")", "target(extra, 1, \"n\", \"untouched\")"]}
+{"base": "walk.txt", "name": "target-name-number", "edits": ["loc(spare, \"untouched\")", "target(extra, \"p\", 2, \"untouched\")"]}
+{"base": "walk.txt", "name": "target-place-number", "edits": ["loc(spare, \"untouched\")", "target(extra, \"p\", \"n\", 3)"]}
+{"base": "walk.txt", "name": "target-place-missing", "edits": ["loc(spare, \"untouched\")", "target(extra, \"p\", \"n\", \"nowhere\")"]}
+{"base": "walk.txt", "name": "target-name-text", "edits": ["loc(spare, \"untouched\")", "target(\"extra\", \"p\", \"n\", \"untouched\")"]}
+{"base": "walk.txt", "name": "target-unused", "edits": ["loc(spare, \"untouched\")", "target(extra, \"p\", \"n\", \"untouched\")"]}
+{"base": "walk.txt", "name": "target-blank", "edits": ["loc(spare, \"untouched\")", "target(extra, _, _, _)"]}
+{"base": "walk.txt", "name": "target-twice", "edits": ["loc(spare, \"untouched\")", "target(tsquare, \"p\", \"n\", \"untouched\")"]}
+{"base": "walk.txt", "name": "target-as-place", "edits": ["loc(spare, \"untouched\")", "target(extra, \"p\", \"n\", \"untouched\"), loc(again, extra)"]}
+{"base": "walk.txt", "name": "resolvetarget-one-argument", "edits": ["loc(spare, \"untouched\")", "resolvetarget(\"x\")"]}
+{"base": "walk.txt", "name": "resolvetarget-no-arguments", "edits": ["loc(spare, \"untouched\")", "resolvetarget()"]}
+{"base": "walk.txt", "name": "resolvetarget-target-number", "edits": ["loc(spare, \"untouched\")", "resolvetarget(1, \"\")"]}
+{"base": "walk.txt", "name": "resolvetarget-scope-number", "edits": ["loc(spare, \"untouched\")", "resolvetarget(\"x\", 1)"]}
+{"base": "walk.txt", "name": "resolvetarget-want-place", "edits": ["loc(spare, \"untouched\")", "resolvetarget(\"x\", \"\", square)"]}
+{"base": "walk.txt", "name": "resolvetarget-want-text", "edits": ["loc(spare, \"untouched\")", "resolvetarget(\"x\", \"\", \"text\")"]}
+{"base": "walk.txt", "name": "resolvetarget-want-unbound", "edits": ["loc(spare, \"untouched\")", "resolvetarget(\"x\", \"\", nowhere)"]}
+{"base": "walk.txt", "name": "resolvetarget-want-number", "edits": ["loc(spare, \"untouched\")", "resolvetarget(\"x\", \"\", tsquare, 1)"]}
+{"base": "walk.txt", "name": "incomingcalls-none-wanted", "edits": ["incomingcalls(middle, top)", "incomingcalls(middle)"]}
+{"base": "walk.txt", "name": "incomingcalls-one-extra", "edits": ["incomingcalls(middle, top)", "incomingcalls(middle, top, bottom)"]}
+{"base": "walk.txt", "name": "incomingcalls-other", "edits": ["incomingcalls(middle, top)", "incomingcalls(middle, bottom)"]}
+{"base": "walk.txt", "name": "incomingcalls-twice", "edits": ["incomingcalls(middle, top)", "incomingcalls(middle, top, top)"]}
+{"base": "walk.txt", "name": "incomingcalls-blank", "edits": ["incomingcalls(middle, top)", "incomingcalls(middle, _)"]}
+{"base": "walk.txt", "name": "incomingcalls-unknown-named", "edits": ["incomingcalls(middle, top)", "incomingcalls(middle, top, bogus=1)"]}
+{"base": "walk.txt", "name": "incomingcalls-one-wanted", "edits": ["incomingcalls(top)", "incomingcalls(top, middle)"]}
+{"base": "walk.txt", "name": "outgoingcalls-none-wanted", "edits": ["outgoingcalls(middle, bottom)", "outgoingcalls(middle)"]}
+{"base": "walk.txt", "name": "outgoingcalls-twice", "edits": ["outgoingcalls(middle, bottom)", "outgoingcalls(middle, bottom, bottom)"]}
+{"base": "walk.txt", "name": "outgoingcalls-other", "edits": ["outgoingcalls(middle, bottom)", "outgoingcalls(middle, top)"]}
+{"base": "walk.txt", "name": "outgoingcalls-one-wanted", "edits": ["outgoingcalls(bottom)", "outgoingcalls(bottom, top)"]}
+{"base": "walk.txt", "name": "outgoingcalls-unknown-named", "edits": ["outgoingcalls(bottom)", "outgoingcalls(bottom, bogus=1)"]}
+{"base": "walk.txt", "name": "subtypes-other-order", "edits": ["subtypes(shape, circle, square)", "subtypes(shape, square, circle)"]}
+{"base": "walk.txt", "name": "subtypes-one-missing", "edits": ["subtypes(shape, circle, square)", "subtypes(shape, circle)"]}
+{"base": "walk.txt", "name": "subtypes-none-wanted", "edits": ["subtypes(shape, circle, square)", "subtypes(shape)"]}
+{"base": "walk.txt", "name": "subtypes-one-extra", "edits": ["subtypes(shape, circle, square)", "subtypes(shape, circle, square, shape)"]}
+{"base": "walk.txt", "name": "subtypes-blank", "edits": ["subtypes(shape, circle, square)", "subtypes(shape, circle, _)"]}
+{"base": "walk.txt", "name": "subtypes-unknown-named", "edits": ["subtypes(shape, circle, square)", "subtypes(shape, circle, square, bogus=1)"]}
+{"base": "walk.txt", "name": "supertypes-none-wanted", "edits": ["supertypes(square, shape)", "supertypes(square)"]}
+{"base": "walk.txt", "name": "supertypes-twice", "edits": ["supertypes(square, shape)", "supertypes(square, shape, shape)"]}
+{"base": "walk.txt", "name": "supertypes-other", "edits": ["supertypes(square, shape)", "supertypes(square, circle)"]}
+{"base": "walk.txt", "name": "supertypes-one-wanted", "edits": ["supertypes(shape)", "supertypes(shape, square)"]}
+{"base": "walk.txt", "name": "preparerename-placeholder-wrong", "edits": ["preparerename(square, \"Square\", span=square)", "preparerename(square, \"Circle\", span=square)"]}
+{"base": "walk.txt", "name": "preparerename-span-wrong", "edits": ["preparerename(square, \"Square\", span=square)", "preparerename(square, \"Square\", span=circle)"]}
+{"base": "walk.txt", "name": "preparerename-both-wrong", "edits": ["preparerename(square, \"Square\", span=square)", "preparerename(square, \"Circle\", span=circle)"]}
+{"base": "walk.txt", "name": "preparerename-span-missing-text", "edits": ["preparerename(square, \"Square\", span=square)", "preparerename(square, \"Square\", span=\"type\")"]}
+{"base": "walk.txt", "name": "preparerename-span-number", "edits": ["preparerename(square, \"Square\", span=square)", "preparerename(square, \"Square\", span=1)"]}
+{"base": "walk.txt", "name": "preparerename-span-target", "edits": ["preparerename(square, \"Square\", span=square)", "preparerename(square, \"Square\", span=tsquare)"]}
+{"base": "walk.txt", "name": "preparerename-span-blank", "edits": ["preparerename(square, \"Square\", span=square)", "preparerename(square, \"Square\", span=_)"]}
+{"base": "walk.txt", "name": "preparerename-span-empty-text", "edits": ["preparerename(square, \"Square\", span=square)", "preparerename(square, \"Square\", span=\"\")"]}
+{"base": "walk.txt", "name": "preparerename-span-on-line", "edits": ["preparerename(square, \"Square\", span=square)", "preparerename(square, \"Square\", span=\"prepare\")"]}
+{"base": "walk.txt", "name": "preparerename-span-regexp", "edits": ["preparerename(square, \"Square\", span=square)", "preparerename(square, \"Square\", span=re\"p(re)pare\")"]}
+{"base": "walk.txt", "name": "preparerename-no-span", "edits": ["preparerename(square, \"Square\", span=square)", "preparerename(square, \"Square\")"]}
+{"base": "walk.txt", "name": "preparerename-none-wanted", "edits": ["preparerename(square, \"Square\", span=square)", "preparerename(square, \"\")"]}
+{"base": "walk.txt", "name": "preparerename-none-wanted-span", "edits": ["preparerename(square, \"Square\", span=square)", "preparerename(square, \"\", span=1)"]}
+{"base": "walk.txt", "name": "preparerename-blank", "edits": ["preparerename(square, \"Square\", span=square)", "preparerename(square, _, span=square)"]}
+{"base": "walk.txt", "name": "preparerename-unknown-named", "edits": ["preparerename(square, \"Square\", span=square)", "preparerename(square, \"Square\", span=square, bogus=1)"]}
+{"base": "walk.txt", "name": "preparerename-short", "edits": ["preparerename(area, \"Area\")", "preparerename(area, \"Are\")"]}
+{"base": "walk.txt", "name": "preparerename-span-right", "edits": ["preparerename(area, \"Area\")", "preparerename(area, \"Area\", span=area)"]}
+{"base": "walk.txt", "name": "preparerename-span-other", "edits": ["preparerename(area, \"Area\")", "preparerename(area, \"Area\", span=method)"]}
+{"base": "walk.txt", "name": "preparerename-nothing-with-span", "edits": ["preparerename(zero, \"\")", "preparerename(zero, \"x\", span=square)"]}
+{"base": "walk.txt", "name": "preparerename-nothing-span-unread", "edits": ["preparerename(zero, \"\")", "preparerename(zero, \"\", span=1)"]}
+{"base": "walk.txt", "name": "target-package-wrong", "edits": ["target(tsquare, \"example.com/walk\", \"Square\", square)", "target(tsquare, \"example.com/other\", \"Square\", square)"]}
+{"base": "walk.txt", "name": "target-name-wrong", "edits": ["target(tsquare, \"example.com/walk\", \"Square\", square)", "target(tsquare, \"example.com/walk\", \"Sq\", square)"]}
+{"base": "walk.txt", "name": "target-place-wrong", "edits": ["target(tsquare, \"example.com/walk\", \"Square\", square)", "target(tsquare, \"example.com/walk\", \"Square\", circle)"]}
+{"base": "walk.txt", "name": "target-package-blank", "edits": ["target(tsquare, \"example.com/walk\", \"Square\", square)", "target(tsquare, _, \"Square\", square)"]}
+{"base": "walk.txt", "name": "target-place-blank", "edits": ["target(tarea, \"example.com/walk\", \"Area\", method)", "target(tarea, \"example.com/walk\", \"Area\", _)"]}
+{"base": "walk.txt", "name": "resolvetarget-other-wanted", "edits": ["resolvetarget(\"example.com/walk.Square\", \"\", tsquare)", "resolvetarget(\"example.com/walk.Square\", \"\", tarea)"]}
+{"base": "walk.txt", "name": "resolvetarget-none-wanted", "edits": ["resolvetarget(\"example.com/walk.Square\", \"\", tsquare)", "resolvetarget(\"example.com/walk.Square\", \"\")"]}
+{"base": "walk.txt", "name": "resolvetarget-two-wanted", "edits": ["resolvetarget(\"example.com/walk.Square\", \"\", tsquare)", "resolvetarget(\"example.com/walk.Square\", \"\", tsquare, tsquare)"]}
+{"base": "walk.txt", "name": "resolvetarget-blank-wanted", "edits": ["resolvetarget(\"example.com/walk.Square\", \"\", tsquare)", "resolvetarget(\"example.com/walk.Square\", \"\", _)"]}
+{"base": "walk.txt", "name": "resolvetarget-error-wanted", "edits": ["resolvetarget(\"example.com/walk.Square\", \"\", tsquare)", "resolvetarget(\"example.com/walk.Square\", \"\", tsquare, err=\"x\")"]}
+{"base": "walk.txt", "name": "resolvetarget-error-pattern-wanted", "edits": ["resolvetarget(\"example.com/walk.Square\", \"\", tsquare)", "resolvetarget(\"example.com/walk.Square\", \"\", err=re\"x\")"]}
+{"base": "walk.txt", "name": "resolvetarget-unknown-named", "edits": ["resolvetarget(\"Square\", \"example.com/walk\", tsquare)", "resolvetarget(\"Square\", \"example.com/walk\", tsquare, bogus=1)"]}
+{"base": "walk.txt", "name": "resolvetarget-scope-other-wanted", "edits": ["resolvetarget(\"Square\", \"example.com/walk\", tsquare)", "resolvetarget(\"Square\", \"example.com/walk\", tarea, tsquare)"]}
+{"base": "walk.txt", "name": "resolvetarget-method-other", "edits": ["resolvetarget(\"example.com/walk.Shape.Area\", \"\", tarea)", "resolvetarget(\"example.com/walk.Shape.Area\", \"\", tsquare)"]}
+{"base": "walk.txt", "name": "resolvetarget-error-other", "edits": ["resolvetarget(\"example.com/walk.Missing\", \"\", err=\"not found\")", "resolvetarget(\"example.com/walk.Missing\", \"\", err=\"no such thing\")"]}
+{"base": "walk.txt", "name": "resolvetarget-error-pattern", "edits": ["resolvetarget(\"example.com/walk.Missing\", \"\", err=\"not found\")", "resolvetarget(\"example.com/walk.Missing\", \"\", err=re\"not f.und\")"]}
+{"base": "walk.txt", "name": "resolvetarget-error-pattern-other", "edits": ["resolvetarget(\"example.com/walk.Missing\", \"\", err=\"not found\")", "resolvetarget(\"example.com/walk.Missing\", \"\", err=re\"^zzz\")"]}
+{"base": "walk.txt", "name": "resolvetarget-error-unwanted", "edits": ["resolvetarget(\"example.com/walk.Missing\", \"\", err=\"not found\")", "resolvetarget(\"example.com/walk.Missing\", \"\")"]}
+{"base": "walk.txt", "name": "resolvetarget-error-unwanted-target", "edits": ["resolvetarget(\"example.com/walk.Missing\", \"\", err=\"not found\")", "resolvetarget(\"example.com/walk.Missing\", \"\", tsquare)"]}
+{"base": "walk.txt", "name": "resolvetarget-error-number", "edits": ["resolvetarget(\"example.com/walk.Missing\", \"\", err=\"not found\")", "resolvetarget(\"example.com/walk.Missing\", \"\", err=1)"]}
+{"base": "walk.txt", "name": "resolvetarget-error-golden", "edits": ["resolvetarget(\"example.com/walk.Missing\", \"\", err=\"not found\")", "resolvetarget(\"example.com/walk.Missing\", \"\", err=nogld)"]}
+{"base": "walk.txt", "name": "resolvetarget-error-empty", "edits": ["resolvetarget(\"example.com/walk.Missing\", \"\", err=\"not found\")", "resolvetarget(\"example.com/walk.Missing\", \"\", err=\"\")"]}
+{"base": "outline.txt", "name": "symbol-no-arguments", "edits": ["loc(spare, \"untouched\")", "symbol()"]}
+{"base": "outline.txt", "name": "symbol-text", "edits": ["loc(spare, \"untouched\")", "symbol(\"tree\")"]}
+{"base": "outline.txt", "name": "symbol-two-arguments", "edits": ["loc(spare, \"untouched\")", "symbol(tree, 1)"]}
+{"base": "outline.txt", "name": "workspacesymbol-one-argument", "edits": ["loc(spare, \"untouched\")", "workspacesymbol(\"Gadget\")"]}
+{"base": "outline.txt", "name": "workspacesymbol-query-number", "edits": ["loc(spare, \"untouched\")", "workspacesymbol(1, found)"]}
+{"base": "outline.txt", "name": "workspacesymbol-golden-text", "edits": ["loc(spare, \"untouched\")", "workspacesymbol(\"Gadget\", \"found\")"]}
+{"base": "outline.txt", "name": "workspacesymbol-three-arguments", "edits": ["loc(spare, \"untouched\")", "workspacesymbol(\"Gadget\", found, 1)"]}
+{"base": "outline.txt", "name": "inlayhints-no-arguments", "edits": ["loc(spare, \"untouched\")", "inlayhints()"]}
+{"base": "outline.txt", "name": "inlayhints-text", "edits": ["loc(spare, \"untouched\")", "inlayhints(\"hinted\")"]}
+{"base": "outline.txt", "name": "inlayhints-two-arguments", "edits": ["loc(spare, \"untouched\")", "inlayhints(hinted, 1)"]}
+{"base": "outline.txt", "name": "documentlink-no-arguments", "edits": ["loc(spare, \"untouched\")", "documentlink()"]}
+{"base": "outline.txt", "name": "documentlink-number", "edits": ["loc(spare, \"untouched\")", "documentlink(1)"]}
+{"base": "outline.txt", "name": "documentlink-two-arguments", "edits": ["loc(spare, \"untouched\")", "documentlink(linked, linked)"]}
+{"base": "outline.txt", "name": "codelenses-one-argument", "edits": ["loc(spare, \"untouched\")", "codelenses(1)"]}
+{"base": "outline.txt", "name": "codelens-unused", "edits": ["loc(spare, \"untouched\")", "codelens(\"untouched\", \"x\")"]}
+{"base": "outline.txt", "name": "codelens-unused-twice", "edits": ["loc(spare, \"untouched\")", "codelens(\"untouched\", \"x\"), codelens(1)"]}
+{"base": "outline.txt", "name": "codelens-unused-with-others", "edits": ["loc(spare, \"untouched\")", "codelens(\"untouched\", \"x\"), other(), other(1), codelens()"]}
+{"base": "outline.txt", "name": "inlayhints-golden-wrong", "edits": ["<width: >2", "<width:>2"]}
+{"base": "outline.txt", "name": "inlayhints-golden-short", "edits": [", <height: >3", ", 3"]}
+{"base": "outline.txt", "name": "documentlink-target-wrong", "edits": ["https://pkg.go.dev/strings\n", "https://pkg.go.dev/string\n"]}
+{"base": "outline.txt", "name": "documentlink-place-wrong", "edits": ["l.go:5:8-35", "l.go:5:8-36"]}
+{"base": "outline.txt", "name": "documentlink-one-missing", "edits": ["l.go:5:8-35 https://example.com/gadgets\n", ""]}
+{"base": "outline.txt", "name": "symbol-detail-wrong", "edits": ["Gadget.Name \"string\"", "Gadget.Name \"int\""]}
+{"base": "outline.txt", "name": "symbol-lines-wrong", "edits": ["\"struct{...}\" +5 lines", "\"struct{...}\" +4 lines"]}
+{"base": "outline.txt", "name": "symbol-path-wrong", "edits": ["Gadget.Size.Wide \"int\"", "Gadget.Wide \"int\""]}
+{"base": "outline.txt", "name": "symbol-order-wrong", "edits": ["(Gadget).Use \"func()\"\nGadget \"struct{...}\" +5 lines\n", "Gadget \"struct{...}\" +5 lines\n(Gadget).Use \"func()\"\n"]}
+{"base": "outline.txt", "name": "symbol-extra-line", "edits": ["gadgets \"\"\n-- @found --", "gadgets \"\"\n\n-- @found --"]}
+{"base": "outline.txt", "name": "workspacesymbol-kind-wrong", "edits": ["Gadget Struct", "Gadget Class"]}
+{"base": "outline.txt", "name": "workspacesymbol-place-wrong", "edits": ["s.go:3:6-12", "s.go:3:6-13"]}
+{"base": "outline.txt", "name": "workspacesymbol-external-wrong", "edits": ["<external> vgetrandomGetState Function", "vgetrandom.go:1:1 vgetrandomGetState Function"]}
+{"base": "outline.txt", "name": "workspacesymbol-name-wrong", "edits": ["Gadget.Use Method", "Gadget.Used Method"]}
+{"base": "outline.txt", "name": "workspacesymbol-none-wrong", "edits": ["-- @none --\n", "-- @none --\nx.go:1:1 nosuchsymbol Function\n"]}
+{"base": "outline.txt", "name": "symbol-no-golden", "edits": ["package outline //@symbol(tree)", "package outline //@symbol(nogld)"]}
+{"base": "outline.txt", "name": "symbol-other-golden", "edits": ["package outline //@symbol(tree)", "package outline //@symbol(none)"]}
+{"base": "outline.txt", "name": "symbol-unknown-named", "edits": ["package outline //@symbol(tree)", "package outline //@symbol(tree, bogus=1)"]}
+{"base": "outline.txt", "name": "workspacesymbol-no-golden", "edits": ["workspacesymbol(\"Gadget\", found)", "workspacesymbol(\"Gadget\", nogld)"]}
+{"base": "outline.txt", "name": "workspacesymbol-other-golden", "edits": ["workspacesymbol(\"Gadget\", found)", "workspacesymbol(\"Gadget\", none)"]}
+{"base": "outline.txt", "name": "workspacesymbol-unknown-named", "edits": ["workspacesymbol(\"nosuchsymbol\", none)", "workspacesymbol(\"nosuchsymbol\", none, bogus=1)"]}
+{"base": "outline.txt", "name": "workspacesymbol-same-golden", "edits": ["workspacesymbol(\"nosuchsymbol\", none)", "workspacesymbol(\"nosuchsymbol\", found)"]}
+{"base": "outline.txt", "name": "inlayhints-no-golden", "edits": ["-- h.go --\npackage outline //@inlayhints(hinted)", "-- h.go --\npackage outline //@inlayhints(nogld)"]}
+{"base": "outline.txt", "name": "inlayhints-other-golden", "edits": ["-- h.go --\npackage outline //@inlayhints(hinted)", "-- h.go --\npackage outline //@inlayhints(none)"]}
+{"base": "outline.txt", "name": "documentlink-no-golden", "edits": ["package outline //@documentlink(linked)", "package outline //@documentlink(nogld)"]}
+{"base": "outline.txt", "name": "documentlink-other-golden", "edits": ["package outline //@documentlink(linked)", "package outline //@documentlink(none)"]}
+{"base": "outline.txt", "name": "documentlink-unknown-named", "edits": ["package outline //@documentlink(linked)", "package outline //@documentlink(linked, bogus=1)"]}
+{"base": "outline.txt", "name": "codelens-title-wrong", "edits": ["codelens(re\"()func\", \"run test\")", "codelens(re\"()func\", \"run tests\")"]}
+{"base": "outline.txt", "name": "codelens-place-wrong", "edits": ["codelens(re\"()func\", \"run test\")", "codelens(re\"()Test\", \"run test\")"]}
+{"base": "outline.txt", "name": "codelens-wide-place", "edits": ["codelens(re\"()func\", \"run test\")", "codelens(\"func\", \"run test\")"]}
+{"base": "outline.txt", "name": "codelens-one-missing", "edits": ["codelens(re\"()func\", \"run test\")", "loc(nothing, \"func\")"]}
+{"base": "outline.txt", "name": "codelens-one-extra", "edits": ["codelens(re\"()func\", \"run test\")", "codelens(re\"()func\", \"run test\"), codelens(\"testing\", \"x\")"]}
+{"base": "outline.txt", "name": "codelens-twice", "edits": ["codelens(re\"()func\", \"run test\")", "codelens(re\"()func\", \"run test\"), codelens(re\"()func\", \"run test\")"]}
+{"base": "outline.txt", "name": "codelens-unknown-named", "edits": ["codelens(re\"()func\", \"run test\")", "codelens(re\"()func\", \"run test\", bogus=1)"]}
+{"base": "outline.txt", "name": "codelens-place-number", "edits": ["codelens(re\"()func\", \"run test\")", "codelens(1, \"run test\")"]}
+{"base": "outline.txt", "name": "codelens-one-argument", "edits": ["codelens(re\"()func\", \"run test\")", "codelens(re\"()func\")"]}
+{"base": "outline.txt", "name": "codelens-three-arguments", "edits": ["codelens(re\"()func\", \"run test\")", "codelens(re\"()func\", \"run test\", 1)"]}
+{"base": "outline.txt", "name": "codelens-title-number", "edits": ["codelens(re\"()func\", \"run benchmark\")", "codelens(re\"()func\", 2)"]}
+{"base": "outline.txt", "name": "codelens-title-blank", "edits": ["codelens(re\"()func\", \"run benchmark\")", "codelens(re\"()func\", _)"]}
+{"base": "outline.txt", "name": "codelens-place-blank", "edits": ["codelens(re\"()func\", \"run benchmark\")", "codelens(_, \"run benchmark\")"]}
+{"base": "outline.txt", "name": "codelens-titles-swapped", "edits": ["codelens(re\"()func\", \"run test\")", "codelens(re\"()func\", \"run tmp\")", "codelens(re\"()func\", \"run benchmark\")", "codelens(re\"()func\", \"run test\")", "run tmp", "run benchmark"]}
+{"base": "outline.txt", "name": "codelens-any-order", "edits": ["codelenses(), codelens(re\"()package outline\", \"run file benchmarks\")", "codelenses(), codelens(test, \"run test\"), codelens(re\"()package outline\", \"run file benchmarks\")", "codelens(re\"()func\", \"run test\")", "loc(test, re\"()func\")"]}
+{"base": "outline.txt", "name": "codelens-beside-other", "edits": ["codelens(re\"()func\", \"run test\")", "codelens(re\"()func\", \"run test\"), other(1)"]}
+{"base": "walk.txt", "name": "preparerename-span-nowhere", "edits": ["loc(spare, \"untouched\")", "loc(nowhere, _)", "preparerename(square, \"Square\", span=square)", "preparerename(square, \"Square\", span=nowhere)"]}
+{"base": "walk.txt", "name": "preparerename-span-nowhere-wrong", "edits": ["loc(spare, \"untouched\")", "loc(nowhere, _)", "preparerename(square, \"Square\", span=square)", "preparerename(square, \"Circle\", span=nowhere)"]}
+{"base": "outline.txt", "name": "codelenses-unknown-named", "edits": ["codelenses(), codelens(re\"()package outline\", \"run file benchmarks\")", "codelenses(bogus=1), codelens(re\"()package outline\", \"run file benchmarks\")"]}
+{"base": "outline.txt", "name": "codelenses-none-wanted", "edits": ["codelenses(), codelens(re\"()package outline\", \"run file benchmarks\")", "codelenses()", "codelens(re\"()func\", \"run test\")", "loc(one, \"func\")", "codelens(re\"()func\", \"run benchmark\")", "loc(two, \"func\")"]}

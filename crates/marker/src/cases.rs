@@ -45,8 +45,10 @@ fn compared(message: &str) -> &str {
         "conflicting updates",
         "completion rankings do not match",
         "returned unexpected results",
-        ") mismatch (-want +got):",
+        "(-want +got):",
         "foldingRange mismatch:",
+        "mismatching PrepareRename result:",
+        "unexpected output: got:",
     ];
     if diffs.iter().any(|diff| message.contains(diff)) {
         return message.lines().next().unwrap_or_default();
@@ -87,7 +89,7 @@ fn ending(base: &str, edits: &[&str]) -> String {
 }
 
 /// The archives of `testdata/cases`.
-const CASES: [&str; 8] = [
+const CASES: [&str; 10] = [
     "navigate.txt",
     "inspect.txt",
     "pull.txt",
@@ -96,6 +98,8 @@ const CASES: [&str; 8] = [
     "command.txt",
     "complete.txt",
     "ranges.txt",
+    "walk.txt",
+    "outline.txt",
 ];
 
 #[test]
@@ -228,7 +232,7 @@ fn a_server_that_hangs_up_ends_the_test_there() {
 /// be recorded, and what this runner reports for them: an archive, the
 /// text of a note, what takes its place, and the report without the
 /// place of the marker.
-const PANICS: [[&str; 4]; 3] = [
+const PANICS: [[&str; 4]; 4] = [
     [
         "command.txt",
         r#"err="missing answer", answers=`{"addTags":"xml"}`"#,
@@ -246,6 +250,12 @@ const PANICS: [[&str; 4]; 3] = [
         "end=two, edit=extracted",
         r#"end=two, edit="text""#,
         "invalid value for \"edit\": could not convert <nil> (<nil>) to expect.Identifier",
+    ],
+    [
+        "walk.txt",
+        r#"preparerename(zero, "")"#,
+        r#"preparerename(zero, "x")"#,
+        "the server prepares no rename",
     ],
 ];
 

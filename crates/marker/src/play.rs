@@ -13,6 +13,7 @@ use crate::flags::{List, Switch};
 use crate::golden::{self, Goldens};
 use crate::locate;
 use crate::markers::{self, Marker};
+use crate::named;
 use crate::outcome::{Halt, Outcome};
 use crate::run::{Bound, Diagnostic, Mark, Run};
 use crate::skip::{self, Host};
@@ -138,6 +139,7 @@ fn session(test: &Test<'_>, sandbox: &Sandbox, editor: Editor) -> Vec<String> {
         editor,
         values: Vec::new(),
         diagnostics: Vec::new(),
+        extra: Vec::new(),
         goldens: Goldens::default(),
         errors: Vec::new(),
     };
@@ -179,7 +181,6 @@ fn play(run: &mut Run<'_>) -> Result<(), Halt> {
     }
     diagnose(run, &names)?;
     let mut actions = Vec::new();
-    let mut extra = Vec::new();
     for placed in &run.test.notes {
         let Some(file) = run.test.archive.files.get(placed.file) else {
             continue;
@@ -191,25 +192,15 @@ fn play(run: &mut Run<'_>) -> Result<(), Halt> {
         match markers::find(&mark.note.name) {
             Marker::Value(binding) => bind(run, &mark, binding)?,
             Marker::Action(action, allowed) => actions.push((mark, action, allowed)),
-            Marker::Later | Marker::Extra => extra.push(mark),
+            Marker::Later | Marker::Extra => run.extra.push(mark),
         }
     }
     for (mark, action, allowed) in actions {
-        let unexpected = mark
-            .note
-            .named
-            .iter()
-            .filter(|arg| !allowed.contains(&&*arg.name));
-        for arg in unexpected {
-            run.error(
-                &mark,
-                &format!("unexpected named argument {}", quote(&arg.name)),
-            );
-        }
+        named::unexpected(run, &mark, allowed);
         let done = action(run, &mark, &mut Args::new(mark.note, 0));
         report(run, &mark, done)?;
     }
-    finish(run, &extra)
+    finish(run)
 }
 
 /// Reports a marker that stopped with an error, and passes on one that
@@ -284,7 +275,7 @@ fn diagnose(run: &mut Run<'_>, names: &[&str]) -> Result<(), Halt> {
 
 /// The checks after the last marker: no diagnostic and no note is left
 /// over, the server logged no error, and the expected output is all used.
-fn finish(run: &mut Run<'_>, extra: &[Mark<'_>]) -> Result<(), Halt> {
+fn finish(run: &mut Run<'_>) -> Result<(), Halt> {
     if !run.test.flags.is_on(Switch::IgnoreExtraDiags) {
         for diagnostic in std::mem::take(&mut run.diagnostics) {
             let Diagnostic {
@@ -299,6 +290,7 @@ fn finish(run: &mut Run<'_>, extra: &[Mark<'_>]) -> Result<(), Halt> {
                 .push(format!("{place}: unexpected diagnostic: {message}"));
         }
     }
+    let extra = std::mem::take(&mut run.extra);
     for (index, mark) in extra.iter().enumerate() {
         let same = |other: &&Mark<'_>| {
             (&other.file.name, &other.note.name) == (&mark.file.name, &mark.note.name)
