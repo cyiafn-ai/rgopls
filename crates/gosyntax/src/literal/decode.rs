@@ -62,33 +62,77 @@ pub fn unquote_bytes(literal: &[u8]) -> Result<Cow<'_, [u8]>, UnquoteError> {
     Ok(Cow::Owned(value))
 }
 
+/// A literal at the start of a text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Prefix<'a> {
+    /// The value of the literal.
+    pub value: Cow<'a, [u8]>,
+    /// How many bytes of the text the literal is.
+    pub len: usize,
+}
+
+/// The Go literal at the start of `text`: `strconv.QuotedPrefix` and
+/// `Unquote` in one.
+///
+/// # Errors
+///
+/// [`UnquoteError::Syntax`] when `text` does not start with a literal.
+pub fn unquote_prefix(text: &[u8]) -> Result<Prefix<'_>, UnquoteError> {
+    let Decoded { value, len } = decode_prefix(text, false)?;
+    let between_quotes = || text.get(1..len.saturating_sub(1)).unwrap_or_default();
+    let value = value.map_or_else(|| Cow::Borrowed(between_quotes()), Cow::Owned);
+    Ok(Prefix { value, len })
+}
+
+/// A literal that was decoded.
+struct Decoded {
+    /// The value, or `None` when it is the text between the quotes,
+    /// unchanged.
+    value: Option<Vec<u8>>,
+    /// How many bytes the literal is.
+    len: usize,
+}
+
 /// Decodes `literal`. `None` means that the value is the text between the
 /// quotes, unchanged. `is_utf8` says that `literal` is known to be UTF-8.
 fn decode(literal: &[u8], is_utf8: bool) -> Result<Option<Vec<u8>>, UnquoteError> {
-    let (&quote, rest) = literal.split_first().ok_or(UnquoteError::Syntax)?;
+    let Decoded { value, len } = decode_prefix(literal, is_utf8)?;
+    if len == literal.len() {
+        Ok(value)
+    } else {
+        Err(UnquoteError::Syntax)
+    }
+}
+
+/// Decodes the literal that `text` starts with.
+fn decode_prefix(text: &[u8], is_utf8: bool) -> Result<Decoded, UnquoteError> {
+    let (&quote, rest) = text.split_first().ok_or(UnquoteError::Syntax)?;
     let close = rest.iter().position(|&byte| byte == quote);
-    let (inner, after) = close
+    let (inner, _) = close
         .and_then(|close| rest.split_at_checked(close))
         .ok_or(UnquoteError::Syntax)?;
-    let ends_at_quote = after.len() == 1;
+    // The literal when its first closing quote ends it.
+    let plain = |value| Decoded {
+        value,
+        len: inner.len() + 2,
+    };
     match quote {
-        b'`' if !ends_at_quote => Err(UnquoteError::Syntax),
-        b'`' if !inner.contains(&b'\r') => Ok(None),
-        b'`' => Ok(Some(
-            inner
-                .iter()
-                .copied()
-                .filter(|&byte| byte != b'\r')
-                .collect(),
-        )),
+        b'`' if !inner.contains(&b'\r') => Ok(plain(None)),
+        b'`' => {
+            let value = inner.iter().copied().filter(|&byte| byte != b'\r');
+            Ok(plain(Some(value.collect())))
+        }
         b'"' | b'\'' => {
             let escaped = inner.contains(&b'\\') || inner.contains(&b'\n');
             if escaped || !is_plain(quote, inner, is_utf8) {
-                decode_escaped(quote, rest).map(Some)
-            } else if ends_at_quote {
-                Ok(None)
+                let mut input = rest;
+                let value = decode_escaped(quote, &mut input)?;
+                Ok(Decoded {
+                    value: Some(value),
+                    len: text.len() - input.len(),
+                })
             } else {
-                Err(UnquoteError::Syntax)
+                Ok(plain(None))
             }
         }
         _ => Err(UnquoteError::Syntax),
@@ -108,14 +152,14 @@ fn is_plain(quote: u8, inner: &[u8], is_utf8: bool) -> bool {
 }
 
 /// Decodes a string or rune literal one character or escape at a time.
-/// `rest` is the literal after its opening `quote`.
-fn decode_escaped(quote: u8, rest: &[u8]) -> Result<Vec<u8>, UnquoteError> {
-    let mut value = Vec::with_capacity(rest.len());
-    let mut input = rest;
+/// `input` is the literal after its opening `quote`, and moves past the
+/// closing one.
+fn decode_escaped(quote: u8, input: &mut &[u8]) -> Result<Vec<u8>, UnquoteError> {
+    let mut value = Vec::with_capacity(input.len());
     while let Some(&first) = input.first()
         && first != quote
     {
-        unquote_char(&mut input, quote, &mut value)?;
+        unquote_char(input, quote, &mut value)?;
         if first == b'\n' {
             return Err(UnquoteError::Syntax);
         }
@@ -123,10 +167,12 @@ fn decode_escaped(quote: u8, rest: &[u8]) -> Result<Vec<u8>, UnquoteError> {
             break;
         }
     }
-    if input == [quote] {
-        Ok(value)
-    } else {
-        Err(UnquoteError::Syntax)
+    match input.split_first() {
+        Some((&closing, after)) if closing == quote => {
+            *input = after;
+            Ok(value)
+        }
+        _ => Err(UnquoteError::Syntax),
     }
 }
 

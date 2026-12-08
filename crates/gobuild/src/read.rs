@@ -89,29 +89,43 @@ impl<'a> Reader<'a> {
         byte
     }
 
-    /// Reads the rest of a comment whose `/` was read.
+    /// What is still to be read.
+    fn rest(&self) -> &'a [u8] {
+        self.source.get(self.read..).unwrap_or_default()
+    }
+
+    /// Reads the rest of a comment whose `/` was read. Most of what Go
+    /// reads of a file is comments, so they are searched, not read byte
+    /// by byte.
     fn skip_comment(&mut self) {
-        let mut byte = self.read_byte();
+        let byte = self.read_byte();
         if byte == b'*' {
             return self.skip_block_comment();
         }
         if byte != b'/' {
             return self.syntax_error();
         }
-        while byte != b'\n' && self.fault.is_none() && !self.eof {
-            byte = self.read_byte();
-        }
+        let rest = self.rest();
+        let line_end = rest.iter().position(|&byte| byte == b'\n' || byte == 0);
+        self.read += line_end.unwrap_or(rest.len());
+        // The newline, the NUL byte or the end of the file.
+        self.read_byte();
     }
 
     /// Reads the rest of a comment whose `/*` was read. The end of the
     /// file inside it is a mistake.
     fn skip_block_comment(&mut self) {
-        let (mut byte, mut next) = (b'*', 0);
-        while (byte != b'*' || next != b'/') && self.fault.is_none() {
-            if self.eof {
-                self.syntax_error();
-            }
-            (byte, next) = (next, self.read_byte());
+        let rest = self.rest();
+        let mut before = 0;
+        let stop = rest.iter().position(|&byte| {
+            let closes = before == b'*' && byte == b'/';
+            before = byte;
+            closes || byte == 0
+        });
+        self.read += stop.unwrap_or(rest.len());
+        // The slash, the NUL byte or the end of the file.
+        if self.read_byte() != b'/' {
+            self.syntax_error();
         }
     }
 
@@ -205,7 +219,7 @@ impl<'a> Reader<'a> {
 }
 
 /// `source` without the byte order mark that may start it.
-fn without_mark(source: &[u8]) -> &[u8] {
+pub fn without_mark(source: &[u8]) -> &[u8] {
     source.strip_prefix(b"\xef\xbb\xbf").unwrap_or(source)
 }
 

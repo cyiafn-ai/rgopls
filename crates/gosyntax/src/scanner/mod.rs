@@ -15,7 +15,7 @@ mod tests;
 
 pub use comment::{LineDirective, Span, literal_text, strip_carriage_returns};
 use cursor::{BYTE_ORDER_MARK, Cursor, position};
-pub use lines::{Adjusted, LineColumn, adjusted, line_column};
+pub use lines::{Adjusted, LineColumn, adjusted, adjusted_error, line_column};
 
 use crate::token::{self, Token};
 
@@ -118,6 +118,18 @@ impl<'src> Scanner<'src> {
     #[must_use]
     pub fn errors(&self) -> &[Error] {
         self.cursor.errors()
+    }
+
+    /// Where `go/scanner` reported `error`, one of [`Self::errors`]: see
+    /// [`adjusted_error`].
+    #[must_use]
+    pub fn error_place(&self, error: &Error) -> Adjusted {
+        adjusted_error(
+            self.cursor.source(),
+            self.cursor.lines(),
+            &self.directives,
+            error,
+        )
     }
 
     /// The offset of each line start read so far. The first is 0.

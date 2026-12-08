@@ -57,8 +57,11 @@ name = "gobuild"
 version = "0.1.0"
 dependencies = [
  "buildconstraint",
+ "gopath",
+ "gosyntax",
  "gounicode",
  "recorded",
+ "stopwatch",
 ]
 
 [[package]]
@@ -71,6 +74,10 @@ dependencies = [
  "stopwatch",
  "txtar",
 ]
+
+[[package]]
+name = "gopath"
+version = "0.1.0"
 
 [[package]]
 name = "goregexp"
@@ -170,6 +177,7 @@ dependencies = [
 name = "protocol"
 version = "0.1.0"
 dependencies = [
+ "gopath",
  "gosyntax",
  "gounicode",
  "hexcode",

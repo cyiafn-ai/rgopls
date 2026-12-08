@@ -4,7 +4,8 @@
 use std::borrow::Cow;
 
 use super::{
-    UnquoteError, is_print, parse_bool, quote, quote_bytes, quote_rune, unquote, unquote_bytes,
+    Prefix, UnquoteError, is_print, parse_bool, quote, quote_bytes, quote_rune, unquote,
+    unquote_bytes, unquote_prefix,
 };
 
 /// Bytes and text that belong together: a Go string and its quoted form, or
@@ -139,6 +140,46 @@ fn text_that_is_no_literal_is_a_syntax_error() {
         "invalid syntax",
         "Go's text"
     );
+}
+
+/// `text` followed by the characters that matter inside a literal, without
+/// the quote `text` starts with: what Go's test of `QuotedPrefix` appends.
+fn with_suffix(text: &str) -> Vec<u8> {
+    let suffix = "\n\r\\\"`'".bytes();
+    let first = text.as_bytes().first().copied();
+    let mut longer = text.as_bytes().to_vec();
+    longer.extend(suffix.filter(|&byte| Some(byte) != first));
+    longer
+}
+
+#[test]
+fn a_literal_is_found_before_what_follows_it() {
+    let unquoted = UNQUOTED.iter().copied();
+    let quoted = QUOTED.iter().map(|&(want, literal)| (literal, want));
+    for (literal, want) in unquoted.chain(quoted) {
+        let longer = with_suffix(literal);
+        let got = unquote_prefix(&longer).map(|prefix| (show(&prefix.value), prefix.len));
+        assert_eq!(got, Ok((show(want), literal.len())), "{literal}");
+    }
+}
+
+#[test]
+fn a_prefix_of_text_that_is_no_literal_is_a_literal_or_nothing() {
+    let mut found = 0;
+    for &text in MISQUOTED {
+        let longer = with_suffix(text);
+        if let Ok(Prefix { value, len }) = unquote_prefix(&longer) {
+            let prefix = longer.get(..len).unwrap_or_default();
+            let whole = unquote_bytes(prefix).map(|value| show(&value));
+            assert_eq!(whole, Ok(show(&value)), "{}", show(prefix));
+            assert!(len < text.len(), "{}", show(prefix));
+            found += 1;
+        }
+    }
+    // Such as the literal `"\""` before a third quote.
+    assert_ne!(found, 0);
+    assert_eq!(unquote_prefix(b""), Err(UnquoteError::Syntax), "empty");
+    assert_eq!(unquote_prefix(b"x\"\""), Err(UnquoteError::Syntax), "later");
 }
 
 /// `TestUnquoteInvalidUTF8`: a byte that is not UTF-8 becomes U+FFFD.

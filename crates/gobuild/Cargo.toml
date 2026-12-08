@@ -8,10 +8,13 @@ publish.workspace = true
 
 [dependencies]
 buildconstraint = { path = "../buildconstraint" }
+gopath = { path = "../gopath" }
+gosyntax = { path = "../gosyntax" }
 gounicode = { path = "../gounicode" }
 
 [dev-dependencies]
 recorded = { path = "../recorded" }
+stopwatch = { path = "../stopwatch" }
 
 [lints]
 workspace = true

@@ -5,13 +5,24 @@
 //! its top say so. [`Context`] is what a build is for, and
 //! [`Context::match_file`] judges one file by both.
 
+mod cgo;
 mod context;
+mod gofile;
 mod header;
+mod import;
+mod list;
+mod package;
 mod read;
+mod scan;
 mod syslist;
 #[cfg(test)]
 mod tests;
 
-pub use context::{Context, Kind};
-pub use header::Unmatched;
-pub use read::ReadFault;
+pub use cgo::CgoFault;
+pub use context::Context;
+pub use gofile::{GoFile, Located, Place, Wrong};
+pub use header::{Header, Unmatched, Unread};
+pub use import::Flavour;
+pub use list::{Declared, Kind, List, Part};
+pub use package::{Clash, Declaration, Fault, Listed, Package, Position, SyntaxError};
+pub use scan::{Scanned, Top};

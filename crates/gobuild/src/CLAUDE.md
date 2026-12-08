@@ -1,21 +1,39 @@
 # crates/gobuild/src
 
+The work is in two halves. Reading a file is costly and depends on the
+file alone, so `scan.rs` does it once and keeps the answer. Judging a
+directory for a build is cheap and done in `import.rs` on those answers.
+`Context::match_file` does both for one file.
+
 - `lib.rs` names the modules and what the crate gives out.
 - `context.rs` is what a build is for, `Context`, and what follows from
-  it: which tags hold, which file names are for the build, and
-  `match_file`. `Kind` is what a file extension makes a file.
+  it: which tags hold, which file names are for the build, `match_file`,
+  and `match_auto` for the conditions of `#cgo` lines.
 - `syslist.rs` is the frozen list of operating systems and architectures
   that a file name can end in.
+- `list.rs` is the lists a package keeps its files on (`List`), the kind
+  a file name has (`Kind`), and the two keys of a declaration (`Declared`,
+  `Part`).
 - `read.rs` finds how much of a file Go reads: for a Go file the package
   clause and the imports, for any other source the leading comments. It
   is the byte reader of Go's `read.go`, kept to the letter, because where
   it stops decides which errors a file has.
-- `header.rs` finds the constraint lines in what was read and evaluates
-  them with `buildconstraint`:
-  Go's `parseFileHeader` and `shouldBuild`. `Unmatched` is every reason
-  why a file cannot be judged.
-- `tests.rs` compares with Go's recorded answers.
-- `testdata/` holds those answers for the seeds of the recorder.
+- `header.rs` finds the constraint lines in what was read and parses them
+  with `buildconstraint`: Go's `parseFileHeader` and the reading half of
+  `shouldBuild`. `Unread` and `Unmatched` are the reasons why a file
+  cannot be read or judged, with Go's wording.
+- `gofile.rs` reads the start of a Go file with the parser: the package
+  name, the imports, the `#cgo` lines above `import "C"`, and for a file
+  that imports `embed` the patterns of its `//go:embed` lines. It is the
+  second half of Go's `readGoInfo`.
+- `scan.rs` is `Scanned`, everything one file says whatever the build.
+- `cgo.rs` checks `#cgo` lines: Go's `saveCgo`, without the flags.
+- `package.rs` is `Package`, what can be wrong with one, `Fault`, and
+  Go's position of a place in one of its files.
+- `import.rs` is `Package::import`, Go's `ImportDir`, and `Flavour`, the
+  choice between the two ways the `go` command has of reading a
+  directory.
+- `tests/` compares with Go's recorded answers.
 
 ## Invariants
 
@@ -28,3 +46,22 @@
   file that does not start like one is read whole and not refused: the
   parser reports it later.
 - A `.syso` file is never opened.
+- Nothing in a `Scanned` depends on the build or on the directory. A
+  position is kept as the parser has it, with the name of a `//line`
+  directive as written. A package keeps that place for each import and
+  embed pattern too, and `Package::position` in `package.rs` makes the
+  path when an error has to name it: a path for every import was a
+  fifth of the work of judging a directory.
+- `Package::files` keeps every file once, with its list, in the order of
+  the names. Go sorts two of its lists after adding the `.S` files. Here
+  that is the same order, because the names come sorted.
+- The two flavours differ in these ways only, each marked in `import.rs`:
+  a file that the build leaves out by its name is not looked at by
+  `go/build`, while the index marks it invalid when it cannot be read or
+  parsed; a wrong `//go:build` line makes one file invalid for
+  `go/build` and ends the reading for the index; a source that is not Go
+  and cannot be opened, or has a wrong constraint line, is ignored by
+  `go/build` and listed by the index; `//go:binary-only-package` counts
+  in a file of the package `documentation` only for `go/build`; and an
+  error about cgo names the file with its directory for `go/build`, and
+  shows a `#cgo` line with its indent.

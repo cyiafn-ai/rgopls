@@ -1,41 +1,71 @@
 //! The build constraints at the top of a file.
 
-use std::error::Error;
-use std::fmt::{self, Display, Formatter};
-use std::io;
-
-use buildconstraint::ParseError;
+use buildconstraint::{Expr, ParseError};
 use gounicode::trim_space;
 
-use super::context::Context;
-use super::read::ReadFault;
+use super::list::Kind;
+use super::read::{self, ReadFault};
 
-/// Why a file cannot be judged for a build. It prints as Go's error does,
-/// after the name of the file.
-#[derive(Debug)]
-pub enum Unmatched {
-    /// The file cannot be opened or read.
-    Open(io::Error),
-    /// Its start is not that of a source file.
-    Read(ReadFault),
+/// Why the top of a file cannot be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unread {
+    /// The file cannot be opened. The text is Go's, such as
+    /// `open /d/x.go: permission denied`.
+    Open(Box<str>),
+    /// It has a NUL byte before the end of what Go reads of it.
+    Nul,
+    /// It is no Go file and a comment at its top is cut off, or a `/`
+    /// there starts no comment.
+    Syntax,
     /// It has two `//go:build` lines.
     MultipleGoBuild,
-    /// Its `//go:build` line is wrong.
-    GoBuild(ParseError),
 }
 
-impl Display for Unmatched {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+/// Why the reader stopped, as the reason a file is unread.
+const fn unread(fault: ReadFault) -> Unread {
+    match fault {
+        ReadFault::Nul => Unread::Nul,
+        ReadFault::Syntax => Unread::Syntax,
+    }
+}
+
+impl Unread {
+    /// Go's error for the file `name` of the directory `dir`.
+    #[must_use]
+    pub fn message(&self, dir: &str, name: &str) -> String {
         match self {
-            Self::Open(error) => error.fmt(f),
-            Self::Read(fault) => fault.fmt(f),
-            Self::MultipleGoBuild => f.write_str("multiple //go:build comments"),
-            Self::GoBuild(invalid) => write!(f, "parsing //go:build line: {invalid}"),
+            Self::Open(text) => text.to_string(),
+            Self::Nul => format!("read {}: {}", gopath::join(dir, name), ReadFault::Nul),
+            Self::Syntax => format!("read {}: {}", gopath::join(dir, name), ReadFault::Syntax),
+            Self::MultipleGoBuild => format!("{name}: multiple //go:build comments"),
         }
     }
 }
 
-impl Error for Unmatched {}
+/// Why a file cannot be judged for a build.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unmatched {
+    /// Its top cannot be read.
+    Unread(Unread),
+    /// Its `//go:build` line is wrong.
+    GoBuild(ParseError),
+}
+
+impl Unmatched {
+    /// Go's error for the file `name` of the directory `dir`.
+    #[must_use]
+    pub fn message(&self, dir: &str, name: &str) -> String {
+        match self {
+            Self::Unread(unread) => unread.message(dir, name),
+            Self::GoBuild(wrong) => wrong_go_build(name, wrong),
+        }
+    }
+}
+
+/// Go's error for the file `name` with a `//go:build` line that is wrong.
+pub fn wrong_go_build(name: &str, wrong: &ParseError) -> String {
+    format!("{name}: parsing //go:build line: {wrong}")
+}
 
 /// The top of a file: its leading comments, as far as build constraints
 /// may be in them.
@@ -45,6 +75,8 @@ struct Top<'a> {
     lines: &'a [u8],
     /// The `//go:build` line, which may also come after that.
     go_build: Option<&'a [u8]>,
+    /// Whether a line is `//go:binary-only-package`.
+    binary_only: bool,
 }
 
 /// What is left of a line after the comments it starts with.
@@ -88,10 +120,11 @@ fn is_go_build_comment(line: &[u8]) -> bool {
 }
 
 /// Finds the top of `content`: Go's `parseFileHeader`.
-fn top(content: &[u8]) -> Result<Top<'_>, Unmatched> {
+fn top(content: &[u8]) -> Result<Top<'_>, Unread> {
     let mut top = Top {
         lines: b"",
         go_build: None,
+        binary_only: false,
     };
     // Whether a line that is not blank and no `//` comment was seen.
     let mut ended = false;
@@ -116,10 +149,11 @@ fn top(content: &[u8]) -> Result<Top<'_>, Unmatched> {
         ended |= !line.starts_with(b"//");
         if !in_block && is_go_build_comment(line) {
             if top.go_build.is_some() {
-                return Err(Unmatched::MultipleGoBuild);
+                return Err(Unread::MultipleGoBuild);
             }
             top.go_build = Some(line);
         }
+        top.binary_only |= !in_block && line == b"//go:binary-only-package";
         if matches!(skip_comments(line, &mut in_block), Rest::Code) {
             break;
         }
@@ -127,31 +161,65 @@ fn top(content: &[u8]) -> Result<Top<'_>, Unmatched> {
     Ok(top)
 }
 
-/// Whether the constraints at the top of `source` hold for `context`:
-/// Go's `shouldBuild`.
-///
-/// A `//go:build` line decides alone. Without one, every `// +build` line
-/// in the leading comments that are followed by a blank line must hold.
+/// What the top of a file says about the builds it is for, before any
+/// build is known.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Header {
+    /// What must hold for the file to be built, `None` for a file that
+    /// every build takes, or what is wrong with its `//go:build` line.
+    ///
+    /// A `//go:build` line decides alone. Without one, it is every
+    /// `// +build` line in the leading comments that are followed by a
+    /// blank line, and a wrong one of those is passed over.
+    pub constraint: Result<Option<Expr>, ParseError>,
+    /// Whether the file has the line `//go:binary-only-package`.
+    pub binary_only: bool,
+}
+
+impl Header {
+    /// Reads the constraint lines of `head`, the start of a source file
+    /// as `head` cuts it out: Go's `parseFileHeader` and the reading
+    /// half of `shouldBuild`.
+    ///
+    /// # Errors
+    ///
+    /// When there are two `//go:build` lines.
+    pub fn read(head: &[u8]) -> Result<Self, Unread> {
+        let top = top(head)?;
+        let constraint = top.go_build.map_or_else(
+            || Ok(plus_build(top.lines)),
+            |line| buildconstraint::parse(line).map(Some),
+        );
+        Ok(Self {
+            constraint,
+            binary_only: top.binary_only,
+        })
+    }
+}
+
+/// How much of the file `source` of kind `kind` Go reads: for a Go file
+/// the package clause and the imports, for another source the comments it
+/// starts with.
 ///
 /// # Errors
 ///
-/// When there are two `//go:build` lines or the one there is, is wrong.
-/// A wrong `// +build` line is passed over.
-pub fn should_build(context: &Context, source: &[u8]) -> Result<bool, Unmatched> {
-    let top = top(source)?;
-    if let Some(line) = top.go_build {
-        let x = buildconstraint::parse(line).map_err(Unmatched::GoBuild)?;
-        return Ok(context.eval(&x));
-    }
-    let mut matches = true;
-    for line in top.lines.split(|&byte| byte == b'\n') {
-        let line = trim_space(line);
-        // Go evaluates every line, although the first that fails decides.
-        if buildconstraint::is_plus_build(line)
-            && let Ok(x) = buildconstraint::parse(line)
-        {
-            matches &= context.eval(&x);
-        }
-    }
-    Ok(matches)
+/// When that part has a NUL byte, or the comments of a file that is not
+/// Go are cut off.
+pub fn head(kind: Kind, source: &[u8]) -> Result<&[u8], Unread> {
+    let head = if kind == Kind::Go {
+        read::go_header(source)
+    } else {
+        read::comments(source)
+    };
+    head.map_err(unread)
+}
+
+/// What the `// +build` lines among `lines` ask for together.
+fn plus_build(lines: &[u8]) -> Option<Expr> {
+    lines
+        .split(|&byte| byte == b'\n')
+        .map(trim_space)
+        .filter(|line| buildconstraint::is_plus_build(line))
+        .filter_map(|line| buildconstraint::parse(line).ok())
+        .reduce(|all, next| all.and(&next))
 }

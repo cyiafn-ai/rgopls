@@ -38,8 +38,11 @@ pub fn decode_last(bytes: &[u8]) -> Option<(char, usize)> {
     whole.or_else(|| bytes.last().map(|_| (char::REPLACEMENT_CHARACTER, 1)))
 }
 
-/// `bytes` without the white space at its start.
-fn trim_start(bytes: &[u8]) -> &[u8] {
+/// `bytes` without the white space at its start, as
+/// `bytes.TrimLeftFunc(bytes, unicode.IsSpace)` cuts it. A byte that is
+/// not UTF-8 is not white space.
+#[must_use]
+pub fn trim_space_start(bytes: &[u8]) -> &[u8] {
     let mut rest = bytes;
     while let Some((ch, size)) = decode_first(rest)
         && is_space(ch)
@@ -54,7 +57,7 @@ fn trim_start(bytes: &[u8]) -> &[u8] {
 /// UTF-8 is not white space.
 #[must_use]
 pub fn trim_space(bytes: &[u8]) -> &[u8] {
-    let mut rest = trim_start(bytes);
+    let mut rest = trim_space_start(bytes);
     while let Some((ch, size)) = decode_last(rest)
         && is_space(ch)
     {
@@ -81,7 +84,7 @@ impl<'a> Iterator for Fields<'a> {
     type Item = &'a [u8];
 
     fn next(&mut self) -> Option<&'a [u8]> {
-        let rest = trim_start(self.rest);
+        let rest = trim_space_start(self.rest);
         let mut len = 0;
         while let Some((ch, size)) = decode_first(rest.get(len..)?)
             && !is_space(ch)

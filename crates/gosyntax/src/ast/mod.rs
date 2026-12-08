@@ -56,7 +56,9 @@ macro_rules! with_decl {
     };
 }
 
+mod comment;
 mod decls;
+mod directive;
 mod exprs;
 mod extent;
 mod fields;
@@ -67,10 +69,12 @@ mod stmts;
 mod tests;
 mod tree;
 
+pub use comment::{group_text, is_directive};
 pub use decls::{
     BadDecl, Comment, CommentGroup, Field, FieldList, File, FuncDecl, GenDecl, ImportSpec,
     TypeSpec, ValueSpec,
 };
+pub use directive::{Directive, DirectiveArg};
 pub use exprs::{
     ArrayType, BadExpr, BasicLit, BinaryExpr, CallExpr, ChanDir, ChanType, CompositeLit, Ellipsis,
     FuncLit, FuncType, Ident, IndexExpr, IndexListExpr, InterfaceType, KeyValueExpr, MapType,

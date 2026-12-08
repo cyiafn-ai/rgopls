@@ -1,0 +1,140 @@
+//! File paths as Go's `path` and `path/filepath` clean and join them, for
+//! paths with `/` between their elements.
+
+/// The shortest path that names what `path` names without looking at the
+/// file system: Go's `Clean`.
+///
+/// Empty and `.` elements go, a `..` takes the element before it away, a
+/// `..` at the start of a rooted path goes, and the empty path is `.`.
+#[must_use]
+pub fn clean(path: &str) -> String {
+    let rooted = is_abs(path);
+    let mut kept: Vec<&str> = Vec::new();
+    // How many of the kept elements are `..`, which nothing can take away.
+    let mut climbs = 0;
+    for element in path.split('/') {
+        match element {
+            "" | "." => {}
+            ".." if kept.len() > climbs => {
+                kept.pop();
+            }
+            ".." if rooted => {}
+            ".." => {
+                kept.push(element);
+                climbs += 1;
+            }
+            _ => kept.push(element),
+        }
+    }
+    let cleaned = kept.join("/");
+    if rooted {
+        format!("/{cleaned}")
+    } else if cleaned.is_empty() {
+        ".".to_owned()
+    } else {
+        cleaned
+    }
+}
+
+/// `dir` and `name` as one clean path: Go's `Join` of the two. An empty
+/// part is left out, and two empty parts give the empty path.
+#[must_use]
+pub fn join(dir: &str, name: &str) -> String {
+    match (dir.is_empty(), name.is_empty()) {
+        (true, true) => String::new(),
+        (true, false) => clean(name),
+        (false, true) => clean(dir),
+        (false, false) => clean(&format!("{dir}/{name}")),
+    }
+}
+
+/// Whether `path` starts at the root: Go's `IsAbs`.
+#[must_use]
+pub fn is_abs(path: &str) -> bool {
+    path.starts_with('/')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{clean, is_abs, join};
+
+    /// `cleantests` of Go's `path_test.go`: a path and its clean form.
+    const CLEANED: [[&str; 2]; 37] = [
+        ["", "."],
+        ["abc", "abc"],
+        ["abc/def", "abc/def"],
+        ["a/b/c", "a/b/c"],
+        [".", "."],
+        ["..", ".."],
+        ["../..", "../.."],
+        ["../../abc", "../../abc"],
+        ["/abc", "/abc"],
+        ["/", "/"],
+        ["abc/", "abc"],
+        ["abc/def/", "abc/def"],
+        ["a/b/c/", "a/b/c"],
+        ["./", "."],
+        ["../", ".."],
+        ["../../", "../.."],
+        ["/abc/", "/abc"],
+        ["abc//def//ghi", "abc/def/ghi"],
+        ["//abc", "/abc"],
+        ["///abc", "/abc"],
+        ["//abc//", "/abc"],
+        ["abc//", "abc"],
+        ["abc/./def", "abc/def"],
+        ["/./abc/def", "/abc/def"],
+        ["abc/.", "abc"],
+        ["abc/def/ghi/../jkl", "abc/def/jkl"],
+        ["abc/def/../ghi/../jkl", "abc/jkl"],
+        ["abc/def/..", "abc"],
+        ["abc/def/../..", "."],
+        ["/abc/def/../..", "/"],
+        ["abc/def/../../..", ".."],
+        ["/abc/def/../../..", "/"],
+        ["abc/def/../../../ghi/jkl/../../../mno", "../../mno"],
+        ["abc/./../def", "def"],
+        ["abc//./../def", "def"],
+        ["abc/../../././../def", "../../def"],
+        // Not in Go's table: a name that only starts with dots is kept.
+        ["a/.../..b/.c/..", "a/.../..b"],
+    ];
+
+    #[test]
+    fn a_path_cleans_to_what_go_makes_of_it() {
+        for [path, cleaned] in CLEANED {
+            assert_eq!(clean(path), cleaned, "{path}");
+            assert_eq!(clean(cleaned), cleaned, "{cleaned} is clean");
+        }
+    }
+
+    /// The rows of `jointests` of Go's `path_test.go` with two parts.
+    const JOINED: [[&str; 3]; 10] = [
+        ["a", "b", "a/b"],
+        ["a", "", "a"],
+        ["", "b", "b"],
+        ["/", "a", "/a"],
+        ["/", "", "/"],
+        ["a/", "b", "a/b"],
+        ["a/", "", "a"],
+        ["", "", ""],
+        // Not in Go's table: the name can climb out of the directory.
+        ["/a/b", "../c", "/a/c"],
+        ["", "a//b/", "a/b"],
+    ];
+
+    #[test]
+    fn two_parts_join_to_one_clean_path() {
+        for [dir, name, joined] in JOINED {
+            assert_eq!(join(dir, name), joined, "{dir} + {name}");
+        }
+    }
+
+    #[test]
+    fn a_path_from_the_root_is_absolute() {
+        assert!(is_abs("/"));
+        assert!(is_abs("/a"));
+        assert!(!is_abs("a/"));
+        assert!(!is_abs(""));
+    }
+}
