@@ -21,6 +21,11 @@
   turns a long answer into its hash and its length, as a recorder does
   that keeps its file small.
 
+With `RECORDED_SHORTEST=<file>` in the environment, `compare_file` also
+adds the shortest record that differs to that file. It is for breaking
+code on purpose: where the seeds let a break pass and the large file
+catches it, the kept record is the seed to add.
+
 All return the number of records, or a report of the first few that
 differ, and leave the assertion to the test. A record that cannot be
 unquoted counts as different, so a damaged file fails instead of passing

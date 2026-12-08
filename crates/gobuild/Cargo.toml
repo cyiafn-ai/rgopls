@@ -1,0 +1,17 @@
+[package]
+name = "gobuild"
+description = "Which files of a directory make up a Go package, as Go's go/build package decides."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+buildconstraint = { path = "../buildconstraint" }
+gounicode = { path = "../gounicode" }
+
+[dev-dependencies]
+recorded = { path = "../recorded" }
+
+[lints]
+workspace = true

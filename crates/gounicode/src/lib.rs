@@ -11,6 +11,7 @@ mod digit;
 mod fold;
 mod letter;
 mod print;
+mod punct;
 mod space;
 mod table;
 mod upper;
@@ -18,7 +19,8 @@ mod upper;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 
-pub use space::{Fields, fields, is_space, trim_space};
+pub use punct::is_punct;
+pub use space::{Fields, decode_last, fields, is_space, trim_space};
 pub use table::{Table, table};
 
 /// A set of characters as sorted inclusive ranges, split at U+10000 so that

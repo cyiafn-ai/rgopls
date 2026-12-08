@@ -25,8 +25,10 @@ pub const fn is_space(ch: char) -> bool {
 
 /// The last character of `bytes` and its encoded length, as
 /// `utf8.DecodeLastRune` reports them: when the bytes do not end in a
-/// whole encoding, the last byte alone is U+FFFD.
-fn decode_last(bytes: &[u8]) -> Option<(char, usize)> {
+/// whole encoding, the last byte alone is U+FFFD. `None` when `bytes` is
+/// empty.
+#[must_use]
+pub fn decode_last(bytes: &[u8]) -> Option<(char, usize)> {
     let whole = (1..=bytes.len().min(4)).find_map(|length| {
         let (_, tail) = bytes.split_at(bytes.len() - length);
         let mut chars = std::str::from_utf8(tail).ok()?.chars();
