@@ -11,8 +11,10 @@ same matches and groups.
   and `txtar` are for tests only: they read the vendored marker tests and
   the fixture file.
 - `src/` holds the code.
+- `examples/` holds the benchmark.
 - `tools/gofixtures/main.go` is a Go program that records what Go's `regexp`
   answers for thousands of patterns and texts.
+- `tools/gobench/main.go` is the benchmark again, for Go's `regexp`.
 
 ## Checking against Go
 
@@ -25,24 +27,62 @@ GOREGEXP_FIXTURES=/tmp/regexp.tsv cargo test --release -p goregexp fixtures
 ```
 
 The test passes without the variable, so the gate does not need Go for it.
-On 2026-12-08 all 302,264 records agreed: 14,301 patterns, of which 3,400
-fail to compile, with 255,263 searches and 32,700 replacements.
+It answers every record four times, with the backtracker limited to 0, 64,
+512 and all of its bits, so that both matchers and the passing of a search
+from one to the other are compared with Go. On 2026-12-08 all 1,209,056
+answers agreed: 14,301 patterns, of which 3,400 fail to compile, with
+255,263 searches and 32,700 replacements.
 
 ## Speed against Go
 
-Measured on 2026-12-08 against Go 1.27's `regexp`, with the patterns and
-the text of Go's own benchmarks. On 1 MiB of text this crate is between as
-fast and twenty times faster, except for a plain literal, where Go's
-assembly byte search wins by a quarter. On one line of source Go is 1.5 to
-3 times faster, because it runs short inputs through a backtracker and a
-one-pass matcher that this crate does not have yet. That is the next thing
-to build here when a caller searches many short texts.
+After changing the matchers or the compiler, measure before
+and after, and against Go:
+
+```sh
+cargo run --release -p goregexp --example bench > /tmp/rust.tsv
+GOTOOLCHAIN=go1.27.0 go run crates/goregexp/tools/gobench/main.go > /tmp/go.tsv
+join -t "$(printf '\t')" /tmp/rust.tsv /tmp/go.tsv
+```
+
+Each line is a case, then the median, lowest and highest nanoseconds of one
+operation over seven samples, then the work one operation did. The work of
+the two programs must agree. On a shared machine the samples of one case
+spread by a fifth, so run each program three times and compare the lowest
+medians.
+
+Measured that way on 2026-12-08, in nanoseconds, with the factor by which
+this crate is faster than Go 1.27:
+
+| Case | What it is | Before the backtracker | Now | Go | Factor |
+| --- | --- | --- | --- | --- | --- |
+| `line/literal` | `didOpen` in one line | 311 | 106 | 118 | 1.1 |
+| `line/groups` | three groups in one line | 1,247 | 266 | 458 | 1.7 |
+| `line/anchored` | `^func .*\{$` on one line | 3,409 | 789 | 908 | 1.2 |
+| `line/miss` | three groups, no match | 4,215 | 2,449 | 4,321 | 1.8 |
+| `file/words` | every `\w+` in 16 KiB | 520,591 | 164,641 | 764,699 | 4.6 |
+| `file/issues` | every issue link in 16 KiB | 621,798 | 316,100 | 1,182,619 | 3.7 |
+| `big/words` | every `\w+` in 1 MiB | 36.6 ms | 18.5 ms | 117.9 ms | 6.4 |
+| `big/hard` | Go's `Hard` on 1 MiB | 29.1 ms | 29.4 ms | 35.6 ms | 1.2 |
+| `big/easy0` | Go's `Easy0` on 1 MiB | 355,437 | 381,990 | 246,111 | 0.6 |
+| `runs/beyond` | 17 matches of 60,000 bytes | 36.4 ms | 42.8 ms | 39.0 ms | 0.9 |
+
+Two cases lose to Go. `big/easy0` is a plain literal, where Go searches
+with assembly. `runs/beyond` is the worst case for the backtracker: every
+match is longer than its bits cover, so it works for nothing before the
+Pike VM starts, which costs a fifth here and can cost at most as much again
+as the Pike VM alone.
+
+Not built, because no measurement asks for them yet: a one-pass matcher, a
+search that skips the matcher when the whole pattern is a literal, and a
+vectorised byte search.
 
 ## Differences from Go, on purpose
 
 - `\p{...}` and `\P{...}` do not compile. They need the tables of every
   Unicode category and script, which `gounicode` does not have yet. The
-  error names the class. Nothing in gopls or its tests uses one.
+  error names the class. gopls needs them: its doc link pattern uses `\pL`,
+  and the `xurls` pattern behind document links uses `\p{L}`, `\p{M}` and
+  `\p{N}`. No pattern in the vendored marker tests uses one.
 - The limits on nesting depth (1,000) and program size are Go's, measured on
   this crate's syntax tree. Go factors common prefixes out of alternatives
   before it measures, so a pattern within a few levels of a limit can fall
