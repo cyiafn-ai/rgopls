@@ -158,6 +158,14 @@ impl<'a> Test<'a> {
             .last()
             .map(|file| &*file.data)
     }
+
+    /// The expected output below `@id`: each path and what is there.
+    pub fn goldens<'s>(&'s self, id: &'s str) -> impl Iterator<Item = (&'s str, &'s [u8])> {
+        self.files(Kind::Golden).filter_map(move |file| {
+            let (found, path) = golden_name(&file.name)?;
+            (found == id).then_some((path, &*file.data))
+        })
+    }
 }
 
 /// The id and the path of the expected output in the file named `name`.

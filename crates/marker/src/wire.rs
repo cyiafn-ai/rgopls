@@ -2,7 +2,7 @@
 //! them in JSON.
 
 use json::Value;
-use protocol::{Location, Position, Range};
+use protocol::{Location, Position, Range, TextEdit};
 
 /// `{"line", "character"}`.
 pub fn position(at: Position) -> Value<'static> {
@@ -45,4 +45,16 @@ pub fn location_of(value: &Value<'_>) -> Option<Location> {
         uri: value.get("uri")?.as_str()?.to_owned(),
         range: range_of(value.get("range")?)?,
     })
+}
+
+/// The text edits a JSON value holds: an array of `{"range", "newText"}`.
+pub fn text_edits<'v>(value: &'v Value<'_>) -> Vec<TextEdit<'v>> {
+    let edits = value.as_array().unwrap_or_default();
+    let edit = |edit: &'v Value<'_>| {
+        Some(TextEdit {
+            range: range_of(edit.get("range")?)?,
+            new_text: edit.get("newText")?.as_str()?,
+        })
+    };
+    edits.iter().filter_map(edit).collect()
 }

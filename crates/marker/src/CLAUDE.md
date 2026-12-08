@@ -26,6 +26,14 @@
 - `navigate.rs` has the markers `loc`, `defloc`, `def`, `typedef`, `refs`
   and `implementation`.
 - `inspect.rs` has `diag`, `hover` and `hovererr`.
+- `rewrite.rs` has `rename`, `renameerr` and `format`, and upstream's
+  `checkDiffs`: the diffs of the expected output have to make of each
+  file what the server's changes make of it.
+- `changes.rs` is upstream's `changedFiles`: what a list of document
+  changes (edits, and files created, renamed and deleted) leaves in each
+  file, without changing anything.
+- `patch.rs` applies a unified diff as upstream's `diff.ApplyUnified`
+  does, and writes one for the reports.
 - `suite.rs` lists the tests of a directory, runs them all against a
   server, and holds the result to a list of the tests that pass.
 - `tests.rs` compares the loader with the answers of upstream's loader.
@@ -36,13 +44,14 @@
 - `testdata/` holds upstream's answers: `vendored.tsv` for the 408
   vendored tests and `cases.tsv` for 75 small archives, 31 of which
   upstream refuses, both for the loader.
-- `testdata/cases/` holds three small tests written for the runner, with
-  every marker it has: `navigate.txt`, `inspect.txt`, and `pull.txt` for a
-  server that is asked for its diagnostics. Beside each are the messages
-  of a run under upstream's runner. `variants.jsonl` lists 107 changes to
-  the three, one JSON object a line: the archive, a name, and pairs of old
-  and new text. `verdicts.jsonl` says how upstream's runner ends on each
-  and what it reports.
+- `testdata/cases/` holds four small tests written for the runner, with
+  every marker it has: `navigate.txt`, `inspect.txt`, `pull.txt` for a
+  server that is asked for its diagnostics, and `rewrite.txt` for the
+  markers that check edits. Beside each are the messages of a run under
+  upstream's runner. `variants.jsonl` lists 152 changes to the four, one
+  JSON object a line: the archive, a name, and pairs of old and new text.
+  `verdicts.jsonl` says how upstream's runner ends on each and what it
+  reports.
 
 ## What the code alone does not show
 
@@ -76,10 +85,28 @@
   the place of the spare `loc` marker, which asks nothing.
 - Each report is compared with upstream's word for word, in sorted order,
   because upstream reports some things in the order of a Go map. Where
-  upstream goes on with a diff, only the first line is compared.
-- The check of the archive at the end leaves out two things upstream has,
-  because no marker here can reach them yet: adding expected output that
-  the archive lacks, and letting expected output that is a unified diff
-  differ. They come with the markers that make edits.
+  upstream goes on with a diff of two texts, only the first line is
+  compared.
+- The runner does not have upstream's line diff. Where upstream shows the
+  diff between a file before and after a change, `patch::unified` writes
+  one change from the first line that differs to the last. That is
+  upstream's text when one run of lines changed, which holds for every
+  variant in `testdata/cases`, and another way to write the same change
+  when more did. Expected output is never compared with it: upstream
+  applies the expected diff and compares the result, and lets two diffs
+  of one file differ in the check of the archive at the end.
+- A note on a line that a rename changes is part of the diffs. The notes
+  of `rewrite.txt` that the variants change are on lines of their own.
+- What a server would have to send to reach some reports gopls never
+  sends: a file created twice, an edit to a deleted file, a directory
+  renamed or deleted with what is in it. `cases.rs` puts such answers in
+  the place of a recorded one. Those reports are upstream's by reading
+  its code, not by running it.
+- Upstream panics on `nil` where a marker takes text, on `_` where it
+  takes expected output, and in `ApplyUnified` on a line that starts
+  with `@` and names no line of the file. The runner reports an error.
+- The check of the archive at the end does not add expected output that
+  the archive lacks, as upstream does: a marker that names such output
+  fails, and then nothing is compared.
 - `show` reports an error itself when it is given no place at all, as
   `fmtLoc` does. That is why it takes the run to change.

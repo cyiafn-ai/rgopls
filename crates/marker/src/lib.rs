@@ -9,6 +9,7 @@ mod archive;
 mod args;
 #[cfg(test)]
 mod cases;
+mod changes;
 mod fault;
 mod flags;
 mod golden;
@@ -17,9 +18,11 @@ mod locate;
 mod markers;
 mod navigate;
 mod outcome;
+mod patch;
 mod play;
 #[cfg(test)]
 mod replay;
+mod rewrite;
 mod run;
 mod skip;
 mod suite;

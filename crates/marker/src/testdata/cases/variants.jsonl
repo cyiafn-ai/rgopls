@@ -105,3 +105,48 @@
 {"base": "pull.txt", "name": "pull-claimed-elsewhere", "edits": ["diag(re\"\\\"s\\\"\", re\"cannot use\")", "diag(\"int\", re\"cannot use\")"]}
 {"base": "pull.txt", "name": "pull-other-file", "edits": ["diag(\"x\", re\"not used: x\")", "diag(\"x\", re\"not used: y\")"]}
 {"base": "inspect.txt", "name": "hover-workdir", "edits": ["file://$WORKDIR/a.go#6,6", "file://$WORKDIR/b.go#6,6"]}
+{"base": "rewrite.txt", "name": "rename-wrong-diff", "edits": ["+var second = Old()", "+var third = Old()"]}
+{"base": "rewrite.txt", "name": "rename-unexpected-change", "edits": ["-- @final/a.go --\n@@ -10 +10 @@\n-var last = Old() //@loc(last, \"last\")\n+var final = Old() //@loc(last, \"last\")\n", ""]}
+{"base": "rewrite.txt", "name": "rename-unexpected-one-of-two", "edits": ["-- @renamed/b.go --\n@@ -3 +3 @@\n-var other = Old() + 1 //@renameerr(\"1\", \"x\", \"no identifier found\")\n+var other = New() + 1 //@renameerr(\"1\", \"x\", \"no identifier found\")\n", ""]}
+{"base": "rewrite.txt", "name": "rename-missing-change", "edits": ["-- @second/a.go --", "-- @second/c.go --\nextra\n-- @second/a.go --"]}
+{"base": "rewrite.txt", "name": "rename-diff-with-context", "edits": ["-- @second/a.go --\n@@ -8 +8 @@\n", "-- @second/a.go --\n@@ -8 +8 @@\n context\n"]}
+{"base": "rewrite.txt", "name": "rename-diff-invalid", "edits": ["-- @second/a.go --\n", "-- @second/a.go --\nnot a diff\n"]}
+{"base": "rewrite.txt", "name": "rename-diff-with-header", "edits": ["-- @second/a.go --\n", "-- @second/a.go --\n--- before\n+++ after\n"]}
+{"base": "rewrite.txt", "name": "rename-diff-empty", "edits": ["-- @second/a.go --\n@@ -8 +8 @@\n-var first = Old() //@loc(first, \"first\")\n+var second = Old() //@loc(first, \"first\")\n", "-- @second/a.go --\n"]}
+{"base": "rewrite.txt", "name": "rename-diff-other-notation", "edits": ["-- @second/a.go --\n@@ -8 +8 @@\n-var first = Old() //@loc(first, \"first\")\n+var second = Old() //@loc(first, \"first\")\n", "-- @second/a.go --\n@@ -7,2 +7,2 @@\n-\n-var first = Old() //@loc(first, \"first\")\n+\n+var second = Old() //@loc(first, \"first\")\n"]}
+{"base": "rewrite.txt", "name": "rename-diff-removes-other-line", "edits": ["-- @second/a.go --\n@@ -8 +8 @@\n-var first = Old() //@loc(first, \"first\")\n+var second = Old() //@loc(first, \"first\")\n", "-- @second/a.go --\n@@ -8 +8 @@\n-anything\n+var second = Old() //@loc(first, \"first\")\n"]}
+{"base": "rewrite.txt", "name": "rename-diff-only-adds", "edits": ["-- @second/a.go --\n@@ -8 +8 @@\n-var first = Old() //@loc(first, \"first\")\n+var second = Old() //@loc(first, \"first\")\n", "-- @second/a.go --\n@@ -8 +8 @@\n+var second = Old() //@loc(first, \"first\")\n"]}
+{"base": "rewrite.txt", "name": "rename-diff-no-change-but-header", "edits": ["-- @same/one/one.go --\n", "-- @same/one/one.go --\n@@ -1 +1 @@\n"]}
+{"base": "rewrite.txt", "name": "rename-diff-no-change-wanted", "edits": ["-- @same/user/user.go --\n", "-- @same/user/user.go --\n@@ -1 +1 @@\n-package user\n+package other\n"]}
+{"base": "rewrite.txt", "name": "rename-moved-file-missing", "edits": ["-- @moved/two/one.go --\n@@ -0,0 +1,3 @@\n+package two //@rename(\"one\", \"example.com/rewrite/one\", same), rename(\"one\", \"example.com/rewrite/two\", moved)\n+\n+const X = 1\n", ""]}
+{"base": "rewrite.txt", "name": "rename-deleted-file-kept", "edits": ["-- @moved/one/one.go --\n@@ -1,3 +0,0 @@\n-package one", "-- @moved/one/one.go --\n@@ -2,2 +0,0 @@\n-package one"]}
+{"base": "rewrite.txt", "name": "rename-as-renameerr", "edits": ["rename(first, \"second\", second)", "renameerr(first, \"second\", \"boom\")"]}
+{"base": "rewrite.txt", "name": "renameerr-as-rename", "edits": ["renameerr(old, \"Old\", \"old and new names are the same: Old\")", "rename(old, \"Old\", renamed)"]}
+{"base": "rewrite.txt", "name": "renameerr-wrong-text", "edits": ["old and new names are the same: Old", "nope"]}
+{"base": "rewrite.txt", "name": "renameerr-wrong-regex", "edits": ["re\"conflicts with\"", "re\"nope\""]}
+{"base": "rewrite.txt", "name": "renameerr-wrong-golden", "edits": ["conflicts with var in same block", "conflicts with something"]}
+{"base": "rewrite.txt", "name": "renameerr-missing-golden", "edits": ["renameerr(first, \"last\", conflict)", "renameerr(first, \"last\", nowhere)"]}
+{"base": "rewrite.txt", "name": "rename-shared-golden", "edits": ["rename(last, \"final\", final)", "rename(last, \"final\", renamed)"]}
+{"base": "rewrite.txt", "name": "rename-named-argument", "edits": ["rename(old, \"New\", renamed)", "rename(old, \"New\", renamed, x=1)"]}
+{"base": "rewrite.txt", "name": "rename-name-int", "edits": ["loc(spare, \"untouched\")", "rename(\"untouched\", 1, renamed)"]}
+{"base": "rewrite.txt", "name": "rename-name-regex", "edits": ["loc(spare, \"untouched\")", "rename(\"untouched\", re\"x\", renamed)"]}
+{"base": "rewrite.txt", "name": "rename-name-location", "edits": ["loc(spare, \"untouched\")", "rename(\"untouched\", old, renamed)"]}
+{"base": "rewrite.txt", "name": "rename-golden-string", "edits": ["loc(spare, \"untouched\")", "rename(\"untouched\", \"x\", \"renamed\")"]}
+{"base": "rewrite.txt", "name": "rename-few", "edits": ["loc(spare, \"untouched\")", "rename(\"untouched\", \"x\")"]}
+{"base": "rewrite.txt", "name": "rename-many", "edits": ["loc(spare, \"untouched\")", "rename(\"untouched\", \"x\", renamed, 1)"]}
+{"base": "rewrite.txt", "name": "renameerr-name-location", "edits": ["loc(spare, \"untouched\")", "renameerr(\"untouched\", first, \"e\")"]}
+{"base": "rewrite.txt", "name": "renameerr-few", "edits": ["loc(spare, \"untouched\")", "renameerr(\"untouched\", \"x\")"]}
+{"base": "rewrite.txt", "name": "renameerr-matcher-int", "edits": ["loc(spare, \"untouched\")", "renameerr(\"untouched\", \"x\", 1)"]}
+{"base": "rewrite.txt", "name": "format-few", "edits": ["loc(spare, \"untouched\")", "format()"]}
+{"base": "rewrite.txt", "name": "format-golden-int", "edits": ["loc(spare, \"untouched\")", "format(1)"]}
+{"base": "rewrite.txt", "name": "format-golden-regex", "edits": ["loc(spare, \"untouched\")", "format(re\"x\")"]}
+{"base": "rewrite.txt", "name": "format-many", "edits": ["loc(spare, \"untouched\")", "format(formatted, 1)"]}
+{"base": "rewrite.txt", "name": "format-wrong", "edits": ["func G() {}", "func H() {}"]}
+{"base": "rewrite.txt", "name": "format-error-wrong", "edits": ["3:6: expected", "3:7: expected"]}
+{"base": "rewrite.txt", "name": "format-missing-golden", "edits": ["package bad //@format(noparse)", "package bad //@format(nowhere)"]}
+{"base": "rewrite.txt", "name": "golden-unused-at-end", "edits": ["-- user/user.go --", "-- @unused --\nx\n-- user/user.go --"]}
+{"base": "rewrite.txt", "name": "golden-unused-among-diffs", "edits": ["-- @renamed/b.go --", "-- @unused --\nx\n-- @renamed/b.go --"]}
+{"base": "rewrite.txt", "name": "rename-diff-invalid-no-change", "edits": ["-- @same/one/one.go --\n", "-- @same/one/one.go --\nnot a diff\n"]}
+{"base": "rewrite.txt", "name": "renameerr-many", "edits": ["loc(spare, \"untouched\")", "renameerr(\"untouched\", \"x\", \"e\", 1)"]}
+{"base": "rewrite.txt", "name": "renameerr-named-argument", "edits": ["renameerr(old, \"Old\", \"old and new names are the same: Old\")", "renameerr(old, \"Old\", \"old and new names are the same: Old\", x=1)"]}
+{"base": "rewrite.txt", "name": "format-named-argument", "edits": ["-- c.go --\npackage rewrite //@format(formatted)", "-- c.go --\npackage rewrite //@format(formatted, x=1)", "-- @formatted --\npackage rewrite //@format(formatted)", "-- @formatted --\npackage rewrite //@format(formatted, x=1)"]}

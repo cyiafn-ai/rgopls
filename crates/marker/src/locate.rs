@@ -89,9 +89,15 @@ pub fn find_on_line(
 /// whole path when it is somewhere else.
 pub fn rel_path(run: &Run<'_>, uri: &str) -> String {
     let path = protocol::path_of(uri).unwrap_or(Cow::Borrowed(uri));
+    below(run, &path).to_owned()
+}
+
+/// `path` from the working directory, or all of it when it is somewhere
+/// else.
+pub fn below<'p>(run: &Run<'_>, path: &'p str) -> &'p str {
     let below = path.strip_prefix(&run.workdir);
     let below = below.and_then(|rest| rest.strip_prefix('/'));
-    below.unwrap_or(&path).to_owned()
+    below.unwrap_or(path)
 }
 
 /// A span as `name:line:column`, with `-line:column` or `-column` for an
