@@ -1,0 +1,13 @@
+[package]
+name = "gosyntax"
+description = "The Go front end: tokens, scanner and literal decoding."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+txtar = { path = "../txtar" }
+
+[lints]
+workspace = true
