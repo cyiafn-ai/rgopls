@@ -1,0 +1,10 @@
+[package]
+name = "gopath"
+description = "File paths as Go's path and path/filepath packages clean and join them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

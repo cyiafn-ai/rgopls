@@ -1,0 +1,268 @@
+//! What a Go file says before its first declaration that is no import:
+//! its package, its imports, the `#cgo` lines of `import "C"`, and the
+//! patterns of its `//go:embed` lines.
+//!
+//! This is the second half of Go's `readGoInfo`: the parser reads the
+//! start of the file that `read.rs` cut out, and for a file that imports
+//! `embed` the scanner reads the whole file for `//go:embed` comments.
+
+use gosyntax::ast::{CommentGroup, Decl, Directive, Id, Spec, SpecId, Tree};
+use gosyntax::literal::{is_print, unquote_bytes};
+use gosyntax::parser::{Mode, Parsed, parse_file};
+use gosyntax::scanner::{
+    self, Adjusted, LineDirective, Scanner, adjusted, adjusted_error, strip_carriage_returns,
+};
+use gosyntax::token::Token;
+use gounicode::{lossy, trim_space};
+
+/// Where something is in a file, as Go reports it: after the `//line`
+/// directives of the file are applied.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    /// The file name a `//line` directive gives, as written. It is `None`
+    /// for the file itself.
+    pub file: Option<Box<str>>,
+    /// The line, from 1.
+    pub line: u32,
+    /// The column in bytes, from 1, or 0 where a directive gives none.
+    pub column: u32,
+}
+
+/// A text of a file and where it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Located {
+    /// The text: an import path, an embed pattern or an error message.
+    pub text: Box<str>,
+    /// Where it is.
+    pub place: Place,
+}
+
+/// What is wrong with the start of a Go file.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Wrong {
+    /// Nothing.
+    #[default]
+    Nothing,
+    /// The parser's errors. There is at least one. Their order is not
+    /// Go's yet: Go sorts them by file name first, which only the
+    /// directory gives.
+    Syntax(Vec<Located>),
+    /// An import path that is no path, and Go's message for it.
+    ImportPath(Located),
+}
+
+/// What a Go file says before its first declaration that is no import.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GoFile {
+    /// The name in the package clause. A file the parser gives up on has
+    /// none, and where the clause lacks a name it is `_`.
+    pub package: Box<str>,
+    /// What is wrong with the file. A file with something wrong has no
+    /// imports, patterns or `#cgo` lines here.
+    pub wrong: Wrong,
+    /// The import paths, in source order, each as often as it is there.
+    pub imports: Vec<Located>,
+    /// The patterns of the `//go:embed` lines of a file that imports
+    /// `embed`, in source order.
+    pub embeds: Vec<Located>,
+    /// The `#cgo` lines in the comments above the imports of `C`, in
+    /// source order, with the white space they start with.
+    pub cgo: Vec<Box<str>>,
+}
+
+/// The tables that turn an offset in a source into a [`Place`].
+struct Places<'a> {
+    source: &'a [u8],
+    lines: &'a [u32],
+    directives: &'a [LineDirective],
+}
+
+impl Places<'_> {
+    fn place(&self, at: Adjusted) -> Place {
+        Place {
+            file: at.file.map(|name| lossy(name.text(self.source)).into()),
+            line: at.line,
+            column: at.column,
+        }
+    }
+
+    fn at(&self, offset: usize) -> Place {
+        let offset = u32::try_from(offset).unwrap_or(u32::MAX);
+        self.place(adjusted(self.lines, self.directives, offset))
+    }
+
+    /// Where Go reports `error`.
+    fn of(&self, error: &scanner::Error) -> Place {
+        self.place(adjusted_error(
+            self.source,
+            self.lines,
+            self.directives,
+            error,
+        ))
+    }
+}
+
+/// Whether `path` can be imported: Go's `isValidImport`.
+fn is_valid_import(path: &[u8]) -> bool {
+    const ILLEGAL: &str = "!\"#$%&'()*,:;<=>?[\\]^{|}`\u{fffd}";
+    !path.is_empty()
+        && lossy(path)
+            .chars()
+            .all(|ch| ch != ' ' && is_print(ch) && !ILLEGAL.contains(ch))
+}
+
+/// Whether `line` of a comment is a `#cgo` directive.
+pub fn is_cgo_line(line: &[u8]) -> bool {
+    trim_space(line)
+        .strip_prefix(b"#cgo")
+        .is_some_and(|rest| rest.starts_with(b" ") || rest.starts_with(b"\t"))
+}
+
+/// The file being read, and what was found in it so far.
+struct Reading<'a> {
+    parsed: &'a Parsed,
+    places: Places<'a>,
+    found: GoFile,
+    imports_embed: bool,
+}
+
+impl Reading<'_> {
+    const fn tree(&self) -> &Tree {
+        &self.parsed.tree
+    }
+
+    /// Reads one import spec, whose comment is `doc`. An error is the
+    /// message for a path that is no import path.
+    fn import(&mut self, spec: SpecId, doc: Option<Id<CommentGroup>>) -> Result<(), Located> {
+        let Spec::Import(import) = spec.kind() else {
+            return Ok(());
+        };
+        let import = self.tree().get(import);
+        let literal = self.tree().get(import.path).value(self.places.source);
+        let path = unquote_bytes(&literal).unwrap_or_default();
+        let place = self.places.at(self.tree().pos(spec).offset());
+        if !is_valid_import(&path) {
+            let text = format!("invalid import path: {}", lossy(&path));
+            return Err(Located {
+                text: text.into(),
+                place,
+            });
+        }
+        self.imports_embed |= *path == *b"embed";
+        if *path == *b"C"
+            && let Some(doc) = import.doc.or(doc)
+        {
+            let text = self.tree().get(doc).text(self.tree(), self.places.source);
+            let lines = text.split(|&byte| byte == b'\n');
+            let cgo = lines.filter(|line| is_cgo_line(line));
+            self.found.cgo.extend(cgo.map(|line| lossy(line).into()));
+        }
+        self.found.imports.push(Located {
+            text: lossy(&path).into(),
+            place,
+        });
+        Ok(())
+    }
+
+    /// Reads the import declarations.
+    fn imports(&mut self) -> Result<(), Located> {
+        let tree = self.tree();
+        let decls = tree.list(tree.file().decls).to_vec();
+        for decl in decls {
+            let Decl::Gen(decl) = decl.kind() else {
+                continue;
+            };
+            let decl = self.tree().get(decl);
+            let specs = self.tree().list(decl.specs).to_vec();
+            // The comment of a declaration is that of its only spec.
+            let doc = decl.doc.filter(|_| specs.len() == 1);
+            for spec in specs {
+                self.import(spec, doc)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The patterns of the `//go:embed` comments of `source`, which is a
+/// whole file without its byte order mark.
+///
+/// A line that Go's compiler will refuse, such as one with a string that
+/// does not end, has no patterns here: Go lists what it can.
+fn embeds(source: &[u8]) -> Vec<Located> {
+    let mut found = Vec::new();
+    let mut scanner = Scanner::new(source, scanner::Mode::ScanComments);
+    loop {
+        let lexeme = scanner.scan();
+        if lexeme.token == Token::Eof {
+            return found;
+        }
+        let text = scanner.text(lexeme);
+        if lexeme.token != Token::Comment || !text.starts_with(b"//go:embed") {
+            continue;
+        }
+        let text = strip_carriage_returns(text);
+        let directive = Directive::parse(&text).filter(|directive| *directive.name == *b"embed");
+        let Some(args) = directive.and_then(|directive| directive.parse_args()) else {
+            continue;
+        };
+        let places = Places {
+            source,
+            lines: scanner.lines(),
+            directives: scanner.directives(),
+        };
+        let start = usize::try_from(lexeme.pos).unwrap_or(usize::MAX);
+        found.extend(args.iter().map(|arg| Located {
+            text: lossy(&arg.arg).into(),
+            place: places.at(start.saturating_add(arg.offset)),
+        }));
+    }
+}
+
+impl GoFile {
+    /// Reads a Go file. `source` is the whole file without its byte order
+    /// mark, and `header` its start, to the end of the imports.
+    #[must_use]
+    pub fn read(source: &[u8], header: &[u8]) -> Self {
+        let parsed = parse_file(header, Mode::IMPORTS_ONLY | Mode::PARSE_COMMENTS);
+        let tree = &parsed.tree;
+        let name = tree.file().name.map(|name| tree.get(name).name(header));
+        let places = Places {
+            source: header,
+            lines: &parsed.lines,
+            directives: &parsed.directives,
+        };
+        let package: Box<str> = lossy(name.unwrap_or_default()).into();
+        if !parsed.errors.is_empty() {
+            let located = |error: &scanner::Error| Located {
+                text: error.message.as_str().into(),
+                place: places.of(error),
+            };
+            return Self {
+                package,
+                wrong: Wrong::Syntax(parsed.errors.iter().map(located).collect()),
+                ..Self::default()
+            };
+        }
+        let mut reading = Reading {
+            parsed: &parsed,
+            places,
+            found: Self {
+                package,
+                ..Self::default()
+            },
+            imports_embed: false,
+        };
+        if let Err(wrong) = reading.imports() {
+            return Self {
+                package: reading.found.package,
+                wrong: Wrong::ImportPath(wrong),
+                ..Self::default()
+            };
+        }
+        if reading.imports_embed {
+            reading.found.embeds = embeds(source);
+        }
+        reading.found
+    }
+}

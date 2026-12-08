@@ -48,10 +48,10 @@ pub fn uri_from_path(path: &str) -> String {
         let (drive, rest) = path.split_at(1);
         format!("/{}{rest}", drive.to_ascii_uppercase())
     } else if path.starts_with('/') {
-        clean(path)
+        gopath::clean(path)
     } else {
         let here = env::current_dir().unwrap_or_default();
-        clean(&format!("{}/{path}", here.display()))
+        gopath::clean(&format!("{}/{path}", here.display()))
     };
     let mut uri = String::with_capacity(SCHEME.len() + path.len());
     uri.push_str(SCHEME);
@@ -255,29 +255,4 @@ fn hex_digit(value: u8) -> char {
 fn hex_value(digit: u8) -> Option<u8> {
     let value = char::from(digit).to_digit(16)?;
     u8::try_from(value).ok()
-}
-
-/// The shortest path that names what the absolute path `path` names
-/// without looking at the file system, as Go's `filepath.Clean`: no empty
-/// or `.` elements, and no `..` that an element before it can absorb.
-fn clean(path: &str) -> String {
-    let mut kept: Vec<&str> = Vec::new();
-    for element in path.split('/') {
-        match element {
-            "" | "." => {}
-            ".." => {
-                kept.pop();
-            }
-            _ => kept.push(element),
-        }
-    }
-    let mut cleaned = String::with_capacity(path.len());
-    for element in kept {
-        cleaned.push('/');
-        cleaned.push_str(element);
-    }
-    if cleaned.is_empty() {
-        cleaned.push('/');
-    }
-    cleaned
 }

@@ -25,7 +25,7 @@ use std::thread;
 use state::{Budget, Parser, Progress};
 
 use crate::ast::{ExprId, File, MAX_NODES, Pos, Tree};
-use crate::scanner::{Error, LineDirective, Parts, adjusted};
+use crate::scanner::{Error, LineDirective, Parts, adjusted_error};
 use crate::token::Token;
 
 /// How many productions may hold one another on the stack of the caller.
@@ -258,8 +258,8 @@ fn finish(src: &[u8], p: Parser<'_>, root: Option<Root>) -> Parsed {
 fn sort_errors(src: &[u8], lines: &[u32], directives: &[LineDirective], errors: &mut [Error]) {
     errors.sort_by(|one, other| {
         let (left, right) = (
-            adjusted(lines, directives, one.pos),
-            adjusted(lines, directives, other.pos),
+            adjusted_error(src, lines, directives, one),
+            adjusted_error(src, lines, directives, other),
         );
         let name = |file: Option<crate::scanner::Span>| file.map_or(&[][..], |span| span.text(src));
         let by_place = name(left.file)

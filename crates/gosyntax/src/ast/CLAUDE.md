@@ -14,6 +14,11 @@ type checker and every feature of the server will read it.
 - `tree.rs` is `Tree`: one arena for each kind of node and for each kind of
   id list.
 - `extent.rs` is Go's `Pos` and `End` methods.
+- `comment.rs` is Go's `CommentGroup.Text`, the text of a comment group
+  without its markers, and `is_directive`, which Go's printer needs too.
+- `directive.rs` is Go's `ParseDirective` and `Directive.ParseArgs`: a
+  comment such as `//go:embed a b` as its tool, its name and its
+  arguments.
 - `fields.rs` is the table of every node's fields under their Go names and
   in Go's order, and `visit`, which shows them to a `Visitor`.
 - `tests/` holds the unit tests.
@@ -61,7 +66,6 @@ change that grows a node must say why.
 - No `File.GoVersion`, `Incomplete` on struct and interface types, or
   `ImportSpec.EndPos`. The first two can be computed from the rest and
   nothing reads the third, which Go's parser never sets.
-- `CommentGroup.Text`, `Walk`, `Inspect`, `FileExports` and the other
-  helpers of `go/ast` are not ported. Add one when a caller needs it, on
-  top of `visit`.
+- `Walk`, `Inspect`, `FileExports` and the other helpers of `go/ast` are
+  not ported. Add one when a caller needs it, on top of `visit`.
 - A position is relative to its own file. There is no `FileSet`.

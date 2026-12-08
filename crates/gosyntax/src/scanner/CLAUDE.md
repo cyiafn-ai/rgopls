@@ -20,6 +20,8 @@ A port of `go/scanner`. It returns the tokens and the messages that
 - `lines.rs` converts an offset to a line and a column with the line-start
   table: `line_column` as written, and `adjusted` after line directives
   are applied, which is `go/token`'s `PositionFor(pos, true)`.
+  `adjusted_error` is where Go reports an error, which differs for a byte
+  it reads ahead of a `/*line*/` directive.
 - `tests/` holds the port of upstream's `scanner_test.go` and the corpus test.
 
 ## Structure

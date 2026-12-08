@@ -4,7 +4,9 @@
 write the text of Go string and rune literals, and `strconv.ParseBool`.
 
 - `mod.rs` re-exports the public functions.
-- `decode.rs` is `Unquote`: `unquote`, `unquote_bytes` and `UnquoteError`.
+- `decode.rs` is `Unquote`: `unquote`, `unquote_bytes` and `UnquoteError`,
+  and `unquote_prefix`, which reads the literal a text starts with as
+  `QuotedPrefix` followed by `Unquote` does.
   It also has `parse_bool`, the one reading of `true` and `false` that the
   flag parsers of `crates/marker` and `crates/rgopls` share.
 - `encode.rs` is `Quote`: `quote`, `quote_bytes` and `quote_rune`, and
@@ -22,5 +24,5 @@ UTF-8 as `UnquoteError::NotUtf8`, an error Go does not have.
 and allocates only to decode.
 
 Not ported, because nothing needs them yet: `QuoteToASCII`, `QuoteToGraphic`,
-`QuoteRuneToASCII`, `QuoteRuneToGraphic`, `CanBackquote`, `QuotedPrefix` and the `Append`
+`QuoteRuneToASCII`, `QuoteRuneToGraphic`, `CanBackquote` and the `Append`
 variants.

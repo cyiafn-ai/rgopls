@@ -8,7 +8,8 @@ and edit code of `golang.org/x/tools/gopls/internal/protocol`, and of
 
 - `Cargo.toml` inherits everything from the workspace. `gounicode` decodes
   UTF-8 as Go does and knows Go's letters, `gosyntax` quotes the bytes of
-  a broken escape in an error as Go does.
+  a broken escape in an error as Go does, `gopath` cleans a file path as
+  Go does.
 - `src/` holds the code.
 - `tools/gofixtures/` is a Go program that records gopls's answers. Its
   module path sits under `golang.org/x/tools/gopls`, which is what lets it

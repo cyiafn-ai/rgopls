@@ -1,6 +1,7 @@
 //! Line and column of a byte offset, from the scanner's line-start table,
 //! and the position `go/token` reports for it after line directives.
 
+use super::Error;
 use super::comment::{LineDirective, Span};
 
 /// A position as the line it is on and how far into the line it is.
@@ -72,9 +73,100 @@ pub fn adjusted(lines: &[u32], directives: &[LineDirective], offset: u32) -> Adj
     }
 }
 
+/// The position `go/scanner` reports for `error` in `src`, where `lines`
+/// and `directives` are the scanner's tables for it.
+///
+/// It is [`adjusted`] with one exception. Go works out the position of an
+/// error when it reports it, and it reports a byte it cannot read (a NUL,
+/// a byte order mark, bytes that are not UTF-8) when it reads the byte
+/// ahead. For the byte just after a `/*line*/` directive that is before
+/// the directive takes effect, so such an error is where the directives
+/// before that one put it.
+#[must_use]
+pub fn adjusted_error(
+    src: &[u8],
+    lines: &[u32],
+    directives: &[LineDirective],
+    error: &Error,
+) -> Adjusted {
+    let unreadable = ["illegal character NUL", "illegal byte order mark"]
+        .contains(&&*error.message)
+        || error.message.starts_with("illegal UTF-8 encoding");
+    let before = directives.partition_point(|directive| directive.offset <= error.pos);
+    let (earlier, last) = directives.split_at(before.saturating_sub(1));
+    let after_block_comment = |directive: &LineDirective| {
+        let end = usize::try_from(directive.offset).unwrap_or(usize::MAX);
+        directive.offset == error.pos
+            && end.checked_sub(1).and_then(|at| src.get(at)) == Some(&b'/')
+    };
+    if unreadable && before > 0 && last.first().is_some_and(after_block_comment) {
+        adjusted(lines, earlier, error.pos)
+    } else {
+        adjusted(lines, directives, error.pos)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{LineColumn, line_column};
+    use super::super::{Mode, Scanner};
+    use super::{LineColumn, adjusted_error, line_column};
+    use crate::token::Token;
+
+    /// Where Go reports the errors of `src`, as `file:line:column` with
+    /// `-` for the file's own name.
+    fn error_places(src: &[u8]) -> Vec<String> {
+        let mut scanner = Scanner::new(src, Mode::ScanComments);
+        while scanner.scan().token != Token::Eof {}
+        let parts = scanner.into_parts();
+        let place = |error| {
+            let at = adjusted_error(src, &parts.lines, &parts.directives, error);
+            let file = at.file.map_or(&b"-"[..], |name| name.text(src));
+            format!(
+                "{}:{}:{} {}",
+                String::from_utf8_lossy(file),
+                at.line,
+                at.column,
+                error.message
+            )
+        };
+        parts.errors.iter().map(place).collect()
+    }
+
+    #[test]
+    fn a_byte_read_ahead_of_a_directive_is_reported_before_it() {
+        assert_eq!(
+            error_places(b"/*line q.y:9:3*/\x00"),
+            [
+                "-:1:17 illegal character NUL",
+                "q.y:9:3 illegal character U+0000"
+            ],
+            "read ahead when the comment ends"
+        );
+        assert_eq!(
+            error_places(b"//line p.y:5\n/*line q.y:9:3*/\xff"),
+            [
+                "p.y:5:0 illegal UTF-8 encoding",
+                "q.y:9:3 illegal character U+FFFD '\u{fffd}'"
+            ],
+            "under the directive before"
+        );
+        assert_eq!(
+            error_places(b"//line q.y:9\n\x00"),
+            [
+                "q.y:9:0 illegal character NUL",
+                "q.y:9:0 illegal character U+0000"
+            ],
+            "read after the comment of a whole line"
+        );
+        assert_eq!(
+            error_places(b"/*line q.y:9:3*/ \x00"),
+            [
+                "q.y:9:4 illegal character NUL",
+                "q.y:9:4 illegal character U+0000"
+            ],
+            "a byte later"
+        );
+    }
 
     #[test]
     fn offsets_map_to_the_line_that_holds_them() {

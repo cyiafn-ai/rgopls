@@ -1,11 +1,9 @@
 //! What a build is for, and which tags and file names that selects.
 
-use std::io;
-
 use buildconstraint::Expr;
 
-use super::header::{self, Unmatched};
-use super::read;
+use super::header::{Header, Unmatched, Unread, head};
+use super::list::Kind;
 use super::syslist::{known_arch, known_os, unix_os};
 
 /// What a build is for: Go's `build.Context`, without its file system.
@@ -27,33 +25,6 @@ pub struct Context {
     /// The tags the toolchain sets, such as `goexperiment.jsonv2` and
     /// `amd64.v1`.
     pub tool_tags: Vec<Box<str>>,
-}
-
-/// What kind of source file a name is, by its extension.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// `.go`.
-    Go,
-    /// `.syso`, an object file. It is never read.
-    Syso,
-    /// A file for cgo, the assembler or SWIG, such as `.c`, `.h` and `.s`.
-    Other,
-}
-
-impl Kind {
-    /// The kind of the file `name`, or `None` for a file that is no source
-    /// of a package.
-    #[must_use]
-    pub fn of(name: &str) -> Option<Self> {
-        let (_, extension) = name.rsplit_once('.')?;
-        match extension {
-            "go" => Some(Self::Go),
-            "syso" => Some(Self::Syso),
-            "c" | "cc" | "cpp" | "cxx" | "m" | "h" | "hh" | "hpp" | "hxx" | "f" | "F" | "for"
-            | "f90" | "s" | "S" | "sx" | "swig" | "swigcxx" => Some(Self::Other),
-            _ => None,
-        }
-    }
 }
 
 impl Context {
@@ -135,6 +106,20 @@ impl Context {
         true
     }
 
+    /// Whether the condition `text` of a `#cgo` line holds: Go's
+    /// `matchAuto`. It is a `//go:build` expression when it has an
+    /// operator or a parenthesis, and a `// +build` clause otherwise. A
+    /// wrong one does not hold.
+    #[must_use]
+    pub fn match_auto(&self, text: &str) -> bool {
+        let line = if text.contains(['&', '|', '(', ')']) {
+            format!("//go:build {text}")
+        } else {
+            format!("// +build {text}")
+        };
+        buildconstraint::parse(line.as_bytes()).is_ok_and(|x| self.eval(&x))
+    }
+
     /// Whether the file `name` is part of a package in this build: Go's
     /// `MatchFile`. `open` reads the file, and is not called when the name
     /// alone decides.
@@ -149,7 +134,7 @@ impl Context {
     /// kind may also not be cut off in a comment.
     pub fn match_file<R>(&self, name: &str, open: R) -> Result<bool, Unmatched>
     where
-        R: FnOnce() -> io::Result<Vec<u8>>,
+        R: FnOnce() -> Result<Vec<u8>, Box<str>>,
     {
         if name.starts_with(['_', '.']) {
             return Ok(false);
@@ -163,11 +148,11 @@ impl Context {
         if kind == Kind::Syso {
             return Ok(true);
         }
-        let source = open().map_err(Unmatched::Open)?;
-        let head = match kind {
-            Kind::Go => read::go_header(&source),
-            Kind::Syso | Kind::Other => read::comments(&source),
-        };
-        header::should_build(self, head.map_err(Unmatched::Read)?)
+        let source = open().map_err(|text| Unmatched::Unread(Unread::Open(text)))?;
+        let header = head(kind, &source)
+            .and_then(Header::read)
+            .map_err(Unmatched::Unread)?;
+        let constraint = header.constraint.map_err(Unmatched::GoBuild)?;
+        Ok(constraint.is_none_or(|x| self.eval(&x)))
     }
 }

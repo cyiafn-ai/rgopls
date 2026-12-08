@@ -4,6 +4,9 @@
 //! What the nodes hold after a parse, and where each starts and ends, is
 //! tested with the parser, against Go.
 
+mod comment;
+mod directive;
+
 use super::{
     BadExpr, BasicLit, BinaryExpr, CallExpr, ChanDir, ChanType, Decl, DeclId, Expr, ExprId,
     FuncDecl, Id, Ident, List, MAX_NODES, Node, ParenExpr, Pos, RangeStmt, SelectorExpr, Spec,

@@ -205,7 +205,7 @@ impl<'a> Reader<'a> {
 }
 
 /// `source` without the byte order mark that may start it.
-fn without_mark(source: &[u8]) -> &[u8] {
+pub fn without_mark(source: &[u8]) -> &[u8] {
     source.strip_prefix(b"\xef\xbb\xbf").unwrap_or(source)
 }
 

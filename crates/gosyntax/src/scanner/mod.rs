@@ -15,7 +15,7 @@ mod tests;
 
 pub use comment::{LineDirective, Span, literal_text, strip_carriage_returns};
 use cursor::{BYTE_ORDER_MARK, Cursor, position};
-pub use lines::{Adjusted, LineColumn, adjusted, line_column};
+pub use lines::{Adjusted, LineColumn, adjusted, adjusted_error, line_column};
 
 use crate::token::{self, Token};
 
