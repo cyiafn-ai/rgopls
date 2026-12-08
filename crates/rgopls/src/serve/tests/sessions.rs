@@ -18,7 +18,7 @@ use crate::cli::Exit;
 /// How long the server gets to send a message or to end. It is far more
 /// than it needs, so that a server that sends too little fails a test
 /// instead of stopping it.
-const LIMIT: Duration = Duration::from_secs(5);
+pub(super) const LIMIT: Duration = Duration::from_secs(5);
 
 /// What stands in for a message that did not come.
 const SILENCE: &str = "nothing came";
@@ -49,7 +49,7 @@ impl Read for Input {
 }
 
 /// `body` behind its header.
-fn framed(body: &str) -> Vec<u8> {
+pub(super) fn framed(body: &str) -> Vec<u8> {
     format!("Content-Length: {}\r\n\r\n{body}", body.len()).into_bytes()
 }
 
@@ -58,27 +58,60 @@ fn member<'a>(body: &'a Value<'_>, name: &str) -> Option<&'a Value<'a>> {
     body.get(name).filter(|value| **value != Value::Null)
 }
 
+/// Whether the message `body` with the method `method` says that work
+/// is over: by its token, or to the user of an editor without them.
+fn ends(method: Option<&str>, body: &str) -> bool {
+    match method {
+        Some("$/progress") => body.contains(r#""value":{"kind":"end""#),
+        Some("window/showMessage") => body.contains(r#""params":{"type":3,"#),
+        _ => false,
+    }
+}
+
 /// What the server sent after the step `sent`, in the order of the
-/// recorder: the answer to the step if it is a cancellation, then
-/// everything that is no log message, then the log messages.
+/// recorder: the answer to the step if it is a cancellation, then the
+/// other answers, then everything that neither ends work nor logs, then
+/// the ends of work in the order of their text, then the log messages.
 fn ordered(sent: &str, got: Vec<String>) -> Vec<String> {
     let step = json::parse(sent.as_bytes()).unwrap_or_default();
     let cancels = member(&step, "method").and_then(Value::as_str) == Some("$/cancelRequest");
-    let (mut early, mut first, mut logs) = (Vec::new(), Vec::new(), Vec::new());
+    let mut places = [const { Vec::new() }; 5];
+    let [early, answers, first, over, logs] = &mut places;
     for body in got {
         let message = json::parse(body.as_bytes()).unwrap_or_default();
         let method = member(&message, "method").and_then(Value::as_str);
-        let answers = cancels && method.is_none() && message.get("id") == step.get("id");
         let place = match method {
-            Some("window/logMessage") => &mut logs,
-            _ if answers => &mut early,
-            _ => &mut first,
+            Some("window/logMessage") => &mut *logs,
+            None if cancels && message.get("id") == step.get("id") => &mut *early,
+            None => &mut *answers,
+            _ if ends(method, &body) => &mut *over,
+            _ => &mut *first,
         };
-        place.push(quote(&body));
+        place.push(body);
     }
-    early.append(&mut first);
-    early.append(&mut logs);
-    early
+    over.sort();
+    places.concat().iter().map(|body| quote(body)).collect()
+}
+
+/// `body` with the place of its token instead of the token, if it has
+/// one that the server made up: `$1` for the first of `tokens`, which
+/// are those of the session so far, and a new one joins them.
+fn named(body: String, tokens: &mut Vec<String>) -> String {
+    const OPENS: &str = "\"token\":\"";
+    let token = body.split_once(OPENS).and_then(|(before, rest)| {
+        let (token, after) = rest.split_once('"')?;
+        let made_up = !token.is_empty() && token.bytes().all(|byte| byte.is_ascii_digit());
+        made_up.then_some((before, token, after))
+    });
+    let Some((before, token, after)) = token else {
+        return body;
+    };
+    let known = tokens.iter().position(|known| known == token);
+    let place = known.unwrap_or_else(|| {
+        tokens.push(token.to_owned());
+        tokens.len() - 1
+    });
+    format!("{before}{OPENS}${}\"{after}", place + 1)
 }
 
 /// The next `count` messages of the server, without their headers.
@@ -99,17 +132,17 @@ fn take(from: &Receiver<Vec<u8>>, count: usize) -> Vec<String> {
 }
 
 /// A server, and the editor's ends of it.
-struct Session {
+pub(super) struct Session {
     /// Where the server reads from, until the editor closes it.
     to_server: Option<Sender<Vec<u8>>>,
-    from_server: Receiver<Vec<u8>>,
+    pub(super) from_server: Receiver<Vec<u8>>,
     /// How the server ended, once it has.
     verdict: Receiver<Exit>,
 }
 
 impl Session {
     /// Starts a server.
-    fn start() -> Self {
+    pub(super) fn start() -> Self {
         let (to_server, sent) = mpsc::channel();
         // The server writes a message behind its header with one call,
         // so every buffer from this writer is one message.
@@ -130,14 +163,14 @@ impl Session {
 
     /// Sends `bytes` to the server and returns its next `count`
     /// messages.
-    fn step(&self, bytes: Vec<u8>, count: usize) -> Vec<String> {
+    pub(super) fn step(&self, bytes: Vec<u8>, count: usize) -> Vec<String> {
         let sent = self.to_server.as_ref().map(|to| to.send(bytes));
         assert_eq!(sent, Some(Ok(())));
         take(&self.from_server, count)
     }
 
     /// How the server ends, with its input closed first if `closes`.
-    fn end(&mut self, closes: bool) -> Exit {
+    pub(super) fn end(&mut self, closes: bool) -> Exit {
         if closes {
             self.to_server = None;
         }
@@ -154,7 +187,7 @@ impl Session {
 fn answer(input: &[u8]) -> String {
     let input = str::from_utf8(input).unwrap();
     let mut session = Session::start();
-    let mut lines = Vec::new();
+    let (mut lines, mut tokens) = (Vec::new(), Vec::new());
     let mut closes = false;
     for line in input.lines() {
         let mut words = line.splitn(3, ' ');
@@ -173,7 +206,8 @@ fn answer(input: &[u8]) -> String {
         let got = session.step(bytes, count);
         // A server that said too little once is not waited for again.
         let silent = got.len() < count || got.last().is_some_and(|last| last == SILENCE);
-        lines.push(ordered(&body, got).join(" "));
+        let got = got.into_iter().map(|body| named(body, &mut tokens));
+        lines.push(ordered(&body, got.collect()).join(" "));
         if silent {
             break;
         }
@@ -199,7 +233,15 @@ fn the_seeds_get_the_answers_of_gopls() {
 #[test]
 fn the_seeds_with_settings_get_the_answers_of_gopls() {
     let recorded = include_bytes!("settings.tsv");
-    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(54));
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(55));
+}
+
+/// And every seed about the work gopls tells an editor of, which is
+/// under a token that the editor makes or by messages for its user.
+#[test]
+fn the_seeds_with_progress_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("progress.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(22));
 }
 
 /// With `RGOPLS_SESSIONS` naming the file that `record.sh sessions`
@@ -211,13 +253,13 @@ fn sessions_agree_with_gopls() {
 }
 
 /// A message with the method `method`, as a call if it has an `id`.
-fn request(id: Option<i64>, method: &str) -> String {
+pub(super) fn request(id: Option<i64>, method: &str) -> String {
     let id = id.map_or_else(String::new, |id| format!("\"id\":{id},"));
     format!("{{\"jsonrpc\":\"2.0\",{id}\"method\":\"{method}\"}}")
 }
 
 /// The editor's answer `null` to the call `id` of the server.
-fn done(id: i64) -> Vec<u8> {
+pub(super) fn done(id: i64) -> Vec<u8> {
     framed(&format!(
         "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":null}}"
     ))

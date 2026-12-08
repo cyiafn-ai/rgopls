@@ -9,6 +9,7 @@ use lsptypes::{TypeId, Value};
 
 use super::client::Refusal;
 use super::options::Ability;
+use super::progress::DONE;
 use super::server::Server;
 
 /// What gopls asks an editor with `workspace/configuration`: its
@@ -19,6 +20,13 @@ const QUESTION: &str = r#"{"items":[{"section":"gopls"}]}"#;
 /// the answer: a list with the settings for each item asked for.
 const ASKS: &str = "Client.Configuration";
 
+/// The title and the first news of the work that follows a change:
+/// gopls diagnoses the workspace anew.
+const DIAGNOSIS: (&str, &str) = (
+    "diagnosing unknown file modification",
+    "Calculating diagnostics...",
+);
+
 /// The error of a change after which the server did not get the
 /// settings, because of `reason`.
 fn failed(reason: &str) -> ResponseError<'static> {
@@ -26,11 +34,23 @@ fn failed(reason: &str) -> ResponseError<'static> {
     ResponseError::new(0, message)
 }
 
-/// `workspace/didChangeConfiguration`: the server asks an editor that
-/// answers such questions for its settings, reads each element of the
-/// answer as settings of its own, and shows the user what it refuses.
-/// It returns nothing if the connection ended meanwhile.
+/// `workspace/didChangeConfiguration`: the server reads the editor's
+/// settings anew. If the settings as they are before that ask to hear
+/// of all work, it tells of the diagnosis that follows, which here is
+/// over with the request, whatever its answer. It returns nothing if
+/// the connection ended meanwhile.
 pub fn did_change_configuration<W: Write>(server: &mut Server<W>, job: &Job) -> Option<Reply> {
+    let work = server.start(DIAGNOSIS.0, DIAGNOSIS.1)?;
+    let answer = fetch(server, job)?;
+    work.end(&server.link, DONE);
+    Some(answer)
+}
+
+/// Asks an editor that answers such questions for its settings, on
+/// behalf of the request `job`, reads each element of the answer as
+/// settings of its own, and shows the user what it refuses. It returns
+/// the answer to `job`, and nothing if the connection ended meanwhile.
+fn fetch<W: Write>(server: &mut Server<W>, job: &Job) -> Option<Reply> {
     // gopls does not read the settings that the notification carries.
     if !server.options.can(Ability::Configuration) {
         return Some(Ok(String::new()));

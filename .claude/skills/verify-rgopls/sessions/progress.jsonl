@@ -1,0 +1,10 @@
+{"jsonrpc":"2.0","id":10,"method":"initialize","params":{"initializationOptions":{"verboseWorkDoneProgress":true},"capabilities":{"window":{"workDoneProgress":true},"workspace":{"configuration":true}}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","id":1,"result":null}
+{"jsonrpc":"2.0","id":2,"result":null}
+{"jsonrpc":"2.0","id":11,"method":"workspace/didChangeConfiguration","params":{"settings":null}}
+{"jsonrpc":"2.0","id":3,"result":null}
+{"jsonrpc":"2.0","id":4,"result":[{}]}
+{"jsonrpc":"2.0","id":12,"method":"window/workDoneProgress/cancel","params":{"token":"none"}}
+{"jsonrpc":"2.0","id":13,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}
