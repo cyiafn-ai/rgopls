@@ -1,7 +1,8 @@
 # xtask
 
-The quality gate. With no CI, this crate is the only thing standing between a
-change and `main`, and the git hooks run it on every commit and push.
+The quality gate. The git hooks run it on every commit and push, and CI runs
+the same `cargo xtask check` on every pull request and on `main`, so the two
+can never disagree about what passes.
 
 - `Cargo.toml` inherits everything from the workspace and has no dependencies.
 - `src/` holds the code.
