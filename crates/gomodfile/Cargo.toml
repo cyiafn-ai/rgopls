@@ -11,6 +11,7 @@ gosyntax = { path = "../gosyntax" }
 gounicode = { path = "../gounicode" }
 
 [dev-dependencies]
+stopwatch = { path = "../stopwatch" }
 txtar = { path = "../txtar" }
 
 [lints]
