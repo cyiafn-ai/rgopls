@@ -1,10 +1,8 @@
 //! The folders of a workspace, each of which gopls makes a view of:
 //! its `addFolders`, `addView` and `updateWatchedDirectories`. No view
 //! is built here yet, so every try at one fails, as it does in gopls
-//! when there is no `go` command.
+//! when the `go` command is missing or does not answer.
 
-use std::env;
-use std::ffi::OsStr;
 use std::io::Write;
 
 use gosyntax::literal::quote;
@@ -16,6 +14,7 @@ use super::options::Ability;
 use super::progress::{DONE, Work};
 use super::server::{self, Server, State};
 use super::workspace;
+use crate::gocommand;
 
 /// A folder an editor has open: the protocol's `WorkspaceFolder`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,57 +57,6 @@ const LOAD: (&str, &str) = (
 /// The same for the work on one folder.
 const SETUP: (&str, &str) = ("Setting up workspace", "Loading packages...");
 
-/// What gopls says when it finds no `go` command to ask about a
-/// folder: the error of Go's `exec.LookPath` in the words of
-/// `gocommand`.
-const NO_GO: &str = concat!(
-    "err: go command required, not found: ",
-    r#"exec: "go": executable file not found in $PATH: stderr: "#,
-);
-
-/// What gopls says when the first `go` command it finds is in a
-/// directory of `PATH` that is not absolute: Go does not run it.
-const RELATIVE_GO: &str = concat!(
-    r#"err: exec: "go": cannot run executable found "#,
-    "relative to current directory: stderr: ",
-);
-
-/// What a look for the `go` command finds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Found {
-    /// No directory of `PATH` has the command.
-    Nowhere,
-    /// The first directory that has it is not absolute.
-    Relative,
-    /// It is there to run.
-    There,
-}
-
-/// Looks for the `go` command in the directories of `path`, the value
-/// of `PATH`: Go's `exec.LookPath`, which takes the first file anybody
-/// may run.
-fn look(path: Option<&OsStr>) -> Found {
-    // Go splits an empty `PATH` into no directories. An empty
-    // directory in a longer one is the working directory, there as
-    // here.
-    let path = path.filter(|path| !path.is_empty());
-    for dir in path.into_iter().flat_map(env::split_paths) {
-        let runs = dir.join("go").metadata().is_ok_and(|found| {
-            #[cfg(unix)]
-            let runs = std::os::unix::fs::PermissionsExt::mode(&found.permissions()) & 0o111 != 0;
-            #[cfg(not(unix))]
-            let runs = true;
-            found.is_file() && runs
-        });
-        if runs && dir.is_absolute() {
-            return Found::There;
-        } else if runs {
-            return Found::Relative;
-        }
-    }
-    Found::Nowhere
-}
-
 /// Tries to make a view of the folder at `uri` on behalf of the
 /// request `job`, and returns why there is none: gopls's `addView`. It
 /// asks an editor that answers such questions for the settings of the
@@ -134,12 +82,18 @@ fn add_view<W: Write>(server: &mut Server<W>, job: &Job, uri: &str) -> Option<St
     if job.is_cancelled() {
         return Some("err: context canceled: stderr: ".into());
     }
-    let why = match look(server.path.as_deref()) {
-        Found::Nowhere => NO_GO,
-        Found::Relative => RELATIVE_GO,
-        Found::There => "rgopls: views of folders are not built yet",
-    };
-    Some(why.into())
+    let dir = protocol::path_of(uri).unwrap_or_default();
+    if let Err(error) = gocommand::fetch(&server.host, &dir, &own, &|| job.is_cancelled()) {
+        return Some(error);
+    }
+    // gopls asks the command also after `shutdown`, and only then
+    // finds that its session takes no view any more.
+    if server.state == State::ShutDown {
+        return Some("session is shut down".into());
+    }
+    // The view itself, which gopls makes of the folder and its Go
+    // environment and then loads, is not built.
+    Some("rgopls: views of folders are not built yet".into())
 }
 
 /// Registers for changes to the files every workspace watches, once,

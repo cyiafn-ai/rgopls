@@ -3,7 +3,6 @@
 //! and the handshaker of `lsprpc`.
 
 use std::collections::{BTreeSet, HashSet};
-use std::ffi::OsString;
 use std::fmt;
 use std::io::Write;
 use std::sync::Arc;
@@ -20,6 +19,7 @@ use super::progress::Work;
 use super::session::Session;
 use super::table;
 use super::{handshake, lifecycle, progress, sync, workspace};
+use crate::gocommand::Surroundings;
 use crate::settings::{Flag, Settings};
 
 /// How far the session has come. gopls's `serverState`.
@@ -72,8 +72,9 @@ pub struct Server<W> {
     pub link: Arc<Link<W>>,
     /// The path of this program, which a handshake reports.
     pub executable: Box<str>,
-    /// The value of `PATH`, where the `go` command is looked for.
-    pub path: Option<OsString>,
+    /// The environment of this program, which the `go` command is
+    /// found by and started with.
+    pub host: Surroundings,
     /// How far the session has come.
     pub state: State,
     /// What the editor can do.
@@ -110,7 +111,7 @@ impl<W: Write> Server<W> {
         Self {
             link,
             executable: setup.executable,
-            path: setup.path,
+            host: setup.host,
             state: State::Created,
             options: Options::DEFAULT,
             settings: Settings::default(),

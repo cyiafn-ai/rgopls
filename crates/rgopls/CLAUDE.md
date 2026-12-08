@@ -8,7 +8,8 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   parameters of a request as gopls does and `protocol` has gopls's
   URIs and positions. `gobuild` judges the build constraints of a file,
   `gomodfile` reads `go.mod` and `go.work` files and `gopath` cleans
-  and joins paths, all three for choosing views. For tests only, `recorded`
+  and joins paths, all three for choosing views. `gounicode` splits
+  what the `go` command prints at white space as Go does. For tests only, `recorded`
   compares with what gopls answered, `goregexp` matches the patterns
   of gopls's own tests and `marker` runs gopls's marker tests, and
   `stopwatch` times the benchmark. A dependency from outside the workspace needs
@@ -30,7 +31,9 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   with, `record.sh all > FILE` the answers for 30,000 more argument
   lists, for `RGOPLS_LINES=FILE cargo test -p rgopls lines_agree`,
   `record.sh sessions > FILE` 12,000 sessions of the gopls binary as a
-  server, for `RGOPLS_SESSIONS=FILE cargo test -p rgopls sessions_agree`,
+  server, every fourth with a shell script in place of the `go`
+  command (`dump/standin.go`), for
+  `RGOPLS_SESSIONS=FILE cargo test -p rgopls sessions_agree`,
   and `record.sh settings > FILE` what gopls's `Options.Set` does with
   100,000 sets of settings, for
   `RGOPLS_SETTINGS=FILE cargo test --release -p rgopls settings_agree`.

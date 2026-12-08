@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use std::time::SystemTime;
 
 use rgopls::cli::{self, Exit, Run};
+use rgopls::gocommand::Surroundings;
 use rgopls::serve::{self, Setup};
 
 /// Serves the editor on the standard streams until it leaves, as
@@ -20,7 +21,7 @@ fn served(chosen: &Run<'_>) -> Exit {
     let setup = Setup {
         executable: executable.to_string_lossy().into(),
         now: SystemTime::now,
-        path: env::var_os("PATH"),
+        host: Surroundings::new(env::vars_os()),
     };
     serve::run(io::stdin(), io::stdout(), setup)
 }
