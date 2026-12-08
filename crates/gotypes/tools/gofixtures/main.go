@@ -102,7 +102,7 @@ func number(text string) int {
 // answer that answer gives for them.
 func (r *recorder) record(what string, program []string, answer func(string, []string) string) {
 	input := what + " " + strings.Join(program, " ")
-	if answer := answer(what, program); answer != unported {
+	if answer := answer(what, program); answer != skipped {
 		fmt.Fprintf(r.out, "%s\t%s\n", strconv.Quote(input), strconv.Quote(shorten(answer)))
 	}
 }
@@ -112,6 +112,7 @@ func (r *recorder) types(program []string) {
 	for _, what := range observations {
 		r.record(what, program, observe)
 	}
+	r.record("set", program, observeSet)
 }
 
 func main() {
@@ -122,8 +123,13 @@ func main() {
 	flag.Parse()
 	if what, program, ok := strings.Cut(*one, " "); ok {
 		answer := observe
-		if what == "scopes" {
+		switch what {
+		case "scopes":
 			answer = scopes
+		case "set":
+			answer = observeSet
+		case "same":
+			answer = observeSame
 		}
 		fmt.Println(answer(what, strings.Fields(program)))
 		return
@@ -136,12 +142,20 @@ func main() {
 	for _, program := range fixed() {
 		r.types(program)
 	}
+	for _, program := range fixedSets() {
+		r.types(program)
+	}
+	for _, program := range fixedPairs() {
+		r.record("same", program, observeSame)
+	}
 	for _, program := range fixedScopes {
 		r.record("scopes", strings.Fields(program), scopes)
 	}
 	for i := 0; i < *count; i++ {
 		if i%8 == 7 {
 			r.record("scopes", r.scopeProgram(), scopes)
+		} else if i%8 >= 4 {
+			r.record("same", r.pair(), observeSame)
 		} else {
 			r.types(r.program())
 		}

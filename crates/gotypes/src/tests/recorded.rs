@@ -7,7 +7,7 @@ use gosyntax::literal::quote;
 use gosyntax::token::is_exported;
 
 use super::machine::{Item, Machine};
-use super::scopes;
+use super::{scopes, sets};
 use crate::{
     Basic, ObjId, ObjKind, Qualifier, Type, TypeId, TypeParam, full_name, id, is_alias, name,
     object_string, path, type_string, unalias, under,
@@ -132,11 +132,15 @@ fn answer(input: &[u8]) -> String {
         return recorded::shorten(scopes::answer(program));
     }
     let mut machine = Machine::new();
-    let answer = match machine.run(program) {
-        None => "panic".to_owned(),
-        Some(Item::Type(None)) => "nil".to_owned(),
-        Some(item) => observe(&machine, what, item).unwrap_or_else(|| "panic".to_owned()),
+    let top = machine.run(program);
+    let answer = match (what, top) {
+        (_, None) => None,
+        ("same", Some(top)) => sets::of_pair(&mut machine, top),
+        (_, Some(Item::Type(None))) => Some("nil".to_owned()),
+        ("set", Some(Item::Type(Some(typ)))) => sets::of_type(&machine, typ),
+        (_, Some(item)) => observe(&machine, what, item),
     };
+    let answer = answer.unwrap_or_else(|| "panic".to_owned());
     recorded::shorten(answer)
 }
 

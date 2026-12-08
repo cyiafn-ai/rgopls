@@ -3,7 +3,6 @@
 
 use goconstant::{Value, make_bool, make_int64};
 use gosyntax::ast::Pos;
-use gosyntax::token::is_exported;
 
 use crate::basic::Basic;
 use crate::id::{List, ObjId, PkgId, ScopeId, TypeId, append};
@@ -12,6 +11,7 @@ use crate::object::{Builtin, ObjKind, Object, Objects, VarKind};
 use crate::package::{Package, Packages};
 use crate::scope::Scopes;
 use crate::types::{Alias, Interface, Named, Signature, Type, Types};
+use crate::typeset::TypeSet;
 
 /// What Go's package has as globals: the universe scope, package
 /// `unsafe`, and the predeclared objects the checker asks for by name.
@@ -78,7 +78,7 @@ impl Parts {
         let name = self.names.intern(name);
         let mut object = object(name);
         let [universe, unsafe_scope] = self.scope;
-        let scope = if is_exported(self.names.get(name)) {
+        let scope = if self.names.is_exported(name) {
             object.pkg = Some(self.unsafe_pkg);
             unsafe_scope
         } else {
@@ -235,6 +235,11 @@ fn predeclared(parts: &mut Parts) -> Universe {
     let error = parts.error();
     let [empty_interface, comparable_interface] =
         [(); 2].map(|()| parts.types.push_interface(Interface::EMPTY));
+    if let Type::Interface(at) = parts.types.get(comparable_interface)
+        && let Some(kept) = parts.types.type_set(at)
+    {
+        kept.get_or_init(|| TypeSet::COMPARABLE);
+    }
     let any = parts.def("any", |name| Object::type_name(Pos::NONE, None, name));
     let alias = parts.types.push_alias(Alias {
         obj: any,

@@ -5,23 +5,30 @@
 //! 4-byte id. See the `CLAUDE.md` of the crate for the design.
 
 mod basic;
+mod compare;
 mod construct;
 mod declare;
 mod id;
+mod identical;
+mod ids;
 mod names;
 mod nesting;
 mod object;
 mod objstring;
 mod package;
+mod predicates;
 mod scope;
 mod store;
+mod terms;
 #[cfg(test)]
 mod tests;
 mod types;
+mod typeset;
 mod typestring;
 mod under;
 
 pub use basic::{Basic, Info};
+pub use compare::{Env, In};
 pub use construct::{
     add_method, new_alias, new_interface, new_named, new_signature, new_struct, new_type_param,
     set_constraint, set_type_params, set_underlying,
@@ -33,15 +40,23 @@ pub use id::{
     AliasRef, ConstRef, IfaceRef, List, NamedRef, ObjId, PkgId, ScopeId, SigRef, TypeId, append,
     extend,
 };
+pub use identical::{identical, identical_ignore_tags};
+pub use ids::{same_id, same_pkg};
 pub use names::{BuildMix, Mix, Name, Names};
 pub use object::{Builtin, ObjKind, Object, Objects, VarKind};
 pub use objstring::{full_name, is_alias, object_string};
 pub use package::{Package, Packages};
+pub use predicates::{
+    all_basic, comparable, default_type, has_name, has_nil, is_basic, is_generic, is_interface,
+    is_type_lit, is_type_param, is_typed, is_untyped_numeric, is_valid, max_type,
+};
 pub use scope::{Scope, Scopes};
 pub use store::{Store, Universe};
+pub use terms::{Terms, Typed};
 pub use types::{
     Alias, Array, Chan, ChanDir, Interface, Len, Map, Named, Pools, Signature, Struct, Term, Type,
     TypeParam, Types,
 };
+pub use typeset::{Method, TypeSet, type_set};
 pub use typestring::{Qualifier, type_string, write_signature, write_type, write_type_params};
 pub use under::{as_named, unalias, under};

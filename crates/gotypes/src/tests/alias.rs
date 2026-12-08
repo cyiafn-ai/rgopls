@@ -44,9 +44,9 @@ fn other_type_names_are_aliases_as_go_says() {
     let n1 = new_named(&mut store, t1, empty, &[]);
     assert_ne!(n1, None);
     let t5 = type_name(&mut store, pkg, "t5", None);
-    new_type_param(&mut store, t5, None);
+    assert_ne!(new_type_param(&mut store, t5, None), None);
     let int32 = Some(Basic::Int32.id());
-    let any = Some(new_interface(&mut store, &[], &[]));
+    let any = new_interface(&mut store, &[], &[]);
     let tests = [
         // No type yet.
         (type_name(&mut store, None, "t0", None), false),

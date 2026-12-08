@@ -1,8 +1,11 @@
 //! The types of Go programs and the arena that holds them.
 
+use std::sync::OnceLock;
+
 use crate::basic::Basic;
 use crate::id::{AliasRef, IfaceRef, List, NamedRef, ObjId, ScopeId, SigRef, TypeId, append};
 use crate::names::Name;
+use crate::typeset::TypeSet;
 
 /// The length of an array: Go's `int64`, as bytes so that a type stays 16
 /// bytes.
@@ -243,6 +246,8 @@ pub struct Types {
     signatures: Vec<Signature>,
     /// The interface types.
     interfaces: Vec<Interface>,
+    /// The type set of each interface, once it was asked for.
+    sets: Vec<OnceLock<TypeSet>>,
     /// The defined types.
     nameds: Vec<Named>,
     /// The aliases.
@@ -267,6 +272,7 @@ impl Types {
             pools: Pools::default(),
             signatures: Vec::new(),
             interfaces: Vec::new(),
+            sets: Vec::new(),
             nameds: Vec::new(),
             aliases: Vec::new(),
         }
@@ -340,6 +346,11 @@ impl Types {
         self.interfaces.get_mut(at.index())
     }
 
+    /// Where the type set of the interface at `at` is kept.
+    pub(crate) fn type_set(&self, at: IfaceRef) -> Option<&OnceLock<TypeSet>> {
+        self.sets.get(at.index())
+    }
+
     /// The defined type `at` names.
     #[must_use]
     pub fn named(&self, at: NamedRef) -> Option<Named> {
@@ -376,6 +387,7 @@ impl Types {
             IfaceRef::at,
             IfaceRef::FIRST,
         );
+        self.sets.resize_with(self.interfaces.len(), OnceLock::new);
         self.push(Type::Interface(at))
     }
 

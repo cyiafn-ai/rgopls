@@ -1,0 +1,379 @@
+//! A type read under a substitution, and the state of one comparison.
+//!
+//! Go compares two generic function types by substituting the type
+//! parameters of one for those of the other, which makes new types. A
+//! store is not changed by a comparison, so here a type is read
+//! [`In`] an [`Env`] that says what its type parameters stand for.
+
+use std::borrow::Cow;
+use std::cell::Cell;
+
+use crate::basic::Basic;
+use crate::id::{IfaceRef, List, TypeId};
+use crate::store::Store;
+use crate::types::{Type, TypeParam};
+use crate::typeset::{TOP, TypeSet, compute};
+
+/// What the type parameters of a type stand for: none, or a frame of a
+/// comparison and the frames around it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Env(u32);
+
+impl Env {
+    /// Every type parameter stands for itself.
+    pub const NONE: Self = Self(0);
+}
+
+/// A type as it is read under a substitution.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct In {
+    /// The type as the store has it.
+    pub typ: TypeId,
+    /// What its type parameters stand for.
+    pub env: Env,
+}
+
+impl In {
+    const INVALID: Self = Self::plain(Basic::Invalid.id());
+
+    /// A type as the store has it.
+    #[must_use]
+    pub const fn plain(typ: TypeId) -> Self {
+        Self {
+            typ,
+            env: Env::NONE,
+        }
+    }
+
+    /// A type inside this one: it is read as this one is.
+    #[must_use]
+    pub const fn inner(self, typ: TypeId) -> Self {
+        Self { typ, env: self.env }
+    }
+
+    /// A type inside this one that may be none.
+    #[must_use]
+    pub fn part(self, typ: Option<TypeId>) -> Option<Self> {
+        typ.map(|typ| self.inner(typ))
+    }
+}
+
+/// The type parameters of one function type and what they stand for.
+#[derive(Clone, Copy, Debug)]
+struct Frame {
+    from: List<TypeId>,
+    /// The type parameters they stand for, or none: then they are new.
+    to: Option<List<TypeId>>,
+    /// Two frames of one number stand for the same new type parameters.
+    binder: u32,
+    outer: Env,
+}
+
+/// What a type parameter stands for.
+#[derive(Clone, Copy, Debug)]
+pub enum Seat {
+    /// A type parameter of the store.
+    Free(TypeId),
+    /// A type parameter that Go makes for a function type inside a type
+    /// it substitutes in: the place in its list, and the environment its
+    /// constraint is read in.
+    Fresh {
+        /// Which list of new type parameters.
+        binder: u32,
+        /// The place in the list.
+        index: u32,
+        /// Where the constraint is read.
+        within: Env,
+    },
+}
+
+impl PartialEq for Seat {
+    fn eq(&self, other: &Self) -> bool {
+        match (*self, *other) {
+            (Self::Free(a), Self::Free(b)) => a == b,
+            (
+                Self::Fresh { binder, index, .. },
+                Self::Fresh {
+                    binder: other,
+                    index: place,
+                    ..
+                },
+            ) => binder == other && index == place,
+            (Self::Free(_), Self::Fresh { .. }) | (Self::Fresh { .. }, Self::Free(_)) => false,
+        }
+    }
+}
+
+/// The state of one question about types: a comparison, a type set, a
+/// predicate.
+#[derive(Debug)]
+pub struct Compare<'s> {
+    store: &'s Store,
+    frames: Vec<Frame>,
+    binders: u32,
+    /// The interfaces whose type sets are being computed.
+    computing: Vec<(IfaceRef, Env)>,
+    /// Whether Go panics on the way to its answer.
+    broken: Cell<bool>,
+}
+
+impl<'s> Compare<'s> {
+    /// A new state for a question about types of `store`.
+    #[must_use]
+    pub const fn new(store: &'s Store) -> Self {
+        Self {
+            store,
+            frames: Vec::new(),
+            binders: 0,
+            computing: Vec::new(),
+            broken: Cell::new(false),
+        }
+    }
+
+    /// The store of the types.
+    #[must_use]
+    pub const fn store(&self) -> &'s Store {
+        self.store
+    }
+
+    /// Whether Go panics on the way to its answer. Only the comparison
+    /// with Go's recorded answers asks.
+    #[cfg(test)]
+    #[must_use]
+    pub const fn broken(&self) -> bool {
+        self.broken.get()
+    }
+
+    /// Notes that Go panics here.
+    pub fn fail(&self) {
+        self.broken.set(true);
+    }
+
+    fn frame(&self, env: Env) -> Option<Frame> {
+        let index = usize::try_from(env.0.checked_sub(1)?).ok()?;
+        self.frames.get(index).copied()
+    }
+
+    fn push(&mut self, frame: Frame) -> Env {
+        self.frames.push(frame);
+        Env(u32::try_from(self.frames.len()).unwrap_or(0))
+    }
+
+    /// Makes the type parameters `to` of a function type read in `y`
+    /// stand for the type parameters `from` of one read in `x`, as Go
+    /// does to compare the two, and returns where each is read then.
+    ///
+    /// A function type that is read under a substitution has new type
+    /// parameters in Go, so both lists stand for the same new ones. An
+    /// [`Env`] is good for as long as the comparison lasts.
+    pub fn bind(&mut self, x: (Env, List<TypeId>), y: (Env, List<TypeId>)) -> (Env, Env) {
+        self.binders += 1;
+        let binder = self.binders;
+        if x.0 == Env::NONE {
+            let frame = Frame {
+                from: y.1,
+                to: Some(x.1),
+                binder,
+                outer: y.0,
+            };
+            return (x.0, self.push(frame));
+        }
+        let fresh = |(outer, from)| Frame {
+            from,
+            to: None,
+            binder,
+            outer,
+        };
+        (self.push(fresh(x)), self.push(fresh(y)))
+    }
+
+    /// What the type parameter `param` stands for where it is read.
+    fn seat(&self, at: In, param: TypeParam) -> Seat {
+        let pool = &self.store.types.pools().types;
+        let place = usize::try_from(param.index).unwrap_or(usize::MAX);
+        let mut env = at.env;
+        while let Some(frame) = self.frame(env) {
+            if frame.from.of(pool).get(place) != Some(&at.typ) {
+                env = frame.outer;
+                continue;
+            }
+            let fresh = Seat::Fresh {
+                binder: frame.binder,
+                index: param.index,
+                within: env,
+            };
+            let to = frame.to.map(|to| to.of(pool).get(place).copied());
+            return to.map_or(fresh, |to| Seat::Free(to.unwrap_or(at.typ)));
+        }
+        Seat::Free(at.typ)
+    }
+
+    /// What a type parameter stands for, and none for another type.
+    #[must_use]
+    pub fn stands_for(&self, at: In) -> Option<Seat> {
+        if let Type::TypeParam(param) = self.store.types.get(at.typ) {
+            Some(self.seat(at, param))
+        } else {
+            None
+        }
+    }
+
+    /// The type that `at` names, as Go's `Unalias` gives it after its
+    /// substitution.
+    ///
+    /// Go does not substitute in what an alias or a defined type
+    /// declares, and makes one with type parameters of its own the
+    /// invalid type.
+    #[must_use]
+    pub fn open(&self, at: In) -> In {
+        let types = &self.store.types;
+        let plain = (List::EMPTY, at.typ);
+        let (tparams, typ) = match types.get(at.typ) {
+            Type::Alias(alias) => {
+                let alias = types.alias(alias);
+                alias.map_or(plain, |alias| (alias.tparams, alias.actual))
+            }
+            Type::Named(named) => {
+                let named = types.named(named);
+                named.map_or(plain, |named| (named.tparams, at.typ))
+            }
+            Type::Basic(_) => plain,
+            Type::TypeParam(param) => {
+                return match self.seat(at, param) {
+                    Seat::Free(typ) => In::plain(typ),
+                    Seat::Fresh { .. } => at,
+                };
+            }
+            Type::Array(_)
+            | Type::Slice(_)
+            | Type::Pointer(_)
+            | Type::Map(_)
+            | Type::Chan(_)
+            | Type::Tuple(_)
+            | Type::Struct(_)
+            | Type::Union(_)
+            | Type::Signature(_)
+            | Type::Interface(_) => return at,
+        };
+        if tparams.is_empty() || at.env == Env::NONE {
+            In::plain(typ)
+        } else {
+            In::INVALID
+        }
+    }
+
+    /// The type that `at` names, as [`Self::open`] gives it, and what
+    /// the store has for it. Only an alias and a type that is read
+    /// under a substitution name another.
+    #[must_use]
+    pub fn node(&self, at: In) -> (In, Type) {
+        let types = &self.store.types;
+        let node = types.get(at.typ);
+        if at.env == Env::NONE && !matches!(node, Type::Alias(_)) {
+            return (at, node);
+        }
+        let at = self.open(at);
+        (at, types.get(at.typ))
+    }
+
+    /// Whether `at` is a type parameter, as Go's `isTypeParam`.
+    #[must_use]
+    pub fn is_type_param(&self, at: In) -> bool {
+        let node = self.store.types.get(self.open(at).typ);
+        matches!(node, Type::TypeParam(_))
+    }
+
+    /// Whether `at` is not the invalid type, as Go's `isValid`.
+    #[must_use]
+    pub fn is_valid(&self, at: In) -> bool {
+        self.open(at).typ != Basic::Invalid.id()
+    }
+
+    /// The interface a constraint stands for, as Go's `TypeParam.iface`
+    /// finds it. None where Go would wrap the constraint first, which
+    /// the constructors have done.
+    #[must_use]
+    pub fn constraint(&self, bound: In) -> Option<In> {
+        let empty = In::plain(self.store.universe.empty_interface);
+        if self.is_type_param(bound) {
+            return Some(empty);
+        }
+        let under = self.under(bound)?;
+        if matches!(self.store.types.get(under.typ), Type::Interface(_)) {
+            Some(under)
+        } else {
+            (under.typ == Basic::Invalid.id()).then_some(empty)
+        }
+    }
+
+    /// The underlying type, as Go's `Underlying`. None is Go's nil: a
+    /// defined type that has none yet.
+    #[must_use]
+    pub fn under(&self, at: In) -> Option<In> {
+        let at = self.open(at);
+        let types = &self.store.types;
+        let node = types.get(at.typ);
+        if let Type::Named(named) = node {
+            return types.named(named)?.underlying.map(In::plain);
+        }
+        let Type::TypeParam(param) = node else {
+            return Some(at);
+        };
+        let within = match self.seat(at, param) {
+            Seat::Free(_) => Env::NONE,
+            Seat::Fresh { within, .. } => within,
+        };
+        let Some(bound) = param.bound else {
+            // Go asks the constraint for its underlying type.
+            self.fail();
+            return None;
+        };
+        self.constraint(In {
+            typ: bound,
+            env: within,
+        })
+    }
+
+    /// The interface under `at` and where it is read, if that is what
+    /// the underlying type of `at` is.
+    #[must_use]
+    pub fn interface(&self, at: In) -> Option<(IfaceRef, Env)> {
+        let under = self.under(at)?;
+        if let Type::Interface(interface) = self.store.types.get(under.typ) {
+            Some((interface, under.env))
+        } else {
+            None
+        }
+    }
+
+    /// The type set of an interface read in `env`. The one of an
+    /// interface as the store has it is computed once and kept.
+    pub fn interface_set(&mut self, at: IfaceRef, env: Env) -> Cow<'s, TypeSet> {
+        let store = self.store;
+        let interface = store.types.interface(at);
+        // An interface of nothing is the same wherever it is read, and
+        // the type set of `comparable` is not computed from what it has.
+        let env = if interface.methods.is_empty() && interface.embeddeds.is_empty() {
+            Env::NONE
+        } else {
+            env
+        };
+        let kept = store.types.type_set(at).filter(|_| env == Env::NONE);
+        if let Some(set) = kept.and_then(|kept| kept.get()) {
+            return Cow::Borrowed(set);
+        }
+        if self.computing.contains(&(at, env)) {
+            return Cow::Borrowed(&TOP);
+        }
+        self.computing.push((at, env));
+        let was = self.broken.replace(false);
+        let mut set = compute(self, at, env);
+        set.broken |= self.broken.get();
+        self.broken.set(was || set.broken);
+        self.computing.pop();
+        match kept {
+            Some(kept) => Cow::Borrowed(kept.get_or_init(|| set)),
+            None => Cow::Owned(set),
+        }
+    }
+}

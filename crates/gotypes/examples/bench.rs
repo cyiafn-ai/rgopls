@@ -18,8 +18,9 @@ use std::hint::black_box;
 use gosyntax::ast::Pos;
 use gotypes::{
     Array, Basic, Chan, ChanDir, Len, Map, ObjId, Object, PkgId, Qualifier, ScopeId, Signature,
-    Store, Type, TypeId, VarKind, add_method, insert, lookup_parent, new_interface, new_named,
-    new_package, new_scope, new_signature, new_struct, object_string, type_string,
+    Store, Term, Type, TypeId, VarKind, add_method, comparable, identical, insert, lookup_parent,
+    new_interface, new_named, new_package, new_scope, new_signature, new_struct, new_type_param,
+    object_string, type_set, type_string,
 };
 use stopwatch::{memory, report, weigh};
 
@@ -256,10 +257,7 @@ fn writing() -> Result<(), Box<dyn Error>> {
         ("text/map", Some(store.types.push(Type::Map(map)))),
         ("text/signature", Some(sig)),
         ("text/struct", strukt(&mut store, pkg)),
-        (
-            "text/interface",
-            Some(new_interface(&mut store, &five, &[])),
-        ),
+        ("text/interface", new_interface(&mut store, &five, &[])),
         ("text/named", Some(defined)),
         ("text/deep", Some(deep(&mut store, COUNT))),
     ];
@@ -280,6 +278,86 @@ fn writing() -> Result<(), Box<dyn Error>> {
             object_string(&store, black_box(obj), Qualifier::Path).len()
         })?;
     }
+    Ok(())
+}
+
+/// The function type `func[S ~[]E, E any](s S) E`.
+fn generic(store: &mut Store, pkg: PkgId) -> Option<TypeId> {
+    let type_name = |store: &mut Store, text| {
+        let name = store.names.intern(text);
+        let obj = Object::type_name(Pos::NONE, Some(pkg), name);
+        store.objects.push(obj)
+    };
+    let any = store.objects.get(store.universe.any)?.typ;
+    let obj = type_name(store, "E");
+    let elem = new_type_param(store, obj, any)?;
+    let slice = store.types.push(Type::Slice(elem));
+    let union = store.types.union(&[Term {
+        tilde: true,
+        typ: slice,
+    }]);
+    let obj = type_name(store, "S");
+    let slices = new_type_param(store, obj, Some(union))?;
+    let param = var(store, VarKind::Param, "s", slices);
+    let result = var(store, VarKind::Result, "", elem);
+    let signature = Signature {
+        params: store.types.tuple(&[param]),
+        results: store.types.tuple(&[result]),
+        ..Signature::EMPTY
+    };
+    new_signature(store, signature, &[], &[slices, elem])
+}
+
+/// An interface of the five methods and of `error`, limited to the
+/// types under `int` and `string`: its type set is computed from three
+/// parts.
+fn limited(store: &mut Store, pkg: PkgId) -> Option<TypeId> {
+    let plain = new_signature(store, Signature::EMPTY, &[], &[])?;
+    let five = methods(store, pkg, plain);
+    let terms = [Basic::Int, Basic::String].map(|basic| Term {
+        tilde: true,
+        typ: basic.id(),
+    });
+    let union = store.types.union(&terms);
+    let error = store.universe.error;
+    let interface = new_interface(store, &five, &[error, union])?;
+    type_set(store, interface).map(|_| interface)
+}
+
+/// What makes one type of a kind.
+type Make<'a> = &'a mut dyn FnMut(&mut Store) -> Option<TypeId>;
+
+/// Compares two types of each kind that were made the same way.
+fn comparing() -> Result<(), Box<dyn Error>> {
+    let (mut store, pkg, _) = package().ok_or("the store is full")?;
+    let plain = new_signature(&mut store, Signature::EMPTY, &[], &[]).ok_or("no signature")?;
+    let mut twice = |make: Make<'_>| {
+        let (first, second) = (make(&mut store), make(&mut store));
+        first.zip(second).ok_or("no type")
+    };
+    let pairs = [
+        ("same/struct", twice(&mut |store| strukt(store, pkg))?),
+        ("same/signature", twice(&mut signature)?),
+        (
+            "same/interface",
+            twice(&mut |store| {
+                let five = methods(store, pkg, plain);
+                new_interface(store, &five, &[])
+            })?,
+        ),
+        ("same/generic", twice(&mut |store| generic(store, pkg))?),
+        ("same/deep", twice(&mut |store| Some(deep(store, COUNT)))?),
+    ];
+    for (name, (first, second)) in pairs {
+        report(name, || {
+            usize::from(identical(&store, black_box(first), black_box(second)))
+        })?;
+    }
+    let fields = strukt(&mut store, pkg).ok_or("no struct")?;
+    report("comparable/struct", || {
+        usize::from(comparable(&store, black_box(fields)))
+    })?;
+    report("sets/compute", || made(black_box(COUNT), limited))?;
     Ok(())
 }
 
@@ -318,5 +396,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let names = texts("name", COUNT);
     making(&names)?;
     looking(&names)?;
-    writing()
+    writing()?;
+    comparing()
 }

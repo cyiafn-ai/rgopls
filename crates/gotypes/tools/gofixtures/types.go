@@ -5,13 +5,8 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"runtime/debug"
 	"strings"
 )
-
-// unported is the answer of a record that is not written: Go's answer
-// depends on what the Rust crate does not have yet.
-const unported = "\x00unported"
 
 // A machine runs a program of types.
 type machine struct {
@@ -253,11 +248,6 @@ func observe(what string, program []string) (answer string) {
 	defer func() {
 		if recover() != nil {
 			answer = "panic"
-			// The Rust crate has no type sets yet, so it cannot tell
-			// which constraints Go refuses when it computes one.
-			if strings.Contains(string(debug.Stack()), "computeInterfaceTypeSet") {
-				answer = unported
-			}
 		}
 	}()
 	top, m := run(program)

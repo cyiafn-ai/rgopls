@@ -11,6 +11,14 @@
 - `words.rs` is the words that make more: structs, signatures,
   interfaces, unions, objects, declared types and their setters.
 - `scopes.rs` runs a program of scopes.
+- `sets.rs` says what is observed of a type for `set` (the predicates
+  and the type set) and of two types for `same` (identity both ways
+  round, without tags, and `max_type`).
+- `same.rs` tests identity and the predicates where the records do
+  not reach: function types read under a substitution that both get
+  new type parameters, interfaces inside themselves, objects with a dot
+  in the name, a struct field without a type, a constraint for a type
+  that is no type parameter.
 - `recorded.rs` says what is observed of a result and compares it with
   Go's answers.
 - `recorded.tsv` is what the recorder wrote with `-gate`.
@@ -39,8 +47,17 @@ in scope 1, `ins:2:x:15` declares `x` there, and `look`, `lp`, `inner`,
 `has`, `names`, `kids` and `parent` ask. Where Go panics the answer is
 `panic`.
 
+`set` records of the type on top whether it is comparable and has nil,
+which kinds of basic type it is and all its types are, eight
+predicates as bits, its default type, and for an interface its type
+set. `same` records of the two types on top whether they are identical
+each way round and without tags, and `max_type`. The recorder reaches
+the predicates that Go does not export by `//go:linkname`. It leaves
+out a `set` of something that is no type, and a `same` where Go panics
+inside its substitution, which this crate does not have.
+
 A new function gets a word in the recorder (`types.go` or `scopes.go`
 under the crate's `tools/gofixtures`) and in `machine.rs`, `words.rs`
 or `scopes.rs`. A break of the sources that no test catches gets a
-program in `written` or `fixedScopes` of the recorder, and the gate's
-file is recorded again.
+program in `written`, `fixedScopes`, `writtenSets` or `writtenPairs`
+of the recorder, and the gate's file is recorded again.

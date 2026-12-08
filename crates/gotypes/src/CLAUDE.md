@@ -24,9 +24,25 @@
 - `construct.rs` is the constructors that check or change something:
   `new_struct`, `new_signature`, `new_interface`, `new_named`,
   `new_alias`, `new_type_param` and the setters.
-- `under.rs` is `under`, `unalias` and `as_named`.
+- `under.rs` is `under`, `unalias` and `as_named`, which ask a
+  `Compare` for a type that is read without a substitution.
 - `typestring.rs` is the text of a type: Go's `typestring.go`.
-- `nesting.rs` is `Nesting`, the types the writer of a text is inside.
+- `nesting.rs` is `Nesting`, a list of what a walk is inside or has
+  met: the types the writer of a text is inside, the types
+  `comparable` has seen, the ids of fields.
+- `ids.rs` is the id of an object as a pair of numbers: `same_id`,
+  `same_pkg`, `Ids`, the set that finds a second object of one id,
+  `distinct`, and the order Go sorts methods in.
+- `compare.rs` is `In`, a type read under a substitution, and
+  `Compare`, the state of one question about types.
+- `terms.rs` is the lists of type terms: Go's `typeterm.go` and
+  `typelists.go`.
+- `typeset.rs` is the type set of an interface: Go's `typeset.go`.
+- `identical.rs` is `identical` and `identical_ignore_tags`: Go's
+  `comparer`.
+- `predicates.rs` is the predicates of Go's `predicates.go`:
+  `comparable`, `has_nil`, `default_type`, `max_type` and the tests of
+  what kind a type is.
 - `objstring.rs` is the text of an object and `is_alias`: Go's
   `ObjectString`.
 - `tests/` holds the comparison with Go and the unit tests.
@@ -70,6 +86,12 @@ The checker interns an identifier once and then asks each scope outwards
 with two numbers, where Go hashes the text again for each scope.
 `lookup_parent` does not search a scope that declares nothing.
 
+`Names` keeps beside each name whether it is exported and whether it
+has a dot, read from the text once when the name is made. The id of an
+object is asked for every field of every struct and every method of
+every interface, and needs both. Making a name costs a tenth more for
+it, and `new_struct` no longer reads a text.
+
 `Mix` multiplies eight bytes at a time and joins both halves of the
 product. The first table of names started from an FNV hash shifted
 right: names that differ in their last letters then met in a few
@@ -91,14 +113,79 @@ for a `Context` (`ctxt`, `tpSubscripts`, no parameter names), which
 instances will need, and `pkgInfo`, which Go's own error messages turn
 on to name the package of an unexported field.
 
+## A type under a substitution
+
+Go compares two generic function types by putting the type parameters
+of one in place of those of the other, which makes new types. Here a
+question about types does not change the store, so that it can be asked
+of a shared store. `In` is a type and an `Env`, and the `Env` says what
+the type parameters stand for: a frame of the `Compare` that maps the
+type parameters of one function type to those of the other, or to new
+ones that both sides share. `Compare::open` reads a type as Go's
+`Unalias` reads it after `subst`:
+
+- An alias or a defined type is not looked into, so the substitution
+  ends there. A generic one that is not instantiated is the invalid
+  type under a substitution, as in Go.
+- A type parameter that stands for one of the store is that one, read
+  without a substitution.
+- A function type with type parameters inside a type that is
+  substituted gets new type parameters in Go. Both sides bind theirs to
+  the same number, and two of them are the same when number and place
+  agree.
+
+`identical` asks this way for every pair. Two types without type
+parameters are never read under an `Env`, and `Compare::node` then
+costs one lookup. A frame stays for as long as its `Compare` does, so
+an `Env` never names another frame later. One question makes a frame
+for each pair of generic function types it compares, which is few.
+
+## Type sets
+
+The type set of an interface is computed when it is first asked for
+and kept beside the interface in a `OnceLock`, so `&Store` is enough,
+as a nil `*Checker` is in Go. A set read under a substitution is
+computed again each time and not kept. An interface that is inside
+itself reads as every type while it is being computed, as in Go.
+`Store::new` puts the set of `comparable` there, which cannot be
+computed.
+
+A set is its methods in Go's order, its terms (`Terms::All` or a list,
+where the empty list is no type) and whether it is limited to
+comparable types. `broken` says that Go panics while it computes the
+set: a type parameter embedded in an interface or in a union. Then
+`new_type_param` returns `None` and `set_constraint` returns `false`.
+Go's interface is left with the set of every type after that panic.
+Here the set keeps what could be computed and stays `broken`.
+
+`identical`, the type sets and `comparable` call themselves for each
+type inside a type, as Go does. A type nested deeper than the stack
+needs a thread with more room, as `gosyntax::parser` has for deep
+sources. Two interfaces inside themselves are compared as Go does it,
+by the pairs of interfaces the comparison is inside (`Pair` in
+`identical.rs`). On any other type that `Types::set` put inside itself
+without a defined type on the way, they do not return.
+
 ## Differences from Go
 
-- Where Go panics a constructor returns `None` or `false`.
-- There are no type sets yet. Go computes one when a type parameter
-  gets a constraint and panics for a constraint that has none; here
-  `new_type_param` takes any constraint. Go also lets a variadic
-  parameter be a type parameter whose types are all one slice type;
-  `new_signature` refuses every type parameter there.
+- Where Go panics a constructor returns `None` or `false`:
+  `new_interface` for a method without a function type and for two
+  unexported methods of one name of which one has no package (Go's
+  sort then compares a nil package), `new_type_param` for a constraint
+  whose type set Go panics on.
+- Where Go panics in a predicate, the predicate here leaves the part
+  out and answers: `comparable` of a struct that has a field without a
+  type, the underlying type of a type parameter without a constraint.
+  The recorded answers are compared through `Compare::broken`, which
+  is for tests.
+- Go panics inside its substitution when it compares two generic
+  function types of which one has a type parameter without a
+  constraint. Here no constraint is identical to no constraint and to
+  nothing else. The recorder leaves those out.
+- `identical` is not symmetric where Go's is not: Go puts the type
+  parameters of the first function type into the second, so a second
+  type that names a type parameter of the first as a free type can be
+  identical one way round only.
 - A channel direction has three values. Go's is an int and prints a
   fourth value as a channel without a text.
 - A type inside a type is never nil, except where the field is an
@@ -115,13 +202,31 @@ on to name the package of an unexported field.
   deliberate breaks showed that nothing here reads those, so they are
   gone: the checker brings back what it needs for a declaration that is
   not resolved yet.
-- `new_struct` finds two fields of one id by comparing numbers, and
-  compares the texts of the ids only when a field name has a dot, which
-  is the one way two different names can make one id.
+- Two objects of one id are found by comparing numbers (`ids.rs`). The
+  texts of the ids are compared only when a name has a dot, which is
+  the one way two different names can make one id.
+
+## Go facts that the code keeps
+
+- Go's `termlist.norm` does not give the same list when it runs twice:
+  `[int, MyInt, ~int]` becomes `[~int, MyInt]`. `intersect` therefore
+  norms its result every time, as Go does.
+- A union of more than 100 terms (`MOST_TERMS`) is left out of the
+  interface that embeds it, and compared by itself it is the union of
+  no type.
+- `NewSignatureType` lets a variadic parameter be a type parameter
+  when the first slice among its types matches the others. A type
+  before the first slice passes, whatever it is, and a string counts as
+  `[]byte`.
+- The types `comparable` has seen are never taken off its list, so a
+  type met a second time is comparable where it is.
+- `has_nil` and `all_basic` take the underlying type of a term only
+  where the term has no tilde.
 
 ## Not here yet
 
-Type sets, method sets and the lookup of fields and methods, identity
-and the predicates, sizes, instances, substitution and unification,
-and the checker. The recorder leaves out the programs where Go panics
-while it computes a type set; take that out when type sets are in.
+Method sets and the lookup of fields and methods, sizes, instances,
+substitution that makes types, unification, core types
+(`commonUnder`), and the checker. `Identical` with a `Context`, and
+the `ignoreInvalids` mode of the comparer that unification uses, come
+with those.
