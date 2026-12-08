@@ -1,0 +1,60 @@
+# rgopls verification map
+
+The source for verifying what users of rgopls can observe. Read this index
+before driving anything, then use the matching feature file as the recipe.
+
+## Baseline preconditions
+
+- A run started with `control.sh start`, and `control.sh doctor` passing.
+- `C` holds the path of `control.sh` and `RUN` the run name, as in the
+  "Launch" section of the skill.
+- Every recipe starts from branch `work` with a clean tree. A recipe that
+  changes files restores them with `git reset --hard` and `git clean -fd`
+  before it ends.
+- `start` leaves the hooks uninstalled. The full gate and git hooks recipes
+  install them, and they stay installed for the rest of the run.
+- Never drive a checkout or a sandbox that this run did not start.
+
+## Driving conventions
+
+- Commands are literal. Run them in the order given.
+- Every command a recipe judges goes through `control.sh capture`, with a
+  label that starts with the feature's file name.
+- Setup that only edits sandbox files uses the path from `control.sh sandbox`.
+
+## Proof and skip reporting
+
+- Proof is the transcript: command, exit code, stdout, stderr.
+- A change of state needs a second, read-only capture that shows the state.
+- Report an entry point you could not drive, with the command you tried and
+  what was missing. It is not verified through another entry point.
+
+## Feature entry contract
+
+Each feature file has an H1 title and one paragraph that says what the
+feature is, then four H2 sections in this order:
+
+1. `Sub-features`
+2. `How to get to it (user POV)`
+3. `Driving it with control.sh`, which starts with "Preconditions:"
+4. `Gotchas`
+
+Implementation details stay out of the map. They live in the `CLAUDE.md`
+files beside the code.
+
+## Features
+
+- [Version banner](./version-banner.md): what the `rgopls` binary prints, its
+  exit codes, the debug and release builds.
+- [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
+  on a tree with one planted violation per check.
+- [Full gate](./full-gate.md): `cargo xtask check`, the hooks-installed rule,
+  and a failure at each cargo step.
+- [Git hooks](./git-hooks.md): `git commit` and `git push` with the hooks
+  installed, on `work` and on `main`.
+
+## Not mapped
+
+- The language server over stdio, because it does not exist yet.
+- The `gate` workflow on GitHub. It runs `cargo xtask check`, which the full
+  gate feature covers; its proof is the check run on the pull request.
