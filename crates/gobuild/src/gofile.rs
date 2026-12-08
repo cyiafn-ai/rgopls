@@ -15,6 +15,8 @@ use gosyntax::scanner::{
 use gosyntax::token::Token;
 use gounicode::{lossy, trim_space};
 
+use super::read::GoHeader;
+
 /// Where something is in a file, as Go reports it: after the `//line`
 /// directives of the file are applied.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +53,43 @@ pub enum Wrong {
     ImportPath(Located),
 }
 
+/// What the module loader's reader makes of the imports of a Go file.
+///
+/// The `go` command finds the imports of a file twice: with the parser
+/// for the package, and before that with a reader that knows less of Go
+/// for the modules the package needs. The reader takes every string of
+/// the import declarations as far as it can follow them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Raw {
+    /// The strings of the import declarations, unquoted, in source
+    /// order. One may be no import path, and no UTF-8.
+    pub paths: Vec<Box<[u8]>>,
+    /// Whether one of them is written `"C"`.
+    pub imports_c: bool,
+    /// Whether the reader refuses the file for a NUL byte that the
+    /// parser does not get to.
+    pub nul: bool,
+}
+
+impl Raw {
+    fn of(header: &GoHeader<'_>) -> Self {
+        let unquoted = |literal: &&[u8]| unquote_bytes(literal).ok().map(Box::from);
+        Self {
+            paths: header.strings.iter().filter_map(unquoted).collect(),
+            imports_c: header.strings.contains(&&b"\"C\""[..]),
+            nul: header.nul_follows,
+        }
+    }
+
+    /// Whether the parser found the same in `file`.
+    fn is_plain(&self, file: &GoFile) -> bool {
+        let parsed = || file.imports.iter().map(|import| import.text.as_bytes());
+        !self.nul
+            && self.imports_c == file.imports_c()
+            && self.paths.iter().map(AsRef::as_ref).eq(parsed())
+    }
+}
+
 /// What a Go file says before its first declaration that is no import.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GoFile {
@@ -68,6 +107,9 @@ pub struct GoFile {
     /// The `#cgo` lines in the comments above the imports of `C`, in
     /// source order, with the white space they start with.
     pub cgo: Vec<Box<str>>,
+    /// What the module loader's reader makes of the imports, where that
+    /// is not what `imports` has.
+    pub raw: Option<Box<Raw>>,
 }
 
 /// The tables that turn an offset in a source into a [`Place`].
@@ -260,9 +302,62 @@ fn embeds(source: &[u8]) -> Vec<Located> {
 
 impl GoFile {
     /// Reads a Go file. `source` is the whole file without its byte order
-    /// mark, and `header` its start, to the end of the imports.
+    /// mark, and `header` what the reader made of its start.
+    pub(crate) fn read(source: &[u8], header: &GoHeader<'_>) -> Self {
+        let mut file = Self::parse(source, header.text);
+        if !file.is_written_plainly(header) {
+            let raw = Raw::of(header);
+            file.raw = (!raw.is_plain(&file)).then(|| Box::new(raw));
+        }
+        file
+    }
+
+    /// Whether the strings the reader found are the imports of this file
+    /// written in the common way, `"path"`, with nothing after them that
+    /// the reader minds. It is the quick way to know that the reader and
+    /// the parser agree, without unquoting anything: an import path has
+    /// no backslash, so such a string stands for itself.
+    fn is_written_plainly(&self, header: &GoHeader<'_>) -> bool {
+        let common = |(literal, import): (&&[u8], &Located)| {
+            let quoted = literal.strip_prefix(b"\"");
+            quoted.and_then(|rest| rest.strip_suffix(b"\"")) == Some(import.text.as_bytes())
+        };
+        !header.nul_follows
+            && header.strings.len() == self.imports.len()
+            && header.strings.iter().zip(&self.imports).all(common)
+    }
+
+    /// Whether the parser found an import of `C`.
     #[must_use]
-    pub fn read(source: &[u8], header: &[u8]) -> Self {
+    pub fn imports_c(&self) -> bool {
+        self.imports.iter().any(|import| *import.text == *"C")
+    }
+
+    /// Whether the module loader's reader refuses the file for a NUL
+    /// byte that the parser does not get to.
+    #[must_use]
+    pub fn loader_refuses(&self) -> bool {
+        self.raw.as_ref().is_some_and(|raw| raw.nul)
+    }
+
+    /// Whether the module loader's reader finds an import written `"C"`.
+    #[must_use]
+    pub fn loader_sees_c(&self) -> bool {
+        let raw = self.raw.as_ref();
+        raw.map_or_else(|| self.imports_c(), |raw| raw.imports_c)
+    }
+
+    /// The strings the module loader's reader takes for the imports.
+    pub fn loader_paths(&self) -> impl Iterator<Item = &[u8]> {
+        let raw = self.raw.as_deref();
+        let own = raw.into_iter().flat_map(|raw| &raw.paths);
+        let parsed = self.imports.iter().filter(move |_| raw.is_none());
+        own.map(AsRef::as_ref)
+            .chain(parsed.map(|import| import.text.as_bytes()))
+    }
+
+    /// What the parser makes of `header`, the start of the file `source`.
+    fn parse(source: &[u8], header: &[u8]) -> Self {
         let parsed = parse_file(header, Mode::IMPORTS_ONLY | Mode::PARSE_COMMENTS);
         let tree = &parsed.tree;
         let name = tree.file().name.map(|name| tree.get(name).name(header));

@@ -20,6 +20,7 @@ fi
 into=$work/goroot/src/cmd/go/internal/modindex
 cp "$here/record_test.go" "$into/zz_rgopls_record_test.go"
 cp "$here/seeds_test.go" "$into/zz_rgopls_seeds_test.go"
+cp "$here/scan_seeds_test.go" "$into/zz_rgopls_scan_seeds_test.go"
 tree=
 if [ "$1" = seeds ]; then
     count=0

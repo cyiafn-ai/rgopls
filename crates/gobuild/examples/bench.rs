@@ -11,6 +11,9 @@
 //! makes the package from files that were scanned before, which is what
 //! a second build, or a second look at an unchanged directory, costs. The
 //! work of a case is the files and the declarations of its packages.
+//! `imports/<dir>` finds what the module loader takes the directories to
+//! import, from files that were scanned before, as the module index does.
+//! Its work is the imports.
 //!
 //! `tools/gobench` is the same program for Go's `go/build`, with the
 //! same output. It has no `judge`: `go/build` reads every file again.
@@ -22,7 +25,7 @@ use std::hint::black_box;
 use std::io;
 use std::path::Path;
 
-use gobuild::{Context, Flavour, Package, Scanned};
+use gobuild::{Context, DirImports, Flavour, Package, Scanned};
 
 /// A file of a directory, held in memory.
 struct File {
@@ -110,6 +113,12 @@ fn judge(context: &Context, dir: &Dir, scanned: &[Scanned]) -> usize {
     ))
 }
 
+/// Counts what the module loader takes `dir` to import.
+fn imports(context: &Context, dir: &Dir, scanned: &[Scanned]) -> usize {
+    DirImports::scan(context, Flavour::Index, &dir.path, scanned)
+        .map_or(0, |found| found.imports.len() + found.test_imports.len())
+}
+
 /// Reads `path` into memory, and with `deep` every directory under it,
 /// onto `dirs`.
 fn load(path: &str, deep: bool, dirs: &mut Vec<Dir>) -> io::Result<()> {
@@ -157,6 +166,12 @@ fn measure(argument: &str) -> io::Result<()> {
         let pairs = dirs.iter().zip(black_box(&scanned));
         pairs
             .map(|(dir, scanned)| judge(&context, dir, scanned))
+            .sum()
+    })?;
+    stopwatch::report(&format!("imports/{name}"), || {
+        let pairs = dirs.iter().zip(black_box(&scanned));
+        pairs
+            .map(|(dir, scanned)| imports(&context, dir, scanned))
             .sum()
     })
 }

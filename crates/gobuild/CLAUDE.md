@@ -6,12 +6,16 @@ which rgopls does itself where gopls runs `go list`. A file that is left
 out here is a file the editor shows as excluded, so the answers must be
 Go's, down to the wording of an error.
 
-The crate answers two questions. `Context::match_file` is Go's
+The crate answers three questions. `Context::match_file` is Go's
 `MatchFile`: is this file part of the build. `Package::import` is Go's
 `ImportDir`: what package does this directory hold, with its files on
 the lists `go list` prints, its imports, its embed patterns and its
-first error. Which module a directory belongs to and what its imports
-resolve to are not decided here.
+first error. `DirImports::scan` is Go's `ScanDir`: what does the module
+loader of the `go` command take this directory to import. That is a
+third reader with rules of its own, and it runs before the other two:
+the packages it finds are the ones an import can resolve to later.
+Which module a directory belongs to and what its imports resolve to are
+not decided here.
 
 - `Cargo.toml` inherits everything from the workspace. `buildconstraint`
   reads `//go:build` and `// +build` lines, `gosyntax` parses the start
@@ -28,7 +32,9 @@ resolve to are not decided here.
   from. It is its own Go module. Nothing in the gate builds it.
 - `tools/importfixtures/` records what Go makes of a directory, in both
   flavours: `record_test.go` is the recorder, `seeds_test.go` the
-  directories it starts from, and `record.sh` runs them.
+  directories it starts from, `scan_seeds_test.go` the directories and
+  builds that show the module loader's reader, and `record.sh` runs
+  them.
 
 ## Checking against Go
 
@@ -60,13 +66,19 @@ The module index can only be called from inside the `go` command, so
 the recorder is a test of `cmd/go/internal/modindex`: `record.sh` makes
 a copy of the Go tree out of hard links, puts the recorder into it and
 runs `go test` there. A record is a flavour, a build, a directory and
-its files, and the package Go makes of them, written down by `recDump`.
-The second form records every directory under a tree as it is on disk,
-and the test reads the same directories. `RGOPLS_SEED` picks other
-edits. On 2026-12-08 all 400,000 answers of two runs agreed, and all
-8,214 for the 1,369 directories of the Go 1.27 source tree. The second
-run found two differences that the first had not, so run a new seed
-after a change.
+its files, and what Go makes of them: the package, written down by
+`recDump`, and the imports the module loader finds, by `recScan`. A
+count of 200,000 gives a quarter more records, from the directories of
+`scan_seeds_test.go`. The second form records every directory under a
+tree as it is on disk, and the test reads the same directories.
+`RGOPLS_SEED` picks other edits. On 2026-12-08 all 750,000 answers of
+three runs agreed, and all 8,214 for the 1,369 directories of the Go
+1.27 source tree. A second run has twice found differences that the first
+had not, so run a new seed after a change.
+
+The recorder runs as root, which can open every file. What Go does with
+a file it may not open is therefore not recorded, and a test in
+`src/tests/import.rs` holds it from reading Go.
 
 After adding a seed, record the gate's file again, and never edit it:
 
@@ -94,6 +106,15 @@ first seeds let 68 of them pass, and 82 directories and 3 files were
 added for those. Six pieces of code that no break could show were dead
 and are gone.
 
+For `DirImports::scan` and what it rests on, 69 breaks were tried the
+same day. The gate fails for 67. The other two cannot be seen, because
+the reader finds every import the parser finds, in the same order, and
+then perhaps more: comparing the two lists by their lengths is the same
+as comparing them, and adding the parser's imports to the reader's adds
+nothing. The first seeds let one break pass, a NUL byte after the place
+where a file stops being Go, and a random directory found a case no
+break had asked for: such a file with two `//go:build` lines.
+
 ## Benchmark
 
 ```sh
@@ -108,7 +129,8 @@ join -t "$(printf '\t')" /tmp/rust.tsv /tmp/go.tsv
 source tree of Go as one case: 1,369 directories and 8,889 source
 files. `disk` lists and reads the directories, `memory` has them in
 memory, and `judge`, which Go cannot do, makes the packages from files
-that were scanned before.
+that were scanned before. `imports` finds what the module loader takes
+the directories to import, from the same scanned files.
 
 Lowest medians of ten runs on 2026-12-08, in milliseconds:
 
@@ -123,6 +145,7 @@ Lowest medians of ten runs on 2026-12-08, in milliseconds:
 | `disk/src` | 107 | 161 |
 | `memory/src` | 51 | 116 |
 | `judge/src` | 5.1 | |
+| `imports/src` | 2.2 | |
 
 Half of `disk` is reading: the benchmark reads each file whole, 112 MB
 for the tree, where Go reads 4 KiB at a time and stops after the
@@ -137,6 +160,12 @@ reader in `src/read.rs` searches a comment for its end, a character of an
 import path is matched and not searched for in a string, the place of
 an import is read off its spec, and a declaration keeps its place and
 makes Go's position, a path, only when asked.
+
+Keeping what the module loader's reader finds made scanning 337 million
+instructions, 1.7% more. The reader keeps the strings of the imports,
+and `GoFile::read` checks them against the parser's imports without
+unquoting them. Unquoting each, and searching each for a backslash,
+cost another 1%.
 
 ## Differences from Go
 

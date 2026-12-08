@@ -46,6 +46,8 @@ struct Reader<'a> {
     /// The first thing that went wrong. Every byte reads as 0 after it.
     fault: Option<ReadFault>,
     eof: bool,
+    /// The string literals read, with their quotes.
+    strings: Vec<&'a [u8]>,
 }
 
 impl<'a> Reader<'a> {
@@ -158,15 +160,27 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// Keeps the string literal from `start` to the byte read last.
+    fn keep_string(&mut self, start: usize) {
+        // One allocation for the imports of most files.
+        if self.strings.is_empty() {
+            self.strings.reserve(16);
+        }
+        let literal = self.source.get(start..self.read);
+        self.strings.push(literal.unwrap_or_default());
+    }
+
     fn read_string(&mut self) {
         let quote = self.next_byte(true);
         if quote != b'`' && quote != b'"' {
             self.syntax_error();
             return;
         }
+        let start = self.read.saturating_sub(1);
         while self.fault.is_none() {
             let byte = self.next_byte(false);
             if byte == quote {
+                self.keep_string(start);
                 break;
             }
             if self.eof || (quote == b'"' && byte == b'\n') {
@@ -230,6 +244,7 @@ fn reader(source: &[u8]) -> Reader<'_> {
         peek: 0,
         fault: None,
         eof: false,
+        strings: Vec::new(),
     }
 }
 
@@ -246,22 +261,42 @@ pub fn comments(source: &[u8]) -> Result<&[u8], ReadFault> {
     reader.taken()
 }
 
-/// The start of the Go file `source`, to the end of its imports: what Go
-/// reads of it, and gives to the parser.
-///
-/// For a file that does not start as a Go file does, it is the whole
-/// file, and the parser says what is wrong with it.
+/// What Go reads of a Go file.
+#[derive(Debug, PartialEq, Eq)]
+pub struct GoHeader<'a> {
+    /// The start of the file, to the end of its imports: what Go gives
+    /// to the parser. For a file that does not start as a Go file does,
+    /// it is the whole file, and the parser says what is wrong with it.
+    pub text: &'a [u8],
+    /// The string literals of the imports, with their quotes, as far as
+    /// the file starts as a Go file does. The parser may read the same
+    /// text in another way.
+    pub strings: Vec<&'a [u8]>,
+    /// Whether the file does not start as a Go file does and has a NUL
+    /// byte after that place. The reader of `go/build` does not mind.
+    /// The reader of the module loader does.
+    pub nul_follows: bool,
+}
+
+/// Reads the start of the Go file `source`, to the end of its imports.
 ///
 /// # Errors
 ///
 /// When there is a NUL byte before anything else is wrong.
-pub fn go_header(source: &[u8]) -> Result<&[u8], ReadFault> {
+pub fn go_header(source: &[u8]) -> Result<GoHeader<'_>, ReadFault> {
     let mut reader = reader(source);
     reader.read_keyword(b"package");
     reader.read_ident();
     reader.read_imports();
-    if reader.fault == Some(ReadFault::Syntax) {
-        return Ok(reader.source);
-    }
-    reader.taken()
+    let syntax = reader.fault == Some(ReadFault::Syntax);
+    let text = if syntax {
+        reader.source
+    } else {
+        reader.taken()?
+    };
+    Ok(GoHeader {
+        text,
+        nul_follows: syntax && reader.rest().contains(&0),
+        strings: reader.strings,
+    })
 }

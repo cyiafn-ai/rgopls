@@ -26,7 +26,10 @@ directory for a build is cheap and done in `import.rs` on those answers.
   name, the imports, the `#cgo` lines above `import "C"`, and for a file
   that imports `embed` the patterns of its `//go:embed` lines. It is the
   second half of Go's `readGoInfo`.
-- `scan.rs` is `Scanned`, everything one file says whatever the build.
+- `scan.rs` is `Scanned`, everything one file says whatever the build,
+  and how an entry that is no regular file is told from a file.
+- `scandir.rs` is `DirImports::scan`, Go's `ScanDir`: what the module
+  loader takes a directory to import, in the same two flavours.
 - `cgo.rs` checks `#cgo` lines: Go's `saveCgo`, without the flags.
 - `package.rs` is `Package`, what can be wrong with one, `Fault`, and
   Go's position of a place in one of its files.
@@ -55,6 +58,21 @@ directory for a build is cheap and done in `import.rs` on those answers.
 - `Package::files` keeps every file once, with its list, in the order of
   the names. Go sorts two of its lists after adding the `.S` files. Here
   that is the same order, because the names come sorted.
+- The module loader reads imports with rules of its own, and all of
+  them are kept apart from `go/build`'s. Its tags are a set, in
+  `Context::loader_tag`: a tag of `-tags` that names a system brings
+  the family of that system, and `boringcrypto` is no other name for
+  the experiment. Its reader, `imports.ScanDir`, takes every string of
+  the import declarations where `go/build` asks the parser, so it finds
+  imports in a file the parser refuses. `GoFile::raw` keeps what it
+  finds only for a file where the two differ. It refuses a file that
+  does not start as a Go file and has a NUL byte later, which
+  `go/build` reads whole without looking. And it passes over an entry
+  that is no regular file, where `go/build` and the index fail to open
+  it: `Unread::Irregular`. The index flavour of `ScanDir` counts every
+  file it could not read as a file without imports.
+- The reader reads one byte more after a `/` that starts no comment,
+  before it stops. A NUL byte there is not seen by anyone.
 - The two flavours differ in these ways only, each marked in `import.rs`:
   a file that the build leaves out by its name is not looked at by
   `go/build`, while the index marks it invalid when it cannot be read or
