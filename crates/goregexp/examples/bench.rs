@@ -1,15 +1,12 @@
 //! Times the engine on searches of the kinds gopls makes, and prints one
-//! line per case: the name, the median, lowest and highest time of one
-//! operation in nanoseconds over seven samples, and how much work one
-//! operation did, so that a wrong answer shows up beside a fast time.
+//! line per case in the form of the `stopwatch` crate, with the matches
+//! found as the work, so that a wrong answer shows up beside a fast time.
 //!
 //! `tools/gobench` is the same program for Go's `regexp`, with the same
 //! cases and the same output.
 
 use std::error::Error;
 use std::hint::black_box;
-use std::io::{self, Write as _};
-use std::time::{Duration, Instant};
 
 use goregexp::Regex;
 
@@ -24,12 +21,6 @@ const SOURCE: [&[u8]; 5] = [
     b"\tif err := s.didModifyFiles(ctx, modifications, FromDidOpen); err != nil {\n",
     b"\t\treturn fmt.Errorf(\"could not open %s: %w\", params.TextDocument.URI, err)\n",
 ];
-
-/// How long one sample runs.
-const SAMPLE: Duration = Duration::from_millis(20);
-
-/// How many samples a case takes.
-const SAMPLES: usize = 7;
 
 /// What a case does with its pattern.
 #[derive(Clone, Copy)]
@@ -176,41 +167,11 @@ fn run(regex: &Regex, call: Call, pattern: &str, haystack: &[u8]) -> usize {
     }
 }
 
-/// The time of one operation in nanoseconds, from one sample of `rounds`
-/// operations.
-fn sample(rounds: u32, mut operation: impl FnMut() -> usize) -> f64 {
-    let start = Instant::now();
-    for _ in 0..rounds {
-        black_box(operation());
-    }
-    start.elapsed().as_secs_f64() * 1e9 / f64::from(rounds)
-}
-
 /// Times one case and prints its line.
 fn measure(case: &Case, haystack: &[u8]) -> Result<(), Box<dyn Error>> {
     let regex = Regex::new(case.pattern)?;
     let operation = || run(&regex, case.call, case.pattern, black_box(haystack));
-    let work = operation();
-    let once = sample(1, operation).max(1.0);
-    let wanted = (SAMPLE.as_secs_f64() * 1e9 / once).clamp(1.0, 1e7);
-    let rounds = (1..=10_000_000)
-        .rev()
-        .find(|&rounds| f64::from(rounds) <= wanted);
-    let rounds = rounds.unwrap_or(1);
-    let mut times = [0.0; SAMPLES];
-    for time in &mut times {
-        *time = sample(rounds, operation);
-    }
-    times.sort_by(f64::total_cmp);
-    let [low, .., high] = times;
-    let median = times.get(SAMPLES / 2).copied().unwrap_or(low);
-    let mut out = io::stdout().lock();
-    writeln!(
-        out,
-        "{}\t{median:.0}\t{low:.0}\t{high:.0}\t{work}",
-        case.name
-    )?;
-    Ok(())
+    Ok(stopwatch::report(case.name, operation)?)
 }
 
 /// Times each of `cases` on `haystack`.

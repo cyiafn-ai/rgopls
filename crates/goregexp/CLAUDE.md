@@ -9,12 +9,14 @@ same matches and groups.
 - `Cargo.toml` inherits everything from the workspace. `gounicode` supplies
   Go's case folding, letter and digit classes and UTF-8 decoding. `gosyntax`
   and `txtar` are for tests only: they read the vendored marker tests and
-  the fixture file.
+  the fixture file. `stopwatch` is for the benchmark only.
 - `src/` holds the code.
 - `examples/` holds the benchmark.
 - `tools/gofixtures/main.go` is a Go program that records what Go's `regexp`
   answers for thousands of patterns and texts.
-- `tools/gobench/main.go` is the benchmark again, for Go's `regexp`.
+- `tools/gobench/main.go` is the benchmark again, for Go's `regexp`. It
+  is its own Go module, because it imports the Go twin of the `stopwatch`
+  crate, which times both programs the same way.
 
 ## Checking against Go
 
@@ -42,15 +44,15 @@ and after, and against Go:
 
 ```sh
 cargo run --release -p goregexp --example bench > /tmp/rust.tsv
-GOTOOLCHAIN=go1.27.0 go run crates/goregexp/tools/gobench/main.go > /tmp/go.tsv
+(cd crates/goregexp/tools/gobench && GOTOOLCHAIN=go1.27.0 go run . > /tmp/go.tsv)
 join -t "$(printf '\t')" /tmp/rust.tsv /tmp/go.tsv
 ```
 
 Each line is a case, then the median, lowest and highest nanoseconds of one
 operation over seven samples, then the work one operation did. The work of
 the two programs must agree. On a shared machine the samples of one case
-spread by a fifth, so run each program three times and compare the lowest
-medians.
+spread by a fifth and a whole run can be half as fast again, so run each
+program three times and compare the lowest medians.
 
 Measured that way on 2026-12-08, in nanoseconds, with the factor by which
 this crate is faster than Go 1.27:

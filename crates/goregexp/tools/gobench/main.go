@@ -1,17 +1,14 @@
 // Gobench times Go's regexp on the cases of examples/bench.rs and prints
-// the same lines: the name, the median, lowest and highest time of one
-// operation in nanoseconds over seven samples, and how much work one
-// operation did.
+// the same lines, through the Go twin of the stopwatch crate.
 //
-//	GOTOOLCHAIN=go1.27.0 go run crates/goregexp/tools/gobench/main.go
+//	(cd crates/goregexp/tools/gobench && GOTOOLCHAIN=go1.27.0 go run .)
 package main
 
 import (
 	"bytes"
-	"fmt"
 	"regexp"
-	"slices"
-	"time"
+
+	"rgopls.local/stopwatch"
 )
 
 const line = "func (s *Server) didOpen(ctx context.Context, params *protocol.DidOpenTextDocumentParams) error {"
@@ -23,11 +20,6 @@ var source = []string{
 	"\tif err := s.didModifyFiles(ctx, modifications, FromDidOpen); err != nil {\n",
 	"\t\treturn fmt.Errorf(\"could not open %s: %w\", params.TextDocument.URI, err)\n",
 }
-
-const (
-	sampleTime = 20 * time.Millisecond
-	samples    = 7
-)
 
 type benchCase struct {
 	name, call, pattern string
@@ -101,8 +93,6 @@ func sourceText(n int) []byte {
 	return text.Bytes()[:n]
 }
 
-var sink int
-
 func run(re *regexp.Regexp, c benchCase, haystack []byte) int {
 	switch c.call {
 	case "compile":
@@ -128,26 +118,9 @@ func run(re *regexp.Regexp, c benchCase, haystack []byte) int {
 	panic("unknown call " + c.call)
 }
 
-func sample(rounds int, operation func() int) float64 {
-	start := time.Now()
-	for range rounds {
-		sink += operation()
-	}
-	return float64(time.Since(start).Nanoseconds()) / float64(rounds)
-}
-
 func measure(c benchCase, haystack []byte) {
 	re := regexp.MustCompile(c.pattern)
-	operation := func() int { return run(re, c, haystack) }
-	work := operation()
-	once := max(sample(1, operation), 1)
-	rounds := int(min(max(float64(sampleTime.Nanoseconds())/once, 1), 1e7))
-	times := make([]float64, samples)
-	for i := range times {
-		times[i] = sample(rounds, operation)
-	}
-	slices.Sort(times)
-	fmt.Printf("%s\t%.0f\t%.0f\t%.0f\t%d\n", c.name, times[samples/2], times[0], times[samples-1], work)
+	stopwatch.Report(c.name, func() int { return run(re, c, haystack) })
 }
 
 func main() {

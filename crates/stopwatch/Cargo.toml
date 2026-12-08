@@ -1,0 +1,10 @@
+[package]
+name = "stopwatch"
+description = "Times an operation and prints the line that every benchmark of the workspace reports."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
