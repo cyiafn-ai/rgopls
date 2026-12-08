@@ -9,8 +9,9 @@
 - `fault.rs` is `LoadError`.
 - `skip.rs` says whether a test runs on this machine, in upstream's words.
 - `play.rs` is `run`, the body of upstream's `Test` for one test: sandbox,
-  editor, open every file, collect the diagnostics, value markers, action
-  markers, and the checks at the end.
+  editor, the MCP client when the test asks for it, open every file,
+  collect the diagnostics, value markers, action markers, and the checks
+  at the end. `Server` is what a caller connects the test to.
 - `run.rs` is `Run`, the state of a test while it runs, and `Mark`, a note
   with its file.
 - `outcome.rs` is `Outcome`, how a test ends, and `Halt`, why a marker
@@ -55,17 +56,21 @@
 - `lenses.rs` has `codelenses`, which reads the `codelens` notes of its
   file: upstream's `consumeExtraNotes`.
 - `targets.rs` has `target` and `resolvetarget`.
+- `tools.rs` has `mcptool`, which calls a tool of the server's MCP side.
 - `changes.rs` is upstream's `changedFiles`: what a list of document
   changes (edits, and files created, renamed and deleted) leaves in each
   file, without changing anything.
 - `patch.rs` applies a unified diff as upstream's `diff.ApplyUnified`
   does, and writes one for the reports.
 - `suite.rs` lists the tests of a directory, runs them all against a
-  server, and holds the result to a list of the tests that pass.
+  server, and holds the result to a list of the tests that pass. It
+  starts the server of a test with `-mcp` so that it serves MCP, and
+  finds where.
 - `tests.rs` compares the loader with the answers of upstream's loader.
 - `replay.rs`, for tests, is a server that plays back the messages of a
-  recorded run and checks what the editor sends. It also has the two
-  checks that need a recording of every test or a real server.
+  recorded run and checks what the editor and the MCP client send. It
+  also has the two checks that need a recording of every test or a real
+  server.
 - `cases.rs` tests the runner on `testdata/cases`.
 - `crafted.rs` tests it on answers that gopls does not give, each put in
   the place of a recorded one.
@@ -75,10 +80,13 @@
   `crafted_walk.rs` for the markers of `hierarchy.rs` and `targets.rs`
   and for `preparerename`, and `crafted_outline.rs` for the markers of
   `symbols.rs` and `lenses.rs` and for `inlayhints` and `documentlink`.
+  `crafted_tools.rs` does it for `mcptool` and for how the MCP client
+  says hello, and has a server that asks the editor something while a
+  tool runs.
 - `testdata/` holds upstream's answers: `vendored.tsv` for the 408
   vendored tests and `cases.tsv` for 75 small archives, 31 of which
   upstream refuses, both for the loader.
-- `testdata/cases/` holds ten small tests written for the runner, with
+- `testdata/cases/` holds eleven small tests written for the runner, with
   every marker it has: `navigate.txt`, `inspect.txt`, `pull.txt` for a
   server that is asked for its diagnostics, `rewrite.txt` for the
   markers that check edits, `fix.txt` for the markers that apply a code
@@ -87,10 +95,10 @@
   `complete.txt` for the completion markers, `ranges.txt` for
   highlights, semantic tokens, signatures, folding ranges and selection
   ranges, `walk.txt` for call and type hierarchies, `preparerename` and
-  the target markers, and `outline.txt` for symbols, inlay hints,
-  document links and code lenses. Beside
-  each are the messages of a run under upstream's runner.
-  `variants.jsonl` lists 641 changes to the ten, one
+  the target markers, `outline.txt` for symbols, inlay hints,
+  document links and code lenses, and `tools.txt` for the MCP tools.
+  Beside each are the messages of a run under upstream's runner.
+  `variants.jsonl` lists 678 changes to the eleven, one
   JSON object a line: the archive, a name, and pairs of old and new text.
   `verdicts.jsonl` says how upstream's runner ends on each and what it
   reports.
@@ -236,6 +244,27 @@
 - `resolvetarget` tells a list of targets that is not there from an
   empty one, as Go does: a note that wants no target passes on `null`
   and fails on `[]`.
+- The MCP client connects once the server has loaded the workspace and
+  shown no message, and before any file is opened, as upstream's does.
+  A replay holds the runner to that order only loosely: a message that
+  is posted early waits for its line. `crafted_tools.rs` has the test
+  for a client that says hello too early.
+- While `mcptool` waits for a tool, the editor takes in what the server
+  sends and answers what it asks: upstream's editor does that on a
+  thread of its own, and a tool that waits for such an answer would
+  otherwise never end. While the client says hello the editor does not,
+  and gopls asks nothing then.
+- The arguments of `mcptool` go to the tool as Go has them after reading
+  the JSON into a map: numbers are floats and a key that is written
+  twice is there once. Upstream writes the map with its keys in order
+  and `<` as an escape, which is the same JSON to a server. A number
+  too large for a float is an error in Go and infinity here.
+- `mcptool` compares with nothing when the archive lacks the expected
+  output or the note names none, and a tool always answers at least a
+  line end, so such a note fails with a diff and not with a missing
+  file. Text that a tool marks as an error is text like any other.
+- A session with the MCP tools has no goodbye: the SDK's client posts
+  nothing when it closes, and the session here ends with the server.
 - `symbol` compares byte for byte, like `foldingrange`. A place in the
   expected output of `workspacesymbol` and `documentlink` has no line
   of the archive in it, and a file outside the test is `<external>`.

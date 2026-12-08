@@ -16,6 +16,7 @@ use crate::run::{Bound, Mark, Run};
 use crate::symbols;
 use crate::targets;
 use crate::tokens;
+use crate::tools;
 
 /// A marker that binds its first argument to what this returns.
 pub type Binding = for<'t> fn(&mut Run<'t>, &Mark<'t>, &mut Args<'t>) -> Result<Bound, Halt>;
@@ -31,8 +32,6 @@ pub enum Marker {
     /// An action marker, and the named arguments it takes. It runs after
     /// every value marker.
     Action(Action, &'static [&'static str]),
-    /// A marker of upstream that this runner does not have yet.
-    Later,
     /// No marker: a note that another marker may use.
     Extra,
 }
@@ -66,6 +65,7 @@ pub fn find(name: &str) -> Marker {
         "implementation" => Marker::Action(navigate::implementation, &["err"]),
         "incomingcalls" => Marker::Action(hierarchy::incomingcalls, &[]),
         "inlayhints" => Marker::Action(ranges::inlayhints, &[]),
+        "mcptool" => Marker::Action(tools::mcptool, &["location", "output"]),
         "outgoingcalls" => Marker::Action(hierarchy::outgoingcalls, &[]),
         "preparerename" => Marker::Action(rewrite::preparerename, &["span"]),
         "quickfix" => Marker::Action(codeaction::quickfix, &[]),
@@ -84,7 +84,6 @@ pub fn find(name: &str) -> Marker {
         "token" => Marker::Action(tokens::token, &[]),
         "typedef" => Marker::Action(navigate::typedef, &["err"]),
         "workspacesymbol" => Marker::Action(symbols::workspacesymbol, &[]),
-        "mcptool" => Marker::Later,
         _ => Marker::Extra,
     }
 }

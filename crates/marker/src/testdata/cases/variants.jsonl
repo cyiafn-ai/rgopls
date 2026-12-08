@@ -639,3 +639,40 @@
 {"base": "walk.txt", "name": "preparerename-span-nowhere-wrong", "edits": ["loc(spare, \"untouched\")", "loc(nowhere, _)", "preparerename(square, \"Square\", span=square)", "preparerename(square, \"Circle\", span=nowhere)"]}
 {"base": "outline.txt", "name": "codelenses-unknown-named", "edits": ["codelenses(), codelens(re\"()package outline\", \"run file benchmarks\")", "codelenses(bogus=1), codelens(re\"()package outline\", \"run file benchmarks\")"]}
 {"base": "outline.txt", "name": "codelenses-none-wanted", "edits": ["codelenses(), codelens(re\"()package outline\", \"run file benchmarks\")", "codelenses()", "codelens(re\"()func\", \"run test\")", "loc(one, \"func\")", "codelens(re\"()func\", \"run benchmark\")", "loc(two, \"func\")"]}
+{"base": "tools.txt", "name": "mcptool-no-arguments", "edits": ["loc(spare, \"untouched\")", "mcptool()"]}
+{"base": "tools.txt", "name": "mcptool-one-argument", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\")"]}
+{"base": "tools.txt", "name": "mcptool-three-arguments", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\", `{}`, 1)"]}
+{"base": "tools.txt", "name": "mcptool-tool-number", "edits": ["loc(spare, \"untouched\")", "mcptool(1, `{}`)"]}
+{"base": "tools.txt", "name": "mcptool-arguments-number", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\", 2)"]}
+{"base": "tools.txt", "name": "mcptool-arguments-name", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\", foo)"]}
+{"base": "tools.txt", "name": "mcptool-arguments-cut", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\", `{`)"]}
+{"base": "tools.txt", "name": "mcptool-arguments-empty", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\", \"\")"]}
+{"base": "tools.txt", "name": "mcptool-arguments-comma", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\", `{\"a\":1,}`)"]}
+{"base": "tools.txt", "name": "mcptool-arguments-word", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\", `nul`)"]}
+{"base": "tools.txt", "name": "mcptool-arguments-more", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\", `{} x`)"]}
+{"base": "tools.txt", "name": "mcptool-arguments-list", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\", `[]`)"]}
+{"base": "tools.txt", "name": "mcptool-arguments-text", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\", `\"x\"`)"]}
+{"base": "tools.txt", "name": "mcptool-arguments-seven", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\", `7`)"]}
+{"base": "tools.txt", "name": "mcptool-arguments-true", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\", `true`)"]}
+{"base": "tools.txt", "name": "mcptool-arguments-key-number", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\", `{1:2}`)"]}
+{"base": "tools.txt", "name": "mcptool-arguments-bad-escape", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\", `{\"a\":\"\\q\"}`)"]}
+{"base": "tools.txt", "name": "mcptool-output-missing", "edits": ["mcptool(\"go_workspace\", `{}`, output=workspace)", "mcptool(\"go_workspace\", `{}`, output=nothing)"]}
+{"base": "tools.txt", "name": "mcptool-output-none", "edits": ["mcptool(\"go_workspace\", `{}`, output=workspace)", "mcptool(\"go_workspace\", `{}`)"]}
+{"base": "tools.txt", "name": "mcptool-output-number", "edits": ["mcptool(\"go_workspace\", `{}`, output=workspace)", "mcptool(\"go_workspace\", `{}`, output=1)"]}
+{"base": "tools.txt", "name": "mcptool-output-text", "edits": ["mcptool(\"go_workspace\", `{}`, output=workspace)", "mcptool(\"go_workspace\", `{}`, output=\"workspace\")"]}
+{"base": "tools.txt", "name": "mcptool-output-other", "edits": ["mcptool(\"go_workspace\", `{}`, output=workspace)", "mcptool(\"go_workspace\", `{}`, output=found)"]}
+{"base": "tools.txt", "name": "mcptool-output-blank", "edits": ["mcptool(\"go_workspace\", `{}`, output=workspace)", "mcptool(\"go_workspace\", `{}`, output=_)"]}
+{"base": "tools.txt", "name": "mcptool-unknown-named", "edits": ["mcptool(\"go_workspace\", `{}`, output=workspace)", "mcptool(\"go_workspace\", `{}`, output=workspace, bogus=1)"]}
+{"base": "tools.txt", "name": "mcptool-location-unbound", "edits": ["mcptool(\"go_workspace\", `{}`, output=workspace)", "mcptool(\"go_workspace\", `{}`, location=nowhere, output=workspace)"]}
+{"base": "tools.txt", "name": "mcptool-location-number", "edits": ["mcptool(\"go_workspace\", `{}`, output=workspace)", "mcptool(\"go_workspace\", `{}`, location=1, output=workspace)"]}
+{"base": "tools.txt", "name": "mcptool-location-missing", "edits": ["mcptool(\"go_workspace\", `{}`, output=workspace)", "mcptool(\"go_workspace\", `{}`, location=\"nowhere\", output=workspace)"]}
+{"base": "tools.txt", "name": "mcptool-location-item", "edits": ["mcptool(\"go_workspace\", `{}`, output=workspace)", "mcptool(\"go_workspace\", `{}`, location=it, output=workspace)", "loc(spare, \"untouched\")", "item(it, \"x\", \"\", \"func\")"]}
+{"base": "tools.txt", "name": "mcptool-golden-changed", "edits": ["main modules:\n\t$WORKDIR/go.mod", "main modules:\n\t$WORKDIR/go.work"]}
+{"base": "tools.txt", "name": "mcptool-golden-longer", "edits": ["(module example.com/tools)\n", "(module example.com/tools)\n\n"]}
+{"base": "tools.txt", "name": "mcptool-golden-empty", "edits": ["-- @found --\nTop symbol matches:\n\tcallFoo (Function in `$WORKDIR/a/a.go`)\n", "-- @found --\n"]}
+{"base": "tools.txt", "name": "mcptool-golden-error-changed", "edits": ["failed to resolve name \"Nope\"", "failed to resolve name \"Nopes\""]}
+{"base": "tools.txt", "name": "mcptool-golden-unused", "edits": ["-- @norename --", "-- @extra --\nmore\n-- @norename --"]}
+{"base": "tools.txt", "name": "mcptool-twice-one-output", "edits": ["output=found)", "output=workspace)"]}
+{"base": "walk.txt", "name": "mcptool-without-flag", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\", `{}`)"]}
+{"base": "walk.txt", "name": "mcptool-without-flag-number", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\", 1)"]}
+{"base": "walk.txt", "name": "mcptool-without-flag-bad-json", "edits": ["loc(spare, \"untouched\")", "mcptool(\"go_workspace\", `{`, location=nowhere)"]}

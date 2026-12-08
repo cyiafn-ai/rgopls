@@ -4,17 +4,19 @@ The marker tests of gopls, and the runner that proves rgopls with them. The
 408 tests are in `third_party/gopls/marker/testdata`. This crate is a port
 of `gopls/internal/test/marker/marker_test.go`, one part at a time. It
 loads a test and runs it against a server over the test editor of
-`crates/fake`. It has 39 of upstream's 40 markers, which is all that 390 of
-the tests need. The last marker, `mcptool`, and the 12 tests with the
-`-mcp` flag need an MCP client, which comes in a later change.
+`crates/fake`. It has all 40 of upstream's markers and runs every test.
+For a test with the flag `-mcp` it also connects the client of
+`crates/mcp` to the tools the server offers over the Model Context
+Protocol.
 
 - `Cargo.toml` inherits everything from the workspace. `txtar` reads the
   archive, `expect` the notes, `json` the settings, and `gounicode` splits
   words as Go does. `fake` has the sandbox and the editor, `protocol` the
   positions, `goregexp` the expressions of the notes, and `gosyntax`
   quotes text as Go does for the reports and reads the `true` and `false`
-  of a flag. `jsonrpc` and `recorded` are for
-  the tests.
+  of a flag. `mcp` is the client for the tools of a test with `-mcp`, and
+  the server its tests stand in for those tools with. `jsonrpc` and
+  `recorded` are for the tests.
 - `src/` holds the code.
 - `examples/` has the command that runs tests against a server.
 - `ported.txt` lists the tests that gopls v0.24.0 passes under this
@@ -27,7 +29,8 @@ the tests need. The last marker, `mcptool`, and the 12 tests with the
   `load_dump_test.go` writes what `loadMarkerTest` makes of every vendored
   test and of small archives. `transcript_dump_test.go` runs tests as
   upstream's `Test` does and writes down every message between the editor
-  and the server, and how each test ends.
+  and the server, every message between the MCP client and the tools, and
+  how each test ends.
 
 ## Checking against upstream
 
@@ -54,12 +57,12 @@ After changing the runner or a marker, three checks, from the cheapest:
    minute and 15 MB, with `RGOPLS_TRANSCRIPT_DIR=/tmp/transcripts` before
    the `dump.sh` command, then run
    `RGOPLS_TRANSCRIPTS=/tmp/transcripts cargo test -p marker every_recorded`.
-   Each test the runner supports has to pass, and the editor has to send
+   Each test has to pass, and the editor and the MCP client have to send
    what upstream's sent, message for message.
 3. Run against the reference gopls, with go1.27.0 first in `PATH`:
    `RGOPLS_SERVER=/path/to/gopls cargo test -p marker a_real_server`. It
-   has to pass the tests of `ported.txt` and no other. A newly supported
-   test is added to the list by hand once this run passes it.
+   has to pass the tests of `ported.txt` and no other: the 402 that
+   upstream runs with go1.27. The other 6 are skipped there too.
 
 ## Differences from upstream, on purpose
 
@@ -74,7 +77,11 @@ After changing the runner or a marker, three checks, from the cheapest:
   output is for, whatever built the runner.
 - A report starts with the same line as upstream's. Where upstream goes on
   with a diff of two lists or two texts, this runner prints both in full.
-- A test with a marker the runner does not have yet ends as unsupported
-  and does not start a server. Upstream has no such state.
 - Each test gets a server process of its own. Upstream runs all tests in
   one process against one shared cache.
+- Upstream serves the MCP tools of a test from a handler inside the test
+  process. Here the server of a test with `-mcp` is started with
+  `-mcp.listen=localhost:0`, the flag that makes gopls serve them, and
+  the runner reads the address from the line gopls logs to its standard
+  error. A server that never logs one fails the test when the time of
+  the editor runs out.

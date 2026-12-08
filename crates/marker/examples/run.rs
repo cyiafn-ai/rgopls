@@ -23,7 +23,6 @@ fn line(ended: &Ended) -> String {
             let reason = reason.lines().next().unwrap_or_default();
             format!("skip\t{name}\t{reason}\n")
         }
-        Outcome::Unsupported(what) => format!("unsupported\t{name}\t{what}\n"),
         Outcome::Failed(errors) => {
             let errors = errors.join("\n").replace('\n', "\n    ");
             format!("FAIL\t{name}\n    {errors}\n")
@@ -56,24 +55,20 @@ fn run(tests: &Path, server: &[String]) -> io::Result<bool> {
     fs::remove_dir_all(&scratch)?;
     let ended = ended.map_err(|error| io::Error::other(format!("{}: {error}", tests.display())))?;
     let mut out = io::stdout().lock();
-    let mut counts = [0_usize; 4];
+    let mut counts = [0_usize; 3];
     for ended in &ended {
         out.write_all(line(ended).as_bytes())?;
         let kind = match ended.outcome {
             Outcome::Passed => 0,
             Outcome::Failed(_) => 1,
             Outcome::Skipped(_) => 2,
-            Outcome::Unsupported(_) => 3,
         };
         if let Some(count) = counts.get_mut(kind) {
             *count += 1;
         }
     }
-    let [passed, failed, skipped, unsupported] = counts;
-    writeln!(
-        out,
-        "{passed} passed, {failed} failed, {skipped} skipped, {unsupported} need markers the runner does not have yet"
-    )?;
+    let [passed, failed, skipped] = counts;
+    writeln!(out, "{passed} passed, {failed} failed, {skipped} skipped")?;
     Ok(failed == 0)
 }
 
