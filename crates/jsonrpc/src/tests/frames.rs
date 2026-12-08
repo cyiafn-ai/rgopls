@@ -38,7 +38,7 @@ fn answer(stream: &[u8]) -> String {
 #[test]
 fn the_seeds_get_the_answers_of_go() {
     let recorded = include_bytes!("frames.tsv");
-    assert_eq!(recorded::compare(recorded, answer), Ok(57));
+    assert_eq!(recorded::compare(recorded, answer), Ok(66));
 }
 
 /// With `JSONRPC_FRAMES` naming the file that `tools/gofixtures` writes

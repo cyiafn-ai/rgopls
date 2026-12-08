@@ -25,8 +25,8 @@
 - The text must be one JSON value before anything else counts, so a syntax
   error anywhere wins over every other error.
 - A member belongs to a field if the names are equal under
-  `strings.EqualFold`: case does not count, and U+017F and U+212A are an
-  `s` and a `k`. Underscores and dashes count.
+  `strings.EqualFold`: case does not count, and U+017F is an `s`. U+212A
+  is a `k`, which no field has. Underscores and dashes count.
 - Members are read in the order written. A repeated member is read again:
   the last `id` wins, and a second `error` object adds its members to the
   first.

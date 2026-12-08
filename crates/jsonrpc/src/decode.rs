@@ -144,15 +144,14 @@ fn code(text: &[u8], current: i64) -> Result<i64, Mismatch> {
 }
 
 /// Whether the member name `written` is the field `field`, a lower-case
-/// ASCII word. Case does not count, and neither do the two letters outside
-/// ASCII that fold to an ASCII one: U+017F, the long s, and U+212A, the
-/// kelvin sign. This is the `strings.EqualFold` that Go's `encoding/json`
-/// matches a member to a field with.
+/// ASCII word. Case does not count, and U+017F, the long s, is an `s`.
+/// This is the `strings.EqualFold` that Go's `encoding/json` matches a
+/// member to a field with. The only other letter outside ASCII that folds
+/// to an ASCII one is U+212A, the kelvin sign, and no field has a `k`.
 fn is_name(written: &str, field: &str) -> bool {
     let folded = || {
         written.chars().map(|ch| match ch {
             '\u{17f}' => 's',
-            '\u{212a}' => 'k',
             other => other.to_ascii_lowercase(),
         })
     };

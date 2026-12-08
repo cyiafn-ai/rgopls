@@ -2,7 +2,7 @@
 //! answers cannot show: the header a frame writes, the reuse of a frame
 //! and a reader, and input that fails.
 
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, BufWriter, Read};
 
 use super::super::{Frame, Id, Message, ReadError, Reader, ResponseError, decode};
 
@@ -151,6 +151,17 @@ fn what_frames_write_a_reader_reads() {
     assert!(matches!(reader.read(), Err(ReadError::Closed)));
 }
 
+/// Sending flushes, so a message does not wait in a buffer for the next.
+#[test]
+fn a_frame_that_is_sent_is_flushed() {
+    let mut frame = Frame::new();
+    frame.notification("exit", |_| {});
+    let mut out = BufWriter::with_capacity(1 << 10, Vec::new());
+    frame.send(&mut out).unwrap();
+    assert_eq!(out.buffer(), b"");
+    assert_eq!(out.get_ref().as_slice(), frame.bytes());
+}
+
 /// Input that gives `bytes` and then fails.
 struct Failing<'a> {
     bytes: &'a [u8],
@@ -211,18 +222,29 @@ fn a_length_that_is_not_text_is_kept_as_bytes() {
     assert_eq!(error.to_string(), shown);
 }
 
-/// A message with parts that are not UTF-8 is written with U+FFFD in
-/// their place, so that a frame always holds text.
+/// A message with parts that are not UTF-8 is written with one U+FFFD
+/// for each such byte, as Go writes a string, so that a frame always
+/// holds text.
 #[test]
 fn a_message_is_written_again_as_text() {
-    let body =
-        b"{\"id\":1,\"error\":{\"code\":7,\"message\":\"m\",\"data\":\"\xff\"},\"result\":1}";
-    let message = decode(body).unwrap();
+    let mark = char::REPLACEMENT_CHARACTER;
+    let cases = [
+        (
+            b"{\"id\":1,\"error\":{\"code\":7,\"message\":\"m\",\"data\":\"\xe2\x82\"},\"result\":1}"
+                .as_slice(),
+            format!(
+                "{{\"jsonrpc\":\"2.0\",\"error\":{{\"code\":7,\"message\":\"m\",\
+                 \"data\":\"{mark}{mark}\"}},\"id\":1}}"
+            ),
+        ),
+        (
+            b"{\"method\":\"m\",\"params\":[\"\xe2\x82\"]}".as_slice(),
+            format!("{{\"jsonrpc\":\"2.0\",\"method\":\"m\",\"params\":[\"{mark}{mark}\"]}}"),
+        ),
+    ];
     let mut frame = Frame::new();
-    frame.message(&message);
-    let expected = format!(
-        "{{\"jsonrpc\":\"2.0\",\"error\":{{\"code\":7,\"message\":\"m\",\"data\":\"{}\"}},\"id\":1}}",
-        char::REPLACEMENT_CHARACTER
-    );
-    assert_eq!(frame.body(), expected.as_bytes());
+    for (body, expected) in cases {
+        frame.message(&decode(body).unwrap());
+        assert_eq!(frame.body(), expected.as_bytes());
+    }
 }

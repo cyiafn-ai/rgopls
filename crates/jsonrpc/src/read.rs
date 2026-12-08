@@ -45,8 +45,6 @@ impl<R: BufRead> Reader<R> {
         self.body.shrink_to(KEPT);
         // A header can announce more than ever arrives, so the buffer
         // grows with what is read and not to what is announced.
-        self.body
-            .reserve(usize::try_from(length).unwrap_or(KEPT).min(KEPT));
         let got = Read::take(&mut self.input, length)
             .read_to_end(&mut self.body)
             .map_err(ReadError::Body)?;
@@ -102,4 +100,25 @@ fn content_length(value: &[u8]) -> Result<u64, ReadError> {
         .ok()
         .filter(|&length| length > 0)
         .ok_or(ReadError::NotPositive(length))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{KEPT, Reader};
+
+    /// After a body of several megabytes the reader gives the memory
+    /// back, and what it kept is still enough to read on.
+    #[test]
+    fn a_large_body_does_not_stay_in_memory() {
+        let large = "z".repeat(4 * KEPT);
+        let stream = format!(
+            "Content-Length: {}\r\n\r\n{large}Content-Length: 2\r\n\r\n{{}}",
+            large.len()
+        );
+        let mut reader = Reader::new(stream.as_bytes());
+        assert_eq!(reader.read().map(<[u8]>::len).ok(), Some(4 * KEPT));
+        assert!(reader.body.capacity() >= 4 * KEPT);
+        assert_eq!(reader.read().ok(), Some(b"{}".as_slice()));
+        assert!(reader.body.capacity() <= KEPT, "{}", reader.body.capacity());
+    }
 }

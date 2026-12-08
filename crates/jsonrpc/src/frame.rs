@@ -93,7 +93,7 @@ impl Frame {
         json::write_str(&mut self.text, &error.message);
         if !error.data.is_empty() {
             self.text.push_str(",\"data\":");
-            self.text.push_str(&gounicode::lossy(error.data));
+            copy(error.data)(&mut self.text);
         }
         self.text.push('}');
         self.end(Some(id));

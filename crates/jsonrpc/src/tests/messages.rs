@@ -20,7 +20,7 @@ fn answer(body: &[u8]) -> String {
 #[test]
 fn the_seeds_get_the_answers_of_go() {
     let recorded = include_bytes!("messages.tsv");
-    assert_eq!(recorded::compare(recorded, answer), Ok(148));
+    assert_eq!(recorded::compare(recorded, answer), Ok(150));
 }
 
 /// With `JSONRPC_MESSAGES` naming the file that `tools/gofixtures` writes,

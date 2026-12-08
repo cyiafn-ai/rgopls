@@ -15,7 +15,7 @@ error the same, and writes the same bytes.
 - `examples/` holds the benchmark.
 - `tools/gobench/` is the benchmark again, for Go's `jsonrpc2`.
 - `tools/gofixtures/` is a Go program that records what the Go package
-  makes of 107,000 messages, or with `-frames` of 55,000 streams of framed
+  makes of 108,000 messages, or with `-frames` of 59,000 streams of framed
   messages. Nothing in the gate builds it.
 
 Both Go programs are their own modules, named
@@ -39,10 +39,10 @@ JSONRPC_MESSAGES=/tmp/rpcmessages.tsv JSONRPC_FRAMES=/tmp/rpcframes.tsv \
 ```
 
 The tests pass without the variables, so the gate does not need Go for
-them. On 2026-12-08 every answer agreed: 107,348 messages, of which
-12,287 are read with every part and, where Go copies the JSON text of
+them. On 2026-12-08 every answer agreed: 108,150 messages, of which
+12,364 are read with every part and, where Go copies the JSON text of
 the parameters as it is, written back with the same bytes, and the rest
-refused with the same error text; and 55,257 streams, with every
+refused with the same error text; and 58,866 streams, with every
 message read from them and the error that ends each.
 
 The gate has a small part of this without Go. `src/tests/messages.tsv` and

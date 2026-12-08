@@ -55,6 +55,8 @@
 "{\"id\":1,\"error\":{\"code\":1.50}}"	"error \"unmarshaling jsonrpc message: json: cannot unmarshal number 1.50 into Go struct field wireCombined.error.code of type int64\""
 "{\"id\":1,\"error\":{\"code\":null,\"message\":null}}"	"response #1 \"\" 0 \"\" nil \"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"error\\\":{\\\"code\\\":0,\\\"message\\\":\\\"\\\"},\\\"id\\\":1}\""
 "{\"id\":1,\"error\":{\"code\":-0}}"	"response #1 \"\" 0 \"\" nil \"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"error\\\":{\\\"code\\\":0,\\\"message\\\":\\\"\\\"},\\\"id\\\":1}\""
+"{\"id\":1,\"error\":{\"code\":5,\"message\":\"a\",\"code\":null,\"message\":null}}"	"response #1 \"\" 5 \"a\" nil \"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"error\\\":{\\\"code\\\":5,\\\"message\\\":\\\"a\\\"},\\\"id\\\":1}\""
+"{\"id\":1,\"error\":{\"code\":5,\"message\":\"a\"},\"error\":{\"code\":null,\"message\":null,\"data\":[]}}"	"response #1 \"\" 5 \"a\" \"[]\" \"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"error\\\":{\\\"code\\\":5,\\\"message\\\":\\\"a\\\",\\\"data\\\":[]},\\\"id\\\":1}\""
 "{\"id\":1,\"error\":{\"message\":[]}}"	"error \"unmarshaling jsonrpc message: json: cannot unmarshal array into Go struct field wireCombined.error.message of type string\""
 "{\"id\":1,\"error\":{\"message\":{}}}"	"error \"unmarshaling jsonrpc message: json: cannot unmarshal object into Go struct field wireCombined.error.message of type string\""
 "{\"id\":1,\"error\":{\"message\":false}}"	"error \"unmarshaling jsonrpc message: json: cannot unmarshal bool into Go struct field wireCombined.error.message of type string\""

@@ -229,7 +229,7 @@ mod tests {
     }
 
     /// Texts with every kind of value, nesting, spacing and mistake.
-    const TEXTS: [&str; 44] = [
+    const TEXTS: [&str; 46] = [
         "null",
         " true ",
         "false",
@@ -244,6 +244,8 @@ mod tests {
         "{\"a\":1}",
         " {\"a\" : 1 , \"b\":[1, 2 ,{\"c\":null}], \"a\":\t\"x y\"\n,\"\\u0061\\\"\":{ }} ",
         "{\"a\":{\"b\":{\"c\":[[[{}]]]}},\"d\":[{},[],\"\",0,true,false,null]}",
+        "[{\"a\":1},[2],{\"b\":[3]},[[4]],{\"c\":{\"d\":5}}]",
+        "{\"k\":[{\"a\":1},[2],{\"b\":[3]},[[4]]],\"l\":[[1],{\"m\":2}]}",
         "",
         " ",
         "x",
