@@ -8,22 +8,15 @@ use std::{mem, thread};
 use jsonrpc::{Job, Reply, ResponseError};
 use lsptypes::Value;
 
-use super::capabilities;
 use super::client::{Level, Refusal};
+use super::folders::Folder;
 use super::options::{Ability, Options};
 use super::progress::{DONE, Work};
 use super::server::{Server, State};
+use super::{capabilities, folders};
 
 /// The id of the one session a server over the standard streams has.
 pub const SESSION: &str = "1";
-
-/// The registration for changes to the files that every workspace
-/// watches, also one without a folder.
-const WATCH: &str = concat!(
-    r#"{"registrations":[{"id":"workspace/didChangeWatchedFiles-0","#,
-    r#""method":"workspace/didChangeWatchedFiles","#,
-    r#""registerOptions":{"watchers":[{"globPattern":"**/*.{mod,work}","kind":7}]}}]}"#,
-);
 
 /// The registration for changes to the settings.
 const CONFIGURATION: &str = concat!(
@@ -31,15 +24,8 @@ const CONFIGURATION: &str = concat!(
     r#""method":"workspace/didChangeConfiguration"}]}"#,
 );
 
-/// The title and the first news of the work that `initialized` starts
-/// with: gopls loads the folders of the workspace and diagnoses them.
-const LOAD: (&str, &str) = (
-    "diagnosing initial workspace load",
-    "Calculating diagnostics for initial workspace load...",
-);
-
-/// The same for the work it ends with: gopls looks whether it is time
-/// to ask the user about telemetry.
+/// The title and the first news of the work `initialized` ends with:
+/// gopls looks whether it is time to ask the user about telemetry.
 const PROMPT: (&str, &str) = (
     "Checking telemetry prompt",
     "Checking if gopls should prompt about telemetry...",
@@ -58,6 +44,30 @@ fn wishes<'a>(params: Option<Value<'_, 'a>>) -> Option<&'a [u8]> {
     params?.field("initializationOptions")?.raw()
 }
 
+/// The folders an editor named with `params`, those of its
+/// `initialize`: its `workspaceFolders`, or else its `rootUri`, which
+/// is named after the last part of its path.
+fn pending(params: Option<Value<'_, '_>>) -> Vec<Folder> {
+    let text = |value: Option<Value<'_, '_>>| value.map_or("", Value::text).to_owned();
+    let listed = params.and_then(|params| params.field("workspaceFolders"));
+    let mut folders: Vec<Folder> = listed
+        .into_iter()
+        .flat_map(Value::items)
+        .map(|folder| Folder {
+            uri: text(folder.field("uri")),
+            name: text(folder.field("name")),
+        })
+        .collect();
+    let root = text(params.and_then(|params| params.field("rootUri")));
+    if folders.is_empty() && !root.is_empty() {
+        // The decoder has read the URI as that of a file.
+        let path = protocol::path_of(&root).unwrap_or_default();
+        let name = protocol::base(&path).to_owned();
+        folders.push(Folder { uri: root, name });
+    }
+    folders
+}
+
 /// `initialize`: the editor says with `params` what it can do and what
 /// its user has set, and the server answers what it can do for them.
 /// What it refuses of the settings waits for `initialized`.
@@ -70,29 +80,9 @@ pub fn initialize<W: Write>(server: &mut Server<W>, params: Option<Value<'_, '_>
         server.configure(wishes);
     }
     server.options = Options::of(params);
+    server.pending = pending(params);
     let (options, settings) = (server.options, &server.settings);
     Ok(capabilities::result(params, options, settings))
-}
-
-/// Registers for changes to the files every workspace watches, with an
-/// editor that lets the server register, on behalf of the request
-/// `job`. A refusal is logged. It returns nothing if the connection
-/// ended meanwhile.
-fn watch<W: Write>(server: &Server<W>, job: &Job) -> Option<()> {
-    if !server.options.can(Ability::DynamicWatchedFiles) {
-        return Some(());
-    }
-    match server.link.ask(job, "client/registerCapability", WATCH) {
-        // gopls does not log that a request was cancelled.
-        Ok(_) | Err(Refusal::Cancelled) => {}
-        Err(Refusal::Gone) => return None,
-        Err(Refusal::Refused(error)) => {
-            let message = &error.message;
-            let text = format!("failed to register for file watching notifications: {message}");
-            server.link.log(Level::Error, &text);
-        }
-    }
-    Some(())
 }
 
 /// Registers for changes to the settings, on behalf of the request
@@ -149,9 +139,8 @@ where
     for notice in mem::take(&mut server.notices) {
         server.link.show(Level::Error, &notice);
     }
-    let load = server.start(LOAD.0, LOAD.1)?;
-    watch(server, job)?;
-    load.end(&server.link, DONE);
+    let pending = mem::take(&mut server.pending);
+    folders::add(server, job, &pending)?;
     let answer = listen(server, job)?;
     // gopls does not come to the prompt when the editor refused.
     if answer.is_ok() {
@@ -171,6 +160,7 @@ pub fn shutdown<W: Write>(server: &mut Server<W>) -> String {
         let text = format!("Shutdown session\n\tshutdown_session={SESSION}");
         server.link.log(Level::Info, &text);
         server.state = State::ShutDown;
+        server.session.shut_down();
     }
     String::new()
 }

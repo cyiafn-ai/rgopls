@@ -82,6 +82,8 @@ impl<'a> ResponseError<'a> {
     pub const INVALID_REQUEST: i64 = -32600;
     /// The code of Go's `ErrMethodNotFound`.
     pub const METHOD_NOT_FOUND: i64 = -32601;
+    /// The code of Go's `ErrInternal`.
+    pub const INTERNAL: i64 = -32603;
     /// The code of Go's `ErrParse`.
     pub const PARSE: i64 = -32700;
     /// The code of gopls's `RequestCancelledError`.
@@ -124,6 +126,14 @@ impl<'a> ResponseError<'a> {
     #[must_use]
     pub fn parse(detail: &str) -> Self {
         Self::new(Self::PARSE, format!("JSON RPC parse error: {detail}"))
+    }
+
+    /// The error gopls answers a request with that it cannot make sense
+    /// of, which is Go's `ErrInternal` around the reason `detail`.
+    #[must_use]
+    pub fn internal(detail: &str) -> Self {
+        let message = format!("JSON RPC internal error: {detail}");
+        Self::new(Self::INTERNAL, message)
     }
 
     /// The error gopls answers a call with that was cancelled.

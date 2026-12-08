@@ -11,6 +11,7 @@ gosyntax = { path = "../gosyntax" }
 json = { path = "../json" }
 jsonrpc = { path = "../jsonrpc" }
 lsptypes = { path = "../lsptypes" }
+protocol = { path = "../protocol" }
 
 [dev-dependencies]
 goregexp = { path = "../goregexp" }

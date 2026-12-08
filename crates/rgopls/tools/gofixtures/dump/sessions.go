@@ -9,6 +9,7 @@ import (
 	"math/rand"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -242,8 +243,8 @@ var (
 // randomSession builds a session out of the things the seeds are made
 // of, in any order: the four lifecycle methods most often, then the
 // methods gopls does not have, handshakes, changes to the settings,
-// cancellations of requests and of work, and answers to what gopls
-// asks.
+// cancellations of requests and of work, answers to what gopls asks,
+// and what an editor does with files.
 func randomSession(rng *rand.Rand) []step {
 	var steps []step
 	next, cancelled := 1, 0
@@ -267,7 +268,14 @@ func randomSession(rng *rand.Rand) []step {
 		return []string{pick(from)}
 	}
 	for n := 1 + rng.Intn(9); n > 0; n-- {
-		switch roll := rng.Intn(122); {
+		switch roll := rng.Intn(150); {
+		case roll >= 122:
+			var id any
+			if rng.Intn(5) > 0 {
+				id = next
+				next++
+			}
+			steps = append(steps, documentStep(rng, id))
 		case roll >= 118:
 			send("window/workDoneProgress/cancel", maybe(tokens)...)
 		case roll >= 110:
@@ -299,7 +307,7 @@ func randomSession(rng *rand.Rand) []step {
 		case roll < 89:
 			steps = append(steps, note("$/cancelRequest", pick(cancels)))
 		case roll < 96:
-			steps = append(steps, result(1+rng.Intn(4), pick(answerTexts)))
+			steps = append(steps, result(1+rng.Intn(6), pick(answerTexts)))
 		default:
 			steps = append(steps, refusal(1+rng.Intn(3), rng.Intn(3)-32601, pick([]string{"no", "", "a <b>"})))
 		}
@@ -343,9 +351,10 @@ type client struct {
 	running json.RawMessage
 	// ended says that gopls has closed its output.
 	ended bool
-	// loud says that the session may turn verboseWorkDoneProgress on.
-	// gopls then reports the progress of work from goroutines that
-	// outlive the request that started them.
+	// loud says that goroutines of gopls may send something after the
+	// request that started them is answered: the session may turn
+	// verboseWorkDoneProgress on, which reports the progress of work,
+	// or it names a file, which is diagnosed.
 	loud bool
 	// tokens are the tokens of work-done progress that gopls has made
 	// up, in the order it first named them.
@@ -549,6 +558,10 @@ func (c *client) noted(m message) {
 	}
 }
 
+// publishes is the method that tells the editor what is wrong with a
+// file.
+const publishes = "textDocument/publishDiagnostics"
+
 // ends says whether the message body of gopls tells the editor that a
 // piece of work is over: the end of work-done progress, or the message
 // that an editor without it is shown instead. gopls sends it from a
@@ -563,19 +576,46 @@ func ends(method, body string) bool {
 	return false
 }
 
+// sortedFolders is body with the folders in order that it lists as
+// without a view, if it is the message that does: gopls lists them in
+// the order of a map. The lines are split in the JSON text, which the
+// test in src/serve/tests/sessions.rs does the same way.
+func sortedFolders(body string) string {
+	if !strings.Contains(body, `"message":"Error loading workspace folders (`) {
+		return body
+	}
+	lines := strings.Split(body, `\n`)
+	sort.Strings(lines[1 : len(lines)-1])
+	return strings.Join(lines, `\n`)
+}
+
+// settled is body with the error that gopls gives half of the time when
+// it loads a folder for a request that is already cancelled: the runner
+// of its go commands picks between a free slot and the cancelled
+// context with a select, and only the slot leads to the wording of a go
+// command that failed, which is the one kept here.
+func settled(body string) string {
+	const bare = `"message":"Error loading packages: context canceled"`
+	const run = `"message":"Error loading packages: err: context canceled: stderr: "`
+	return strings.Replace(body, bare, run, 1)
+}
+
 // ordered puts what gopls sent after one step in an order that does not
 // change from run to run: the answer to the step if it is a
 // cancellation, which gopls gives while a request may be running, then
 // its other answers, then what it asks and tells the editor, then the
-// ends of work, sorted, then the log messages. gopls sends the last
-// two kinds from goroutines of their own, and a goroutine that goes on
-// after its request can ask before the answer to the request is
-// written. It takes out the time and the path of the binary.
-func ordered(got []string, gopls string, sent message) []string {
-	var early, answers, first, over, logs []string
+// diagnostics of files, sorted, then the ends of work, sorted, then the
+// log messages. gopls sends the last three kinds from goroutines of
+// their own, the diagnostics file by file in the order of a Go map,
+// and a goroutine that goes on after its request can ask before the
+// answer to the request is written. It takes out the time, the path of
+// the binary and the directory of the session.
+func ordered(got []string, gopls, ws string, sent message) []string {
+	var early, answers, first, told, over, logs []string
 	path, _ := json.Marshal(gopls)
 	for _, body := range got {
 		body = strings.ReplaceAll(body, string(path), `"$GOPLS"`)
+		body = settled(sortedFolders(strings.ReplaceAll(body, ws, place)))
 		var m message
 		json.Unmarshal([]byte(body), &m)
 		switch {
@@ -585,25 +625,35 @@ func ordered(got []string, gopls string, sent message) []string {
 			early = append(early, body)
 		case m.isResponse():
 			answers = append(answers, body)
+		case m.Method == publishes:
+			told = append(told, body)
 		case ends(m.Method, body):
 			over = append(over, body)
 		default:
 			first = append(first, body)
 		}
 	}
+	sort.Strings(told)
 	sort.Strings(over)
-	return slices.Concat(early, answers, first, over, logs)
+	return slices.Concat(early, answers, first, told, over, logs)
 }
 
-// record plays steps to a new gopls and returns what it did.
+// record plays steps to a new gopls and returns what it did. The gopls
+// runs in a directory of its own with the files of [furnish], which a
+// step names as $DIR, and finds no go command.
 func record(gopls, dir string, steps []step) session {
 	home, err := os.MkdirTemp(dir, "home")
 	if err != nil {
 		panic(err)
 	}
+	ws, bin := filepath.Join(home, "ws"), filepath.Join(home, "bin")
+	furnish(ws)
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		panic(err)
+	}
 	cmd := exec.Command(gopls)
-	cmd.Dir = home
-	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+home)
+	cmd.Dir = ws
+	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+home, "PATH="+bin)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdin, _ := cmd.StdinPipe()
@@ -615,16 +665,17 @@ func record(gopls, dir string, steps []step) session {
 	go read(stdout, c.frames)
 	var s session
 	for _, st := range steps {
-		c.loud = c.loud || strings.Contains(st.body, `"verboseWorkDoneProgress":true`)
+		c.loud = c.loud || strings.Contains(st.body, `"verboseWorkDoneProgress":true`) || strings.Contains(st.body, place)
 		var got []string
+		sent := strings.ReplaceAll(st.body, place, ws)
 		if st.raw {
 			s.steps = append(s.steps, st)
-			io.WriteString(stdin, st.body)
+			io.WriteString(stdin, sent)
 			s.frames = append(s.frames, got)
 			break
 		}
 		var m message
-		json.Unmarshal([]byte(st.body), &m)
+		json.Unmarshal([]byte(sent), &m)
 		if c.blocked != nil && !m.isResponse() && m.Method != "$/cancelRequest" {
 			// Requests that pile up behind the one that waits are
 			// answered in a burst, in an order that differs from run
@@ -632,7 +683,7 @@ func record(gopls, dir string, steps []step) session {
 			continue
 		}
 		s.steps = append(s.steps, st)
-		io.WriteString(stdin, frame(st.body))
+		io.WriteString(stdin, frame(sent))
 		c.noted(m)
 		if m.isCall() && m.Method != "exit" {
 			c.awaiting = append(c.awaiting, string(m.ID))
@@ -654,14 +705,14 @@ func record(gopls, dir string, steps []step) session {
 			c.sync()
 			got = c.settle(got)
 		}
-		s.frames = append(s.frames, ordered(got, gopls, m))
+		s.frames = append(s.frames, ordered(got, gopls, ws, m))
 		if c.ended {
 			break
 		}
 	}
 	s.closed = !c.ended
 	stdin.Close()
-	rest := ordered(c.drain(nil), gopls, message{})
+	rest := ordered(c.drain(nil), gopls, ws, message{})
 	if len(rest) > 0 {
 		if len(s.frames) == 0 {
 			panic("gopls spoke first: " + strings.Join(rest, "\n"))
@@ -722,9 +773,11 @@ func (s session) answer() string {
 // because a file that a test includes must stay under a megabyte.
 func seedGroups() map[string][][][]step {
 	return map[string][][][]step{
-		"sessions": {sessionSeeds, misfitSeeds(), editorSeeds()},
-		"settings": {configuredSeeds(), changeSeeds()},
-		"progress": {progressSeeds()},
+		"sessions":  {sessionSeeds, misfitSeeds(), editorSeeds()},
+		"settings":  {configuredSeeds(), changeSeeds()},
+		"progress":  {progressSeeds()},
+		"documents": {documentSeeds()},
+		"folders":   {folderSeeds()},
 	}
 }
 
@@ -732,7 +785,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)

@@ -26,8 +26,9 @@ PROTOCOL_GO_FIXTURES=/tmp/protocol.tsv cargo test -p protocol fixtures
 ```
 
 The test passes without the variable, so the gate does not need Go for it.
-On 2026-12-08 all 59,450 answers agreed, 6,014 of them for
-`ParseDocumentURI`. `src/cases.tsv` is 388 lines of that output, picked so
+On 2026-12-08 all 66,280 answers agreed, 6,018 of them for
+`ParseDocumentURI` and 6,826 for `Clean`, `DirPath` and `filepath.Base`
+of the URIs it accepts. `src/cases.tsv` is 446 lines of that output, picked so
 that each kind of question and each error is in the gate, and so that the
 gate fails when a line of the code is broken on purpose. When a break
 survives the gate, find a line of the Go output that catches it and add

@@ -3,7 +3,9 @@
 # verify-rgopls skill. The session file has one JSON message a line. Each is
 # sent behind its Content-Length header, with a pause after it, and then the
 # input ends. Prints the messages the server sends, one a line, and exits
-# with the exit code of the server. Usage is in ../features/language-server.md.
+# with the exit code of the server. With LSP_SERVER_PATH set, the server
+# runs with that as its PATH: an empty directory there is a machine
+# without a go command. Usage is in ../features/language-server.md.
 set -eu
 LC_ALL=C
 export LC_ALL
@@ -18,6 +20,9 @@ shift
     printf '%s\n' "lsp.sh: no session file $session" >&2
     exit 64
 }
+if [ -n "${LSP_SERVER_PATH+set}" ]; then
+    set -- env "PATH=$LSP_SERVER_PATH" "$@"
+fi
 
 feed() {
     while IFS= read -r body; do

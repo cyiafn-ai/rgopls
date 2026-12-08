@@ -5,7 +5,8 @@
 #                              and src/serve/table/methods.rs and modules.rs
 #   record.sh seeds            writes src/cli/tests/lines.tsv,
 #                              src/serve/tests/sessions.tsv with
-#                              settings.tsv and progress.tsv there,
+#                              settings.tsv, progress.tsv, documents.tsv
+#                              and folders.tsv there,
 #                              src/settings/tests/seeds.tsv, the seeds
 #                              alone, and src/settings/tests/defaults.tsv
 #   record.sh all > FILE       records 30,000 argument lists for RGOPLS_LINES
@@ -44,7 +45,7 @@ table)
     ;;
 seeds)
     "$work/dump" -gopls "$work/gopls" -seeds > "$crate/src/cli/tests/lines.tsv"
-    for about in sessions settings progress; do
+    for about in sessions settings progress documents folders; do
         "$work/dump" -gopls "$work/gopls" -sessions=0 -about="$about" > "$crate/src/serve/tests/$about.tsv"
     done
     "$work/dump" -src "$work/src" -settings=0 > "$crate/src/settings/tests/seeds.tsv"
