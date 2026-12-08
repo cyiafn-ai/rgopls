@@ -5,6 +5,9 @@
 //! in, byte for byte.
 
 use std::borrow::Cow;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
 
 /// The bytes that open a marker line.
 const MARKER: &[u8] = b"-- ";
@@ -73,6 +76,29 @@ pub fn format(archive: &Archive<'_>) -> Vec<u8> {
     out
 }
 
+/// Every file under `dir`, at any depth, sorted by path. The gopls tests
+/// keep one archive per file in a directory tree, and this lists them.
+///
+/// # Errors
+///
+/// Returns the first error from reading a directory.
+pub fn files_under(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut pending = vec![dir.to_path_buf()];
+    let mut files = Vec::new();
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                pending.push(entry.path());
+            } else {
+                files.push(entry.path());
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
 /// Splits `data` at the first marker line.
 fn next_section(data: &[u8]) -> Section<'_> {
     let mut line_start = 0;
@@ -138,9 +164,9 @@ mod tests {
 
     use std::borrow::Cow;
     use std::fs;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
-    use super::{Archive, File, format, parse};
+    use super::{Archive, File, files_under, format, parse};
 
     fn archive<'data>(comment: &'data str, files: &[(&'data str, &'data str)]) -> Archive<'data> {
         Archive {
@@ -213,26 +239,13 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&format(&input)), want, "format");
     }
 
-    /// Every file under `dir`, at any depth.
-    fn files_under(dir: &Path, found: &mut Vec<PathBuf>) {
-        for entry in fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                files_under(&path, found);
-            } else {
-                found.push(path);
-            }
-        }
-    }
-
     #[test]
     fn every_upstream_marker_test_parses_and_survives_a_round_trip() {
         let root = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../third_party/gopls/marker/testdata"
         );
-        let mut paths = Vec::new();
-        files_under(Path::new(root), &mut paths);
+        let paths = files_under(Path::new(root)).unwrap();
         assert_eq!(paths.len(), 408, "the number of upstream marker tests");
         for path in paths {
             let data = fs::read(&path).unwrap();

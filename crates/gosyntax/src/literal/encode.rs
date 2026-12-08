@@ -1,4 +1,4 @@
-//! Quoting: a port of `strconv.Quote`.
+//! Quoting: a port of `strconv.Quote` and `strconv.QuoteRune`.
 
 use crate::unicode;
 
@@ -8,9 +8,28 @@ use crate::unicode;
 pub fn quote(text: &str) -> String {
     let mut quoted = String::with_capacity(text.len() + 2);
     quoted.push('"');
-    push_escaped(&mut quoted, text);
+    for ch in text.chars() {
+        push_escaped(&mut quoted, ch, '"');
+    }
     quoted.push('"');
     quoted
+}
+
+/// `ch` as a single-quoted Go rune literal, as `strconv.QuoteRune` writes it.
+#[must_use]
+pub fn quote_rune(ch: char) -> String {
+    let mut quoted = String::with_capacity(6);
+    quoted.push('\'');
+    push_escaped(&mut quoted, ch, '\'');
+    quoted.push('\'');
+    quoted
+}
+
+/// Whether `ch` is printable as Go's `unicode.IsPrint` defines it: letters,
+/// marks, numbers, punctuation, symbols and the ASCII space.
+#[must_use]
+pub fn is_print(ch: char) -> bool {
+    unicode::is_print(ch)
 }
 
 /// The Go string `text` as a double-quoted literal, as [`quote`] writes it,
@@ -20,7 +39,9 @@ pub fn quote_bytes(text: &[u8]) -> String {
     let mut quoted = String::with_capacity(text.len() + 2);
     quoted.push('"');
     for chunk in text.utf8_chunks() {
-        push_escaped(&mut quoted, chunk.valid());
+        for ch in chunk.valid().chars() {
+            push_escaped(&mut quoted, ch, '"');
+        }
         for &byte in chunk.invalid() {
             push_hex_escape(&mut quoted, 'x', u32::from(byte), 2);
         }
@@ -29,18 +50,15 @@ pub fn quote_bytes(text: &[u8]) -> String {
     quoted
 }
 
-/// Appends the characters of `text` to `quoted`, escaped for a double-quoted
-/// literal.
-fn push_escaped(quoted: &mut String, text: &str) {
-    for ch in text.chars() {
-        if ch == '"' || ch == '\\' {
-            quoted.push('\\');
-            quoted.push(ch);
-        } else if unicode::is_print(ch) {
-            quoted.push(ch);
-        } else {
-            push_escape(quoted, ch);
-        }
+/// Appends `ch` to `quoted`, escaped for a literal delimited by `delimiter`.
+fn push_escaped(quoted: &mut String, ch: char, delimiter: char) {
+    if ch == delimiter || ch == '\\' {
+        quoted.push('\\');
+        quoted.push(ch);
+    } else if unicode::is_print(ch) {
+        quoted.push(ch);
+    } else {
+        push_escape(quoted, ch);
     }
 }
 
