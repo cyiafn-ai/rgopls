@@ -6,7 +6,7 @@ editor, a client that drives a server over `crates/jsonrpc`. The marker
 runner uses both, and the integration tests will.
 
 - `Cargo.toml` inherits everything from the workspace. The editor needs
-  `json`, `jsonrpc`, `protocol`, `gosyntax` and `gounicode`; `recorded`
+  `json`, `jsonrpc`, `protocol` and `gounicode`; `gosyntax`, `recorded`
   and `txtar` are for the tests.
 - `src/` holds the code.
 - `tools/gofixtures/sandbox_dump_test.go` records what upstream's

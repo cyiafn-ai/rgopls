@@ -2,7 +2,8 @@
 
 - `bench.rs` times `decode`, `Reader` and `Frame` on three messages of an
   editing session: a hover request, a change notification that carries a
-  whole Go file, and a completion response with 500 items.
+  whole Go file, and a completion response with 500 items. It also times
+  a `Conn` that answers a stream of hover requests.
   `../tools/gobench/main.go` is the same program for Go's `jsonrpc2`.
   `../CLAUDE.md` says how to run and compare them.
 

@@ -32,6 +32,17 @@
 //
 // The answer for a stream has one line for each message read, and then the
 // error that ended the reading.
+//
+// With -talks it records scripted exchanges over a connection, for
+// src/tests/talks.rs. talk.go says what a script is. The inputs are the
+// seeds and 40,000 scripts built at random:
+//
+//	(cd crates/jsonrpc/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -talks > /tmp/rpctalks.tsv)
+//	JSONRPC_TALKS=/tmp/rpctalks.tsv cargo test --release -p jsonrpc talks
+//
+// The answer for a script is the bytes the end under test sent, a line for
+// each of its calls with how it ended, and the error that ended the
+// connection.
 package main
 
 import (
@@ -187,11 +198,15 @@ var frameSeeds = []string{
 
 func main() {
 	frames := flag.Bool("frames", false, "record streams of framed messages instead of messages")
+	talks := flag.Bool("talks", false, "record scripted exchanges over a connection instead of messages")
 	only := flag.Bool("seeds", false, "record the seeds alone")
 	flag.Parse()
 	seeds, answer, alphabet := messageSeeds, describe, "{}[]\",:\\ \n0123456789.-+eEtrufalsnidmhodpcg\x00\xff\xc5\xbfu"
 	if *frames {
 		seeds, answer, alphabet = frameSeeds, stream, "\r\n: \t+-0123456789Content-Length{}\"id,x\xc2\x85\xa0\xff"
+	}
+	if *talks {
+		seeds, answer = talkSeeds, talk
 	}
 	out := bufio.NewWriter(os.Stdout)
 	defer out.Flush()
@@ -205,7 +220,10 @@ func main() {
 		return
 	}
 	rng := rand.New(rand.NewSource(1))
-	for round := 0; round < 400; round++ {
+	for n := 0; *talks && n < 40000; n++ {
+		emit([]byte(script(rng)))
+	}
+	for round := 0; !*talks && round < 400; round++ {
 		for _, seed := range seeds {
 			emit(mutate(rng, []byte(seed), alphabet))
 		}

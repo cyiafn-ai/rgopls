@@ -13,8 +13,9 @@ const ROOM: usize = 32;
 /// The space that fills [`ROOM`] until the header is written.
 const BLANK: &str = "                                ";
 
-/// What appends the JSON text `text` as it is.
-fn copy(text: &[u8]) -> impl FnOnce(&mut String) {
+/// What appends the JSON text `text` as it is. Bytes that are not UTF-8
+/// become U+FFFD.
+pub fn copy(text: &[u8]) -> impl FnOnce(&mut String) {
     |out| out.push_str(&gounicode::lossy(text))
 }
 
@@ -93,7 +94,7 @@ impl Frame {
         json::write_str(&mut self.text, &error.message);
         if !error.data.is_empty() {
             self.text.push_str(",\"data\":");
-            copy(error.data)(&mut self.text);
+            copy(&error.data)(&mut self.text);
         }
         self.text.push('}');
         self.end(Some(id));

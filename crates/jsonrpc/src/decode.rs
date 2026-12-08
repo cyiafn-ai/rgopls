@@ -122,7 +122,7 @@ fn error_member<'a>(
             error.message = message;
         }
     } else if is_name(path.name, "data") {
-        error.data = unless_null(text);
+        error.data = Cow::Borrowed(unless_null(text));
     }
     Ok(())
 }

@@ -10,7 +10,6 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use gosyntax::literal::quote;
 use json::{Object, Value};
 use jsonrpc::{Call, Frame, Id, Message, ReadError, Reader, ResponseError};
 
@@ -408,11 +407,7 @@ impl Editor {
             | "workspace/inlineValue/refresh"
             | "workspace/semanticTokens/refresh"
             | "workspace/textDocumentContent/refresh" => Ok(String::new()),
-            method => Err(ResponseError {
-                code: -32601,
-                message: format!("JSON RPC method not found: {}", quote(method)).into(),
-                data: &[],
-            }),
+            method => Err(ResponseError::method_not_found(method)),
         };
         match answer {
             Ok(result) => self.frame.result(&call.id, |out| out.push_str(&result)),
@@ -431,11 +426,7 @@ impl Editor {
         let mut answers = Vec::with_capacity(items.len());
         for item in items {
             if item.get("scopeUri").and_then(Value::as_str) == Some("") {
-                return Err(ResponseError {
-                    code: 0,
-                    message: "malformed ScopeURI \"\"".into(),
-                    data: &[],
-                });
+                return Err(ResponseError::new(0, "malformed ScopeURI \"\""));
             }
             let wanted = item.get("section").and_then(Value::as_str) == Some("gopls");
             answers.push(if wanted {

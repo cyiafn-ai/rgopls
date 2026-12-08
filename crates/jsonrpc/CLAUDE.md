@@ -1,7 +1,8 @@
 # crates/jsonrpc
 
-JSON-RPC 2.0 messages and the `Content-Length` framing of the Language
-Server Protocol: the wire half of Go's
+JSON-RPC 2.0 as gopls speaks it: the messages, the `Content-Length`
+framing of the Language Server Protocol, and the connection that numbers
+calls and hands requests to a handler. It is Go's
 `golang.org/x/tools/internal/jsonrpc2`, the package gopls reads and writes
 every message with. The server and the fake editor of the tests both
 build on it. It accepts and rejects what the Go package does, words every
@@ -15,17 +16,19 @@ error the same, and writes the same bytes.
 - `examples/` holds the benchmark.
 - `tools/gobench/` is the benchmark again, for Go's `jsonrpc2`.
 - `tools/gofixtures/` is a Go program that records what the Go package
-  makes of 108,000 messages, or with `-frames` of 59,000 streams of framed
-  messages. Nothing in the gate builds it.
+  makes of 108,000 messages, with `-frames` of 59,000 streams of framed
+  messages, or with `-talks` of 40,000 scripted exchanges over a
+  connection (`talk.go`). Nothing in the gate builds it.
 
 Both Go programs are their own modules, named
 `golang.org/x/tools/rgopls...`: the package is internal to
 `golang.org/x/tools`, and Go lets a module import it only if the module's
 path is under that one.
 
-What is not here yet: the connection that numbers calls, waits for their
-responses and hands requests to a handler (`conn.go`, `handler.go` and
-`serve.go` in Go). It comes with the server's lifecycle.
+What is not here yet: Go's `handler.go` and `serve.go`. The first is
+the order in which gopls runs handlers, the cancelling of a call and the
+check that every call is answered once. The second is the listener for
+connections from other processes. Both come with the server.
 
 ## Checking against Go
 
@@ -34,25 +37,30 @@ After changing the code, compare with the Go package itself:
 ```sh
 (cd crates/jsonrpc/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . > /tmp/rpcmessages.tsv)
 (cd crates/jsonrpc/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -frames > /tmp/rpcframes.tsv)
+(cd crates/jsonrpc/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -talks > /tmp/rpctalks.tsv)
 JSONRPC_MESSAGES=/tmp/rpcmessages.tsv JSONRPC_FRAMES=/tmp/rpcframes.tsv \
-    cargo test --release -p jsonrpc agree
+    JSONRPC_TALKS=/tmp/rpctalks.tsv cargo test --release -p jsonrpc agree
 ```
 
 The tests pass without the variables, so the gate does not need Go for
 them. On 2026-12-08 every answer agreed: 108,150 messages, of which
 12,364 are read with every part and, where Go copies the JSON text of
 the parameters as it is, written back with the same bytes, and the rest
-refused with the same error text; and 58,866 streams, with every
-message read from them and the error that ends each.
+refused with the same error text; 58,866 streams, with every
+message read from them and the error that ends each; and 40,034 scripts,
+with every byte the connection sent, the end of each of its 31,258 calls
+and the error that ended it.
 
-The gate has a small part of this without Go. `src/tests/messages.tsv` and
-`src/tests/frames.tsv` hold Go's answers for the seeds of the recorder.
-Write them again after adding a seed, and never edit them:
+The gate has a small part of this without Go. `src/tests/messages.tsv`,
+`src/tests/frames.tsv` and `src/tests/talks.tsv` hold Go's answers for the
+seeds of the recorder. Write them again after adding a seed, and never
+edit them:
 
 ```sh
 (cd crates/jsonrpc/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds \
     > ../../src/tests/messages.tsv && GOTOOLCHAIN=go1.27.0 go run . -frames -seeds \
-    > ../../src/tests/frames.tsv)
+    > ../../src/tests/frames.tsv && GOTOOLCHAIN=go1.27.0 go run . -talks -seeds \
+    > ../../src/tests/talks.tsv)
 ```
 
 A seed in the Go source that needs a `\u` escape inside its JSON must be
@@ -85,8 +93,14 @@ median of five runs, in nanoseconds:
 | `decode/list` | 173,194 | 405,111 | 2.3 |
 | `read/list` | 12,092,242 | 27,029,693 | 2.2 |
 | `encode/list` | 6,279 | 662,218 | 105.5 |
+| `serve/hover` | 33,596 | 475,489 | 14.2 |
 
-A `read` case is 64 messages. An `encode` case writes a message whose
+A `read` case is 64 messages, and so is `serve/hover`: a connection reads
+64 hover requests and answers each with a result that is already JSON
+text. Here that costs what reading and writing cost, 525 ns a request. In
+Go it is 7.4 microseconds, twice what its reading and writing take; the
+rest is not profiled, and the code between the two is the labels, spans
+and metrics that `conn.go` makes for every request. An `encode` case writes a message whose
 parameters or result are already JSON text, so it times the framing and
 not the making of a result: this crate copies the text into the frame,
 and Go passes over it three times, in `json.Marshal` of the message, of
@@ -119,3 +133,11 @@ instead, to 328 million.
   allows 10,000.
 - A reader grows the buffer of a body with what arrives; Go allocates
   what the header announces before it reads, up to 2 GiB.
+- A call ends with `CallError::Closed` when the connection stops reading,
+  and a call on such a connection is refused. In Go both wait until
+  their context ends.
+- `Conn::close` does not interrupt a read. Go closes the stream, which
+  does. A handler closes the connection here, and `Conn::serve` returns
+  when the handler does.
+- No spans, labels or metrics are made for a message. gopls shows them
+  on its debug page; they come back when rgopls has one.
