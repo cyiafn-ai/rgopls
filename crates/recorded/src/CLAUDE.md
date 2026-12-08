@@ -1,5 +1,9 @@
 # crates/recorded/src
 
+- `limit.rs` is `within`, which runs the work of a test on a thread and
+  gives up after a limit, so that work that never ends fails the test
+  instead of holding the gate. Wrap a comparison in it where a wrong
+  answer can be a loop that does not end.
 - `wire.rs` is `Wire`, a writer whose writes a test reads from a
   channel, for a test that is the other end of a connection.
 - `lib.rs` is the rest of the crate: `compare` checks records held in memory,
@@ -13,7 +17,9 @@
   holds every answer Go was seen to give, with a line `or` between two,
   and any of them is right. `file` reads the file an environment
   variable names, for a test that compares it so. `scratch` makes an
-  empty directory for a test that writes files.
+  empty directory for a test that writes files, and `shorten`
+  turns a long answer into its hash and its length, as a recorder does
+  that keeps its file small.
 
 All return the number of records, or a report of the first few that
 differ, and leave the assertion to the test. A record that cannot be

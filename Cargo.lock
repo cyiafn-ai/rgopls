@@ -36,6 +36,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gobig"
+version = "0.1.0"
+dependencies = [
+ "recorded",
+ "stopwatch",
+]
+
+[[package]]
 name = "gomodfile"
 version = "0.1.0"
 dependencies = [
