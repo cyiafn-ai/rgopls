@@ -1,0 +1,18 @@
+[package]
+name = "gotypes"
+description = "The types, objects and scopes of Go programs and the universe, as Go's go/types represents them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+goconstant = { path = "../goconstant" }
+gosyntax = { path = "../gosyntax" }
+
+[dev-dependencies]
+recorded = { path = "../recorded" }
+stopwatch = { path = "../stopwatch" }
+
+[lints]
+workspace = true

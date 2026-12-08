@@ -10,6 +10,7 @@
 //! work one operation did. The work is there because an operation that
 //! does nothing is fast: the two programs must report the same work.
 
+mod memory;
 mod sample;
 
 use std::fmt;
@@ -17,6 +18,7 @@ use std::hint::black_box;
 use std::io::{self, Write as _};
 use std::time::{Duration, Instant};
 
+pub use memory::{memory, weigh};
 pub use sample::go_file;
 
 /// How long one sample runs, about.

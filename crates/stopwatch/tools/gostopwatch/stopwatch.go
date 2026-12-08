@@ -9,7 +9,10 @@ package stopwatch
 
 import (
 	"fmt"
+	"os"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -63,4 +66,37 @@ func GoFile(functions int) string {
 		fmt.Fprintf(&source, "\treturn fmt.Sprintf(\"%%d: %%q\", x, \"v%d\")\n}\n\n", index)
 	}
 	return source.String()
+}
+
+// Memory is one number of the memory the process holds, in bytes, as
+// Linux reports it under key: "VmRSS:" is what it holds now and "VmHWM:"
+// the most it ever held.
+func Memory(key string) (int, bool) {
+	status, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		return 0, false
+	}
+	for _, line := range strings.Split(string(status), "\n") {
+		if rest, ok := strings.CutPrefix(line, key); ok {
+			kilobytes, err := strconv.Atoi(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(rest), "kB")))
+			return kilobytes * 1024, err == nil
+		}
+	}
+	return 0, false
+}
+
+// Heap is the bytes of heap in use after a collection. Keep what is
+// measured alive with runtime.KeepAlive until the last call, inputs
+// included, or the collector takes it.
+func Heap() int {
+	var stats runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&stats)
+	return int(stats.HeapAlloc)
+}
+
+// Weigh prints the line of a case whose three numbers are one number of
+// bytes.
+func Weigh(name string, bytes, work int) {
+	fmt.Printf("%s\t%d\t%d\t%d\t%d\n", name, bytes, bytes, bytes, work)
 }

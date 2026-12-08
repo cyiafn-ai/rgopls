@@ -1,0 +1,46 @@
+# crates/gotypes/src/tests
+
+- `mod.rs` has the tests of the universe and of the sizes of `Type` and
+  `Object`.
+- `alias.rs` is Go's `TestIsAlias`, from `object_test.go` of `go/types`
+  in the third-party tree. The other tests of that file need the
+  checker.
+- `machine.rs` is `Machine`, which runs a program of types as the
+  recorder's `run` does: a stack of types and objects, and the words
+  that make a plain type.
+- `words.rs` is the words that make more: structs, signatures,
+  interfaces, unions, objects, declared types and their setters.
+- `scopes.rs` runs a program of scopes.
+- `recorded.rs` says what is observed of a result and compares it with
+  Go's answers.
+- `recorded.tsv` is what the recorder wrote with `-gate`.
+- `text.rs` tests what Go's API cannot make or the records do not
+  reach: a type nested 100,000 deep, a type inside itself or inside any
+  type around it, an empty union, many names, the places names start
+  at, methods added to two types in turn.
+- `fields.rs` tests which fields `new_struct` refuses: a name twice
+  among few and among many fields, blank fields, names with a dot, two
+  packages with one path.
+- `arenas.rs` tests what a store, a package, a scope and an object start
+  with, that an id of another store names nothing, and how a list grows
+  in its pool.
+
+A record is what is observed and a program, then Go's answer. A program
+of types is words run on a stack: `basic:2` puts `int` there, `slice`
+takes a type and puts the slice of it there, `field:1:x:0` takes a type
+and puts a field `x` of package 1 there. `text` records the text of
+what is on top, with full paths and as package 1 sees it. `more`
+records what Go's methods say of it: of an object its id, the scope it
+is declared in and what its kind adds (the value of a constant, the
+package of a package name), of a type its underlying type and the parts
+of its kind. A
+program of scopes starts with `scopes`: `scope:1:10:90` makes a scope
+in scope 1, `ins:2:x:15` declares `x` there, and `look`, `lp`, `inner`,
+`has`, `names`, `kids` and `parent` ask. Where Go panics the answer is
+`panic`.
+
+A new function gets a word in the recorder (`types.go` or `scopes.go`
+under the crate's `tools/gofixtures`) and in `machine.rs`, `words.rs`
+or `scopes.rs`. A break of the sources that no test catches gets a
+program in `written` or `fixedScopes` of the recorder, and the gate's
+file is recorded again.

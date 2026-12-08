@@ -22,29 +22,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
-	"strings"
 
 	"rgopls.local/stopwatch"
 )
 
 const mode = parser.ParseComments | parser.AllErrors | parser.SkipObjectResolution
-
-// memory is one number of the memory the process holds, in bytes, as
-// Linux reports it under key.
-func memory(key string) (int, bool) {
-	status, err := os.ReadFile("/proc/self/status")
-	if err != nil {
-		return 0, false
-	}
-	for _, line := range strings.Split(string(status), "\n") {
-		if rest, ok := strings.CutPrefix(line, key); ok {
-			kilobytes, err := strconv.Atoi(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(rest), "kB")))
-			return kilobytes * 1024, err == nil
-		}
-	}
-	return 0, false
-}
 
 func tokens(src []byte) int {
 	fset := token.NewFileSet()
@@ -77,24 +59,12 @@ func identifiers(file *ast.File) int {
 	return count
 }
 
-// heap is the bytes of heap in use after a collection.
-func heap() uint64 {
-	var stats runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&stats)
-	return stats.HeapAlloc
-}
-
-func weigh(name string, bytes, work int) {
-	fmt.Printf("%s\t%d\t%d\t%d\t%d\n", name, bytes, bytes, bytes, work)
-}
-
 func grow(src []byte) {
-	before, ok := memory("VmHWM:")
+	before, ok := stopwatch.Memory("VmHWM:")
 	_, file := parse(src)
-	after, also := memory("VmHWM:")
+	after, also := stopwatch.Memory("VmHWM:")
 	if ok && also {
-		weigh("grown", after-before, identifiers(file))
+		stopwatch.Weigh("grown", after-before, identifiers(file))
 	}
 }
 
@@ -104,10 +74,10 @@ func measure(name string, src []byte) {
 		_, file := parse(src)
 		return identifiers(file)
 	})
-	before := heap()
+	before := stopwatch.Heap()
 	fset, file := parse(src)
-	after := heap()
-	weigh("retained/"+name, int(after-before), identifiers(file))
+	after := stopwatch.Heap()
+	stopwatch.Weigh("retained/"+name, after-before, identifiers(file))
 	runtime.KeepAlive(fset)
 	runtime.KeepAlive(file)
 	// The source must outlive the last measurement, or the collector

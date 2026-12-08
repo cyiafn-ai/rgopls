@@ -1,0 +1,149 @@
+// Command gofixtures records what go/types answers for many small
+// programs, one tab-separated record per line, for the tests in
+// src/tests to compare with.
+//
+//	cd crates/gotypes/tools/gofixtures
+//	GOTOOLCHAIN=go1.27.0 go run . -n 300000 > /tmp/gotypes.tsv
+//	GOTYPES_FIXTURES=/tmp/gotypes.tsv cargo test --release -p gotypes recorded
+//
+// A record is what is observed and a program, a tab, and Go's answer,
+// each quoted by strconv.Quote. An answer longer than 64 bytes is
+// recorded as # with its FNV-1a hash, a space and its length.
+//
+// A program is words with a space between two. A program of types runs
+// on a stack of types and objects: a word makes one (basic:2 is int) or
+// takes those on top and puts a result there (slice). run in types.go has
+// every word, and observe says what is recorded of the result. A program
+// of scopes makes scopes and asks them questions: the answer is the
+// answers in order. scopes.go has its words.
+//
+//	GOTOOLCHAIN=go1.27.0 go run . -gate > ../../src/tests/recorded.tsv
+//
+// records the smaller file that the gate compares with, and
+//
+//	GOTOOLCHAIN=go1.27.0 go run . -run 'text basic:2 slice'
+//
+// prints the whole answer of one record.
+package main
+
+import (
+	"bufio"
+	"flag"
+	"fmt"
+	"hash/fnv"
+	"math/rand/v2"
+	"os"
+	"strconv"
+	"strings"
+)
+
+// A recorder writes records and makes the programs of them.
+type recorder struct {
+	out    *bufio.Writer
+	random *rand.Rand
+}
+
+// longest is the length of the longest answer that is recorded as it is.
+const longest = 64
+
+// shorten returns a long answer as its FNV-1a hash and its length, so
+// that the records stay small.
+func shorten(text string) string {
+	if len(text) <= longest {
+		return text
+	}
+	hash := fnv.New64a()
+	hash.Write([]byte(text))
+	return fmt.Sprintf("#%016x %d", hash.Sum64(), len(text))
+}
+
+// escape writes bytes as part of a word of a program: a byte that is not
+// a visible ASCII character, the percent sign and the colon, as % and two
+// hexadecimal digits.
+func escape(text string) string {
+	var out strings.Builder
+	for i := 0; i < len(text); i++ {
+		if c := text[i]; c <= ' ' || c >= 0x7f || c == '%' || c == ':' {
+			fmt.Fprintf(&out, "%%%02x", c)
+		} else {
+			out.WriteByte(c)
+		}
+	}
+	return out.String()
+}
+
+// unescape undoes escape.
+func unescape(word string) string {
+	var out []byte
+	for i := 0; i < len(word); i++ {
+		if word[i] == '%' {
+			value, err := strconv.ParseUint(word[i+1:i+3], 16, 8)
+			if err != nil {
+				panic(err)
+			}
+			out = append(out, byte(value))
+			i += 2
+		} else {
+			out = append(out, word[i])
+		}
+	}
+	return string(out)
+}
+
+func number(text string) int {
+	n, err := strconv.Atoi(text)
+	if err != nil {
+		panic(err)
+	}
+	return n
+}
+
+// record writes one record: what is observed, the program, and the
+// answer that answer gives for them.
+func (r *recorder) record(what string, program []string, answer func(string, []string) string) {
+	input := what + " " + strings.Join(program, " ")
+	if answer := answer(what, program); answer != unported {
+		fmt.Fprintf(r.out, "%s\t%s\n", strconv.Quote(input), strconv.Quote(shorten(answer)))
+	}
+}
+
+// types records every observation of the result of a program of types.
+func (r *recorder) types(program []string) {
+	for _, what := range observations {
+		r.record(what, program, observe)
+	}
+}
+
+func main() {
+	count := flag.Int("n", 100000, "how many random programs")
+	seed := flag.Uint64("seed", 1, "the seed of the random programs")
+	gate := flag.Bool("gate", false, "record the small file of the gate")
+	one := flag.String("run", "", "print the answer of this record and stop")
+	flag.Parse()
+	if what, program, ok := strings.Cut(*one, " "); ok {
+		answer := observe
+		if what == "scopes" {
+			answer = scopes
+		}
+		fmt.Println(answer(what, strings.Fields(program)))
+		return
+	}
+	if *gate {
+		*count = 1500
+	}
+	r := &recorder{out: bufio.NewWriter(os.Stdout), random: rand.New(rand.NewPCG(*seed, 27))}
+	defer r.out.Flush()
+	for _, program := range fixed() {
+		r.types(program)
+	}
+	for _, program := range fixedScopes {
+		r.record("scopes", strings.Fields(program), scopes)
+	}
+	for i := 0; i < *count; i++ {
+		if i%8 == 7 {
+			r.record("scopes", r.scopeProgram(), scopes)
+		} else {
+			r.types(r.program())
+		}
+	}
+}

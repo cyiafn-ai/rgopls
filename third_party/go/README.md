@@ -1,7 +1,7 @@
 # Upstream Go test data
 
-Files copied without change from the Go distribution. `crates/gosyntax` and
-`crates/goconstant` are tested against them.
+Files copied without change from the Go distribution. `crates/gosyntax`,
+`crates/goconstant` and `crates/gotypes` are tested against them.
 
 - Source: the `go1.27.0` toolchain, as the module
   `golang.org/toolchain@v0.0.1-go1.27.0.linux-amd64` that
@@ -19,6 +19,11 @@ Files copied without change from the Go distribution. `crates/gosyntax` and
 - `src/go/constant/` holds the tests of `go/constant`: `value_test.go`,
   whose tables the tests of `crates/goconstant` read.
 
+- `src/go/types/` holds one file of the tests of `go/types`:
+  `object_test.go`. `crates/gotypes` has its `TestIsAlias`, ported by
+  hand. The other tests of the file, and the other 34 test files of the
+  package, need the type checker and come with it.
+
 ## Rules
 
 - Never edit a file here. A test that a crate fails is fixed in the
@@ -26,5 +31,5 @@ Files copied without change from the Go distribution. `crates/gosyntax` and
 - `.gitattributes` at the root turns off line-ending conversion for this
   tree.
 - To move to a newer Go, copy the same files from the new toolchain's
-  `src/go/parser/` and `src/go/constant/`, then update the version and
-  file counts above and in the tests that assert them.
+  `src/go/parser/`, `src/go/constant/` and `src/go/types/`, then update
+  the version and file counts above and in the tests that assert them.

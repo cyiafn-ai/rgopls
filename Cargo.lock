@@ -118,6 +118,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gotypes"
+version = "0.1.0"
+dependencies = [
+ "goconstant",
+ "gosyntax",
+ "recorded",
+ "stopwatch",
+]
+
+[[package]]
 name = "gounicode"
 version = "0.1.0"
 
@@ -199,6 +209,7 @@ name = "recorded"
 version = "0.1.0"
 dependencies = [
  "gosyntax",
+ "hexcode",
 ]
 
 [[package]]

@@ -1,0 +1,161 @@
+//! The comparison with `go/types` itself, on the programs that
+//! `tools/gofixtures` records.
+
+use std::time::Duration;
+
+use gosyntax::literal::quote;
+use gosyntax::token::is_exported;
+
+use super::machine::{Item, Machine};
+use super::scopes;
+use crate::{
+    Basic, ObjId, ObjKind, Qualifier, Type, TypeId, TypeParam, full_name, id, is_alias, name,
+    object_string, path, type_string, unalias, under,
+};
+
+/// Go's answers for the programs of the gate.
+const RECORDED: &[u8] = include_bytes!("recorded.tsv");
+
+/// The text of an object or a type, with full paths and as package 1
+/// sees it.
+fn text(machine: &Machine, item: Item) -> String {
+    let [first, ..] = machine.pkgs;
+    let both = [Qualifier::Path, Qualifier::RelativeTo(first)];
+    let [full, relative] = both.map(|qualifier| match item {
+        Item::Obj(obj) => object_string(&machine.store, obj, qualifier),
+        Item::Type(typ) => type_string(&machine.store, typ, qualifier),
+    });
+    format!("{full} | {relative}")
+}
+
+/// What Go's methods say of an object.
+fn more_of_object(machine: &Machine, obj: ObjId) -> Option<String> {
+    let store = &machine.store;
+    let object = store.objects.get(obj)?;
+    let text = name(store, obj);
+    let (id, exported) = (id(store, object.pkg, text), is_exported(text));
+    let scope_of = |pkg| Some(store.packages.get(pkg)?.scope);
+    let parent = if object.parent.is_none() {
+        "none"
+    } else if object.parent == Some(store.universe.scope) {
+        "universe"
+    } else if object.parent == scope_of(store.universe.unsafe_pkg) {
+        "unsafe"
+    } else if object.parent == object.pkg.and_then(scope_of) {
+        "package"
+    } else {
+        "other"
+    };
+    let rest = match object.kind {
+        ObjKind::Const(_) => format!(" val={}", store.objects.value(obj)?.exact_string()),
+        ObjKind::PkgName { imported } => format!(" imported={}", path(store, imported)),
+        ObjKind::TypeName => format!(" alias={}", is_alias(store, obj)),
+        ObjKind::Func { .. } => format!(" full={}", full_name(store, obj)),
+        ObjKind::Var { .. } => format!(
+            " field={} embedded={}",
+            object.is_field(),
+            object.is_embedded()
+        ),
+        ObjKind::Label { .. } | ObjKind::Builtin(_) | ObjKind::Nil => String::new(),
+    };
+    Some(format!("id={id} exported={exported} parent={parent}{rest}"))
+}
+
+/// Each of `parts` after a space.
+fn spaced<T: AsRef<str>>(parts: &[T]) -> String {
+    parts.iter().flat_map(|part| [" ", part.as_ref()]).collect()
+}
+
+/// What Go's methods say of the kind of a type. `None` where Go panics.
+fn more_of_kind(machine: &Machine, typ: TypeId) -> Option<String> {
+    let store = &machine.store;
+    let [first, ..] = machine.pkgs;
+    let relative = Qualifier::RelativeTo(first);
+    let pools = store.types.pools();
+    let node = store.types.get(typ);
+    Some(if let Type::Named(at) = node {
+        let methods = store.types.named(at)?.methods.of(&pools.objs);
+        let names: Vec<&str> = methods.iter().map(|&method| name(store, method)).collect();
+        format!(" methods={}{}", methods.len(), spaced(&names))
+    } else if let Type::Struct(strukt) = node {
+        let tags = strukt.tags().of(&pools.tags);
+        let quoted: Vec<String> = (0..strukt.fields.len())
+            .map(|at| quote(tags.get(at).map_or("", |&tag| store.names.get(tag))))
+            .collect();
+        spaced(&quoted)
+    } else if let Type::TypeParam(param) = node {
+        // Go computes the underlying type from the constraint first.
+        param.bound?;
+        let index = if param.index == TypeParam::UNBOUND {
+            "-1".to_owned()
+        } else {
+            param.index.to_string()
+        };
+        let constraint = type_string(store, param.bound, relative);
+        format!(" index={index} constraint={constraint}")
+    } else if let Type::Alias(_) = node {
+        let actual = type_string(store, Some(unalias(store, typ)), relative);
+        format!(" unalias={actual}")
+    } else if let Type::Basic(basic) = node {
+        let (kind, info) = (basic.kind_number(), basic.info().bits());
+        format!(" kind={kind} info={info} name={}", basic.name())
+    } else {
+        String::new()
+    })
+}
+
+/// What is observed of the result of a program.
+fn observe(machine: &Machine, what: &str, item: Item) -> Option<String> {
+    if what == "text" {
+        return Some(text(machine, item));
+    }
+    let [first, ..] = machine.pkgs;
+    match item {
+        Item::Obj(obj) => more_of_object(machine, obj),
+        Item::Type(None) => None,
+        Item::Type(Some(typ)) => {
+            let kind = more_of_kind(machine, typ)?;
+            let under = under(&machine.store, typ).map_or_else(
+                || "<nil>".to_owned(),
+                |under| type_string(&machine.store, Some(under), Qualifier::RelativeTo(first)),
+            );
+            Some(format!("under={under}{kind}"))
+        }
+    }
+}
+
+/// The answer for the input of a record.
+fn answer(input: &[u8]) -> String {
+    let input = String::from_utf8_lossy(input);
+    let (what, program) = input.split_once(' ').unwrap_or((&input, ""));
+    if what == "scopes" {
+        return recorded::shorten(scopes::answer(program));
+    }
+    let mut machine = Machine::new();
+    let answer = match machine.run(program) {
+        None => "panic".to_owned(),
+        Some(Item::Type(None)) => "nil".to_owned(),
+        Some(item) => observe(&machine, what, item).unwrap_or_else(|| "panic".to_owned()),
+    };
+    recorded::shorten(answer)
+}
+
+/// How long the comparison of the gate may take. It takes a second, and
+/// a wrong loop may never end.
+const LIMIT: Duration = Duration::from_secs(30);
+
+#[test]
+fn the_recorded_answers_of_the_gate_agree() {
+    let count = recorded::compare_within(LIMIT, RECORDED, answer).unwrap();
+    assert!(count > 3000, "only {count} records");
+}
+
+#[test]
+fn a_recorded_file_agrees() {
+    recorded::compare_file("GOTYPES_FIXTURES", answer).unwrap();
+}
+
+#[test]
+fn the_invalid_type_is_the_first() {
+    assert_eq!(Basic::Invalid.id().index(), 0);
+}
