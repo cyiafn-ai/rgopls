@@ -55,7 +55,13 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   of 300,000 made-up files, for `RGOPLS_VIEWS=FILE` and
   `RGOPLS_CONSTRAINTS=FILE` with
   `cargo test --release -p rgopls views::tests::agree`.
-  `record.sh bench` times gopls on the cases of `examples/views.rs`.
+  `record.sh listed > FILE` records what go/packages' `Load` makes of
+  20,000 made-up answers of the `go` command (`dump/listed.go`, with
+  the seeds in `dump/listedseeds.go` and the random loads in
+  `dump/listedrandom.go`), for
+  `RGOPLS_LISTED=FILE cargo test --release -p rgopls listed_agree`.
+  `record.sh bench` times gopls on the cases of `examples/views.rs`
+  and go/packages on those of `examples/load.rs`.
   It needs the `go` command and the module proxy, and nothing in the
   gate runs it.
 

@@ -19,7 +19,8 @@
 - `views/` is which views a session has for its folders and open
   files: gopls's zero-config algorithm.
 - `load/` asks the `go` command for the packages of a view as
-  `go/packages` does, up to what the command prints.
+  `go/packages` does and gives what `packages.Load` gives gopls: the
+  packages with their files, errors, modules and imports.
 - `duration.rs` is Go's `time.ParseDuration`, with its three errors,
   and `Duration.String`. A flag and a setting can be a length of time.
 - `oserror.rs` words an error of the system as Go does.

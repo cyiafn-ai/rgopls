@@ -2,22 +2,42 @@
 //! `golang.org/x/tools/go/packages` that gopls's `packages.Load` runs
 //! before it reads what was listed.
 
+mod contains;
+mod invoke;
 mod overlay;
+mod package;
+mod read;
+mod refine;
+#[cfg(test)]
+#[cfg(unix)]
+mod replay;
+mod response;
+mod roots;
+mod same;
+mod shown;
 #[cfg(test)]
 #[cfg(unix)]
 mod tests;
 
+use std::sync::OnceLock;
 use std::time::SystemTime;
 use std::{fmt, thread};
 
 use gosyntax::literal::quote;
 use gotypes::Sizes;
+use lsptypes::{Stream, TypeId};
 
 use crate::duration;
-use crate::gocommand::{Failure, Invocation, RELEASE_TAGS, Ran, Surroundings, version};
+use crate::gocommand::{Invocation, RELEASE_TAGS, Ran, Surroundings, version};
 
+use contains::{Files, Found, Gathered};
+use invoke::listed;
 use overlay::Overlaid;
 pub use overlay::Unsaved;
+pub use package::{ARGUMENTS, Listed, Module, Package, Problem};
+pub use refine::{Import, Loaded};
+use response::{Around, Response};
+use roots::Roots;
 
 /// Where a load tells of each command.
 pub type Tell<'a> = &'a (dyn Fn(&str) + Sync);
@@ -86,12 +106,15 @@ fn shown(arg: &str) -> String {
     if plain { arg.to_owned() } else { quoted }
 }
 
-/// A load that is under way: what was asked, and the texts written
-/// for it.
+/// A load that is under way: what was asked, the texts written for
+/// it, and what it found out once.
 struct Load<'a> {
     request: &'a Request<'a>,
     /// The flag that names the texts to a command, if there are any.
     overlay: Option<&'a str>,
+    /// The directories whose packages have an import path by where
+    /// they are, or why they are not known, once that was asked for.
+    roots: OnceLock<Result<Roots, String>>,
 }
 
 impl Load<'_> {
@@ -102,9 +125,11 @@ impl Load<'_> {
         let flags = request.build_flags.iter().filter(|_| flagged);
         // The runner of go/packages puts the texts behind the build
         // flags, before everything the caller asks for.
+        // `go env` takes neither.
+        let overlay = self.overlay.filter(|_| verb != "env");
         let args: Vec<&str> = flags
             .map(String::as_str)
-            .chain(self.overlay)
+            .chain(overlay)
             .chain(args.iter().copied())
             .collect();
         let env: Vec<(&str, &str)> = request.env.iter().copied().chain(more).collect();
@@ -171,10 +196,17 @@ impl Load<'_> {
         version(&asked.answer()?)
     }
 
-    /// What `go list` prints for `patterns`, asked of a command of
-    /// the release `go`: `createDriverResponse` up to the output,
-    /// which is `invokeGo`.
-    fn packages(&self, go: i64, patterns: &[&str]) -> Result<Vec<u8>, String> {
+    /// What `go <verb>` with `args` prints, behind the build flags
+    /// unless the verb is `env`: `invokeGo`.
+    fn invoke(&self, verb: &str, args: &[&str]) -> Result<Vec<u8>, String> {
+        // As Go's `strings.HasSuffix`: `A.GO` names no file to it.
+        let named_file = args.iter().any(|arg| arg.strip_suffix(".go").is_some());
+        listed(self.run(verb, verb != "env", args, None), named_file)
+    }
+
+    /// The packages that `go list` lists for `words`, asked of a
+    /// command of the release `go`: `createDriverResponse`.
+    fn packages(&self, go: i64, words: &[&str]) -> Result<Response, String> {
         let fields = if go < 19 { "-json" } else { FIELDS };
         let mut args = vec![
             "-e",
@@ -191,49 +223,88 @@ impl Load<'_> {
         }
         args.extend(self.request.build_flags.iter().map(String::as_str));
         args.push("--");
-        args.extend(patterns);
-        // As Go's `strings.HasSuffix`: `A.GO` names no file to it.
-        let named_file = args.iter().any(|arg| arg.strip_suffix(".go").is_some());
-        let ran = self.run("list", true, &args, None);
-        listed(ran, named_file)
-    }
-
-    /// What `go list` prints for the package of the file at `path`,
-    /// asked of a command of the release `go`: `runContainsQueries`
-    /// for one file. The directory of the file is listed, and if that
-    /// fails, lists nothing or lists one package without Go files
-    /// that has an error, the file itself. A file that the command
-    /// lists nothing for is a package of its own.
-    fn package_of(&self, go: i64, path: &str) -> Result<Vec<u8>, String> {
-        let dir = gopath::dir(path);
-        let of_dir = self.packages(go, &[&dir]);
-        if of_dir.as_ref().is_ok_and(|out| !lacks_file(out)) {
-            return of_dir;
-        }
-        let Ok(mut out) = self.packages(go, &[path]) else {
-            // The first error counts, and none is none.
-            return of_dir.map(|_| Vec::new());
+        args.extend(words);
+        let out = self.invoke("list", &args)?;
+        let mut around = Around {
+            go,
+            dir: self.request.dir,
+            path_of: &mut |dir| self.path_of(dir),
         };
-        if out.trim_ascii().is_empty() {
-            out = alone(path);
-        }
-        Ok(out)
+        response::read(&out, &mut around)
     }
 
-    /// What `go list` prints for the query of the load, the patterns
-    /// first and then the files.
-    fn answer(&self) -> Result<Vec<u8>, String> {
+    /// `path` as an absolute, clean path: Go's `filepath.Abs`, which
+    /// starts a path that is not absolute at the working directory of
+    /// the server.
+    fn absolute(&self, path: &str) -> Result<String, String> {
+        if gopath::is_abs(path) {
+            return Ok(gopath::clean(path));
+        }
+        let here = self.request.host.here();
+        let here = here.ok_or("getwd: no such file or directory")?;
+        Ok(gopath::join(&here.to_string_lossy(), path))
+    }
+
+    /// `path` as an absolute path the way a load makes one: as it is
+    /// when it is absolute, and else from the directory of the load.
+    fn within(&self, path: &str) -> Result<String, String> {
+        if gopath::is_abs(path) {
+            return Ok(path.to_owned());
+        }
+        self.absolute(&gopath::join(self.request.dir, path))
+    }
+
+    /// Asks the `go` command where packages have an import path by
+    /// their directory: `determineRootDirs`. In a module those are
+    /// the main modules and the modules that stand in for others,
+    /// and else the `src` of each directory of `GOPATH`.
+    fn ask_roots(&self) -> Result<Roots, String> {
+        let env = self.invoke("env", &["-json", "GOMOD", "GOPATH"])?;
+        let kind = TypeId::named("Go.Env").ok_or("rgopls: no type for the Go environment")?;
+        let env = Stream::new(kind, &env).value();
+        let env = env.map_err(|failure| failure.to_string())?;
+        let variable = |name: &str| {
+            let mut entries = env.root().entries();
+            let found = entries.find(|(key, _)| *key == name);
+            found.map_or("", |(_, value)| value.text())
+        };
+        if variable("GOMOD").is_empty() {
+            return Roots::of_gopath(variable("GOPATH"), &|dir| self.absolute(dir));
+        }
+        // Outside a module `all` fails where no pattern does not.
+        let modules = self.invoke("list", &["-m", "-json", "all"]);
+        let modules = modules.or_else(|first| {
+            let alone = self.invoke("list", &["-m", "-json"]);
+            alone.or(Err(first))
+        })?;
+        Roots::of_modules(&modules, &|dir| self.within(dir))
+    }
+
+    /// The import path of the package in the directory `dir`, which
+    /// `go list` named in place of a package: `getPkgPath`. The
+    /// commands that tell are run once for a load.
+    fn path_of(&self, dir: &str) -> Result<Option<String>, String> {
+        let roots = self.roots.get_or_init(|| self.ask_roots());
+        let roots = roots.as_ref().map_err(Clone::clone)?;
+        Ok(roots.path_of(dir))
+    }
+
+    /// The packages of the query of the load, those of the patterns
+    /// first and then those of the files.
+    fn answer(&self) -> Result<Found, String> {
         let query = split(self.request.query)?;
         let go = self.release()?;
-        let mut out = if !query.patterns.is_empty() || self.request.query.is_empty() {
-            self.packages(go, &query.patterns)?
-        } else {
-            Vec::new()
-        };
-        for path in query.files {
-            out.extend(self.package_of(go, path)?);
+        let mut found = Gathered::default();
+        if !query.patterns.is_empty() || self.request.query.is_empty() {
+            found.add_all(self.packages(go, &query.patterns)?);
         }
-        Ok(out)
+        let unsaved: Vec<&str> = self.request.unsaved.iter().map(|&(path, _)| path).collect();
+        let files = Files {
+            list: &|words| self.packages(go, words),
+            unsaved: &unsaved,
+        };
+        files.add_to(&mut found, &query.files, &|dir| self.within(dir))?;
+        Ok(found.found())
     }
 }
 
@@ -268,146 +339,39 @@ fn split(query: &[String]) -> Result<Query<'_>, String> {
     Ok(apart)
 }
 
-/// Whether `out`, what `go list` printed for the directory of a file,
-/// has no package for the file: it holds nothing, or one package that
-/// has an error and no Go files.
-fn lacks_file(out: &[u8]) -> bool {
-    if out.trim_ascii().is_empty() {
-        return true;
-    }
-    // Two packages are two JSON values, which do not parse as one.
-    let Ok(package) = json::parse(out) else {
-        return false;
-    };
-    let has = |name: &str| {
-        package
-            .get(name)
-            .is_some_and(|value| *value != json::Value::Null)
-    };
-    let files = package.get("GoFiles").and_then(json::Value::as_array);
-    has("Error") && files.is_none_or(<[json::Value<'_>]>::is_empty)
-}
-
-/// The package that go/packages makes up of the file at `path` alone,
-/// as `go list` would print it.
-fn alone(path: &str) -> Vec<u8> {
-    let path = quote(path);
-    format!(r#"{{"ImportPath": "command-line-arguments","GoFiles": [{path}]}}"#).into_bytes()
-}
-
-/// A package that stands for an error of the `go` command, as
-/// `invokeGo` writes one: `go list -e` should have listed it.
-fn stand_in(path: &str, stderr: &str) -> Vec<u8> {
-    let error = quote(stderr.trim_matches('\n'));
-    let path = quote(path);
-    format!(r#"{{"ImportPath": {path},"Incomplete": true,"Error": {{"Pos": "","Err": {error}}}}}"#)
-        .into_bytes()
-}
-
-/// Whether Go takes `ch` for a character of an import path.
-fn in_package_path(ch: char) -> bool {
-    const OTHER: &str = "!\"#$%&'()*,:;<=>?[\\]^`{|}\u{fffd}";
-    ch != ' ' && gounicode::is_print(ch) && !OTHER.contains(ch)
-}
-
-/// What `go list` listed, from a run `ran` of it: the second half of
-/// `invokeGo`, which takes many a failure for an answer. `named_file`
-/// says whether an argument named a Go file.
-fn listed(ran: Ran, named_file: bool) -> Result<Vec<u8>, String> {
-    const ARGUMENTS: &str = "command-line-arguments";
-    const NO_DIRECTORY: &str = "no such directory";
-    let Some(failure) = &ran.failure else {
-        return Ok(ran.out);
-    };
-    if *failure == Failure::Missing {
-        let missing = "executable file not found in $PATH";
-        return Err(format!("'go list' driver requires 'go', but {missing}"));
-    }
-    if !failure.ended() {
-        return Err(format!("couldn't run 'go': {}", failure.raw()));
-    }
-    let stderr = gounicode::lossy(&ran.err);
-    let says = |text: &str| stderr.contains(text);
-    let friendly = || ran.friendly().unwrap_or_default();
-    if says("flag provided but not defined") {
-        let raw = failure.raw();
-        return Err(format!("unsupported version of go: {raw}: {stderr}"));
-    }
-    if says("unexpected directory layout") || says("go: no such tool") {
-        return Err(friendly());
-    }
-    // An error of the C compiler under the name of a package, or of
-    // pkg-config: the packages are listed all the same.
-    if let Some(message) = stderr.strip_prefix("# ") {
-        let after = message.trim_start_matches(in_package_path);
-        if after.starts_with('\n') || message.starts_with("pkg-config") {
-            return Ok(ran.out);
-        }
-    }
-    if says("named files must be .go files") || says("named files must all be in one directory") {
-        return Ok(stand_in(ARGUMENTS, &stderr));
-    }
-    if let Some((_, rest)) = stderr.split_once(NO_DIRECTORY) {
-        return Ok(stand_in(rest.trim(), &stderr));
-    }
-    let nowhere = [
-        "no such file or directory",
-        "The system cannot find the file specified",
-        "The system cannot find the path specified",
-        "outside available modules",
-        "outside module root",
-    ];
-    if nowhere.iter().any(|text| says(text)) {
-        return Ok(stand_in(ARGUMENTS, &stderr));
-    }
-    if says("no Go files in") {
-        if !ran.out.is_empty() {
-            return Ok(ran.out);
-        }
-        // The path of the package stands before the first colon.
-        let built = stderr.strip_prefix("go build ");
-        let path = built.and_then(|rest| rest.split_once(':'));
-        return Ok(stand_in(path.map_or("", |(path, _)| path), &stderr));
-    }
-    if named_file {
-        Ok(ran.out)
-    } else {
-        Err(friendly())
-    }
-}
-
-/// Lists the packages of `request` with the `go` command and returns
-/// what it printed: one JSON object for each package.
+/// Loads the packages of `request` with the `go` command: what
+/// `packages.Load` gives gopls.
 ///
 /// The texts of the request are written for the commands first, and
-/// removed when the load is over. Two commands run side by side, as in `goListDriver`: one asks for
-/// the compiler and the processor, the other for the version of the
-/// command and then for the packages.
+/// removed when the load is over. Two commands run side by side, as in
+/// `goListDriver`: one asks for the compiler and the processor, the
+/// other for the version of the command and then for the packages.
 ///
 /// # Errors
 ///
-/// What `packages.Load` returns when a command fails: the failure to
-/// tell the compiler and the processor first, whatever came of the
-/// packages.
-pub fn list(request: &Request<'_>) -> Result<Vec<u8>, String> {
+/// What `packages.Load` returns when a command fails or what it
+/// prints cannot be read: the failure to tell the compiler and the
+/// processor first, whatever came of the packages.
+pub fn list(request: &Request<'_>) -> Result<Loaded, String> {
     let texts = Overlaid::write(request.host, request.unsaved)?;
     let load = Load {
         request,
         overlay: texts.as_ref().map(Overlaid::flag),
+        roots: OnceLock::new(),
     };
-    let (sizes, packages) = thread::scope(|scope| {
+    let (sizes, found) = thread::scope(|scope| {
         let sizes = scope.spawn(|| load.sizes());
-        let packages = load.answer();
-        (sizes.join(), packages)
+        let found = load.answer();
+        (sizes.join(), found)
     });
     let died = |_| "rgopls: the thread that asked for the sizes of types died".to_owned();
     let (compiler, arch) = sizes.map_err(died)??;
-    let packages = packages?;
-    if Sizes::of(&compiler, &arch).is_none() {
+    let found = found?;
+    let Some(sizes) = Sizes::of(&compiler, &arch) else {
         let (compiler, arch) = (quote(&compiler), quote(&arch));
         return Err(format!(
             "can't determine type sizes for compiler {compiler} on GOARCH {arch}"
         ));
-    }
-    Ok(packages)
+    };
+    Ok(refine::refine(found, sizes))
 }

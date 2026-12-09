@@ -13,7 +13,8 @@
 #                              taken.tsv and retuned.tsv there,
 #                              src/settings/tests/seeds.tsv, the seeds
 #                              alone, src/settings/tests/defaults.tsv
-#                              and src/settings/tests/changes.tsv
+#                              and src/settings/tests/changes.tsv, and
+#                              src/load/listed.tsv
 #   record.sh all > FILE       records 30,000 argument lists for RGOPLS_LINES
 #   record.sh sessions > FILE  records 12,000 sessions for RGOPLS_SESSIONS
 #   record.sh settings > FILE  records 100,000 inputs of Options.Set for
@@ -25,9 +26,13 @@
 #                              workspaces for RGOPLS_VIEWS
 #   record.sh constraints > FILE  records the build constraints of
 #                              300,000 made-up files for RGOPLS_CONSTRAINTS
+#   record.sh listed > FILE    records what go/packages' Load makes of
+#                              20,000 made-up answers of the go command,
+#                              for RGOPLS_LISTED
 #   record.sh bench            times gopls's choice of views on the cases
-#                              of examples/views.rs, in the lines of the
-#                              stopwatch crate
+#                              of examples/views.rs and go/packages'
+#                              Load on those of examples/load.rs, in the
+#                              lines of the stopwatch crate
 #
 # It needs the go command, which fetches go1.27.0 and gopls v0.24.0 through
 # the module proxy. Nothing in the gate runs it.
@@ -73,6 +78,7 @@ seeds)
     "$work/dump" -src "$work/src" -changes=0 > "$crate/src/settings/tests/changes.tsv"
     "$work/dump" -views=0 > "$crate/src/views/tests/views.tsv"
     "$work/dump" -constraints=0 > "$crate/src/views/tests/constraints.tsv"
+    "$work/dump" -listed=0 > "$crate/src/load/listed.tsv"
     ;;
 bench) "$work/dump" -bench ;;
 all) "$work/dump" -gopls "$work/gopls" ;;
@@ -81,8 +87,9 @@ settings) "$work/dump" -src "$work/src" -settings=100000 ;;
 changes) "$work/dump" -src "$work/src" -changes=60000 ;;
 views) "$work/dump" -views=200000 ;;
 constraints) "$work/dump" -constraints=300000 ;;
+listed) "$work/dump" -listed=20000 ;;
 *)
-    echo "usage: record.sh table|seeds|all|sessions|settings|changes|views|constraints|bench" >&2
+    echo "usage: record.sh table|seeds|all|sessions|settings|changes|views|constraints|listed|bench" >&2
     exit 2
     ;;
 esac

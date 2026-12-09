@@ -67,7 +67,14 @@ one of `encoding/json/v2` with the flags of version 1.
   it ends at the end of the text and before a `]` or `}` where a value
   should start, without an error. What is wrong with the syntax of a
   value counts before what does not fit the type, and a text that ends
-  inside a value is `unexpected EOF`.
+  inside a value is `unexpected EOF`. `Stream::value` is `Decode`
+  alone, which `go env -json` is read with: at the end of the text it
+  is the error `EOF`, and a `]` or `}` is no value to it.
+  `Stream::more` is `More`, and `Stream::pos` says how far the text is
+  read, so a reader can keep where the text of a value stands.
+- `Value::nth` is a field of a struct by its number. A reader that
+  knows the Go struct, as the load of `crates/rgopls` knows
+  `jsonPackage`, compares no names with it.
 - A string in a `DocumentURI` goes through `ParseDocumentURI`, also as
   the key of a map, where an entry with a refused key is left out.
 - A union tries its alternatives in the order of gopls's source, each as

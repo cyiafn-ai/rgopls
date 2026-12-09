@@ -1,19 +1,55 @@
 # crates/rgopls/src/load
 
-The packages of a view as the `go` command lists them: the part of
-`golang.org/x/tools/go/packages` that gopls's `packages.Load` runs
-before it reads what was listed. `goListDriver`, `getSizesForArgs`,
-`createDriverResponse` and `invokeGo` of its `golist.go`.
+The packages of a view as gopls gets them: what `packages.Load` of
+`golang.org/x/tools/go/packages` gives in the mode gopls loads with.
+It runs the `go` command (`goListDriver`, `getSizesForArgs`,
+`invokeGo`), reads the packages `go list` prints
+(`createDriverResponse`), finds the packages of files
+(`runContainsQueries`, `adhocPackage`) and makes the graph of imports
+(`refine`).
 
 - `mod.rs` is `Request`, one load, and `list`, which runs the commands
-  of a load and returns what `go list` printed or the error of
-  `packages.Load`. A word of the query that starts with `file=` asks
-  for the package of a file (`runContainsQueries`).
+  of a load and returns `Loaded` or the error of `packages.Load`.
+- `invoke.rs` is `listed`: a run of the `go` command as an answer, the
+  second half of `invokeGo`, which takes many a failure for one.
+- `package.rs` is `Package` with its `Problem`s, the `Listed` errors
+  of what it depends on and its `Module`: what gopls reads of a
+  go/packages `Package`.
+- `read.rs` is `Json`: one package as `lsptypes` decodes it, with a
+  reader for each field of go/packages' `jsonPackage`, by the number
+  of the field.
+- `response.rs` is `read`: what one `go list` printed as packages and
+  the IDs that were asked for, `createDriverResponse` after the
+  command.
+- `same.rs` is `alike`: Go's `reflect.DeepEqual` of two packages that
+  the command printed under one import path.
+- `shown.rs` is Go's `%+v` of a printed package, for the error about
+  a package without an import path.
+- `roots.rs` is `Roots`: the directories below which an import path
+  follows from the place of a package, `determineRootDirs` and
+  `getPkgPath`.
+- `contains.rs` is `Gathered`, which takes the packages of every `go
+  list` of a load and keeps each ID once (`responseDeduper`), `Found`,
+  what it comes to, and `Files`, the packages of the files of a query.
+- `refine.rs` is `Loaded` with its `Import`s and `refine`: the graph
+  of imports.
 - `overlay.rs` is `Overlaid`: the unsaved texts of a load, written to
   a directory of their own with the file that tells the `go` command
   of them, and removed when the load is over.
 - `tests.rs` runs loads against shell scripts that stand in for the
   `go` command, and reads made-up runs of `go list`. It is for Unix.
+- `replay.rs` gives the loads of `listed.tsv` to `list`, each against
+  the shell script of its record, and compares with what go/packages
+  made of them. With `RGOPLS_LISTED=FILE` it does the same for the
+  loads `record.sh listed` wrote. It is for Unix.
+- `listed.tsv` is 206 loads with what go/packages' `Load` gave for
+  each, written by `record.sh seeds`. A record is the query, the files
+  that exist, the files with an unsaved text and the build flags, each
+  on a line with unit separators between, then the script, and after
+  a tab the answer: `E` and the error, or a line `R` with the IDs that
+  were asked for and a line `P` for each package that can be reached
+  from them, and after a line `L` what the script was started with.
+  A load with two answers has both, with a line `or` between.
 
 ## What go/packages does, and this copies
 
@@ -46,9 +82,57 @@ before it reads what was listed. `goListDriver`, `getSizesForArgs`,
   query pattern "<word>"`. The patterns are listed first, if there
   are any or the query is empty. Then, for each file, its directory
   is listed, and the file itself if that failed, listed nothing or
-  listed one package with an error and no Go files. A file that the
-  command lists nothing for is a package `command-line-arguments` of
-  its own. The first error of the two counts.
+  listed one package with one error and no Go files. A Go file that
+  the command lists nothing for is a package `command-line-arguments`
+  of its own, and one that only has an unsaved text loses the error
+  the command gave it. When neither can be listed the error of the
+  directory is the error of the load, and when the directory gave
+  none the files that follow are not looked at. A package is asked
+  for by a file when the command named it for the file and one of
+  its Go files has the name of the file.
+- A package that is listed by two commands of a load is the one the
+  first listed, with the files of the second added to its lists.
+- The packages of one command are kept in the order of their IDs. A
+  file asks for its packages in that order.
+- The build flags stand twice in a command that lists packages, and
+  not at all in `go env`.
+- What `go list` prints is read one JSON value after the other, into
+  go/packages' `jsonPackage` as `lsptypes` knows it (`Go.List`). Text
+  that does not fit is `JSON decoding failed: <Go's error>`. A package
+  without an import path is the error of the load: its own error, or
+  `package missing import path:` with Go's `%+v` of it.
+- The ID of a package is its import path, and its package path the ID
+  up to the first space. Files are joined to the directory of the
+  package. With cgo files the compiler gets the file that stands
+  after as many compiled files as the package has Go files, and then
+  the Go files. When there is none the package gets the error `go
+  list failed to return CompiledGoFiles`. Compiled files that have an
+  extension other than `.go` go, `unsafe` has none, and a package
+  without any gets its Go files.
+- An import is an entry of `ImportMap`, or an ID of `Imports` that no
+  entry stands for, under its own name, but for `C`. Under a path
+  that both have, the ID itself counts.
+- A package that is listed twice: two without an error must be equal
+  to `reflect.DeepEqual` (`internal error: go list gives conflicting
+  information for package <path>`), one with an error gives way to
+  one without, and the later one wins between two with an error. An
+  error of the one that gives way that says `not an importable
+  package` or `use of internal package ... not allowed` goes to the
+  package that imports it, the last on its import stack.
+- An absolute import path with an error is a directory without a
+  package. It gets the import path that follows from the module or
+  the `GOPATH` directory it is in. For that the load asks `go env
+  -json GOMOD GOPATH` once, and in a module `go list -m -json all`,
+  or without `all` when that fails: the directories of main modules
+  and of modules that stand in for others are roots, and of two roots
+  the longer one counts.
+- The error of a package without Go files may name a file before its
+  first colon, in its position or else in its text. If the file is
+  there it becomes the file of the package. An error is trimmed, and
+  an import cycle gets its import stack.
+- The graph is walked from the packages that were asked for. An
+  import of a package that is not listed goes, and so does one that
+  closes a cycle.
 - The texts of open files that are not saved go to every list
   command of the load, also the two that ask for release tags and
   sizes: each is written as `<n>-<name>` into a new directory
@@ -63,8 +147,44 @@ before it reads what was listed. `goListDriver`, `getSizesForArgs`,
 
 ## Decisions
 
-- `list` returns the bytes `go list` printed. Reading them as
-  packages is the next step of gopls's load and is not built: the
-  server treats output that holds anything as not built.
+- `Loaded` keeps the packages in a vector and the imports of each
+  beside it as places in that vector, so the graph has no pointers
+  and walking it needs no map.
+- A package is read and then let go: for one that is listed again
+  only where its text stands is kept, and it is decoded again when
+  the two must be compared. That is rare, and a decoded package holds
+  about three times what Go's does.
 - A load is not cancelled. gopls loads a new view on a context of its
   own, with a limit of ten minutes that is not kept here.
+- The server does not read the packages yet: it treats a load that
+  was asked for a package and got one as not built.
+
+## Differences from go/packages
+
+- Go walks the imports of a package in the order of a map, so in a
+  cycle of imports with two ways in, the import that goes changes
+  from run to run. Here they are walked in the order of their paths.
+- go/packages ends the process (`log.Fatalf`) when `go list` prints a
+  package directory that is not absolute. Here it is the error of the
+  load, with the same text: `internal error: go list returned
+  non-absolute Package.Dir: <dir>`.
+- In the error for a package without an import path Go prints the
+  address of the module of the package, another one in every run.
+  Here it is always `0xc000000000`.
+- A `null` in the list `DepsErrors` is a nil pointer to Go, which
+  gopls dies of when it reads the list. Here it is left out.
+- When two runs of `go list` in one load list one package with
+  other files, go/packages adds the new files to its lists `GoFiles`
+  and `CompiledGoFiles`. Where the `go` command named no file for the
+  compiler, the two are one list in memory. With room left behind it,
+  as after 3, 5, 6 or 7 Go files, the files added to the second land
+  on those added to the first: a Go file of the second run is lost or
+  doubled. How much room there is depends on how Go's allocator
+  rounds sizes. Here each list gets its own new files. The recorder's random loads
+  keep clear of it (`sourceFiles` in `dump/listedrandom.go`); a real
+  `go` command gives one package the same files in both runs.
+- A package can name an external program for the listing
+  (`GOPACKAGESDRIVER`), and a query of more than 16,383 bytes is
+  listed in parts. Neither is built.
+- Of a module only what gopls reads is kept: path, version, directory,
+  `go.mod`, Go version and the module that stands in for it.

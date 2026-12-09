@@ -107,6 +107,22 @@ fn a_struct_has_its_fields_and_no_others() {
 }
 
 #[test]
+fn a_field_is_found_by_its_number_too() {
+    let tree = decoded("CodeAction", ACTION);
+    let root = tree.root();
+    for (index, (_, value)) in root.fields().enumerate() {
+        let numbered = root.nth(index).unwrap();
+        assert_eq!(numbered.kind(), value.kind(), "{index}");
+        assert_eq!(numbered.text(), value.text(), "{index}");
+        assert_eq!(numbered.is_nil(), value.is_nil(), "{index}");
+    }
+    assert_eq!(root.nth(0).unwrap().text(), "t");
+    assert!(root.nth(9).is_none());
+    // A place that holds no struct has no fields.
+    assert!(root.nth(0).unwrap().nth(0).is_none());
+}
+
+#[test]
 fn a_path_of_names_leads_to_a_field_inside() {
     let params = br#"{"capabilities":{"textDocument":{"rename":{"prepareSupport":true}}}}"#;
     let tree = decoded("ParamInitialize", params);

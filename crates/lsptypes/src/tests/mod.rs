@@ -25,21 +25,22 @@ fn written(decoded: Result<Tree<'_>, Failure>) -> String {
 
 /// What the decoder makes of `input`, the name of a type, a space and
 /// the parameters. A plus sign after the name asks for the values of
-/// a stream, a line for each.
+/// a stream, a line for each, and an exclamation mark for the first
+/// value of a stream.
 fn answer(input: &[u8]) -> String {
     let space = input.iter().position(|&byte| byte == b' ');
     let (root, params) = input.split_at(space.unwrap_or(input.len()));
     let root = String::from_utf8_lossy(root);
     let params = params.get(1..).unwrap_or_default();
-    let (name, streamed) = root
-        .strip_suffix('+')
-        .map_or((&*root, false), |name| (name, true));
+    let name = root.trim_end_matches(['+', '!']);
     let Some(kind) = TypeId::named(name) else {
         return format!("no type {root}");
     };
-    if streamed {
+    if root.ends_with('+') {
         let lines: Vec<String> = Stream::new(kind, params).map(written).collect();
         lines.join("\n")
+    } else if root.ends_with('!') {
+        written(Stream::new(kind, params).value())
     } else {
         written(decode(kind, params))
     }
@@ -48,7 +49,7 @@ fn answer(input: &[u8]) -> String {
 #[test]
 fn the_seeds_decode_as_in_go() {
     let recorded = include_bytes!("seeds.tsv");
-    assert_eq!(recorded::compare(recorded, answer), Ok(324));
+    assert_eq!(recorded::compare(recorded, answer), Ok(334));
 }
 
 #[test]

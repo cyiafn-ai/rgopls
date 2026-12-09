@@ -221,24 +221,43 @@ impl<'t, 'a> Value<'t, 'a> {
         }
     }
 
-    /// The fields of a struct, or of the struct a pointer points to, in
-    /// the order Go declares them.
-    pub fn fields(self) -> impl ExactSizeIterator<Item = (&'static Field, Self)> {
+    /// The places in the table of the fields of a struct, or of the
+    /// struct a pointer points to, and the place of its first field
+    /// if anything was read into it.
+    fn record(self) -> (&'static [u16], Option<usize>) {
         let mut shape = self.kind.shape();
         if let Shape::Pointer(to) = shape {
             shape = to.shape();
         }
-        let places = shape.fields();
         let first = if let Slot::Record(first) = self.slot {
             Some(*first)
         } else {
             None
         };
+        (shape.fields(), first)
+    }
+
+    /// The fields of a struct, or of the struct a pointer points to, in
+    /// the order Go declares them.
+    pub fn fields(self) -> impl ExactSizeIterator<Item = (&'static Field, Self)> {
+        let (places, first) = self.record();
         fields(places).enumerate().map(move |(index, field)| {
             let slot = first.map_or(&ZERO, |first| self.tree.slot(first + index));
             let kind = field.kind;
             (field, Self { kind, slot, ..self })
         })
+    }
+
+    /// The field that is number `index` of a struct, or of the struct
+    /// a pointer points to, counted from 0 in the order Go declares
+    /// them. Nothing when the struct has fewer fields.
+    #[must_use]
+    pub fn nth(self, index: usize) -> Option<Self> {
+        let (places, first) = self.record();
+        let field = fields(places.get(index..=index)?).next()?;
+        let slot = first.map_or(&ZERO, |first| self.tree.slot(first + index));
+        let kind = field.kind;
+        Some(Self { kind, slot, ..self })
     }
 
     /// The field that Go reads the member `name` into, if the struct

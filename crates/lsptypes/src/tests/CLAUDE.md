@@ -14,7 +14,8 @@
   literals with a tab between: the name of a type, a space and the
   parameters, then `V` and the value, `E` and the error, or `P` and the
   panic. A plus sign after the name of the type makes the parameters a
-  stream, and the answer a line for each value, the error last. It is
+  stream, and the answer a line for each value, the error last. An
+  exclamation mark asks for the first value of the stream alone. It is
   written by the Go program with `-answer`, never by hand.
 
 The notation writes a value so that two values look the same exactly
