@@ -27,19 +27,25 @@ pub fn module(module: Option<&Module>) -> String {
     format!("{{{} {inner}}}", quotes(fields.map(String::as_str)))
 }
 
-/// What is wrong with a package and with those it depends on, as
-/// the recorder writes it.
-pub fn wrong(errors: &[Problem], deps: &[Listed]) -> String {
+/// Errors as the recorder writes them.
+pub fn problems(errors: &[Problem]) -> String {
     let errors = errors.iter();
     let errors: Vec<String> = errors
         .map(|error| format!("1 {};", quotes([&*error.pos, &*error.msg])))
         .collect();
+    errors.concat()
+}
+
+/// What is wrong with a package and with those it depends on, as
+/// the recorder writes it.
+pub fn wrong(errors: &[Problem], deps: &[Listed]) -> String {
+    let errors = problems(errors);
     let deps = deps.iter().map(|error| {
         let stack = quotes(error.import_stack.iter().map(String::as_str));
         format!("{} [{stack}];", quotes([&*error.pos, &*error.err]))
     });
     let deps: Vec<String> = deps.collect();
-    format!("errors[{}] deps[{}]", errors.concat(), deps.concat())
+    format!("errors[{errors}] deps[{}]", deps.concat())
 }
 
 /// What a load gave, as the recorder writes it: the packages that
@@ -117,6 +123,12 @@ impl Stage {
     /// The directory of the loads.
     pub fn dir(&self) -> &str {
         &self.dir
+    }
+
+    /// The directory above that of the loads, which the recorder
+    /// runs in.
+    pub fn home(&self) -> String {
+        self.home.to_string_lossy().into_owned()
     }
 
     /// `text` of a record with the directory of the loads in it.

@@ -90,8 +90,11 @@ struct Walk<'a> {
     /// Whether the package at each place of the load was looked at.
     seen: Vec<bool>,
     /// The packages made so far, each at the place it has in the
-    /// load, where its ID puts it.
+    /// load.
     made: Vec<Option<Package>>,
+    /// The IDs made with a file behind them. Two packages of a load
+    /// can come to one, and then the first counts.
+    renamed: Vec<Id>,
     /// The packages to make: places among those of the load, each
     /// with whether it is for a file that is a program of its own.
     due: Vec<(usize, bool)>,
@@ -160,7 +163,10 @@ impl Walk<'_> {
             // A package without files for the compiler stands for
             // one that does not exist, but for `unsafe`.
             let missing = import.path != "unsafe" && to.compiled_go_files.is_empty();
-            // A package that imports itself has an error already.
+            // go/packages leaves out what a package imports of
+            // itself, so this is the package of files whose ID with
+            // its file behind it is the ID of another package. gopls
+            // takes that for an import of itself and passes over it.
             if !missing && to.id == id {
                 continue;
             }
@@ -212,9 +218,15 @@ impl Walk<'_> {
         let (id, pkg_path) = if suffix.is_empty() {
             self.names(at, package)
         } else {
-            let id = format!("{}{suffix}", package.id);
+            let id = Id::from(format!("{}{suffix}", package.id).as_str());
+            // gopls has the package of this ID already, and does
+            // not look at what this one imports.
+            if self.renamed.contains(&id) {
+                return;
+            }
+            self.renamed.push(id.clone());
             let path = format!("{}{suffix}", package.pkg_path);
-            (Id::from(id.as_str()), PkgPath::from(path.as_str()))
+            (id, PkgPath::from(path.as_str()))
         };
         let edges = self.imports(at, id.as_str());
         let other_files = self.shared.uris(&package.other_files);
@@ -263,15 +275,14 @@ impl Walk<'_> {
     }
 }
 
-/// Whether `package` is the program the `go` command writes to run
-/// the tests of a package: its path ends in `.test`, its name is
-/// `main`, and none of its Go files is in its directory. gopls's
-/// `isTestMain`.
+/// Whether `package`, which has Go files, is the program the `go`
+/// command writes to run the tests of a package: its path ends in
+/// `.test`, its name is `main`, and none of its Go files is in its
+/// directory. gopls's `isTestMain`, which also asks for a directory:
+/// every file is in the directory without a name.
 fn is_test_main(package: &load::Package) -> bool {
     package.pkg_path.strip_suffix(".test").is_some()
         && package.name == "main"
-        && !package.go_files.is_empty()
-        && !package.dir.is_empty()
         && !package
             .go_files
             .iter()
@@ -359,9 +370,10 @@ fn fate(package: &load::Package, scope: &Scope<'_>) -> Result<Fate, String> {
             )),
         };
     }
+    // The filter leaves out a package without Go files.
     let left_out = |file: &String| scope.filter.leaves_out(&gopath::cleaned(file));
     let left_out = package.go_files.iter().all(left_out);
-    if package.for_test == "builtin" || is_test_main(package) || left_out {
+    if left_out || package.for_test == "builtin" || is_test_main(package) {
         return Ok(Fate::Skipped);
     }
     Ok(Fate::Kept)
@@ -389,6 +401,7 @@ pub fn build(loaded: &Loaded, scope: &Scope<'_>) -> Built {
         known: vec![None; loaded.packages.len()],
         seen: vec![false; loaded.packages.len()],
         made: vec![None; loaded.packages.len()],
+        renamed: Vec::new(),
         due: Vec::new(),
     };
     let mut by_module: Vec<ModuleError> = Vec::new();
@@ -413,12 +426,9 @@ pub fn build(loaded: &Loaded, scope: &Scope<'_>) -> Built {
             }
         }
     }
-    // Two packages of files named on a command line can come to one
-    // ID, of which gopls keeps the one it meets first, in an order
-    // of its own.
+    // A file behind an ID can put it at another place.
     let mut packages: Vec<Package> = walk.made.into_iter().flatten().collect();
     packages.sort_by(|a, b| a.id.cmp(&b.id));
-    packages.dedup_by(|next, kept| next.id == kept.id);
     by_module.sort_by(|a, b| a.path.cmp(&b.path));
     let module_errors = (!by_module.is_empty()).then_some(ModuleErrors { by_module });
     built.outcome = Ok(Found {

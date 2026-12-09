@@ -64,6 +64,31 @@ func moduleLoad(out string) graphed {
 	return c
 }
 
+// The one module of a go command that knows none in the directory
+// of the load.
+const farModule = `{"Path":"far","Main":true,"Dir":"/far","GoMod":"/far/go.mod","GoVersion":"1.27"}`
+
+// unloadable is a load that asks for the modules of queries, by the
+// queries with the paths of the modules, against a go command whose
+// one module is elsewhere. go/packages names a package with an error
+// after the module that holds its directory, so only then does the
+// package of a query keep the query as its path and count as the
+// error of the module.
+func unloadable(out string, queries map[string]string) graphed {
+	l := lists(out, sortedKeys(queries)...)
+	l.all = reply{out: farModule}
+	c := graphOf(l)
+	c.modules = queries
+	return c
+}
+
+// replacing is c with a second load whose packages all go into the
+// graph, in place of those it has.
+func (c graphed) replacing(second listing) graphed {
+	c.second, c.replace = second, true
+	return c
+}
+
 // alone is a load of the file a/a.go as a program of its own, for
 // which the go command lists out.
 func alone(out string) graphed {
@@ -123,12 +148,31 @@ func graphSeeds() []graphed {
 		graphOf(lists(pkB+`{"ImportPath":"$WS/...","Error":{"Err":"go: module m: no such thing"}}`+"\n", "$WS/...")),
 		graphed{first: lists(`{"ImportPath":"$WS/...","Error":{"Pos":"a.go:1:1","Err":"first"}}`+"\n"+`{"ImportPath":"$WS/a/...","Error":{"Err":"second"}}`+"\n", "$WS/...", "$WS/a/..."),
 			folder: "$WS", gomodcache: "/gp", modules: map[string]string{"$WS/...": "m", "$WS/a/...": "a/m"}},
+		// With a go command that has no module there, the package of
+		// a query stands for its module: an error it has is the error
+		// of the module, the last package of a module counts with all
+		// its errors, the modules are named in their order with the
+		// first error of each, and a query without a module is a
+		// package like others.
+		unloadable(pkB+`{"ImportPath":"$WS/...","Error":{"Err":"go: module m: no such thing"}}`+"\n", map[string]string{"$WS/...": "m"}),
+		unloadable(pkB+`{"ImportPath":"$WS/...","GoFiles":["z.go"],"Dir":"$WS"}`+"\n", map[string]string{"$WS/...": "m"}),
+		unloadable(`{"ImportPath":"$WS/...","Error":{"Pos":"a.go:1:1","Err":"first"}}`+"\n"+`{"ImportPath":"$WS/a/...","Error":{"Err":"second"}}`+"\n",
+			map[string]string{"$WS/...": "m", "$WS/a/...": "a/m"}),
+		unloadable(`{"ImportPath":"$WS/...","Error":{"Err":"first"}}`+"\n"+`{"ImportPath":"$WS/a/...","Error":{"Err":"second"}}`+"\n",
+			map[string]string{"$WS/...": "m", "$WS/a/...": "m"}),
+		unloadable(`{"ImportPath":"$WS/...","Error":{"Err":"first"}}`+"\n"+`{"ImportPath":"$WS/a/...","Dir":"$WS/a","GoFiles":["a.go"]}`+"\n",
+			map[string]string{"$WS/...": "m", "$WS/a/...": "m"}),
+		unloadable(`{"ImportPath":"$WS/...","CgoFiles":["c.go"],"Error":{"Pos":"c.go:1:1","Err":"first"}}`+"\n"+pkB, map[string]string{"$WS/...": "m"}),
+		unloadable(pkB+`{"ImportPath":"$WS/...","Name":"z","GoFiles":["z.go"],"Dir":"$WS","Error":{"Err":"no module"}}`+"\n", map[string]string{"$WS/...": ""}),
 		// The package builtin gives its one file and is no package of
 		// the graph, nor is one built for its test.
 		graphOf(lists(pkB+gpk("builtin", "/goroot/src/builtin", "builtin", "", nil, `"GoFiles":["builtin.go","more.go"]`)+pkA, everything...)),
 		graphOf(lists(builtinPk+gpk("m/z", "$WS/z", "z", `["z.go"]`, nil, `"Module":{"Path":"command-line-arguments"}`), everything...)),
 		graphOf(lists(pkB+gpk("builtin [builtin.test]", "/goroot/src/builtin", "builtin", `["builtin.go","b_test.go"]`, nil, `"ForTest":"builtin"`), everything...)),
 		graphOf(lists(gpk("m/k", "$WS/k", "k", `["k.go"]`, []string{"builtin"})+gpk("builtin", "/goroot/src/builtin", "builtin", "", nil, only, `"GoFiles":["builtin.go"]`, `"CompiledGoFiles":["builtin.go"]`), "m/k")),
+		graphOf(lists(pkB+gpk("builtin", "/goroot/src/builtin", "builtin", "", nil, `"CompiledGoFiles":["builtin.go"]`), everything...)),
+		graphOf(lists(pkB+gpk("m/builtin", "$WS/builtin", "builtin", `["b.go"]`, nil), everything...)),
+		graphOf(lists(pkB+gpk("builtin_test [builtin.test]", "/goroot/src/builtin", "builtin_test", `["x_test.go"]`, nil, `"ForTest":"builtin"`), everything...)),
 		// The program of a test: its path ends in .test, its name is
 		// main, and its files are not in its directory.
 		graphOf(lists(gpk("m/a.test", "$WS/a", "main", `["a.go"]`, nil), everything...)),
@@ -138,6 +182,7 @@ func graphSeeds() []graphed {
 		graphOf(lists(gpk("m/a.test", "$WS/a", "main", `["/cache/x.go"]`, nil), everything...)),
 		graphOf(lists(gpk("m/a.tes", "$WS/a", "main", `["/cache/x.go"]`, nil), everything...)),
 		graphOf(lists(gpk("m/a.test", "$WS/a", "main", `["$WS/ab/x.go"]`, nil), everything...)),
+		graphOf(lists(pkB+gpk("m/c.test [m/a.test]", "$WS/c", "main", `["/cache/ab-d"]`, nil, `"ForTest":"m/a"`), everything...)),
 		graphOf(lists(gpk("m/b", "$WS/b", "b", `["b.go"]`, []string{"m/a.test"})+gpk("m/a.test", "$WS/a", "main", `["/cache/x.go"]`, nil, only), everything...)),
 		// The filters of the folder leave a package out whose Go
 		// files they all leave out, unless another package imports it.
@@ -151,6 +196,7 @@ func graphSeeds() []graphed {
 		cache(graphOf(lists(pkB+gpk("x.org/y", "$WS/mod/x.org/y@v1.0.0", "y", `["y.go"]`, nil), everything...)), "$WS/mod"),
 		cache(graphOf(lists(pkB+gpk("x.org/y", "$WS/mod/x.org/y@v1.0.0", "y", `["y.go"]`, nil), everything...)), "$WS/mo"),
 		cache(graphOf(lists(pkB+gpk("x.org/y", "$WS/mod/x.org/y@v1.0.0", "y", `["y.go"]`, nil), everything...)), "$WS"),
+		filtered(graphOf(lists(pkB+gpk("m/a", "$WS/a", "a", `["$WS/x/../a/a.go"]`, nil)+gpk("m/c", "$WS/c", "c", `["$WS/a/../c/c.go"]`, nil), everything...)), "-a"),
 		// A file that is a program of its own.
 		alone(cla(`["a.go"]`, []string{"fmt"}) + stdFmt),
 		alone(cla(`["a.go"]`, nil) + pkB),
@@ -160,12 +206,24 @@ func graphSeeds() []graphed {
 		alone(cla("", nil, `"GoFiles":["a.go"]`)),
 		alone(cla("", nil, `"IgnoredGoFiles":["a.go"]`)),
 		alone(cla(`["a.go","b.go"]`, nil)),
+		// With cgo that failed it has two Go files, and no package is
+		// made of it.
+		alone(cla("", nil, `"GoFiles":["a.go"]`, `"CgoFiles":["c.go"]`)),
 		alone(cla(`["a.go"]`, []string{"fmt"}, `"Module":{"Path":"command-line-arguments"}`) + stdFmt),
 		// The package of files gets the first of its files into its ID
 		// and its path, or else the first file that is left out.
 		graphOf(lists(cla(`["a.go"]`, []string{"fmt"})+stdFmt, "$WS/a/a.go")),
 		graphOf(lists(cla(`["a.go","b.go"]`, nil)+pkB, "$WS/a/a.go")),
+		graphOf(lists(cla(`["a.go","b.go"]`, nil, `"IgnoredGoFiles":["i.go"]`)+pkB, "$WS/a/a.go")),
 		graphOf(lists(gpk("m/k", "$WS/k", "k", `["k.go"]`, []string{"command-line-arguments"})+cla("", nil, only, `"CompiledGoFiles":["a.go"]`, `"IgnoredGoFiles":["i.go","j.go"]`), everything...)),
+		// With the file behind them, the package of files and the one
+		// made of it for a test stand in another order; two such
+		// packages can come to one ID, and then the first counts and
+		// what the other imports is not looked at; one that imports
+		// the package that has its new ID imports itself.
+		graphOf(lists(cla(`["a.go"]`, nil)+gpk("command-line-arguments [command-line-arguments.test]", "$WS/a", "main", `["a.go"]`, nil, `"ForTest":"command-line-arguments"`), "$WS/a/a.go")),
+		graphOf(lists(gpk("command-line-arguments", "", "main", `["zz/a.go"]`, nil)+gpk("command-line-argumentszz", "", "main", `["/a.go"]`, []string{"m/b"})+gpk("m/b", "$WS/b", "b", `["b.go"]`, nil, only), everything...)),
+		graphOf(lists(gpk("command-line-arguments", "", "main", `["a.go"]`, []string{"command-line-argumentsa.go", "m/b"})+gpk("command-line-argumentsa.go", "$WS/s", "s", `["s.go"]`, nil, only)+gpk("m/b", "$WS/b", "b", `["b.go"]`, nil, only), everything...)),
 		graphOf(lists(gpk("m/k", "$WS/k", "k", `["k.go"]`, []string{"command-line-arguments"})+cla("", nil, only, `"CompiledGoFiles":["a.go"]`), everything...)),
 		graphOf(lists(gpk("m/k", "$WS/k", "k", `["k.go"]`, []string{"command-line-arguments"})+cla(`["a.go"]`, nil, only), everything...)),
 		graphOf(lists(gpk("m/b", "$WS/b", "b", `["b.go"]`, []string{"x/command-line-arguments/y"})+gpk("x/command-line-arguments/y", "$WS/y", "y", `["a.go","b.go"]`, nil, only), everything...)),
@@ -179,6 +237,11 @@ func graphSeeds() []graphed {
 		graphOf(lists(gpk("m/a", "$WS/a", "a", `["a.go"]`, []string{"vendor/x/y", "m/b"}, `"ImportMap":{"x/y":"vendor/x/y","m/bb":"m/b"}`)+pkB+
 			gpk("vendor/x/y", "$WS/vendor/x/y", "y", `["y.go"]`, nil, only), everything...)),
 		graphOf(lists(gpk("m/a", "$WS/a", "a", `["a.go"]`, []string{"unsafe"})+gpk("unsafe", "$WS/u", "", "", nil, only), everything...)),
+		graphOf(lists(gpk("m/a", "$WS/a", "a", `["a.go"]`, []string{"m/q", "m/b"})+pkB+gpk("m/q", "$WS/q", "q", "", nil, only), everything...)),
+		// Two packages of one module that the go command describes
+		// in two ways.
+		graphOf(lists(gpk("m/a", "$WS/a", "a", `["a.go"]`, nil, `"Module":{"Path":"m","Dir":"$WS","GoMod":"$WS/go.mod"}`)+
+			gpk("m/b", "$WS/b", "b", `["b.go"]`, nil, `"Module":{"Path":"m","Dir":"$WS/b","GoMod":"$WS/b/go.mod","GoVersion":"1.20"}`), everything...)),
 		// Files of assembly, files that are left out, errors.
 		graphOf(lists(gpk("m/a", "$WS/a", "a", `["a.go"]`, nil, `"SFiles":["a.s","b.S"]`, `"CFiles":["a.c"]`, `"HFiles":["s.s"]`, `"IgnoredGoFiles":["i.go"]`, `"IgnoredOtherFiles":["i.s"]`,
 			`"Error":{"Pos":"a.go:1:1","Err":"wrong"}`, `"DepsErrors":[{"ImportStack":["m/a","m/q"],"Pos":"a.go:2:1","Err":"no q"}]`), everything...)),
@@ -202,6 +265,9 @@ func graphSeeds() []graphed {
 		graphOf(lists(wholeModule, everything...)).then(1, 0, lists(pkB, everything...)),
 		graphOf(lists(wholeModule, everything...)).then(0, 0, lists("", everything...)),
 		graphOf(lists(wholeModule, everything...)).then(2, 1, lists("", everything...).with(func(l *listing) { l.other = failed("go: boom\n") })),
+		// A second load whose packages take the places of those the
+		// graph has.
+		graphOf(lists(wholeModule, everything...)).replacing(lists(gpk("m/a", "$WS/a", "other", `["other.go"]`, nil)+gpk("m/b", "$WS/b", "b", `["b.go","c.go"]`, []string{"m/a"})+gpk("m/n", "$WS/n", "n", `["n.go"]`, nil), everything...)),
 		// A ring through a package the graph had: only the packages
 		// that come lose their edges.
 		graphOf(lists(gpk("m/a", "$WS/a", "a", `["a.go"]`, []string{"m/b"})+gpk("m/b", "$WS/b", "b", `["b.go"]`, []string{"m/c"})+gpk("m/c", "$WS/c", "c", `["c.go"]`, nil), everything...)).
@@ -217,6 +283,17 @@ func graphSeeds() []graphed {
 			gpk("m/c", "$WS/c", "c", `["c.go"]`, []string{"m/d"})+gpk("m/d", "$WS/d", "d", `["d.go"]`, nil), everything...)).
 			then(2, 1, lists(gpk("m/b", "$WS/b", "b", `["b.go"]`, []string{"m/a", "m/c"})+gpk("m/d", "$WS/d", "d", `["d.go"]`, []string{"m/c", "m/b"})+
 				gpk("m/a", "$WS/a", "a", `["a.go"]`, nil, only)+gpk("m/c", "$WS/c", "c", `["c.go"]`, nil, only), "m/b", "m/d")),
+		// A ring of two, two rings that share nothing, and a package
+		// that comes and imports one that came before it and is in no
+		// ring.
+		graphOf(lists(gpk("m/a", "$WS/a", "a", `["a.go"]`, nil)+gpk("m/b", "$WS/b", "b", `["b.go"]`, []string{"m/a"}), everything...)).
+			then(2, 0, lists(gpk("m/a", "$WS/a", "a", `["a.go"]`, []string{"m/b"})+gpk("m/b", "$WS/b", "b", `["b.go"]`, nil, only), "m/a")),
+		graphOf(lists(gpk("m/a", "$WS/a", "a", `["a.go"]`, []string{"m/b"})+gpk("m/b", "$WS/b", "b", `["b.go"]`, nil)+
+			gpk("m/c", "$WS/c", "c", `["c.go"]`, []string{"m/d"})+gpk("m/d", "$WS/d", "d", `["d.go"]`, nil), everything...)).
+			then(2, 1, lists(gpk("m/b", "$WS/b", "b", `["b.go"]`, []string{"m/a"})+gpk("m/d", "$WS/d", "d", `["d.go"]`, []string{"m/c"})+
+				gpk("m/a", "$WS/a", "a", `["a.go"]`, nil, only)+gpk("m/c", "$WS/c", "c", `["c.go"]`, nil, only), "m/b", "m/d")),
+		graphOf(lists(gpk("m/a", "$WS/a", "a", `["a.go"]`, nil)+gpk("m/b", "$WS/b", "b", `["b.go"]`, []string{"m/c"})+gpk("m/c", "$WS/c", "c", `["c.go"]`, nil), everything...)).
+			then(2, 0, lists(gpk("m/a", "$WS/a", "a", `["a.go"]`, nil)+gpk("m/c", "$WS/c", "c", `["c.go"]`, []string{"m/a", "m/b"})+gpk("m/b", "$WS/b", "b", `["b.go"]`, nil, only), "m/a", "m/c")),
 		// Two imports of one package path that are two packages.
 		graphOf(lists(gpk("m/a", "$WS/a", "a", `["a.go"]`, []string{"m/b", "m/b [m/x.test]"})+pkB+gpk("m/b [m/x.test]", "$WS/b", "b", `["b.go"]`, nil, only, `"ForTest":"m/x"`), everything...)),
 	}

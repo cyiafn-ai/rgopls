@@ -52,8 +52,9 @@ fn pattern(path: &str) -> Pattern {
         return Pattern::All;
     }
     // Go drops the `^/.*` that the pattern of such a rule starts
-    // with: the slash that stays is the one after it.
-    let anchored = !path.starts_with("**/") && path != "**";
+    // with: the slash that stays is the one after it. The rule `**`
+    // alone comes to one slash, which every path starts with.
+    let anchored = !path.starts_with("**/");
     let mut pieces = vec![Piece::Text("/".to_owned())];
     for (at, part) in path.split('/').enumerate() {
         if part == "**" {

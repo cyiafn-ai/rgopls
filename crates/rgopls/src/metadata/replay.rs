@@ -8,7 +8,7 @@ use gosyntax::literal::quote;
 
 use super::{Graph, Id, Package, Scope, Uri, build};
 use crate::filters::Folder;
-use crate::load::{Stage, module, quotes, words, wrong};
+use crate::load::{Stage, module, problems, quotes, words, wrong};
 
 /// A list of names as the recorder writes it.
 fn list<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
@@ -58,11 +58,20 @@ fn line(package: &Package) -> String {
     )
 }
 
+/// The URI of the directory the tests run in, which a file without
+/// a directory is in.
+fn here() -> String {
+    let here = std::env::current_dir().unwrap_or_default();
+    format!("file://{}", here.display())
+}
+
 /// A graph as the recorder writes it: a line `P` for each package, a
 /// line `I` for each ID that packages import, with those packages, a
 /// line `W` for each package path and a line `F` for each file, with
-/// their packages.
-fn text(graph: &Graph) -> String {
+/// their packages. The recorder runs in `home`, the directory above
+/// that of the loads, and has the files in the order of their names
+/// there.
+fn text(graph: &Graph, home: &str) -> String {
     let mut lines = vec!["G".to_owned()];
     lines.extend(
         graph
@@ -81,8 +90,15 @@ fn text(graph: &Graph) -> String {
         ];
         files.extend(uris.into_iter().flatten().map(Uri::as_str));
     }
-    for names in [&mut imported, &mut paths, &mut files] {
+    let here = here();
+    files.sort_by_cached_key(|uri| {
+        let below = uri.strip_prefix(&here);
+        below.map_or_else(|| (*uri).to_owned(), |rest| format!("file://{home}{rest}"))
+    });
+    for names in [&mut imported, &mut paths] {
         names.sort_unstable();
+    }
+    for names in [&mut imported, &mut paths, &mut files] {
         names.dedup();
     }
     for id in imported {
@@ -110,6 +126,9 @@ struct Head {
     /// Which packages go after the first load: those at every place
     /// that leaves the second number when divided by the first.
     drop: (usize, usize),
+    /// Whether the packages of the second load take the places of
+    /// those the graph has.
+    replace: bool,
 }
 
 impl Head {
@@ -131,19 +150,21 @@ impl Head {
             filter: Folder::new(&gopath::clean(&dir), &cache, &rules),
             modules: modules.collect(),
             drop: (number(field()), number(field())),
+            replace: field() == "1",
         }
     }
 
     /// Loads `input` as gopls does and adds to `graph` what it does
-    /// not have. Says what the load came to, as the recorder does.
-    fn step(&self, stage: &Stage, input: &str, standalone: bool, graph: &mut Graph) -> String {
+    /// not have, or all of it for a load that is `second` and
+    /// replaces. Says what the load came to, as the recorder does.
+    fn step(&self, stage: &Stage, input: &str, second: bool, graph: &mut Graph) -> String {
         let loaded = match stage.load(input) {
             Ok(loaded) => loaded,
             Err(error) => return format!("L {error}"),
         };
         let scope = Scope {
             dir: stage.dir(),
-            standalone,
+            standalone: self.standalone && !second,
             modules: &self.modules,
             filter: &self.filter,
         };
@@ -157,14 +178,21 @@ impl Head {
             Err(error) => return format!("{said}E {error}"),
         };
         let mut new = found.packages;
-        new.retain(|package| graph.package(package.id.as_str()).is_none());
+        assert!(new.is_sorted_by(|a, b| a.id < b.id), "the order of the IDs");
+        if !(second && self.replace) {
+            new.retain(|package| graph.package(package.id.as_str()).is_none());
+        }
         if !new.is_empty() {
             *graph = graph.with(new);
         }
-        let errors = found
-            .module_errors
-            .map(|errors| format!("M {}", quote(&errors.text())));
-        format!("{said}{}", errors.as_deref().unwrap_or("ok"))
+        let Some(errors) = found.module_errors else {
+            return format!("{said}ok");
+        };
+        let modules = errors.by_module.iter();
+        let modules: Vec<String> = modules
+            .map(|module| format!(" {}[{}]", quote(&module.path), problems(&module.errors)))
+            .collect();
+        format!("{said}M {}{}", quote(&errors.text()), modules.concat())
     }
 }
 
@@ -176,9 +204,11 @@ fn answer(input: &[u8]) -> String {
     let (head, loads) = input.split_once('\n').unwrap_or_default();
     let (first, second) = loads.split_once("\n\x1e\n").unwrap_or_default();
     let stage = Stage::new();
+    let home = stage.home();
+    let text = |graph: &Graph| text(graph, &home);
     let head = Head::read(head, &stage);
     let mut graph = Graph::default();
-    let said = head.step(&stage, first, head.standalone, &mut graph);
+    let said = head.step(&stage, first, false, &mut graph);
     let mut out = format!("{said}\n{}", text(&graph));
     if head.drop.0 > 0 {
         let ids: Vec<_> = graph
@@ -195,20 +225,19 @@ fn answer(input: &[u8]) -> String {
         out = format!("{out}\nD\n{}", text(&graph));
     }
     if !words(second.lines().next().unwrap_or_default()).is_empty() {
-        let said = head.step(&stage, second, false, &mut graph);
+        let said = head.step(&stage, second, true, &mut graph);
         out = format!("{out}\n{said}\n{}", text(&graph));
     }
     // A file without a directory is one of the directory the tests
     // run in.
-    let here = std::env::current_dir().unwrap_or_default();
     let out = out.replace(stage.dir(), "$WS");
-    out.replace(&format!("file://{}", here.display()), "file://$CWD")
+    out.replace(&here(), "file://$CWD")
 }
 
 #[test]
 fn the_seed_graphs_come_out_as_from_gopls() {
     let recorded = include_bytes!("graphs.tsv");
-    assert_eq!(recorded::compare_among(recorded, answer), Ok(72));
+    assert_eq!(recorded::compare_among(recorded, answer), Ok(95));
 }
 
 /// The graphs of a file that `record.sh graphs` wrote, named by the

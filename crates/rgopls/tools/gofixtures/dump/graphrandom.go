@@ -83,12 +83,49 @@ func graphListing(rng *rand.Rand) listing {
 	query := oneOf(rng, [][]string{{"./..."}, {"$WS/...", "builtin"}, {"$WS/a/a.go"}, {"m/a", "m/b"}})
 	l := lists(out.String(), query...)
 	l.files = []string{"a/a.go", "b/b.go"}
+	if rng.Intn(3) == 0 {
+		// A package with an error keeps a path that is a directory.
+		l.all = reply{out: farModule}
+	}
 	return l
 }
 
+// ringed is two loads of the same few packages, which import each
+// other in another order in each. No load has a ring, which
+// go/packages would break in an order of its own, but the packages
+// that stay from the first load and those that come with the second
+// often close some.
+func ringed(rng *rand.Rand) graphed {
+	n := 2 + rng.Intn(5)
+	name := func(i int) string { return string(rune('a' + i)) }
+	load := func() listing {
+		order := rng.Perm(n)
+		var out strings.Builder
+		for i := range n {
+			var imports, more []string
+			for j := range n {
+				if order[i] < order[j] && rng.Intn(2) == 0 {
+					imports = append(imports, "m/"+name(j))
+				}
+			}
+			if rng.Intn(4) == 0 {
+				more = append(more, `"Error":{"Err":"mine"}`)
+			}
+			out.WriteString(gpk("m/"+name(i), "$WS/"+name(i), name(i), `["`+name(i)+`.go"]`, imports, more...))
+		}
+		return lists(out.String(), everything...)
+	}
+	every := 2 + rng.Intn(2)
+	return graphOf(load()).then(every, rng.Intn(every), load())
+}
+
 // randomGraphed is a graph made up at random: of loads as the
-// recorder of loads makes them up, or of loads with more packages.
+// recorder of loads makes them up, of loads with more packages, or
+// of two loads that close rings.
 func randomGraphed(rng *rand.Rand) graphed {
+	if rng.Intn(5) == 0 {
+		return ringed(rng)
+	}
 	load := func() listing {
 		if rng.Intn(3) == 0 {
 			return randomListing(rng)
@@ -101,12 +138,15 @@ func randomGraphed(rng *rand.Rand) graphed {
 		c.filters = append(c.filters, pick(rng, graphFilters))
 	}
 	if rng.Intn(2) == 0 {
-		c.modules = map[string]string{"$WS/...": "m"}
+		c.modules = oneOf(rng, []map[string]string{
+			{"$WS/...": "m"}, {"$WS/...": "m"}, {"$WS/...": "m", "m/a": "m"}, {"m/a": "n", "m/b": "m", "m/c": "m"}, {"$WS/...": "", "m/b": "m"},
+		})
 	}
 	if rng.Intn(2) == 0 {
 		every := rng.Intn(4)
 		c.drop = [2]int{every, rng.Intn(max(every, 1))}
 		c.second = load()
+		c.replace = rng.Intn(4) == 0
 	}
 	return c
 }

@@ -38,7 +38,7 @@ pub use package::{ARGUMENTS, Listed, Module, Package, Problem};
 pub use refine::{Import, Loaded};
 #[cfg(test)]
 #[cfg(unix)]
-pub(crate) use replay::{Stage, module, quotes, words, wrong};
+pub(crate) use replay::{Stage, module, problems, quotes, words, wrong};
 use response::{Around, Response};
 use roots::Roots;
 

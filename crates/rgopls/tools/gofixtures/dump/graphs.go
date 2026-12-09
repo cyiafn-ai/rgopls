@@ -20,7 +20,9 @@ import (
 // A graphed is the package graph of a snapshot as gopls builds it
 // from one load or two: the packages of the first load go into an
 // empty graph, some are taken out again, and those of the second load
-// that the graph does not have are added.
+// that the graph does not have are added, or all of them when the
+// second load replaces: Snapshot.load never asks that of a graph, but
+// Graph.Update takes a package in place of one it has.
 type graphed struct {
 	// The loads. A second one without a query is none.
 	first, second listing
@@ -39,6 +41,9 @@ type graphed struct {
 	// drop[1] when divided by drop[0] are taken out, counted in the
 	// order of their IDs. A drop[0] of 0 takes none.
 	drop [2]int
+	// Whether the packages of the second load go into the graph in
+	// place of those it has.
+	replace bool
 }
 
 // input is c as the input of a record: a line of what gopls's load
@@ -54,9 +59,13 @@ func (c graphed) input() string {
 		modules = append(modules, query+"="+module)
 	}
 	sort.Strings(modules)
+	replace := ""
+	if c.replace {
+		replace = "1"
+	}
 	head := []string{
 		standalone, c.folder, c.gomodcache, strings.Join(c.filters, "\x1d"), strings.Join(modules, "\x1d"),
-		strconv.Itoa(c.drop[0]), strconv.Itoa(c.drop[1]),
+		strconv.Itoa(c.drop[0]), strconv.Itoa(c.drop[1]), replace,
 	}
 	return strings.Join(head, "\x1f") + "\n" + c.first.input() + "\n\x1e\n" + c.second.input()
 }
@@ -146,8 +155,10 @@ func graphText(g *metadata.Graph) string {
 // g does not have. It returns the graph after it and what load says:
 // "L" and the error of packages.Load, or "B" and the file of the
 // package builtin, and then "E" and the error that ends the load,
-// "M" and the error about modules, or "ok".
-func (c graphed) step(home string, l listing, standalone bool, g *metadata.Graph) (*metadata.Graph, string) {
+// "M" and the error about modules with the errors of each module
+// behind it, or "ok". With replace every package of the load goes
+// into the graph.
+func (c graphed) step(home string, l listing, standalone, replace bool, g *metadata.Graph) (*metadata.Graph, string) {
 	pkgs, err, ws := l.load(home)
 	if err != nil {
 		return g, "L " + failure(err)
@@ -165,15 +176,24 @@ func (c graphed) step(home string, l listing, standalone bool, g *metadata.Graph
 	}
 	updates := map[metadata.PackageID]*metadata.Package{}
 	for id, mp := range built.Updates {
-		if g.Packages[id] == nil {
+		if replace || g.Packages[id] == nil {
 			updates[id] = mp
 		}
 	}
 	g = g.Update(updates)
-	if built.ModuleErr != nil {
-		return g, said + "M " + strconv.Quote(built.ModuleErr.Error())
+	if built.ModuleErr == nil {
+		return g, said + "ok"
 	}
-	return g, said + "ok"
+	said += "M " + strconv.Quote(built.ModuleErr.Error())
+	errs := cache.RgoplsModuleErrors(built.ModuleErr)
+	for _, module := range sortedKeys(errs) {
+		said += " " + strconv.Quote(module) + "["
+		for _, e := range errs[module] {
+			said += fmt.Sprintf("%d %s;", e.Kind, quotes([]string{e.Pos, e.Msg}))
+		}
+		said += "]"
+	}
+	return g, said
 }
 
 // answer is the graph of c after each of its steps, in the directory
@@ -181,7 +201,7 @@ func (c graphed) step(home string, l listing, standalone bool, g *metadata.Graph
 // "D" with packages taken out, and after the second load.
 func (c graphed) answer(home string) string {
 	ws := filepath.Join(home, "ws")
-	g, said := c.step(home, c.first, c.standalone, &metadata.Graph{})
+	g, said := c.step(home, c.first, c.standalone, false, &metadata.Graph{})
 	out := said + "\n" + graphText(g)
 	if c.drop[0] > 0 {
 		gone := map[metadata.PackageID]*metadata.Package{}
@@ -194,7 +214,7 @@ func (c graphed) answer(home string) string {
 		out += "\nD\n" + graphText(g)
 	}
 	if len(c.second.query) > 0 {
-		g, said = c.step(home, c.second, false, g)
+		g, said = c.step(home, c.second, false, c.replace, g)
 		out += "\n" + said + "\n" + graphText(g)
 	}
 	// A file without a directory is one of the directory the server

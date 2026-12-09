@@ -7,6 +7,7 @@ package cache
 // they answer.
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -38,6 +39,16 @@ type RgoplsBuilt struct {
 	Updates map[PackageID]*metadata.Package
 	// ModuleErr is the error load returns after it changed the graph.
 	ModuleErr error
+}
+
+// RgoplsModuleErrors is the errors of each module in err, the error
+// load returns about modules, by the paths of the modules.
+func RgoplsModuleErrors(err error) map[string][]packages.Error {
+	var modules *moduleErrorMap
+	if errors.As(err, &modules) {
+		return modules.errs
+	}
+	return nil
 }
 
 // RgoplsBuild is Snapshot.load from the return of packages.Load to
