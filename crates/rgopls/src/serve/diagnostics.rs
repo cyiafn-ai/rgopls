@@ -236,6 +236,9 @@ fn send<W: Write>(server: &Server<W>, uri: &str, version: i32, list: &str) {
 /// `version`, if that is not what the editor has or the file is owed
 /// its diagnostics.
 fn publish<W: Write>(server: &Server<W>, uri: &str, version: i32, told: &mut Told) {
+    // What a view said goes with the view.
+    let live = |said: &Said| server.views.iter().any(|view| view.id == said.view);
+    told.by_view.retain(live);
     let list = rendered(server, uri, version, told);
     if list == told.published && !told.must {
         return;
@@ -312,6 +315,17 @@ pub fn update<W: Write>(server: &mut Server<W>, place: usize, report: Report, la
             view.read.extend(files);
         }
     }
+}
+
+/// Tells the editor of every file that is owed its diagnostics, or
+/// whose diagnostics change because a view that said something went,
+/// after the diagnosis of a view that went meanwhile: gopls takes in
+/// what such a view says of the files of `report` and drops it at
+/// once, as it does with what any view that went said.
+pub fn update_gone<W: Write>(server: &mut Server<W>, report: Report) {
+    revise(server, report, |server, uri, told, _| {
+        publish(server, uri, version(server, uri), told);
+    });
 }
 
 /// Takes in what is said of the open files that no view has a package

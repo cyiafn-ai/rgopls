@@ -246,6 +246,8 @@ pub fn create<W: Write>(
     };
     server.made += 1;
     let roots = roots(&definition, &folder.env);
+    // The view reads every open file when it is made.
+    let read = server.session.open().map(|(uri, _)| uri.into()).collect();
     let view = View {
         id: server.made,
         folder,
@@ -255,15 +257,9 @@ pub fn create<W: Write>(
         loaded: false,
         failure: None,
         unloadable: BTreeSet::new(),
-        read: BTreeSet::new(),
+        read,
     };
     server.link.log(Level::Info, &view.created());
-    if server.touched || !server.session.is_closed() {
-        // gopls hands every open file to the new view, which changes
-        // how it loads packages and what it says of those files.
-        let text = "rgopls: a view of a session whose files were opened is not built yet";
-        server.link.log(Level::Error, text);
-    }
     // gopls takes the folder for one with a view from now on.
     if let Some(place) = place(server, uri) {
         server.session.seek(&place);

@@ -966,6 +966,7 @@ func seedGroups() map[string][][][]step {
 		"kept":      {keptSeeds()},
 		"files":     {fileSeeds()},
 		"asked":     {askedSeeds()},
+		"taken":     {takenSeeds()},
 	}
 }
 
@@ -973,7 +974,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)

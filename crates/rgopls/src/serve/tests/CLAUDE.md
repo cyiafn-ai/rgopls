@@ -10,8 +10,8 @@
   use too.
 - `seeds.rs` does the same in the gate with the seed sessions:
   `sessions.tsv`, `settings.tsv`, `progress.tsv`, `documents.tsv`,
-  `folders.tsv`, `goenv.tsv`, `loads.tsv`, `kept.tsv`, `files.tsv`
-  and `asked.tsv`, eight sessions at a time.
+  `folders.tsv`, `goenv.tsv`, `loads.tsv`, `kept.tsv`, `files.tsv`,
+  `asked.tsv` and `taken.tsv`, eight sessions at a time.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths.
@@ -28,11 +28,15 @@
   told its Go environment, and the order in which folders without a
   view are listed. With a command that answers it also tests what the
   server says it has not built, which gopls cannot be asked about:
-  template files in a folder, files that are open when a view is
-  made, a view for an open file, a saved file with the setting
+  template files in a folder, a view for an open file, a saved file
+  with the setting
   `workspaceFiles`, and a `go.work` file that names a whole path,
   which no file of a recording can. It is for Unix, where a file has
   mode bits.
+- `slow.rs` tests what only time shows, with the same command: an
+  editor that is slow to make the token for the error of a load, a
+  request that finds the token made before the diagnosis does, and a
+  folder that goes while its view waits to be diagnosed.
 - `sessions.tsv` is what gopls does in the seed sessions of the
   recorder that are about the session itself: its lifecycle, parameters
   that do not fit, and editors that announce different things.
@@ -56,7 +60,9 @@
   asked for everything anew: programs of one file, the sums of a
   module, `vendor/modules.txt`, a diagnosis that waits for an hour
   and is given up, a view that is asked anew before the next change
-  is taken, files that a list leaves out. All ten are written by
+  is taken, files that a list leaves out. `taken.tsv` is for folders
+  with views that the editor takes away, and for views that are made
+  while files are open. All eleven are written by
   `../../../tools/gofixtures/record.sh seeds`, never by hand. They are
   separate files because a test may include at most a megabyte, so a
   new subject gets a group in the recorder's `seedGroups` and a file

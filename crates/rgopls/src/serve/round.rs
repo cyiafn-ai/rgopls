@@ -17,7 +17,9 @@ use super::client::Link;
 use super::diagnostics::{self, Report};
 use super::progress::{DONE, Work};
 use super::server::Server;
-use super::{diagnose, orphans, status};
+use super::status::{self, Looks};
+use super::view::View;
+use super::{diagnose, orphans};
 use crate::settings::{Choice, Number};
 
 /// How far the diagnosis of one view has come.
@@ -43,6 +45,9 @@ struct Turn {
     /// The changed files it is the best view of.
     uris: Vec<Box<str>>,
     stage: Stage,
+    /// The view itself, once its folder went: gopls diagnoses it to
+    /// the end all the same.
+    gone: Option<Box<View>>,
 }
 
 /// The diagnosis after one change.
@@ -54,10 +59,8 @@ pub struct Round {
     /// ends with the diagnosis.
     work: Work,
     turns: Vec<Turn>,
-    /// How often in a row a step found the editor without an answer,
-    /// and when it is looked at next.
-    waits: u32,
-    look: Instant,
+    /// When the editor is looked at next for the token of an error.
+    looks: Looks,
     /// Whether the request that brought the change is still being
     /// answered: the work ends when that and the diagnosis are over.
     held: bool,
@@ -71,11 +74,6 @@ const IDLE: Duration = Duration::from_secs(3600);
 /// The value of the setting `diagnosticsTrigger` that leaves a change
 /// to the text of a file without a diagnosis.
 const ON_SAVE: &str = "Save";
-
-/// How long a step waits at first for an editor that has not made a
-/// token, and how often that doubles.
-const LOOK: Duration = Duration::from_millis(2);
-const DOUBLINGS: u32 = 6;
 
 impl Round {
     /// Ends the work the editor was told of for the diagnosis, which
@@ -98,7 +96,7 @@ impl Round {
         let of_turn = |turn: &Turn| match turn.stage {
             Stage::Fast => Some(now),
             Stage::Whole(at) => Some(at),
-            Stage::Telling(_) => Some(self.look),
+            Stage::Telling(_) => Some(self.looks.at()),
             Stage::Done => None,
         };
         self.turns.iter().filter_map(of_turn).min().unwrap_or(now)
@@ -117,6 +115,8 @@ pub fn start<W: Write>(server: &mut Server<W>, typed: bool, turns: &Turns, work:
     if let Some(old) = server.round.take() {
         old.end(&server.link);
     }
+    // Every view has taken the change in.
+    server.fresh.clear();
     server.changes += 1;
     let change = server.changes;
     for (view, _) in turns {
@@ -134,8 +134,7 @@ pub fn start<W: Write>(server: &mut Server<W>, typed: bool, turns: &Turns, work:
         change,
         work,
         turns: Vec::new(),
-        waits: 0,
-        look: now,
+        looks: Looks::default(),
         held: true,
         over: false,
     };
@@ -161,7 +160,13 @@ pub fn start<W: Write>(server: &mut Server<W>, typed: bool, turns: &Turns, work:
             Stage::Whole(now + Duration::from_nanos(delay))
         };
         let view = *id;
-        round.turns.push(Turn { view, uris, stage });
+        let gone = None;
+        round.turns.push(Turn {
+            view,
+            uris,
+            stage,
+            gone,
+        });
     }
     server.round = Some(round);
 }
@@ -197,11 +202,13 @@ fn fast<W: Write + Send>(server: &mut Server<W>, id: u32, uris: &[Box<str>]) -> 
 }
 
 /// Tells the user of the error of the view with the number `id`
-/// after its diagnosis for the change `change`, and the editor what
-/// the diagnosis says of the files, `report`. It gives the report back
-/// while the editor has not made the token for the error.
-fn tell<W: Write>(server: &mut Server<W>, id: u32, change: u64, report: Report) -> Option<Report> {
-    let place = place_of(server, id)?;
+/// after its diagnosis for the change `change`, and returns whether
+/// that is done: it is not while the editor has not made the token
+/// for the error.
+fn warn<W: Write>(server: &mut Server<W>, id: u32, change: u64) -> bool {
+    let Some(place) = place_of(server, id) else {
+        return true;
+    };
     // gopls does not leave an error standing when no file is open.
     let failure = server
         .views
@@ -209,14 +216,62 @@ fn tell<W: Write>(server: &mut Server<W>, id: u32, change: u64, report: Report) 
         .and_then(|view| view.failure.as_ref());
     let error = failure.filter(|_| !server.session.is_closed());
     let error = error.map(|failure| failure.main.clone());
-    if !status::update(server, place, change, error.as_deref()) {
-        return Some(report);
+    status::update(server, place, change, error.as_deref())
+}
+
+/// Tells the editor what the diagnosis of the view with the number
+/// `id` for the change `change` says of the files, `report`. A view
+/// that went meanwhile says nothing any more.
+fn say<W: Write>(server: &mut Server<W>, id: u32, change: u64, report: Report) {
+    match place_of(server, id) {
+        Some(place) => diagnostics::update(server, place, report, true),
+        None => diagnostics::update_gone(server, report),
     }
-    diagnostics::update(server, place, report, true);
     server
         .undiagnosed
         .retain(|&(view, at)| view != id || at != change);
+}
+
+/// Tells the user of the error of the view with the number `id`
+/// after its diagnosis for the change `change`, and the editor what
+/// the diagnosis says of the files, `report`. It gives the report back
+/// while the editor has not made the token for the error.
+pub fn tell<W: Write>(
+    server: &mut Server<W>,
+    id: u32,
+    change: u64,
+    report: Report,
+) -> Option<Report> {
+    if !warn(server, id, change) {
+        return Some(report);
+    }
+    say(server, id, change, report);
     None
+}
+
+/// Makes `step` with the view of a turn among the views of the
+/// server, also when its folder went and the turn holds it as `gone`.
+fn present<W, T, F>(server: &mut Server<W>, gone: &mut Option<Box<View>>, step: F) -> T
+where
+    F: FnOnce(&mut Server<W>) -> T,
+{
+    let Some(view) = gone.take() else {
+        return step(server);
+    };
+    server.views.push(*view);
+    let made = step(server);
+    *gone = server.views.pop().map(Box::new);
+    made
+}
+
+/// Leaves the view `view`, whose folder went, to the diagnosis that
+/// is under way, if that has yet to diagnose it.
+pub fn outlive<W>(server: &mut Server<W>, view: View) {
+    let turns = server.round.iter_mut().flat_map(|round| &mut round.turns);
+    let waits = |turn: &&mut Turn| turn.view == view.id && !matches!(turn.stage, Stage::Done);
+    if let Some(turn) = turns.into_iter().find(waits) {
+        turn.gone = Some(Box::new(view));
+    }
 }
 
 /// The place of the turn of `round` whose view is to be diagnosed in
@@ -239,7 +294,10 @@ fn advance<W: Write + Send>(server: &mut Server<W>, round: &mut Round) -> bool {
         .iter_mut()
         .find(is(|stage| matches!(stage, Stage::Fast)))
     {
-        turn.stage = Stage::Whole(fast(server, turn.view, &turn.uris));
+        let at = present(server, &mut turn.gone, |server| {
+            fast(server, turn.view, &turn.uris)
+        });
+        turn.stage = Stage::Whole(at);
         return true;
     }
     let telling = is(|stage| matches!(stage, Stage::Telling(_)));
@@ -247,17 +305,20 @@ fn advance<W: Write + Send>(server: &mut Server<W>, round: &mut Round) -> bool {
         let Stage::Telling(report) = std::mem::replace(&mut turn.stage, Stage::Done) else {
             return true;
         };
-        if let Some(report) = tell(server, turn.view, change, report) {
-            turn.stage = Stage::Telling(report);
-            round.waits += 1;
-            round.look = Instant::now() + LOOK * (1 << round.waits.min(DOUBLINGS));
-        } else {
-            round.waits = 0;
+        let id = turn.view;
+        let warned = present(server, &mut turn.gone, |server| warn(server, id, change));
+        round.looks.looked(warned);
+        if warned {
+            say(server, id, change, report);
             return true;
         }
+        turn.stage = Stage::Telling(report);
     }
     if let Some(turn) = due_whole(round).and_then(|place| round.turns.get_mut(place)) {
-        let report = place_of(server, turn.view).map(|place| diagnose::whole(server, place));
+        let id = turn.view;
+        let report = present(server, &mut turn.gone, |server| {
+            place_of(server, id).map(|place| diagnose::whole(server, place))
+        });
         turn.stage = report.map_or(Stage::Done, Stage::Telling);
         return true;
     }

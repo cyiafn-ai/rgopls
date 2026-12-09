@@ -10,9 +10,9 @@ use jsonrpc::{Job, ResponseError};
 
 use super::client::{Level, Refusal};
 use super::options::Ability;
-use super::round;
 use super::server::Server;
 use super::view::View;
+use super::{fresh, round};
 use crate::settings::{Choice, List};
 use crate::views::{ViewType, in_dir};
 
@@ -191,7 +191,10 @@ pub fn update<W: Write + Send>(
     // not answered.
     let link = Arc::clone(&server.link);
     let call = |server: &mut Server<W>, params: &str, method| {
-        let asked = link.ask_while(job, method, params, || round::step_due(server));
+        let asked = link.ask_while(job, method, params, || {
+            round::step_due(server);
+            fresh::step(server);
+        });
         match asked {
             Ok(_) => Some(Ok(())),
             Err(Refusal::Gone) => None,

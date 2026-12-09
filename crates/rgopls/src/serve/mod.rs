@@ -13,6 +13,7 @@ mod client;
 mod diagnose;
 mod diagnostics;
 mod folders;
+mod fresh;
 mod handshake;
 mod head;
 mod lifecycle;
@@ -123,6 +124,7 @@ where
     loop {
         let left = |due: Instant| due.saturating_duration_since(Instant::now());
         let due = server.round.as_ref().map(Round::due);
+        let due = due.into_iter().chain(server.fresh.due()).min();
         let job = due.map_or_else(
             || link.queue.next(),
             |due| link.queue.next_within(left(due)),
@@ -135,7 +137,10 @@ where
                 link.queue.finish(&link.conn, job, reply)?;
             }
             None if link.queue.is_closed() => return Ok(()),
-            None => round::step(server),
+            None => {
+                round::step(server);
+                fresh::step(server);
+            }
         }
     }
 }

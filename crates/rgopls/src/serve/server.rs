@@ -16,6 +16,7 @@ use super::Setup;
 use super::client::{Level, Link};
 use super::diagnostics::Told;
 use super::folders::{self, Folder};
+use super::fresh::Fresh;
 use super::options::{Ability, Options};
 use super::progress::Work;
 use super::round::Round;
@@ -100,9 +101,6 @@ pub struct Server<W> {
     pub session: Session,
     /// The files the editor has changed. gopls's `changedFiles`.
     pub edited: HashSet<Box<str>>,
-    /// Whether a file was ever opened, changed or told of. gopls
-    /// keeps such files for the views it makes later.
-    pub touched: bool,
     /// The views, in the order they were made.
     pub views: Vec<View>,
     /// How many views were ever made. gopls counts them to name them.
@@ -121,6 +119,8 @@ pub struct Server<W> {
     pub undiagnosed: Vec<(u32, u64)>,
     /// The diagnosis after the last change, while it is under way.
     pub round: Option<Round>,
+    /// The first diagnoses of views that wait for the editor.
+    pub fresh: Fresh,
     /// What the user is shown of the error of a load.
     pub status: Status,
     /// What build constraints are judged with: the build of this
@@ -156,7 +156,6 @@ impl<W: Write> Server<W> {
             pending: Vec::new(),
             session: Session::default(),
             edited: HashSet::new(),
-            touched: false,
             views: Vec::new(),
             made: 0,
             loads: 0,
@@ -164,6 +163,7 @@ impl<W: Write> Server<W> {
             changes: 0,
             undiagnosed: Vec::new(),
             round: None,
+            fresh: Fresh::default(),
             status: Status::Clear,
             build,
             watched: Watched::default(),

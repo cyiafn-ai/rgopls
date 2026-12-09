@@ -43,10 +43,15 @@ files.
   files that have none.
 - `status.rs` is `Status`, the work `Error loading workspace` that
   stays for as long as a view with open files fails to load, gopls's
-  `updateCriticalErrorStatus`.
+  `updateCriticalErrorStatus`, and `Looks`, when a diagnosis that
+  waits for the token of that work looks for it again.
 - `folders.rs` is `add`, which makes a view of each folder, loads it
   and tells the user of the folders that have none, and `did_change`,
-  the method `workspace/didChangeWorkspaceFolders`.
+  the method `workspace/didChangeWorkspaceFolders`, which first takes
+  away the views of the folders that go (`remove`).
+- `fresh.rs` is `Fresh`, the first diagnosis of a view that is made
+  while files are open: what it says of the files waits until the
+  editor has made the token for the error of the load.
 - `view.rs` is `View` and `create`, gopls's `NewView`: the view of a
   folder with its number, its snapshot, its `Created View` log, and
   the check for a second view of one directory. `place` is the URI
@@ -395,7 +400,38 @@ on the folder unended and counts no failure.
   place of a file from two sources. Prove them when views are made
   for files.
 - A `didOpen` adds the directory of its file as a folder only while
-  the session has no view.
+  the session has no view. The view is made before the file is taken
+  in, so it is diagnosed once without the file and then by the round
+  of the change.
+- A view made while files are open reads every open file
+  (`createView` gives each overlay to the new snapshot), so it knows
+  their directories. Its first diagnosis sees the open files: it logs
+  `errors loading workspace` for snapshot 0 and starts the work
+  `Error loading workspace`, or tells it news when the work is
+  shown. The request does not wait for the editor's token. `fresh.rs`
+  holds the report of such a diagnosis until the token is there, and
+  gives it up when the view takes a change in or goes.
+- A folder taken away (`folders::remove`, gopls's `RemoveView`) takes
+  every view with exactly its URI as written. Other than one such
+  view is logged with type 1: `removing view: removed <n> views, want
+  exactly 1`. None fails the request with `view "<name>" for <uri>
+  not found`, and the folders after it, the added ones too, are not
+  looked at. After `shutdown` nothing is removed and nothing logged.
+  A folder whose URI does not start with `file://` is skipped, one
+  that cannot be parsed fails with `invalid folder "<uri>": <error>`.
+- Nothing is diagnosed after a removal. What the view said stays
+  published until the next diagnosis publishes
+  (`diagnostics::publish` drops what views that are gone said). The
+  files to watch are registered again, because the folders added,
+  none included, end with that.
+- A round under way goes on for a view that was taken away
+  (`round::outlive`): the view is diagnosed to its end, its status is
+  told, and what it says is dropped at once
+  (`diagnostics::update_gone`). The next change gives the round up.
+- When a request reads the editor's answer to the token before the
+  diagnosis that asked for it looks, the work begins with the error
+  of that diagnosis and the diagnosis says nothing more
+  (`Status::Shown::by`).
 - `shutdown` drops the views.
 
 ## Files in a session with views
@@ -506,12 +542,9 @@ it is `diagnoseChangedViews` (`round.rs`).
   built yet` for a `didChangeWatchedFiles`, `rgopls: saved files in a
   view with workspaceFiles are not built yet` for a `didSave` while a
   view has the setting `workspaceFiles`, `rgopls: files without a
-  package in a view that loaded are not built yet`, `rgopls: a view
-  of a session whose files were opened is not built yet` for a view
-  made after a file was opened or changed,
-  `rgopls: taking away a folder in a session with views is not built
-  yet`, `rgopls: changes to the settings of a session with views are
-  not built yet`, `rgopls: errors of the go command about a module
+  package in a view that loaded are not built yet`, `rgopls: changes
+  to the settings of a session with views are not built yet`,
+  `rgopls: errors of the go command about a module
   are not built yet` for an error that names a module with its
   version or is one of the three gopls has fixes for, `rgopls: the
   setting vulncheck is not built yet` for `Imports`, `rgopls:
@@ -531,6 +564,11 @@ it is `diagnoseChangedViews` (`round.rs`).
   before the registration, so they are watched at once. The random
   sessions of the recorder keep clear of that case, and a seed has
   the view before the last, which gopls has diagnosed by then.
+  The same holds for a view made while files are open and no work
+  `Error loading workspace` is shown: gopls asks for the token of
+  that work and registers what to watch in either order. Here the
+  token is asked for first. The seeds show the work before such a
+  view is made with patterns to watch.
 - A load is neither cancelled nor given up after ten minutes.
 - gopls lists the folders it has no view of, and sends the diagnostics
   of several files, in the order of a Go map, which changes from run

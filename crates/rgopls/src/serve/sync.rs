@@ -390,7 +390,6 @@ fn take_in<W: Write + Send>(
     if server.state == State::ShutDown {
         return Err(failed("server is shut down"));
     }
-    server.touched = true;
     check_dependencies(server, made);
     if cause == Cause::Disk && !server.views.is_empty() {
         // gopls compares each file with what its views last read of

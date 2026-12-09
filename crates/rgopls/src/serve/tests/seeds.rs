@@ -94,3 +94,12 @@ fn the_seeds_with_files_asked_about_get_the_answers_of_gopls() {
     let recorded = include_bytes!("asked.tsv");
     assert_eq!(recorded::compare_on(8, recorded, answer), Ok(20));
 }
+
+/// And every seed about folders with views that the editor takes
+/// away, and about views that are made while files are open.
+#[cfg(unix)]
+#[test]
+fn the_seeds_with_folders_taken_away_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("taken.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(13));
+}

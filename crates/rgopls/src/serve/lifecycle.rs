@@ -163,6 +163,7 @@ pub fn shutdown<W: Write>(server: &mut Server<W>) -> String {
         if let Some(round) = server.round.take() {
             round.end(&server.link);
         }
+        server.fresh.clear();
         server.undiagnosed.clear();
     }
     String::new()
