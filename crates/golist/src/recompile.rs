@@ -3,10 +3,15 @@
 //! the one with the test files instead, and so does what imports that
 //! package, up to the program that runs the tests.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 
+use super::needs::{NeedsGo, Step};
 use super::order::{deps_of, post_order};
 use super::package::{Loading, PackageError, PackageId};
+
+/// What the `go` command says of a package that the copies for its
+/// test make import itself.
+const IN_TEST: &str = "import cycle not allowed in test";
 
 /// The packages that test one package.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +45,28 @@ impl TestSet {
     }
 }
 
+/// What the package `id` imports once every import that has a copy for
+/// the test gives way to the copy: the loop over the imports in Go's
+/// `recompileForTest`. `own` is the copy that `id` gets with the first
+/// import that changes. From that import on it stands for `id`, so a
+/// package that imports itself imports its copy only where that import
+/// comes later.
+fn swap(
+    deps: &[PackageId],
+    copies: &HashMap<PackageId, PackageId>,
+    id: PackageId,
+    own: Option<PackageId>,
+) -> Vec<PackageId> {
+    let mut is_split = false;
+    let for_test = |dep: &PackageId| {
+        let own = own.filter(|_| is_split && *dep == id);
+        let copy = own.or_else(|| copies.get(dep).copied()).unwrap_or(*dep);
+        is_split |= copy != *dep;
+        copy
+    };
+    deps.iter().map(for_test).collect()
+}
+
 /// Gives every package that the program of `set` needs and that needs
 /// the tested package a copy for the test, which imports the package
 /// with the test files, and gives the error where that makes the tested
@@ -51,26 +78,23 @@ pub fn recompile(packages: &mut Vec<Loading>, set: &TestSet) -> Option<PackageEr
         if id == set.tested {
             continue;
         }
+        // Go changes the imports of a package of the test where it is.
+        let own = (!set.owns(id)).then_some(PackageId(packages.len()));
         let deps = deps_of(packages, id);
-        let for_test = |dep: &PackageId| copies.get(dep).copied().unwrap_or(*dep);
-        let swapped: Vec<PackageId> = deps.iter().map(for_test).collect();
+        let swapped = swap(deps, &copies, id, own);
         let package = packages.get(id.0)?;
         // A program that the tests import is built as a library.
         let is_program = *package.public.name == *"main" && id != set.main && id != set.with_tests;
         if swapped == deps && !is_program {
             continue;
         }
-        let target = if set.owns(id) {
-            id
-        } else {
-            let mut copy = package.clone();
-            copy.public.for_test.clone_from(&tested_path);
-            packages.push(copy);
-            let copy = PackageId(packages.len().saturating_sub(1));
+        if let Some(copy) = own {
+            let mut twin = package.clone();
+            twin.public.for_test.clone_from(&tested_path);
+            packages.push(twin);
             copies.insert(id, copy);
-            copy
-        };
-        packages.get_mut(target.0)?.deps = Some(swapped);
+        }
+        packages.get_mut(own.unwrap_or(id).0)?.deps = Some(swapped);
     }
     cycle(packages, set.with_tests)
 }
@@ -108,7 +132,33 @@ fn cycle(packages: &[Loading], start: PackageId) -> Option<PackageError> {
     Some(PackageError {
         import_stack,
         pos: Box::default(),
-        err: "import cycle not allowed in test".into(),
+        err: IN_TEST.into(),
         is_cycle: true,
+    })
+}
+
+/// Refuses a listing where a package that its own test makes import
+/// itself is built for another test too. Without test files of its
+/// own such a package is the one the other test copies, and the `go`
+/// command gives it the error of the cycle and copies it at once, in
+/// two goroutines. `order` has the packages of the listing.
+pub fn no_copy_of_a_cycle(
+    packages: &[Loading],
+    errors: &[PackageError],
+    order: &[PackageId],
+) -> Step<()> {
+    let listed = || order.iter().filter_map(|id| packages.get(id.0));
+    let is_cycle = |package: &&Loading| {
+        let error = package.public.error.and_then(|id| errors.get(id.0));
+        package.public.for_test.is_empty() && error.is_some_and(|error| *error.err == *IN_TEST)
+    };
+    let cycles: BTreeSet<&str> = listed()
+        .filter(is_cycle)
+        .map(|package| &*package.public.import_path)
+        .collect();
+    let mut copies = listed().filter(|package| !package.public.for_test.is_empty());
+    let raced = copies.find(|copy| cycles.contains(&*copy.public.import_path));
+    raced.map_or(Ok(()), |copy| {
+        Err(NeedsGo::TestCycle(copy.public.import_path.clone()))
     })
 }

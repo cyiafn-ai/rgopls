@@ -3,10 +3,10 @@
 //! parses every test file whole, and refuses a test function that the
 //! `testing` package could not call.
 
-use gobuild::Place;
+use gobuild::{Located, Place};
 use gosyntax::ast::{Decl, Expr, FuncDecl, Tree};
 use gosyntax::parser::{Mode, parse_file};
-use gosyntax::scanner::{adjusted, adjusted_error};
+use gosyntax::scanner::{Error, adjusted, adjusted_error};
 use gounicode::{decode_first, is_lower};
 
 /// The name of the function that runs the tests of a package itself.
@@ -15,8 +15,10 @@ const TEST_MAIN: &[u8] = b"TestMain";
 /// What is wrong with a test file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TestFault {
-    /// It does not parse: the place and the message of the first error.
-    Syntax(Place, Box<str>),
+    /// It does not parse: the errors of the parser. Go shows the first
+    /// by file name, line, column and message, and the file names are
+    /// known to whoever knows the directory.
+    Syntax(Vec<Located>),
     /// A function has the name of a test and not its signature: the
     /// place of the function and what Go says after it.
     Signature(Place, Box<str>),
@@ -127,10 +129,13 @@ impl TestFuncs {
     pub fn load(&mut self, source: &[u8]) -> Result<(), TestFault> {
         let parsed = parse_file(source, Mode::PARSE_COMMENTS);
         let (lines, directives) = (&parsed.lines, &parsed.directives);
-        if let Some(first) = parsed.errors.first() {
-            let at = adjusted_error(source, lines, directives, first);
-            let message = first.message.as_str().into();
-            return Err(TestFault::Syntax(Place::adjusted(source, at), message));
+        if !parsed.errors.is_empty() {
+            let located = |error: &Error| Located {
+                text: error.message.as_str().into(),
+                place: Place::adjusted(source, adjusted_error(source, lines, directives, error)),
+            };
+            let errors = parsed.errors.iter().map(located).collect();
+            return Err(TestFault::Syntax(errors));
         }
         let tree = &parsed.tree;
         for decl in tree.list(tree.file().decls) {
@@ -163,7 +168,16 @@ mod tests {
     fn fault(source: &str) -> Option<String> {
         match TestFuncs::default().load(source.as_bytes()) {
             Ok(()) => None,
-            Err(TestFault::Syntax(at, text) | TestFault::Signature(at, text)) => {
+            Err(TestFault::Syntax(errors)) => {
+                let texts = errors.iter().map(|error| {
+                    format!(
+                        "{}:{}: {}",
+                        error.place.line, error.place.column, error.text
+                    )
+                });
+                Some(texts.collect::<Vec<_>>().join(", "))
+            }
+            Err(TestFault::Signature(at, text)) => {
                 Some(format!("{}:{}: {text}", at.line, at.column))
             }
             Err(TestFault::TwoMains) => Some("two".into()),

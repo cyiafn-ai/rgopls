@@ -36,7 +36,8 @@
   toolchain name, and `is_directory_path`.
 - `modpath.rs` is the three functions of Go's `x/mod/module` that the
   directives need: `CanonicalVersion`, the major version at the end of a
-  module path, and `CheckPathMajor`.
+  module path, and `CheckPathMajor`. The crate exports `path_major`,
+  which `golist` needs for Go's `module.CheckPath`.
 - `tests/` holds the tests.
 
 ## Decisions

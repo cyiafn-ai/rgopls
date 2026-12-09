@@ -5,6 +5,7 @@ use gobuild::{Fault, Flavour, List};
 use gopath::{clean, join};
 
 use super::files::{Files, Kind};
+use super::modules::path_in_cache;
 use super::needs::{NeedsGo, Step};
 use super::paths::{base, in_dir, parent, trim_path_prefix};
 use super::pattern::{Matcher, Pattern};
@@ -86,6 +87,9 @@ fn resolve_local<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<Reso
         }
         Some(rest) if rest != "." && !rest.contains('@') => Resolved::Package(rest.into()),
         Some(_) | None => {
+            if let Some(path) = path_in_cache(session, &abs)? {
+                return Ok(Resolved::Package(path));
+            }
             let short = session.short_path(&abs)?;
             let named = if short == "." {
                 "current directory".into()
@@ -147,7 +151,10 @@ fn match_dirs<F: Files>(session: &mut Session<'_, F>, matched: &mut Matched) -> 
     let head = pattern.get(..wild.saturating_add(3)).unwrap_or(&pattern);
     let prefix_dir = session.absolute(parent(&clean(head)));
     let is_ours = module_root_of(session, &prefix_dir)?.as_deref() == Some(&*session.module.root);
-    if !is_ours && in_dir(&prefix_dir, &session.goroot_src).is_none() {
+    if !is_ours
+        && in_dir(&prefix_dir, &session.goroot_src).is_none()
+        && path_in_cache(session, &prefix_dir)?.is_none()
+    {
         let short = session.short_path(&prefix_dir)?;
         matched.fail_with(format!(
             "directory prefix {short} does not contain main module or its selected dependencies"

@@ -68,7 +68,7 @@ func modulePath(in input) string {
 }
 
 // goSource is a Go file made of the pools.
-func goSource(random *rand.Rand, module string) string {
+func goSource(random *rand.Rand, n names) string {
 	var text strings.Builder
 	for random.Intn(4) == 0 {
 		text.WriteString(pick(random, lines) + "\n")
@@ -79,8 +79,7 @@ func goSource(random *rand.Rand, module string) string {
 	text.WriteString("package " + pick(random, packageNames) + "\n")
 	for range random.Intn(4) {
 		name := pick(random, []string{"", "", "", "_ ", ". ", "x "})
-		imported := strings.ReplaceAll(pick(random, importPaths), "$", module)
-		text.WriteString("\nimport " + name + "\"" + imported + "\"\n")
+		text.WriteString("\nimport " + name + "\"" + n.imported(random) + "\"\n")
 	}
 	for random.Intn(5) == 0 {
 		text.WriteString("\n" + pick(random, lines) + "\n")
@@ -89,10 +88,10 @@ func goSource(random *rand.Rand, module string) string {
 }
 
 // content is what a new file with the name holds.
-func content(random *rand.Rand, name, module string) string {
+func content(random *rand.Rand, name string, n names) string {
 	switch {
 	case strings.HasSuffix(name, ".go"):
-		return goSource(random, module)
+		return goSource(random, n)
 	case name == "go.mod":
 		return "module example.com/nested\n"
 	case strings.HasSuffix(name, ".c"):
@@ -105,7 +104,7 @@ func content(random *rand.Rand, name, module string) string {
 
 // editLine changes one line of a file: it puts a line of the pool in, or
 // takes a line out, or names another package.
-func editLine(random *rand.Rand, text, module string) string {
+func editLine(random *rand.Rand, text string, n names) string {
 	all := strings.SplitAfter(text, "\n")
 	at := random.Intn(len(all))
 	switch random.Intn(4) {
@@ -119,50 +118,48 @@ func editLine(random *rand.Rand, text, module string) string {
 		}
 		return strings.Join(all, "")
 	case 2:
-		imported := strings.ReplaceAll(pick(random, importPaths), "$", module)
-		return strings.Join(all[:at], "") + "import \"" + imported + "\"\n" + strings.Join(all[at:], "")
+		return strings.Join(all[:at], "") + "import \"" + n.imported(random) + "\"\n" + strings.Join(all[at:], "")
 	}
 	return strings.Join(all[:at], "") + pick(random, lines) + "\n" + strings.Join(all[at:], "")
 }
 
-// mutate edits a seed at random, staying with what rgopls answers by
-// itself: one module that requires nothing. It asks for the tests of
-// every seed that does, and of half of the others.
+// mutate edits a seed at random: its files, the build, the patterns,
+// and what it says about the modules it requires. It asks for the tests
+// of every seed that does, and of half of the others.
 func mutate(random *rand.Rand, in input) input {
 	in.files = append([]file(nil), in.files...)
 	in.patterns = append([]string(nil), in.patterns...)
 	for range 1 + random.Intn(4) {
-		module := modulePath(in)
+		n := namesOf(in)
 		at := random.Intn(len(in.files))
 		chosen := in.files[at]
 		isRoot := chosen.path == "m/go.mod"
-		switch random.Intn(12) {
+		switch random.Intn(14) {
 		case 0, 1, 2:
 			name := path.Join("m", pick(random, dirNames), pick(random, fileNames))
 			if name == "m/go.mod" || strings.HasPrefix(name, "m/vendor/") {
 				continue
 			}
-			in.files = append(in.files, file{name, content(random, path.Base(name), module)})
+			in.files = append(in.files, file{name, content(random, path.Base(name), n)})
 		case 3:
 			if !isRoot && len(in.files) > 2 {
 				in.files = append(in.files[:at], in.files[at+1:]...)
 			}
 		case 4, 5:
 			if strings.HasSuffix(chosen.path, ".go") {
-				in.files[at].content = editLine(random, chosen.content, module)
+				in.files[at].content = editLine(random, chosen.content, n)
 			}
 		case 6:
 			if strings.HasSuffix(chosen.path, ".go") {
-				in.files[at].content = goSource(random, module)
+				in.files[at].content = goSource(random, n)
 			}
 		case 7:
 			in.patterns = nil
 			for range random.Intn(4) {
-				pattern := strings.ReplaceAll(pick(random, patterns), "$M", *work+"/k0/m")
-				in.patterns = append(in.patterns, strings.ReplaceAll(pattern, "$", module))
+				in.patterns = append(in.patterns, n.pattern(random))
 			}
 		case 8:
-			if dir := path.Dir(chosen.path); strings.HasPrefix(dir, "m") && !strings.HasSuffix(chosen.path, "/") {
+			if dir := path.Dir(chosen.path); strings.HasPrefix(dir+"/", "m/") && !strings.HasSuffix(chosen.path, "/") {
 				in.cwd = dir
 			}
 		case 9:
@@ -178,6 +175,8 @@ func mutate(random *rand.Rand, in input) input {
 			}
 		case 11:
 			in.cgo = random.Intn(3) == 0
+		default:
+			editModules(random, &in, n)
 		}
 	}
 	if in.goos != "linux" || in.goarch != "amd64" {

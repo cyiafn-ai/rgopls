@@ -52,6 +52,19 @@ pub enum Compiled {
 /// by its place there. A listing made here has no such file.
 pub const TESTMAIN: &str = "<testmain>";
 
+/// The module that `go list` names for a package.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Owner {
+    /// None: the package is in the standard library or was not found.
+    #[default]
+    None,
+    /// The main module.
+    Main,
+    /// A module that the build takes from the module cache. It holds
+    /// the place of the module in `Listing::required`.
+    Required(usize),
+}
+
 /// One package of a listing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Package {
@@ -65,9 +78,8 @@ pub struct Package {
     /// The import path of the package whose tests this one is built
     /// for, or nothing: Go's `ForTest`.
     pub for_test: Box<str>,
-    /// Whether the package is in the main module, which is the module
-    /// `go list` then reports for it.
-    pub in_main_module: bool,
+    /// The module that `go list` reports for the package.
+    pub module: Owner,
     /// Whether the package is listed only because another one needs it.
     pub dep_only: bool,
     /// The files, each with the list it is on, in the order of the

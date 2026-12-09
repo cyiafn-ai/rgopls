@@ -24,7 +24,8 @@
   gate. `compare_among` is for what Go does not answer the same every
   time, such as what depends on the order it walks a map in: the record
   holds every answer Go was seen to give, with a line `or` between two,
-  and any of them is right. `file` reads the file an environment
+  and any of them is right. `compare_file_among` reads a file of such
+  records. `file` reads the file an environment
   variable names, for a test that compares it so. `scratch` makes an
   empty directory for a test that writes files, one that was not
   there before, and `shorten`

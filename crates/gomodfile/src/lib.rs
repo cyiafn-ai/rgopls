@@ -31,6 +31,7 @@ mod tests;
 
 pub use amend::{Conflict, ModuleAt, Requirement};
 pub use fault::{ParseError, ParseErrors};
+pub use modpath::path_major;
 pub use parse::parse;
 pub use print::format;
 pub use rule::{Entry, Exclude, File, Godebug, ModVersion, Replace, Require, Retract, WorkFile};

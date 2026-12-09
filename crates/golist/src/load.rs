@@ -14,6 +14,7 @@ use super::files::Files;
 use super::linking::linker_deps;
 use super::loader::{Import, Loader, Place, Reached};
 use super::modpath::{is_safe_arg, to_fold};
+use super::modules::Trouble;
 use super::needs::Step;
 use super::package::{Build, ErrorId, PackageId};
 use super::paths::{is_local_import, is_standard_import_path};
@@ -267,6 +268,10 @@ fn read<F: Files>(
     let refusal = found.refusal.map(|refusal| match refusal {
         Refusal::NoGo => None,
         Refusal::Text(text) => Some(DataFault::Other(text)),
+        Refusal::Sums => {
+            loader.session.modules.owe(Trouble::Sum);
+            None
+        }
     });
     let Some(dir) = found.dir else {
         let fault = refusal.flatten().unwrap_or_else(|| {
@@ -367,8 +372,9 @@ fn open<F: Files>(
     // passed these checks.
     let graph = loader.graph;
     let package = loader.package(id)?;
-    package.public.in_main_module =
-        !package.public.dir.is_empty() && graph.is_main(&package.public.import_path);
+    if !package.public.dir.is_empty() {
+        package.public.module = graph.owner(&package.public.import_path);
+    }
     // From here to `leave` the package is on the stack of imports.
     loader.stack.push(import.path.into());
     if let Some(built) = &built {

@@ -24,6 +24,8 @@ import (
 	"fmt"
 	"go/version"
 	"math/rand"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -121,9 +123,44 @@ func toolTags(goos, goarch string) string {
 	return toolTagsOf[key]
 }
 
+// A proxy is the module proxy of the go command of every worker. It has
+// no module. What it counts is that it was asked: there the go command
+// would have downloaded a module, and rgopls leaves such an input to it
+// whatever the listing says.
+type proxy struct {
+	url   string
+	lock  sync.Mutex
+	asked map[string]int
+}
+
+// newProxy starts the proxy on a port of this machine.
+func newProxy() *proxy {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	check(err)
+	p := &proxy{url: "http://" + listener.Addr().String() + "/", asked: map[string]int{}}
+	go func() {
+		check(http.Serve(listener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			worker, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+			p.lock.Lock()
+			p.asked[worker]++
+			p.lock.Unlock()
+			http.NotFound(w, r)
+		})))
+	}()
+	return p
+}
+
+// count is how often the go command of a worker has asked.
+func (p *proxy) count(worker string) int {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	return p.asked[worker]
+}
+
 func main() {
 	flag.Parse()
 	check(os.RemoveAll(*work))
+	modules := newProxy()
 	goroot := filepath.Join(*work, "goroot")
 	writeGoroot(goroot)
 
@@ -154,7 +191,7 @@ func main() {
 					answers[i] = "needs go: " + inputs[i].declined
 					continue
 				}
-				answer := run(goroot, root, i, inputs[i])
+				answer := run(modules, goroot, root, i, inputs[i])
 				answers[i] = strings.ReplaceAll(answer, root, filepath.Join(*work, "k0"))
 			}
 		}()
@@ -237,7 +274,7 @@ func write(path, content string) {
 // run asks the go command and returns its answer: its exit code, what it
 // printed and what it complained of. Where the go command gives up, the
 // answer is why rgopls leaves such an input to it.
-func run(goroot, root string, index int, in input) string {
+func run(modules *proxy, goroot, root string, index int, in input) string {
 	check(os.RemoveAll(root))
 	check(os.MkdirAll(filepath.Join(root, in.cwd), 0o777))
 	for _, f := range in.files {
@@ -279,24 +316,66 @@ func run(goroot, root string, index int, in input) string {
 	cache := root + "-cache"
 	check(os.RemoveAll(cache))
 	command.Env = []string{
-		"GOROOT=" + goroot, "GOTOOLCHAIN=local", "GOFLAGS=", "GOENV=off", "GOPROXY=off",
+		"GOROOT=" + goroot, "GOTOOLCHAIN=local", "GOFLAGS=", "GOENV=off",
+		"GOPROXY=" + modules.url + filepath.Base(root),
 		"GOSUMDB=off", "GOOS=" + in.goos, "GOARCH=" + in.goarch, "CGO_ENABLED=" + cgo,
 		"GOPATH=" + filepath.Join(*work, "gopath"), "GOCACHE=" + cache,
+		"GOMODCACHE=" + filepath.Join(root, "mc"),
 		"HOME=" + filepath.Join(*work, "home"), "PATH=" + os.Getenv("PATH"),
 		"PWD=" + command.Dir,
 	}
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
-	if err := command.Run(); err != nil {
+	asked := modules.count(filepath.Base(root))
+	err := command.Run()
+	wentOut := modules.count(filepath.Base(root)) > asked
+	if err != nil {
 		if _, isExit := err.(*exec.ExitError); !isExit {
 			check(err)
 		}
-		return "needs go: " + reason(stderr.String())
+		why := reason(stderr.String())
+		if (why == stops || why == vendors) && isUnpruned(command.Dir) {
+			why = unpruned
+		}
+		return "needs go: " + why
+	}
+	if isUnpruned(command.Dir) {
+		return "needs go: " + unpruned
 	}
 	if usesVendor(command.Dir) {
-		return "needs go: a vendor directory"
+		return "needs go: " + vendors
 	}
-	return canonical(stderr.String(), stdout.Bytes(), cache)
+	answer := canonical(wentOut, stderr.String(), stdout.Bytes(), cache)
+	if !wentOut && !*seedsOnly && answer != dropped && lacksInfo(in.files) {
+		answer += "\nor\n" + downloads
+	}
+	return answer
+}
+
+// downloads is the answer of rgopls for an input that the go command
+// asks the proxy about, or may ask.
+const downloads = "needs go: a module that is not in the module cache"
+
+// lacksInfo says whether the module cache has the files of a module
+// and not the file that says when its version was made. The go command
+// reads that file for a package it lists. It also loads packages ahead
+// of the listing, in goroutines that race with it, and may read the
+// file for a package that the listing never reaches. rgopls leaves
+// every such input to the go command, so the answer of an input with
+// such a module that the go command did not ask the proxy about is its
+// own or that of rgopls, with a line "or" between the two. A seed has
+// one answer: where the go command races, the seed says declined=.
+func lacksInfo(files []file) bool {
+	isFile := map[string]bool{}
+	for _, f := range files {
+		isFile[f.path] = true
+	}
+	for _, c := range cachedModules(files) {
+		if !isFile["mc/cache/download/"+c.escaped+"/@v/"+c.version+".info"] {
+			return true
+		}
+	}
+	return false
 }
 
 // goLine finds the go line of a go.mod file that the go command took.
@@ -337,17 +416,59 @@ func reason(stderr string) string {
 	if strings.Contains(stderr, "missing module declaration") {
 		return "the module path"
 	}
-	if strings.Contains(stderr, "updates to go.mod needed") {
-		return "go.mod needs an update"
+	// What stops the go command after it has read go.mod is one reason
+	// for rgopls: the go command meets these in an order of its own.
+	for _, stop := range []string{
+		"updates to go.mod needed", "checksum mismatch", "malformed go.sum",
+		"missing go.sum entry", "404 Not Found", " requires go >= ", "verifying ",
+	} {
+		if strings.Contains(stderr, stop) {
+			return stops
+		}
 	}
 	if strings.Contains(stderr, "go: inconsistent vendoring in ") {
-		return "a vendor directory"
+		return vendors
 	}
 	return "? " + stderr
 }
 
 // dropped is the answer for an input that is not recorded.
 const dropped = "dropped"
+
+// stops is why rgopls does not answer where the go command stops over
+// go.mod, go.sum or the module cache.
+const stops = "go.mod, go.sum or the module cache stops the go command"
+
+// vendors is why rgopls does not answer for a module that the go
+// command builds from its vendor directory.
+const vendors = "a vendor directory"
+
+// unpruned is why rgopls does not answer for a module that requires
+// modules and is written for a Go older than 1.17.
+const unpruned = "requirements in a module older than go 1.17"
+
+// requireLine finds a require directive in a go.mod file that the go
+// command took.
+var requireLine = regexp.MustCompile(`(?m)^[ \t]*require\b`)
+
+// isUnpruned reports whether the module that holds dir requires modules
+// and is written for a Go older than 1.17, or for none. rgopls leaves
+// such a module to the go command, which reads the go.mod file of
+// every module below the ones it requires.
+func isUnpruned(dir string) bool {
+	for {
+		data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+		if err == nil {
+			line := goLine.FindSubmatch(data)
+			isOld := line == nil || version.Compare("go"+string(line[1]), "go1.17") < 0
+			return isOld && requireLine.Match(data)
+		}
+		if filepath.Dir(dir) == dir {
+			return false
+		}
+		dir = filepath.Dir(dir)
+	}
+}
 
 // A packageError is the go command's load.PackageError as it prints it.
 type packageError struct {
@@ -365,10 +486,18 @@ type listed struct {
 	ForTest    string `json:",omitempty"`
 	Module     *struct {
 		Path      string `json:",omitempty"`
+		Version   string `json:",omitempty"`
+		Time      string `json:",omitempty"`
 		Main      bool   `json:",omitempty"`
+		Indirect  bool   `json:",omitempty"`
 		Dir       string `json:",omitempty"`
 		GoMod     string `json:",omitempty"`
 		GoVersion string `json:",omitempty"`
+		Error     *struct {
+			Err string
+		} `json:",omitempty"`
+		Sum      string `json:",omitempty"`
+		GoModSum string `json:",omitempty"`
 	} `json:",omitempty"`
 	DepOnly           bool              `json:",omitempty"`
 	GoFiles           []string          `json:",omitempty"`
@@ -401,7 +530,7 @@ type listed struct {
 // run: the order of the errors of one package among
 // the DepsErrors, which is that of a Go map, and the names of the files
 // that the go command and the cgo tool made, which are in the cache.
-func canonical(stderr string, stdout []byte, cache string) string {
+func canonical(wentOut bool, stderr string, stdout []byte, cache string) string {
 	var again, out bytes.Buffer
 	declined := ""
 	// copies has the packages without Go files that were built for a
@@ -410,6 +539,22 @@ func canonical(stderr string, stdout []byte, cache string) string {
 	// cache without a word. rgopls leaves that to the go command.
 	copies := map[string]bool{}
 	twice := ""
+	// cycles has the packages that their own test makes import
+	// themselves, and forTest the packages built for a test, in the
+	// order of the listing. The go command gives a package of the first
+	// kind its error while it copies the package for another test, in
+	// two goroutines, so the copy has that error in some runs and the
+	// one from before in others. rgopls leaves that to the go command.
+	cycles := map[string]bool{}
+	var forTest []string
+	// The go command answers with an error of a package or of a module
+	// where go.sum has no line for a module. rgopls leaves that to it,
+	// and every input for which the go command asked the proxy, whether
+	// the listing shows what it failed to download or not.
+	download, sums := wentOut, false
+	owe := func(err string) {
+		sums = sums || strings.Contains(err, "missing go.sum entry")
+	}
 	decoder := json.NewDecoder(bytes.NewReader(stdout))
 	decoder.DisallowUnknownFields()
 	for decoder.More() {
@@ -422,6 +567,21 @@ func canonical(stderr string, stdout []byte, cache string) string {
 			to.WriteString("\n")
 		}
 		print(&again)
+		for _, e := range append([]*packageError{p.Error}, p.DepsErrors...) {
+			if e != nil {
+				owe(e.Err)
+			}
+		}
+		if p.Module != nil && p.Module.Error != nil {
+			owe(p.Module.Error.Err)
+		}
+		if p.ForTest == "" && p.Error != nil && p.Error.Err == "import cycle not allowed in test" {
+			cycles[p.ImportPath] = true
+		}
+		if p.ForTest != "" {
+			path, _, _ := strings.Cut(p.ImportPath, " ")
+			forTest = append(forTest, path)
+		}
 		if p.ForTest != "" && len(p.GoFiles)+len(p.CgoFiles) == 0 {
 			path, _, _ := strings.Cut(p.ImportPath, " ")
 			if copies[path] && twice == "" {
@@ -473,8 +633,20 @@ func canonical(stderr string, stdout []byte, cache string) string {
 	if !bytes.Equal(again.Bytes(), stdout) {
 		check(fmt.Errorf("the recorder does not print as the go command does:\n%s\nagainst\n%s", again.Bytes(), stdout))
 	}
-	if twice != "" && declined != dropped {
+	switch {
+	case declined == dropped:
+		return dropped
+	case download:
+		return downloads
+	case sums:
+		return "needs go: a module that go.sum has no line for"
+	case twice != "":
 		return twice
+	}
+	for _, path := range forTest {
+		if cycles[path] {
+			return "needs go: a test copy of " + path + ", whose own test has an import cycle"
+		}
 	}
 	if declined != "" {
 		return declined

@@ -6,6 +6,7 @@ use gopath::{is_abs, join};
 
 use super::files::{Files, Kind};
 use super::gomod::{Module, find};
+use super::modules::Modules;
 use super::needs::{NeedsGo, Step};
 use super::paths::{has_path_prefix, in_dir, parent, relative, trim_path_prefix};
 use super::request::Request;
@@ -20,11 +21,13 @@ pub struct Session<'a, F> {
     pub tree: Tree<'a, F>,
     /// The main module.
     pub module: Module,
+    /// The modules it requires.
+    pub modules: Modules,
     /// `GOROOT/src`.
     pub goroot_src: String,
 }
 
-/// A directory of the main module.
+/// A directory of a module.
 #[derive(Clone, Debug)]
 pub struct InModule {
     /// Its path.
@@ -36,7 +39,7 @@ pub struct InModule {
 impl<'a, F: Files> Session<'a, F> {
     /// Starts a listing: finds the main module of the request.
     pub(crate) fn new(files: &'a F, request: &'a Request<'a>) -> Step<Self> {
-        let mut tree = Tree::new(files);
+        let mut tree = Tree::new(files, request.module_cache);
         let go_files = request
             .patterns
             .iter()
@@ -57,6 +60,7 @@ impl<'a, F: Files> Session<'a, F> {
         Ok(Self {
             request,
             tree,
+            modules: Modules::new(&module),
             module,
             goroot_src: request.goroot_src(),
         })
@@ -89,13 +93,29 @@ impl<'a, F: Files> Session<'a, F> {
 
     /// The directory of the package `path` in the main module and whether
     /// it has Go files, or `None` for a path that is not in the module or
-    /// is in a module nested in it: Go's `dirInModule`.
+    /// is in a module nested in it.
     pub(crate) fn dir_in_module(&mut self, path: &str) -> Step<Option<InModule>> {
-        if !has_path_prefix(path, &self.module.path) {
+        let (module, root) = (self.module.path.clone(), self.module.root.clone());
+        self.dir_in(path, &module, &root)
+    }
+
+    /// The directory of the package `path` in the module `module`, whose
+    /// files are in `root`, and whether it has Go files: Go's
+    /// `dirInModule`. There is `None` for a path that is not in the
+    /// module or is in a module nested in it. The `go` command looks for
+    /// a nested module only in a module that is no copy in the module
+    /// cache, but the index it reads such a copy through leaves out
+    /// what is under a second `go.mod` file as well.
+    pub(crate) fn dir_in(
+        &mut self,
+        path: &str,
+        module: &str,
+        root: &str,
+    ) -> Step<Option<InModule>> {
+        if !has_path_prefix(path, module) {
             return Ok(None);
         }
-        let root = self.module.root.clone();
-        let dir = join(&root, trim_path_prefix(path, &self.module.path));
+        let dir = join(root, trim_path_prefix(path, module));
         let mut at = dir.as_str();
         while at.len() > root.len() {
             if self.tree.is_file(&join(at, "go.mod"))? {

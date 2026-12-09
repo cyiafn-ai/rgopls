@@ -10,9 +10,12 @@ publish.workspace = true
 gobuild = { path = "../gobuild" }
 gomodfile = { path = "../gomodfile" }
 gopath = { path = "../gopath" }
+gosemver = { path = "../gosemver" }
 gosyntax = { path = "../gosyntax" }
 gounicode = { path = "../gounicode" }
+hexcode = { path = "../hexcode" }
 json = { path = "../json" }
+sha256 = { path = "../sha256" }
 
 [dev-dependencies]
 recorded = { path = "../recorded" }

@@ -95,10 +95,13 @@ dependencies = [
  "gobuild",
  "gomodfile",
  "gopath",
+ "gosemver",
  "gosyntax",
  "gounicode",
+ "hexcode",
  "json",
  "recorded",
+ "sha256",
  "stopwatch",
  "txtar",
 ]

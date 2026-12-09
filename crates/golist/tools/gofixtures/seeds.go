@@ -20,6 +20,7 @@ func seeds() []input {
 	for _, text := range strings.Split(seedText, "\n==== ")[1:] {
 		head, body, _ := strings.Cut(text, "\n")
 		head, declined, _ := strings.Cut(head, " declined=")
+		declined = strings.ReplaceAll(declined, "$C", filepath.Join(*work, "k0", "mc"))
 		words := strings.Fields(head)
 		in := input{goos: "linux", goarch: "amd64", cwd: words[0], declined: declined}
 		for _, word := range words[1:] {
@@ -39,6 +40,7 @@ func seeds() []input {
 				in.tags = value
 			default:
 				word = strings.ReplaceAll(word, "$M", filepath.Join(*work, "k0", "m"))
+				word = strings.ReplaceAll(word, "$C", filepath.Join(*work, "k0", "mc"))
 				in.patterns = append(in.patterns, strings.ReplaceAll(word, "$G", filepath.Join(*work, "goroot")))
 			}
 		}
@@ -54,6 +56,7 @@ func seeds() []input {
 		if !hasMod {
 			in.files = append([]file{{"m/go.mod", gomod}}, in.files...)
 		}
+		in.files = withModuleCache(in.files)
 		inputs = append(inputs, in)
 	}
 	return inputs

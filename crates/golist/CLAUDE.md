@@ -21,27 +21,46 @@ There is no third outcome: no listing is a guess.
 
 - `Cargo.toml` inherits everything from the workspace. `gobuild` reads
   a directory as a package, `gomodfile` parses `go.mod`, `gopath` cleans
-  and joins paths, `gosyntax` quotes strings as Go does, `gounicode`
-  folds case as Go does, and `json` writes JSON strings as Go does.
+  and joins paths, `gosemver` orders the versions of modules,
+  `gosyntax` quotes strings as Go does, `gounicode` folds case as Go
+  does, `json` reads and writes JSON as Go does, and `sha256` with
+  `hexcode` makes the hash of a `go.mod` file that `go.sum` holds.
   `recorded` and `txtar` are for tests only, `stopwatch` for the
   benchmark only.
 - `src/` holds the code.
 - `examples/` holds the benchmark, which also prints a listing.
 - `tools/gofixtures/` is a Go program that records what `go list`
   answers. `main.go` runs the `go` command on each input and writes the
-  answer down, `seeds.go` reads the seeds from `seeds.txt`, and
-  `mutate.go` makes new inputs by editing the seeds at random. It is
-  its own Go module. Nothing in the gate builds it.
+  answer down, `seeds.go` reads the seeds from `seeds.txt`,
+  `modcache.go` adds to a seed what a download leaves in the module
+  cache and the lines of `go.sum`, `mutate.go` makes new inputs by
+  editing the seeds at random, and `mutatemod.go` has the edits of
+  `go.mod`, `go.sum` and the module cache. It is its own Go module.
+  Nothing in the gate builds it.
 - `tools/gobench/` times the `go` command on the case of the benchmark.
   It is its own Go module.
-- `tools/std.sh` compares a listing of the real standard library with
-  the `go` command's.
+- `tools/module.sh` compares a listing of a module on this machine
+  with the `go` command's, on the real GOROOT and module cache.
+- `tools/std.sh` makes a module that imports the real standard library
+  and hands it to `module.sh`.
 
 ## What is done here
 
-One main module that requires no other module, and the standard
-library. The patterns are directories and import paths, with or without
-`...` below a directory. Cgo packages are listed: the Go files that the
+One main module, the modules it requires, and the standard library.
+The patterns are directories and import paths, with or without `...`
+below a directory. A directory of the module cache is a pattern too:
+gopls asks that way for the package of a file of a dependency.
+
+A required module is read from the module cache
+(`Request::module_cache`), and only from there. The lookup of an
+import is Go's: the main module and the modules that `go.mod` names
+are asked first, and the graph of all `go.mod` files is read only when
+none of them has the package. Every file is checked against `go.sum`
+as the `go` command checks it. After the walk comes the question
+whether the `go` command would want `go.mod` changed, which it refuses
+to do for `go list`. `Listing::required` has what `go list` prints of
+each module, and `Package::module` (`Owner`) says which one a package
+is in. Cgo packages are listed: the Go files that the
 `cgo` tool would write are named `<cgo>` in `CompiledGoFiles`, because
 only the tool can make them. `Package::compiled` says so in a type.
 
@@ -58,8 +77,32 @@ gopls drops such a program when its file is in the build cache.
 
 The `go` command is needed, and `NeedsGo` says which of these it is, for:
 
-- a `go.mod` with any directive but `module`, `go` and `toolchain`, a
-  `go.work` file, a module inside GOROOT, no module at all,
+- a `go.mod` with any directive but `module`, `go`, `toolchain` and
+  `require`, a `go.work` file, a module inside GOROOT or inside the
+  module cache, no module at all,
+- requirements in a module whose go line is older than 1.17. There
+  the `go` command reads every `go.mod` file before anything else and
+  keeps other rules for what `go.mod` must name,
+- anything that stops the `go` command once it has read `go.mod`
+  (`NeedsGo::Stops`): a package from a module that `go.mod` does not
+  name, a requirement that another `go.mod` file raises, a hash that
+  is not the one of `go.sum`, a `go.sum` line that is no line, a
+  dependency written for a newer Go. The `go` command checks several
+  of these at once, so they are one reason,
+- a module, or one of its files, that is not in the module cache
+  (`NeedsGo::Download`): the `go` command downloads it. This holds
+  even where the listing would not show the module, because what the
+  download brings can change the answer. It also holds for the `.info`
+  file of every module that the walk found a package in, listed or
+  not, see "The read-ahead of the `go` command",
+- a package that the listing shows and whose module has no line in
+  `go.sum` (`NeedsGo::Sums`). The `go` command answers with an error
+  of the package,
+- a requirement that is not written as the `go` command writes it, a
+  `.info` file of the cache that the `go` command did not write, and
+  a `go.mod` file of a dependency that the strict parser of
+  `gomodfile` refuses: the `go` command reads such a file with a lax
+  one,
 - a `vendor` directory in a module whose go line says 1.14 or later:
   the `go` command builds from it. With an older go line or none the
   directory is like any other, and a missing package is worded
@@ -77,12 +120,20 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   one name in its build cache, says of the first that it has no Go
   files and takes the second from the cache without a word. Which is
   first follows from the order of its build,
+- a package in an import cycle that has external tests alone and is
+  built for the test of another package too (`NeedsGo::TestCycle`).
+  The `go` command prepares the tests of the packages in goroutines.
+  One gives the package the error `import cycle not allowed in test`
+  while the other copies the package, so the copy has that error or
+  the one from before, 19 against 21 of 40 runs on 2026-12-09,
 - a directory of a package that holds a link, a device or anything
   else that is no file and no directory,
 - a file or directory that cannot be read.
 
-Required modules come with the build list: `go.mod` of the
-dependencies, the module cache, `go.work` and `vendor/modules.txt`.
+Still to come, in this order: `replace`, main modules older than go
+1.17, the lax parser for the `go.mod` file of a dependency, the errors
+for a missing `go.sum` line in Go's words, patterns with `...` over
+the modules of the build, `go.work` and `vendor/modules.txt`.
 
 ## Checking against Go
 
@@ -107,12 +158,22 @@ A seed that this crate leaves to the `go` command says so in
 `seeds.txt` with the reason, and the recorder checks that the `go`
 command agrees where it refuses the same input.
 
-On 2026-12-08 all 182 seeds, 19,999 edited seeds of the first random
-seed and 39,999 of the second agreed byte for byte. 35,372 of those
-ask for tests, and Go lists packages built for a test in 11,851 of
-them. `tools/std.sh` lists a module that imports the whole standard
-library of Go 1.27, and every package of that library with its tests,
-on the real GOROOT: 2,659 packages, 3,515,446 bytes of JSON, equal.
+On 2026-12-09 all 236 seeds agreed, and with the 235 of them that
+were there before the last, 19,998 edited seeds of the first random
+seed and 39,997 of the second, byte for byte. 14,875 of those have
+requirements, and 34,860 ask for tests. This crate and the `go`
+command both answer 50,511: 7,907 with requirements, 2,667 that list a
+package of a required module, 10,172 that list a package built for a
+test. Both leave 9,484 to the `go` command for the same reason, and
+411 records hold two answers, see "The read-ahead of the `go`
+command". `tools/std.sh` lists a module that imports the whole
+standard library of Go 1.27, and every package of that library with
+its tests, on the real GOROOT: 2,659 packages, 3,515,446 bytes of
+JSON, equal. `tools/module.sh <directory> <patterns>` does the same
+for any module of this machine with the real module cache: a module
+that requires `golang.org/x/mod`, `x/text` and `x/tools` gave 181 and
+201 packages for two sets of patterns, and one with two package names
+in its directory 266 and 286, equal.
 
 After adding a seed, record the gate's file again, and never edit it:
 
@@ -131,10 +192,53 @@ with a file that cannot be read is therefore tested in
 `src/tests/edges.rs` and not recorded. So is whatever else the recorder
 cannot set up.
 
+The module cache of a record is made up as well. A seed holds the
+files of a module under `/mc/<module>@<version>/`, and the recorder
+adds what a download leaves beside them and the lines of `go.sum`, so
+that no seed spells a hash. The `go` command of a record has a module
+proxy that the recorder runs on this machine. It has no module, and
+it counts: a record for which the `go` command asked it is one that
+this crate leaves to the `go` command, whether Go's listing shows what
+it failed to download or not.
+
+### The read-ahead of the `go` command
+
+The `go` command loads packages ahead of its listing, in goroutines
+(`preload` in `cmd/go/internal/load`). For each one it asks what
+module the package is in, and for a module of the cache that reads
+the `.info` file or asks the proxy for it. The listing can stop
+short of a package that was read ahead: a package with two files
+whose names differ only in case gets its error before its imports are
+followed. Whether the read-ahead gets to the imports of such a package
+is a race between a goroutine and the listing. Measured on 2026-12-09
+with 30 runs each: a single package of the command line asked the
+proxy 30 times, the first of three 29 times, the second 22, the third
+17, and a package that another imports never.
+
+So `src/modinfo.rs` wants the `.info` file of every module that the walk
+found a package in, and says `Download` without it. That is more than
+the `go` command does in most runs, and never less. The recorder
+cannot know which way a run went, so for an input whose cache has a
+module without its `.info` file and for which the `go` command did not
+ask the proxy, it writes both answers with a line `or` between them
+(`lacksInfo` in `main.go`), and the test takes either
+(`recorded::compare_file_among`). When the `go` command did ask, the
+answer is `Download` alone, which is the half that matters: this crate
+must never answer where the `go` command would have gone out. A seed
+has one answer, so a seed of this kind says `declined=`, and a seed
+that names a file of the download cache as a directory goes without
+that file.
+
 Where this crate leaves an input to the `go` command although the
 command answers, the recorder has to know: `usesVendor` in `main.go`
-is the rule for a vendor directory, and `canonical` there has the one
-for two test copies without Go files. A new reason of that kind needs
+is the rule for a vendor directory, `isUnpruned` the one for
+requirements under an old go line, and `canonical` there has the ones
+for two test copies without Go files, for a test copy of a package
+whose own test has an import cycle, for a question to the proxy and
+for a missing line of `go.sum`. The reasons that name a requirement,
+a file of the cache or the `go.mod` file of a dependency have no rule,
+so the random edits stay away from them (`majorSuffix` in
+`mutatemod.go`), and seeds with `declined=` cover them. A new reason of that kind needs
 its rule there, or every edited seed that meets it counts as a
 difference. A `//go:debug` line shows in Go's answer only when its
 setting is wrong, so a seed that is not declined has no line with a
@@ -184,6 +288,53 @@ second tested package imports, a program whose test imports a package
 that imports the program, two syntax errors in one test file, and a
 function named `Test`.
 
+Required modules got two rounds on 2026-12-09. Of 316 breaks of the
+code they added, 262 compiled, and the 222 seeds of then let 43 pass.
+Twelve of the 43 came from a swap of the script that changes nothing,
+a filter that keeps everything before the real one, which the script
+no longer makes. Reading the rest by rule removed three checks that
+could never change an answer: the graph read after a failed spot
+check, which always ends in a higher version than `go.mod` names, a
+second place that stopped for a dependency written for a newer Go,
+and the test for the highest of two requirements of one module, which
+stop the `go` command anyway. It added table rows for the spelling of
+a version, the host name of a module path, the time of a `.info` file
+and a go line with two comments, and six seeds: a graph with one
+`go.mod` file missing, a `go.mod` file from before modules, a
+dependency that requires a module the main module does not name, a
+`vendor` directory deep in the module cache, a module below a
+required one that asks for more than the main module, and the same
+below a module without a go line. After that 242 of 294 compile and
+13 pass, none of which changes an answer: four pass on an error that
+a later step meets again or that no test provokes, three are in a
+value that does not show (a capacity, a file name in a dropped error,
+a module described twice), three change a check that cannot fail
+here, two are an order or a rule of the toolchain module that does
+not show, and one is the text for an import with `@` named above.
+
+The recordings that followed the rounds found seven things that
+neither the rounds nor the earlier recordings had, each in one to nine
+of 40,000 records. A package that says it is binary-only and has no Go
+file but a test file gets no error from the build, where one without
+the line does. The `go` command asks the proxy from its read-ahead,
+see above. `Disk` gave up on a directory when a file in it went away
+between the listing and the look at the file, which hid a module in
+`/tmp` while the recorder worked there. A package that imports itself
+and the tested package gets a copy for the test whose import of itself
+is the copy only where it comes after the import that made the copy.
+And the build does not look at the imports of a package in an import
+cycle, so a package without Go files that only such a package imports
+gets no error. The sixth is a race inside the `go` command, see
+`NeedsGo::TestCycle` under "What is done here": its answer for one
+input was one text in 21 of 40 runs and another in 19. The seventh:
+of two parser errors in a test file the `go` command shows the first
+by file name, and a `//line` directive can give the later one the
+earlier name. Each has its seed or test now. Three of them came from
+seeds added for the ones before: an edited seed is only as odd as the
+seed it starts from, so a new seed is worth a new recording. Five
+recordings of 60,000 in a row each found one or two, all in packages
+that do not build. The next recording is likely to find another.
+
 ## Benchmark
 
 ```sh
@@ -192,15 +343,29 @@ cargo run --release -p golist --example bench -- time $G <module> ./...
 (cd crates/golist/tools/gobench && GOTOOLCHAIN=go1.27.0 go run . <module> ./...)
 ```
 
-The case is a module of three files that imports `net/http`, with a
-test file that imports `net/http/httptest`, listed with `-test` as
-gopls asks: 223 packages, 33 more than without the test file.
-On 2026-12-08, lowest median of six runs of each:
+The first case is a module of three files that imports `net/http`,
+with a test file that imports `net/http/httptest`, listed with `-test`
+as gopls asks: 223 packages. The second is a module of two files that
+requires `golang.org/x/mod`, `x/text` and `x/tools` and has them in the
+module cache: 181 packages, 27 of them from the cache. On 2026-12-09,
+lowest median of five or six runs of each:
 
 | | this crate | `go list`, caches warm |
 | --- | --- | --- |
-| time | 38.8 ms | 80.2 ms |
-| peak memory | 8.7 MB | 30.5 MB |
+| time, no requirements | 47.7 ms | 72.9 ms |
+| time, with requirements | 44.3 ms | 68.9 ms |
+| peak memory, no requirements | 7.5 MB | 31.1 MB |
+| peak memory, with requirements | 6.8 MB | 28.9 MB |
+
+The machine was slower that day than the day before, when the first
+case took 38.8 ms: the code of the day before, built again and timed
+in turns with this one, took 48.6 ms against 48.9, and one listing is
+207.4 million instructions before required modules and 208.7 million
+with them (`valgrind --tool=callgrind` on the `json` form). The second
+case is 176.6 million. Peak memory here is the highest `VmHWM` read
+from `/proc` while the listing ran, which can miss the last
+millisecond, and for the `go` command the one the system reports. The
+code of the day before reads 7.3 MB for the first case the same way.
 
 This crate starts from nothing each time: it lists every directory and
 reads every file whole, and the test files a second time for their
@@ -228,8 +393,17 @@ between two listings, are the next steps.
   sides the same way.
 - A path is text with `/`. Windows paths are not done.
 - The environment is not read. `Request` and `gobuild::Context` hold
-  what GOOS, GOARCH, CGO_ENABLED, `-tags` and GOROOT would say.
-  GOFLAGS, GOWORK and GOTOOLCHAIN are taken as not set, so a caller
-  whose environment sets them has to run the `go` command.
+  what GOOS, GOARCH, CGO_ENABLED, `-tags`, GOROOT and GOMODCACHE would
+  say. GOFLAGS, GOWORK and GOTOOLCHAIN are taken as not set, so a
+  caller whose environment sets them has to run the `go` command.
+  GOPROXY and GOSUMDB do not matter, because whatever would be
+  downloaded is left to the `go` command.
+- The `go` command writes a `.info` file of the module cache again
+  when it is not written as it would write it. Nothing is written
+  here: such a file is left to the `go` command.
+- A module that the walk found a package in and whose `.info` file is
+  not in the cache is left to the `go` command, also where the
+  listing does not show the module. The `go` command asks the proxy
+  for the file in some runs and not in others.
 - The `go` command reads a file in a link that names a directory. Here
   any link in a package directory ends the listing with `NeedsGo`.
