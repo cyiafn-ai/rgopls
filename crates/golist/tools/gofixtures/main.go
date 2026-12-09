@@ -41,8 +41,9 @@ import (
 )
 
 var (
-	seedsOnly  = flag.String("seeds", "", "record the seeds of this file alone: seeds or outside")
+	seedsOnly  = flag.String("seeds", "", "record the seeds of this file alone: seeds, outside or work")
 	count      = flag.Int("n", 20000, "how many inputs to record")
+	baseOnly   = flag.String("base", "", "edit the seeds of this file alone: seeds, outside or work")
 	seed       = flag.Int64("seed", 1, "the seed of the random edits")
 	workers    = flag.Int("j", runtime.NumCPU(), "how many go commands run at once")
 	gorootFile = flag.String("goroot", "../../src/tests/testdata/goroot.txtar", "the made-up GOROOT")
@@ -73,7 +74,10 @@ type input struct {
 	tests bool
 	// mode is GO111MODULE: on, which is how the go command takes a
 	// variable that is not set, auto or off.
-	mode     string
+	mode string
+	// gowork is GOWORK where it is set: off, or the path of a go.work
+	// file.
+	gowork   string
 	cwd      string
 	patterns []string
 	files    []file
@@ -95,7 +99,7 @@ func (in input) String() string {
 	head := []string{
 		in.goos, in.goarch, flag(in.cgo, "cgo", "nocgo"), flag(in.tags == "", "-", in.tags),
 		toolTags(in.goos, in.goarch), flag(in.old, "old", "new"), flag(in.tests, "test", "notest"),
-		in.mode, in.cwd,
+		in.mode + flag(in.gowork == "", "", ",work="+in.gowork), in.cwd,
 	}
 	text.WriteString(strings.Join(append(head, in.patterns...), "\t"))
 	text.WriteString("\n")
@@ -173,7 +177,7 @@ func main() {
 	inputs := seeds(*seedsOnly)
 	if *seedsOnly == "" {
 		var base []input
-		for _, in := range inputs {
+		for _, in := range seeds(*baseOnly) {
 			if in.declined == "" {
 				base = append(base, in)
 			}
@@ -287,7 +291,12 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 			check(os.MkdirAll(filepath.Join(root, f.path), 0o777))
 			continue
 		}
-		write(filepath.Join(root, f.path), f.content)
+		content := f.content
+		if filepath.Base(f.path) == "go.work" {
+			// A go.work file may name a module by its whole path.
+			content = strings.ReplaceAll(content, filepath.Join(*work, "k0"), root)
+		}
+		write(filepath.Join(root, f.path), content)
 	}
 	if in.old {
 		// The index is kept under the times of the files, so each
@@ -310,8 +319,14 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 	}
 	command := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), args...)
 	command.Dir = filepath.Join(root, in.cwd)
-	isOutside := withoutModules(in.mode, command.Dir)
-	if in.mode == "on" && !hasModule(command.Dir) {
+	gowork := strings.ReplaceAll(in.gowork, filepath.Join(*work, "k0"), root)
+	workFile := workFileOf(gowork, command.Dir, goroot)
+	if in.mode == "off" {
+		// Without modules the go command does not look at go.work.
+		workFile = ""
+	}
+	isOutside := workFile == "" && withoutModules(in.mode, command.Dir)
+	if workFile == "" && in.mode == "on" && !hasModule(command.Dir) {
 		// The go command has an answer for some patterns even so.
 		return "needs go: no go.mod file"
 	}
@@ -342,6 +357,9 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 	if in.mode != "on" {
 		command.Env = append(command.Env, "GO111MODULE="+in.mode)
 	}
+	if gowork != "" {
+		command.Env = append(command.Env, "GOWORK="+gowork)
+	}
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	asked := modules.count(filepath.Base(root))
@@ -354,20 +372,28 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 		if isOutside && strings.Contains(stderr.String(), "fatal error: stack overflow") {
 			return endless(*seedsOnly != "")
 		}
+		if workFile != "" {
+			return workAnswer(workFile, "", stderr.String(), true, *seedsOnly != "")
+		}
 		why := reason(stderr.String())
 		if (why == stops || why == vendors) && isUnpruned(command.Dir) {
 			why = unpruned
 		}
 		return "needs go: " + why
 	}
-	// Without modules the go command does not read the go.mod file.
-	if !isOutside && isUnpruned(command.Dir) {
+	// Without modules the go command does not read the go.mod file, and
+	// with a go.work file it has other rules for one.
+	hasMain := !isOutside && workFile == ""
+	if hasMain && isUnpruned(command.Dir) {
 		return "needs go: " + unpruned
 	}
-	if !isOutside && usesVendor(command.Dir) {
+	if hasMain && usesVendor(command.Dir) {
 		return "needs go: " + vendors
 	}
 	answer := canonical(wentOut, stderr.String(), stdout.Bytes(), cache)
+	if workFile != "" && answer != dropped {
+		return workAnswer(workFile, answer, "", false, *seedsOnly != "")
+	}
 	if isOutside && answer != dropped {
 		// rgopls gives the reason that it meets first.
 		var reasons []string
@@ -454,7 +480,8 @@ func reason(stderr string) string {
 	case isParse && strings.HasPrefix(head, "go: errors parsing "):
 		return "go.mod does not parse: " + strings.TrimSuffix(errors, "\n")
 	}
-	if strings.Contains(stderr, "missing module declaration") {
+	if strings.Contains(stderr, "missing module declaration") || strings.Contains(stderr, "invalid module path") ||
+		strings.Contains(stderr, "malformed module path") {
 		return "the module path"
 	}
 	// What stops the go command after it has read go.mod is one reason

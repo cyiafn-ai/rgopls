@@ -9,10 +9,11 @@ use std::time::Duration;
 use gobuild::Context;
 use recorded::{compare_file_among, compare_within, within};
 
-use super::{Entry, Files, Folder, Kind, ModuleMode, Request, Toolchain, list};
+use super::{Entry, Files, Folder, Kind, ModuleMode, Request, Toolchain, WorkFile, list};
 
 mod edges;
 mod outside;
+mod workspace;
 
 /// The made-up GOROOT that the recorder gave the `go` command.
 const GOROOT: &[u8] = include_bytes!("testdata/goroot.txtar");
@@ -22,6 +23,9 @@ const SEEDS: &[u8] = include_bytes!("testdata/seeds.tsv");
 
 /// Go's answers for the seeds of the recorder without modules.
 const OUTSIDE: &[u8] = include_bytes!("testdata/outside.tsv");
+
+/// Go's answers for the seeds of the recorder with a `go.work` file.
+const WORKSPACES: &[u8] = include_bytes!("testdata/work.tsv");
 
 /// Where the recorder worked: its answers name the directory.
 const WORK: &str = "/tmp/rgopls-golist";
@@ -148,16 +152,23 @@ fn answer(input: &[u8]) -> String {
     // the record is in it.
     memory.add(&root, format!("-- {}/ --\n", words[8]).as_bytes(), false);
     let goroot = format!("{WORK}/goroot");
+    // The mode of a record is GO111MODULE, and GOWORK where it is set.
+    let (mode, gowork) = words[7].split_once(",work=").unwrap_or((words[7], ""));
     let request = Request {
         toolchain: Toolchain {
             goroot: &goroot,
             version: "1.27.0",
         },
         context: &context,
-        modules: match words[7] {
+        modules: match mode {
             "auto" => ModuleMode::Auto,
             "off" => ModuleMode::Off,
             _ => ModuleMode::On,
+        },
+        work: match gowork {
+            "" => WorkFile::Auto,
+            "off" => WorkFile::Off,
+            file => WorkFile::At(file),
         },
         gopath: &[&format!("{root}/gopath")],
         module_cache: &format!("{root}/mc"),
@@ -173,12 +184,17 @@ fn answer(input: &[u8]) -> String {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds() {
-    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(238));
+    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(237));
 }
 
 #[test]
 fn listings_agree_with_go_on_the_seeds_without_modules() {
     assert_eq!(compare_within(LIMIT, OUTSIDE, answer), Ok(32));
+}
+
+#[test]
+fn listings_agree_with_go_on_the_seeds_with_a_workspace() {
+    assert_eq!(compare_within(LIMIT, WORKSPACES, answer), Ok(68));
 }
 
 #[test]

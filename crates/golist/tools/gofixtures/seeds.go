@@ -9,13 +9,16 @@ import (
 
 // seedFiles are the files of seeds by name, in the order of the seeds:
 // see the head of seeds.txt for how one is written.
-var seedFiles = []struct{ name, text string }{{"seeds", seedText}, {"outside", outsideText}}
+var seedFiles = []struct{ name, text string }{{"seeds", seedText}, {"outside", outsideText}, {"work", workText}}
 
 //go:embed seeds.txt
 var seedText string
 
 //go:embed outside.txt
 var outsideText string
+
+//go:embed work.txt
+var workText string
 
 const gomod = "module example.com/m\n\ngo 1.27\n"
 
@@ -60,8 +63,11 @@ func seedsOf(text string) []input {
 				in.tags = value
 			case isOption && key == "mode":
 				in.mode = value
+			case isOption && key == "work":
+				in.gowork = strings.ReplaceAll(value, "$R", filepath.Join(*work, "k0"))
 			default:
 				word = strings.ReplaceAll(word, "$M", filepath.Join(*work, "k0", "m"))
+				word = strings.ReplaceAll(word, "$R", filepath.Join(*work, "k0"))
 				word = strings.ReplaceAll(word, "$C", filepath.Join(*work, "k0", "mc"))
 				in.patterns = append(in.patterns, strings.ReplaceAll(word, "$G", filepath.Join(*work, "goroot")))
 			}
@@ -73,7 +79,11 @@ func seedsOf(text string) []input {
 				path = rest
 			}
 			hasMod = hasMod || path == "m/go.mod"
-			in.files = append(in.files, file{path, f.content})
+			content := f.content
+			if filepath.Base(path) == "go.work" {
+				content = strings.ReplaceAll(content, "$R", filepath.Join(*work, "k0"))
+			}
+			in.files = append(in.files, file{path, content})
 		}
 		if !hasMod && in.mode == "on" {
 			in.files = append([]file{{"m/go.mod", gomod}}, in.files...)

@@ -138,6 +138,10 @@ func mutate(random *rand.Rand, in input) input {
 	in.patterns = append([]string(nil), in.patterns...)
 	for range 1 + random.Intn(4) {
 		n := namesOf(in)
+		if isWorkspace(in) && random.Intn(2) == 0 {
+			editWork(random, &in, n)
+			continue
+		}
 		at := random.Intn(len(in.files))
 		chosen := in.files[at]
 		isRoot := chosen.path == "m/go.mod"
@@ -237,7 +241,7 @@ func dedup(in input) input {
 	// The working directory is one that a file is in.
 	hasCwd := false
 	for _, f := range files {
-		hasCwd = hasCwd || strings.HasPrefix(f.path, in.cwd+"/")
+		hasCwd = hasCwd || in.cwd == "." || strings.HasPrefix(f.path, in.cwd+"/")
 	}
 	if !hasCwd {
 		in.cwd = "m"

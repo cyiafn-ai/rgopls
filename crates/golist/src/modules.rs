@@ -12,7 +12,7 @@ use gomodfile::File;
 use gopath::join;
 
 use super::files::{Files, Kind};
-use super::gomod::{FIRST_PRUNED_GO, Module};
+use super::gomod::{FIRST_PRUNED_GO, FIRST_STRICT_GO, Module};
 use super::gover::{compare, go_line, is_toolchain, mod_compare};
 use super::modcache::{Release, dir, file, has_place};
 use super::modgraph::Graph;
@@ -20,10 +20,6 @@ use super::needs::{NeedsGo, Step};
 use super::paths::in_dir;
 use super::session::Session;
 use super::sums::{Sums, go_mod_hash, is_hash_shaped};
-
-/// The first Go whose version in a `go.mod` file is a requirement that
-/// the `go` command enforces: Go's `GoStrictVersion`.
-const FIRST_STRICT_GO: &str = "1.21";
 
 /// What a `go.mod` file starts with that an early `go` command wrote
 /// for a module without one. The `go` command fetches such a file anew.

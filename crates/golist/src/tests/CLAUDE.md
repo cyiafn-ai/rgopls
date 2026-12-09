@@ -11,9 +11,10 @@ recorded.
   of its first line, which also has GO111MODULE. GOPATH is the
   directory `gopath` among the files. `limited` runs a test under a
   time limit, for every test of the crate that walks or matches: a
-  mistake there may be a loop without end. Its three tests compare
-  `list` with the two files of seeds and, when `GOLIST_FIXTURES` names
-  a file, with the records of that file.
+  mistake there may be a loop without end. Its four tests compare
+  `list` with the three files of seeds and, when `GOLIST_FIXTURES`
+  names a file, with the records of that file. The mode of a record
+  has GOWORK after `,work=` where the recorder set it.
 - `edges.rs` tests what no record shows: that `Disk` gives what `Memory`
   gives for the same files, what `Disk` makes of links and of the times
   of files, that a file or directory that cannot be read and an entry
@@ -30,12 +31,20 @@ recorded.
   with two entries, the entries of GOPATH that the `go` command
   refuses, a `go.mod` file in the directory for temporary files, and a
   package of GOROOT that imports a path with a version.
+- `workspace.rs` tests what no record shows of a workspace: the order
+  of `Listing::modules` and the place `Owner::Main` holds, which file
+  each setting of GOWORK names, a `go.work` file above GOROOT, a
+  module of the workspace inside GOROOT or the module cache, that a
+  stop comes before such a reason, and a toolchain older than Go 1.21
+  with a module for a newer Go.
 - `testdata/` holds `goroot.txtar`, a standard library of a few tiny
   packages that the recorder gives the `go` command as GOROOT,
-  `seeds.tsv`, Go's answers for the seeds of `seeds.txt`, and
+  `seeds.tsv`, Go's answers for the seeds of `seeds.txt`,
   `outside.tsv`, the ones for the seeds without modules of
-  `outside.txt`. They are two files because the gate takes no file
-  over a megabyte into a test. Never edit either: record it again. A
+  `outside.txt`, and `work.tsv`, the ones for the seeds with a
+  `go.work` file of `work.txt`. They are three files because the gate
+  takes no file over a megabyte into a test. Never edit one: record
+  it again. A
   change to `goroot.txtar` changes every answer. The packages under
   `odd` there are for the listing without modules: `vendor`
   directories, one of them without Go files, a path with a version,

@@ -13,7 +13,8 @@ use recorded::scratch;
 
 use super::{GOROOT, Memory, limited};
 use crate::{
-    Disk, Files, Folder, Kind, Listing, ModuleMode, NeedsGo, Owner, Request, Toolchain, list,
+    Disk, Files, Folder, Kind, Listing, ModuleMode, NeedsGo, Owner, Request, Toolchain, WorkFile,
+    list,
 };
 
 /// A module with a command, and a package that imports what is not
@@ -74,6 +75,7 @@ fn listed_for<F: Files>(
         },
         context,
         modules: ModuleMode::On,
+        work: WorkFile::Auto,
         gopath: &[],
         module_cache: &format!("{root}/mc"),
         dir: &format!("{root}/m"),
@@ -162,7 +164,7 @@ fn the_disk_is_read_as_the_memory_is() {
             "the error of what it imports"
         );
         assert!(
-            !lib.dep_only && lib.module == Owner::Main,
+            !lib.dep_only && lib.module == Owner::Main(0),
             "matched by the pattern"
         );
         assert!(
@@ -357,6 +359,7 @@ fn a_go_mod_file_is_named_by_the_shorter_of_its_paths() {
             },
             context: &context,
             modules: ModuleMode::On,
+            work: WorkFile::Auto,
             gopath: &[],
             module_cache: "/r/mc",
             dir: "/r/m/deep",

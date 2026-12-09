@@ -4,7 +4,7 @@
 
 use super::edges::{build, memory};
 use super::limited;
-use crate::{Files, Listing, ModuleMode, NeedsGo, Request, Toolchain, list};
+use crate::{Files, Listing, ModuleMode, NeedsGo, Request, Toolchain, WorkFile, list};
 
 /// Lists `pattern` from the directory `m` of `root` for the setting
 /// `modules` of GO111MODULE, with GOPATH set to `gopath`.
@@ -22,6 +22,7 @@ fn listed<F: Files>(
         },
         context: &build("linux", "amd64", false),
         modules,
+        work: WorkFile::Auto,
         gopath,
         module_cache: &format!("{root}/mc"),
         dir: &format!("{root}/m"),
@@ -45,7 +46,7 @@ fn the_entries_of_gopath_are_named_where_a_package_is_nowhere() {
         // Texts of Go's `build.Import`.
         let files = memory("/r", b"-- a.go --\npackage a\n\nimport \"nosuch\"\n");
         let none = listed(&files, "/r", ModuleMode::Auto, &[], ".").unwrap();
-        assert_eq!(none.module, None);
+        assert_eq!(none.modules, Vec::new());
         assert_eq!(
             error_of(&none),
             "cannot find package \"nosuch\" in any of:\n\
@@ -76,7 +77,7 @@ fn an_entry_of_gopath_that_go_refuses_is_left_to_it() {
         files.add("/r/m", b"-- go.mod --\nmodule example.com/m\n", true);
         let listing = listed(&files, "/r", ModuleMode::Auto, &["p"], ".").unwrap();
         assert_eq!(listing.packages.len(), 1);
-        assert!(listing.module.is_some());
+        assert_eq!(listing.modules.len(), 1);
     });
 }
 

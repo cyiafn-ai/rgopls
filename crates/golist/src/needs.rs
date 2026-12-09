@@ -44,8 +44,21 @@ pub enum NeedsGo {
     /// about: one that is no absolute path, or GOROOT. It holds the
     /// entry.
     GopathEntry(Box<str>),
-    /// A `go.work` file is in the working directory or above it.
-    Workspace,
+    /// The `go` command stops over the `go.work` file or over the
+    /// `go.mod` file of a module that it names: a file that is not
+    /// there or does not parse, a module twice, a module for a newer
+    /// Go than the workspace is for.
+    WorkStops,
+    /// The `go.work` file has a directive that is not handled yet. It
+    /// holds the verb.
+    WorkDirective(&'static str),
+    /// The `go.work` file names no module.
+    WorkWithoutModules,
+    /// A module of the `go.work` file requires a module. The `go`
+    /// command then reads the `go.mod` file of every module that is
+    /// required, from the module cache or a server, whether a package
+    /// is imported from it or not. That is not done yet.
+    WorkRequires,
     /// The module is inside GOROOT.
     InGoroot,
     /// The module is inside the module cache.
@@ -136,7 +149,12 @@ impl Display for NeedsGo {
                 f.write_str("an import cycle that the build of the go command never leaves")
             }
             Self::GopathEntry(entry) => write!(f, "the GOPATH entry {entry}"),
-            Self::Workspace => f.write_str("a go.work file"),
+            Self::WorkStops => {
+                f.write_str("go.work or a go.mod file it names stops the go command")
+            }
+            Self::WorkDirective(verb) => write!(f, "the directive {verb} in go.work"),
+            Self::WorkWithoutModules => f.write_str("a go.work file that names no module"),
+            Self::WorkRequires => f.write_str("requirements in a module of a go.work file"),
             Self::InGoroot => f.write_str("a module inside GOROOT"),
             Self::InModuleCache => f.write_str("a module inside the module cache"),
             Self::Vendor => f.write_str("a vendor directory"),

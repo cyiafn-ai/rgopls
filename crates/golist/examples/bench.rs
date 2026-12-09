@@ -25,7 +25,7 @@ use std::fs;
 use std::io::{self, Write as _};
 
 use gobuild::Context;
-use golist::{Disk, ModuleMode, Request, Toolchain, list};
+use golist::{Disk, ModuleMode, Request, Toolchain, WorkFile, list};
 
 /// The tags that the Go 1.27 toolchain sets on linux/amd64.
 const TOOL_TAGS: [&str; 8] = [
@@ -73,6 +73,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let gopath: Vec<&str> = gopath.split(':').collect();
     let module_cache = env::var("GOMODCACHE")
         .or_else(|_| env::var("HOME").map(|home| format!("{home}/go/pkg/mod")))?;
+    let work = setting("GOWORK", "");
     let request = Request {
         toolchain: Toolchain {
             goroot,
@@ -83,6 +84,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             "auto" => ModuleMode::Auto,
             "off" => ModuleMode::Off,
             _ => ModuleMode::On,
+        },
+        work: match work.as_str() {
+            "" | "auto" => WorkFile::Auto,
+            "off" => WorkFile::Off,
+            file => WorkFile::At(file),
         },
         gopath: &gopath,
         module_cache: &module_cache,
