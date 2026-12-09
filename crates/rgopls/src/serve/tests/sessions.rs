@@ -6,7 +6,6 @@
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read};
-use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
@@ -16,6 +15,7 @@ use json::Value;
 use recorded::Wire;
 
 use super::super::{Setup, run};
+use super::places::{PLACE, Places, furnished};
 use crate::cli::Exit;
 use crate::gocommand::Surroundings;
 
@@ -25,7 +25,33 @@ use crate::gocommand::Surroundings;
 pub(super) const LIMIT: Duration = Duration::from_secs(5);
 
 /// What stands in for a message that did not come.
-const SILENCE: &str = "nothing came";
+pub(super) const SILENCE: &str = "nothing came";
+
+/// A request that no server knows, which the editor here sends to learn
+/// that the server has come to it.
+const SYNC: &str = r#"{"jsonrpc":"2.0","id":"$sync","method":"$sync"}"#;
+
+/// The calls of the server that the editor has not answered: their ids
+/// as JSON text.
+#[derive(Default)]
+struct Owed(Vec<String>);
+
+impl Owed {
+    /// Takes note of the message `body`, which the server sent if
+    /// `asks` and the editor if not.
+    fn note(&mut self, body: &str, asks: bool) {
+        let message = json::parse(body.as_bytes()).unwrap_or_default();
+        let Some(id) = member(&message, "id").map(json::to_string) else {
+            return;
+        };
+        if member(&message, "method").is_some() == asks {
+            self.0.retain(|owed| *owed != id);
+            if asks {
+                self.0.push(id);
+            }
+        }
+    }
+}
 
 /// The time of every log message of a session here, which is the time
 /// the recorder puts in place of gopls's.
@@ -72,6 +98,15 @@ fn ends(method: Option<&str>, body: &str) -> bool {
     }
 }
 
+/// What the log message of a load of packages has after the time.
+const LOAD: &str = " go/packages.Load #";
+
+/// What the log message of a `go` command that ended has.
+const COMMAND: &str = " for GOROOT=";
+
+/// What marks the log message of a new view.
+const VIEW: &str = " Created View (#";
+
 /// What the server sent after the step `sent`, in the order of the
 /// recorder: the answer to the step if it is a cancellation, then the
 /// other answers, then everything that neither tells of a file, ends
@@ -97,6 +132,13 @@ fn ordered(sent: &str, got: Vec<String>) -> Vec<String> {
     }
     told.sort();
     over.sort();
+    // gopls loads the packages of each view on its own, and runs the
+    // commands of a load side by side, so the recorder sorts the log
+    // messages of a step with two loads or with a command of a load.
+    let count = |mark| logs.iter().filter(|log| log.contains(mark)).count();
+    if count(LOAD) > 1 || count(VIEW) > 1 || count(COMMAND) > 0 {
+        logs.sort();
+    }
     places.concat().iter().map(|body| quote(body)).collect()
 }
 
@@ -122,7 +164,7 @@ fn named(body: String, tokens: &mut Vec<String>) -> String {
 }
 
 /// The next `count` messages of the server, without their headers.
-fn take(from: &Receiver<Vec<u8>>, count: usize) -> Vec<String> {
+pub(super) fn take(from: &Receiver<Vec<u8>>, count: usize) -> Vec<String> {
     let mut got = Vec::new();
     for _ in 0..count {
         let Ok(frame) = from.recv_timeout(LIMIT) else {
@@ -190,7 +232,28 @@ impl Session {
         take(&self.from_server, count)
     }
 
+    /// Waits until the server has done all that it was told, and
+    /// returns what it sent meanwhile: it takes a request in turn, so
+    /// its answer to one that it does not know comes after everything
+    /// else. The recorder waits for gopls in the same way.
+    fn settle(&self) -> Vec<String> {
+        let sent = self.to_server.as_ref().map(|to| to.send(framed(SYNC)));
+        let mut got = Vec::new();
+        while sent == Some(Ok(())) {
+            match take(&self.from_server, 1).pop() {
+                Some(body) if body.contains(r#""id":"$sync""#) => break,
+                Some(body) if body != SILENCE => got.push("more came".into()),
+                _ => {
+                    got.push(SILENCE.into());
+                    break;
+                }
+            }
+        }
+        got
+    }
+
     /// How the server ends, with its input closed first if `closes`.
+    /// A server that waits for nothing is waited for before that.
     pub(super) fn end(&mut self, closes: bool) -> Exit {
         if closes {
             self.to_server = None;
@@ -218,41 +281,37 @@ fn sorted_folders(body: &str) -> String {
     lines.join(r"\n")
 }
 
-/// What a session calls the directory it has to itself.
-const PLACE: &str = "$DIR";
-
-/// What it calls the directory above that one, which holds the
-/// directory `bin` with the `go` command of a session that has one.
-const ABOVE: &str = "$HOME";
+/// `body` with what the editor is to watch in order, if it is a
+/// registration for that: gopls lists the patterns in the order of a
+/// Go map, so the recorder sorts them in the JSON text, and the order
+/// of the server here is tested in `views.rs`.
+fn sorted_watchers(body: &str) -> String {
+    const OPENS: &str = "\"watchers\":[{";
+    let Some((before, rest)) = body.split_once(OPENS) else {
+        return body.to_owned();
+    };
+    let Some((list, after)) = rest.split_once("}]") else {
+        return body.to_owned();
+    };
+    let mut items: Vec<&str> = list.split("},{").collect();
+    items.sort_unstable();
+    format!("{before}{OPENS}{}}}]{after}", items.join("},{"))
+}
 
 /// What opens the first line of a session with a `go` command, before
 /// the script that is the command.
 const TOOL: &str = "go 0 ";
 
-/// The paths of the directories of a session.
-struct Places {
-    dir: String,
-    above: String,
-}
-
-impl Places {
-    /// `text` with the names of the directories instead of their
-    /// paths.
-    fn named(&self, text: &str) -> String {
-        text.replace(&self.dir, PLACE).replace(&self.above, ABOVE)
+/// What the `go` command of a session wrote down, as the recorder
+/// keeps it: gopls starts two commands at a time when it loads
+/// packages, so the lines of a session with a load are sorted.
+fn noted(went: &str) -> String {
+    if !went.contains("{{context.GOARCH}}") {
+        return went.to_owned();
     }
-}
-
-/// Makes the directory that a session finds at `$DIR`, with the name
-/// and the files the recorder gives it, in a new directory of its own,
-/// and returns the path of that one and the paths as text.
-fn furnished() -> (PathBuf, Places) {
-    let home = recorded::scratch("sessions").unwrap();
-    let dir = home.join("ws");
-    fs::create_dir_all(dir.join("sub")).unwrap();
-    fs::write(dir.join("b.txt"), "one\ntwo\n").unwrap();
-    let [dir, above] = [dir, home.clone()].map(|path| path.into_os_string().into_string().unwrap());
-    (home, Places { dir, above })
+    let mut lines: Vec<&str> = went.split_inclusive('\n').collect();
+    lines.sort_unstable();
+    lines.concat()
 }
 
 /// Plays the session in `input` to a server and returns what it did, in
@@ -266,9 +325,7 @@ fn answer(input: &[u8]) -> String {
         .and_then(|rest| rest.split_once('\n'));
     let Some((script, steps)) = tool else {
         if !input.contains(PLACE) {
-            let nowhere = [PLACE, ABOVE].map(str::to_owned);
-            let [dir, above] = nowhere;
-            return play(input, &Places { dir, above }, Surroundings::default());
+            return play(input, &Places::nowhere(), Surroundings::default());
         }
         let (home, places) = furnished();
         let played = play(input, &places, Surroundings::default());
@@ -281,11 +338,18 @@ fn answer(input: &[u8]) -> String {
     recorded::program(&bin.join("go"), &unquote(script).unwrap()).unwrap();
     // gopls runs in the directory of the session, and so do the
     // commands it starts for a folder that has no path.
-    let host = Surroundings::new([("PATH".into(), bin.into_os_string())]);
-    let played = play(steps, &places, host.within(home.join("ws")));
+    // Go tells a program it starts in a directory where it is, with
+    // `PWD`, so the gopls of the recorder has that variable.
+    let ws = home.join("ws");
+    let variables = [
+        ("PATH", bin.into_os_string()),
+        ("PWD", ws.clone().into_os_string()),
+    ];
+    let host = Surroundings::new(variables.map(|(name, value)| (name.into(), value)));
+    let played = play(steps, &places, host.within(ws));
     let went = fs::read_to_string(home.join("golog")).unwrap_or_default();
     fs::remove_dir_all(home).unwrap();
-    format!("{played}\ngo {}", quote(&places.named(&went)))
+    format!("{played}\ngo {}", quote(&noted(&places.named(&went))))
 }
 
 /// Plays the session in `input` to a server in the surroundings
@@ -294,7 +358,8 @@ fn answer(input: &[u8]) -> String {
 fn play(input: &str, places: &Places, host: Surroundings) -> String {
     let mut session = Session::start_with(host);
     let (mut lines, mut tokens) = (Vec::new(), Vec::new());
-    let mut closes = false;
+    let (mut closes, mut owed) = (false, Owed::default());
+    let mut waits = true;
     for line in input.lines() {
         let mut words = line.splitn(3, ' ');
         let (kind, count, body) = (words.next(), words.next(), words.next());
@@ -304,21 +369,32 @@ fn play(input: &str, places: &Places, host: Surroundings) -> String {
         };
         let body = unquote(body).unwrap().replace(PLACE, &places.dir);
         let bytes = if kind == Some("raw") {
+            // What follows may be the rest of a message to the server.
+            waits = false;
             body.as_bytes().to_vec()
         } else {
             framed(&body)
         };
         let count: usize = count.parse().unwrap();
+        owed.note(&body, false);
         let got = session.step(bytes, count);
+        for body in &got {
+            owed.note(body, true);
+        }
         // A server that said too little once is not waited for again.
         let silent = got.len() < count || got.last().is_some_and(|last| last == SILENCE);
         let got = got.into_iter().map(|body| places.named(&body));
-        let got = got.map(|body| sorted_folders(&body));
+        let got = got.map(|body| sorted_watchers(&sorted_folders(&body)));
         let got = got.map(|body| named(body, &mut tokens));
         lines.push(ordered(&body, got.collect()).join(" "));
         if silent {
+            waits = false;
             break;
         }
+    }
+    // A server that waits for an answer takes no request.
+    if closes && waits && owed.0.is_empty() {
+        lines.extend(session.settle());
     }
     let exit = session.end(closes);
     let more = session.from_server.try_iter().map(|_| "more came".into());
@@ -377,6 +453,25 @@ fn the_seeds_with_folders_get_the_answers_of_gopls() {
 fn the_seeds_with_a_go_command_get_the_answers_of_gopls() {
     let recorded = include_bytes!("goenv.tsv");
     assert_eq!(recorded::compare_on(8, recorded, answer), Ok(30));
+}
+
+/// And every seed with a `go` command that tells the Go environment
+/// of a folder: the server makes a view of the folder, asks the
+/// command for its packages as gopls does, and says what gopls says
+/// when the command lists none.
+#[cfg(unix)]
+#[test]
+fn the_seeds_with_loads_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("loads.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(58));
+}
+
+/// So does every seed with more of what views do: old releases of Go,
+/// workspace files, folders taken for added and registrations.
+#[test]
+fn the_seeds_with_views_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("kept.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(26));
 }
 
 /// With `RGOPLS_SESSIONS` naming the file that `record.sh sessions`

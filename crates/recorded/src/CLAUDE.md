@@ -9,7 +9,10 @@
 - `program.rs` is `program`, which writes a shell script that a test
   then runs, such as a stand-in for the `go` command. A shell writes
   the file, so that no thread of the test holds it open while another
-  starts a process: that is the "text file busy" failure.
+  starts a process: that is the "text file busy" failure. What is at
+  the path goes first, so a link there is replaced, never written
+  through: a test that links to a program of the system once lost
+  that program to a later test with the same directory.
 - `wire.rs` is `Wire`, a writer whose writes a test reads from a
   channel, for a test that is the other end of a connection.
 - `lib.rs` is the rest of the crate: `compare` checks records held in memory,
@@ -23,7 +26,8 @@
   holds every answer Go was seen to give, with a line `or` between two,
   and any of them is right. `file` reads the file an environment
   variable names, for a test that compares it so. `scratch` makes an
-  empty directory for a test that writes files, and `shorten`
+  empty directory for a test that writes files, one that was not
+  there before, and `shorten`
   turns a long answer into its hash and its length, as a recorder does
   that keeps its file small.
 

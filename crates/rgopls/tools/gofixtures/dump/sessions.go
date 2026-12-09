@@ -594,6 +594,22 @@ func sortedFolders(body string) string {
 	return strings.Join(lines, `\n`)
 }
 
+// watchers finds the list of what an editor is to watch in the JSON
+// text of a registration.
+var watchers = regexp.MustCompile(`"watchers":\[\{(.*?)\}\]`)
+
+// sortedWatchers is body with what the editor is to watch in order, if
+// it is a registration for watched files: gopls lists the patterns in
+// the order of a map. The list is split in the JSON text, which the
+// test in src/serve/tests/sessions.rs does the same way.
+func sortedWatchers(body string) string {
+	return watchers.ReplaceAllStringFunc(body, func(list string) string {
+		items := strings.Split(watchers.FindStringSubmatch(list)[1], "},{")
+		sort.Strings(items)
+		return `"watchers":[{` + strings.Join(items, "},{") + "}]"
+	})
+}
+
 // settled is body with the error that gopls gives half of the time when
 // it loads a folder for a request that is already cancelled: the runner
 // of its go commands picks between a free slot and the cancelled
@@ -605,6 +621,23 @@ func settled(body string) string {
 	return strings.Replace(body, bare, run, 1)
 }
 
+// took is how long gopls says a load of packages took, in the JSON
+// text of a log message.
+var took = regexp.MustCompile(`duration=[^\\"]*`)
+
+// loadLog opens the log message that tells of a load of packages,
+// after the time.
+const loadLog = " go/packages.Load #"
+
+// viewLog opens the log message that tells of a new view, after the
+// time. gopls writes it before it goes on to load the packages of the
+// view on a goroutine of its own.
+const viewLog = " Created View (#"
+
+// spent finds how long a go command took in the JSON text of the log
+// message that gopls writes of it with the setting verboseOutput.
+var spent = regexp.MustCompile(` 15:04:05 [^ ]+ for GOROOT=`)
+
 // ordered puts what gopls sent after one step in an order that does not
 // change from run to run: the answer to the step if it is a
 // cancellation, which gopls gives while a request may be running, then
@@ -613,21 +646,38 @@ func settled(body string) string {
 // log messages. gopls sends the last three kinds from goroutines of
 // their own, the diagnostics file by file in the order of a Go map,
 // and a goroutine that goes on after its request can ask before the
-// answer to the request is written. It takes out the time, the path of
+// answer to the request is written. It loads the packages of each view
+// from a goroutine too, so the log messages of a step with two views
+// are sorted, and so are those of a step in which gopls tells of each
+// go command of a load. It takes out the time, how long a load took, the path of
 // the binary and the directory of the session, and writes $HOME for
 // the directory above that one, where the PATH of the session is.
 func ordered(got []string, gopls, ws string, sent message) []string {
 	var early, answers, first, told, over, logs []string
 	path, _ := json.Marshal(gopls)
+	loads, views, verbose := 0, 0, false
 	for _, body := range got {
 		body = strings.ReplaceAll(body, string(path), `"$GOPLS"`)
 		body = strings.ReplaceAll(strings.ReplaceAll(body, ws, place), filepath.Dir(ws), above)
-		body = settled(sortedFolders(body))
+		body = sortedWatchers(settled(sortedFolders(body)))
 		var m message
 		json.Unmarshal([]byte(body), &m)
 		switch {
 		case m.Method == "window/logMessage":
-			logs = append(logs, stamp.ReplaceAllString(body, `"message":"2006/01/02 15:04:05 `))
+			body = stamp.ReplaceAllString(body, `"message":"2006/01/02 15:04:05 `)
+			if strings.Contains(body, viewLog) {
+				views++
+			}
+			if strings.Contains(body, loadLog) {
+				loads++
+				body = took.ReplaceAllString(body, "duration=0s")
+			}
+			if spent.MatchString(body) {
+				// The commands of a load run side by side.
+				verbose = true
+				body = spent.ReplaceAllString(body, " 15:04:05 0s for GOROOT=")
+			}
+			logs = append(logs, body)
 		case sent.Method == "$/cancelRequest" && m.isResponse() && bytes.Equal(m.ID, sent.ID):
 			early = append(early, body)
 		case m.isResponse():
@@ -642,6 +692,9 @@ func ordered(got []string, gopls, ws string, sent message) []string {
 	}
 	sort.Strings(told)
 	sort.Strings(over)
+	if loads > 1 || views > 1 || verbose {
+		sort.Strings(logs)
+	}
 	return slices.Concat(early, answers, first, told, over, logs)
 }
 
@@ -814,6 +867,8 @@ func seedGroups() map[string][][][]step {
 		"documents": {documentSeeds()},
 		"folders":   {folderSeeds()},
 		"goenv":     {goenvSeeds()},
+		"loads":     {loadSeeds()},
+		"kept":      {keptSeeds()},
 	}
 }
 
@@ -821,7 +876,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)
@@ -835,13 +890,17 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 		}
 	}
 	rng := rand.New(rand.NewSource(1))
-	// One session in four finds a go command. Those are drawn from a
-	// source of their own, so that the others stay as they were.
+	// One session in four finds a go command, and every other of
+	// those gets views from it. Those are drawn from a source of their
+	// own, so that the others stay as they were.
 	tools := rand.New(rand.NewSource(2))
 	for n := 0; n < count; n++ {
 		script := randomSession(rng)
-		if n%4 == 3 {
+		switch n % 8 {
+		case 3:
 			script = append(randomStart(tools), script...)
+		case 7:
+			script = loadSession(tools)
 		}
 		scripts = append(scripts, script)
 	}

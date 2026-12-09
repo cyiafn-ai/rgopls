@@ -8,6 +8,7 @@ mod look;
 #[cfg(unix)]
 mod tests;
 
+use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 use std::io::Read as _;
 use std::path::PathBuf;
@@ -16,7 +17,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 use std::{fs, thread};
 
-pub use env::fetch;
+pub use env::{RELEASE_TAGS, fetch, version};
 pub use look::{Found, look};
 
 use crate::oserror::{path_error, worded};
@@ -50,6 +51,80 @@ pub struct Invocation<'a> {
     pub dir: &'a str,
 }
 
+/// Why a `go` command has no answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// No `go` command is in `PATH`.
+    Missing,
+    /// The command did not start, for the reason Go gives.
+    Unstarted(String),
+    /// The command ended, and not well: Go's words for its exit code
+    /// or the signal that ended it.
+    Ended(String),
+    /// The command was killed because its request was cancelled.
+    GivenUp,
+}
+
+impl Failure {
+    /// The error as Go's `os/exec` words it.
+    #[must_use]
+    pub fn raw(&self) -> Cow<'_, str> {
+        match self {
+            Self::Missing => r#"exec: "go": executable file not found in $PATH"#.into(),
+            Self::Unstarted(why) | Self::Ended(why) => why.into(),
+            Self::GivenUp => "context canceled".into(),
+        }
+    }
+
+    /// Whether the command ran and ended by itself: Go's
+    /// `exec.ExitError`.
+    #[must_use]
+    pub const fn ended(&self) -> bool {
+        matches!(self, Self::Ended(_))
+    }
+}
+
+/// What a run of the `go` command came to.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ran {
+    /// What the command wrote to its standard output.
+    pub out: Vec<u8>,
+    /// What it wrote to its standard error.
+    pub err: Vec<u8>,
+    /// Why that is no answer, if it is none.
+    pub failure: Option<Failure>,
+}
+
+impl Ran {
+    /// What gopls says of a run that failed: its "friendly" error,
+    /// with what the command wrote to its standard error.
+    #[must_use]
+    pub fn friendly(&self) -> Option<String> {
+        let failure = self.failure.as_ref()?;
+        let missing = matches!(failure, Failure::Missing);
+        let found = if missing {
+            "go command required, not found: "
+        } else {
+            ""
+        };
+        let stderr = gounicode::lossy(&self.err);
+        let raw = failure.raw();
+        Some(format!("err: {found}{raw}: stderr: {stderr}"))
+    }
+
+    /// The standard output of a run that succeeded.
+    ///
+    /// # Errors
+    ///
+    /// The friendly error of a run that failed.
+    pub fn answer(self) -> Result<Vec<u8>, String> {
+        match self.friendly() {
+            Some(error) => Err(error),
+            None => Ok(self.out),
+        }
+    }
+}
+
 /// The output of a command on one of its two streams.
 enum Part {
     /// The standard output.
@@ -75,6 +150,12 @@ impl Surroundings {
         self
     }
 
+    /// The working directory of the server, if it can be told.
+    #[must_use]
+    pub fn here(&self) -> Option<PathBuf> {
+        self.dir.clone().or_else(|| std::env::current_dir().ok())
+    }
+
     /// The value of the variable `name`: Go's `os.Getenv`, which takes
     /// the first of two with one name.
     #[must_use]
@@ -92,17 +173,31 @@ impl Surroundings {
         value.to_string_lossy().into_owned()
     }
 
+    /// The value that the command of `invocation` finds for the
+    /// variable `name`: the invocation's, where a later one counts
+    /// over an earlier one, or else the server's.
+    #[must_use]
+    pub fn seen(&self, invocation: &Invocation<'_>, name: &str) -> String {
+        let mut added = invocation.env.iter().rev();
+        if let Some((_, value)) = added.find(|(key, _)| *key == name) {
+            return (*value).to_owned();
+        }
+        // A command gets the last of two variables with one name.
+        let mut own = self.variables.iter().rev();
+        let found = own.find(|(key, _)| key == name);
+        found.map_or_else(String::new, |(_, value)| {
+            value.to_string_lossy().into_owned()
+        })
+    }
+
     /// Starts the command of `invocation`, or says why it does not
     /// start, in the words of Go's `os/exec`.
-    fn start(&self, invocation: &Invocation<'_>) -> Result<Child, String> {
+    fn start(&self, invocation: &Invocation<'_>) -> Result<Child, Failure> {
         let program = match look(self.variable("PATH"), "go") {
-            Found::Nowhere => {
-                let missing = r#"exec: "go": executable file not found in $PATH"#;
-                return Err(format!("go command required, not found: {missing}"));
-            }
+            Found::Nowhere => return Err(Failure::Missing),
             Found::Relative => {
                 let relative = "cannot run executable found relative to current directory";
-                return Err(format!(r#"exec: "go": {relative}"#));
+                return Err(Failure::Unstarted(format!(r#"exec: "go": {relative}"#)));
             }
             Found::There(program) => program,
         };
@@ -120,19 +215,52 @@ impl Surroundings {
         } else {
             // Go looks at the directory first, to say what is wrong
             // with it and not with the program.
-            fs::metadata(dir).map_err(|error| path_error("chdir", dir, &error))?;
+            fs::metadata(dir)
+                .map_err(|error| Failure::Unstarted(path_error("chdir", dir, &error)))?;
             command.env("PWD", dir).current_dir(dir);
         }
         command.stdin(Stdio::null());
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
         let started = command.spawn();
-        started.map_err(|error| format!("fork/exec {}: {}", program.display(), worded(&error)))
+        started.map_err(|error| {
+            Failure::Unstarted(format!(
+                "fork/exec {}: {}",
+                program.display(),
+                worded(&error)
+            ))
+        })
+    }
+
+    /// Runs the `go` command of `invocation` and returns what came of
+    /// it: gopls's `gocommand.Runner.RunRaw`. A command whose request
+    /// was cancelled, which `cancelled` tells, is killed.
+    pub fn run(&self, invocation: &Invocation<'_>, cancelled: &dyn Fn() -> bool) -> Ran {
+        let mut child = match self.start(invocation) {
+            Ok(child) => child,
+            Err(failure) => {
+                return Ran {
+                    failure: Some(failure),
+                    ..Ran::default()
+                };
+            }
+        };
+        let written = collect(&mut child, cancelled);
+        let failure = match child.wait() {
+            _ if written.given_up => Some(Failure::GivenUp),
+            Ok(status) if status.success() => None,
+            Ok(status) => Some(Failure::Ended(ending(status))),
+            Err(error) => Some(Failure::Unstarted(worded(&error))),
+        };
+        Ran {
+            out: written.out,
+            err: written.err,
+            failure,
+        }
     }
 
     /// Runs the `go` command of `invocation` and returns what it wrote
     /// to its standard output, or why that is no answer, in the words
-    /// of gopls: its `gocommand.Runner.Run`. A command whose request
-    /// was cancelled, which `cancelled` tells, is killed.
+    /// of gopls: its `gocommand.Runner.Run`.
     ///
     /// # Errors
     ///
@@ -144,23 +272,7 @@ impl Surroundings {
         invocation: &Invocation<'_>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Vec<u8>, String> {
-        let friendly = |error: &str, stderr: &[u8]| {
-            let stderr = gounicode::lossy(stderr);
-            format!("err: {error}: stderr: {stderr}")
-        };
-        let mut child = self
-            .start(invocation)
-            .map_err(|error| friendly(&error, b""))?;
-        let written = collect(&mut child, cancelled);
-        let ended = child.wait();
-        if written.given_up {
-            return Err(friendly("context canceled", &written.err));
-        }
-        match ended {
-            Ok(status) if status.success() => Ok(written.out),
-            Ok(status) => Err(friendly(&ending(status), &written.err)),
-            Err(error) => Err(friendly(&worded(&error), &written.err)),
-        }
+        self.run(invocation, cancelled).answer()
     }
 }
 

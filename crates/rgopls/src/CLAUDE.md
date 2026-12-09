@@ -17,7 +17,9 @@
 - `version/` is what rgopls says it is, the build of gopls v0.24.0, and
   the `version` command that prints it.
 - `views/` is which views a session has for its folders and open
-  files: gopls's zero-config algorithm. The server does not use it yet.
+  files: gopls's zero-config algorithm.
+- `load/` asks the `go` command for the packages of a view as
+  `go/packages` does, up to what the command prints.
 - `duration.rs` is Go's `time.ParseDuration`, with its three errors,
   and `Duration.String`. A flag and a setting can be a length of time.
 - `oserror.rs` words an error of the system as Go does.

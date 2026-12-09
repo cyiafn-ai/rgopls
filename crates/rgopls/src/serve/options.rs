@@ -15,15 +15,19 @@ pub enum Ability {
     /// It makes tokens for work the server reports on, and shows what
     /// is reported under them.
     WorkDoneProgress,
+    /// It takes a pattern of files to watch that starts at a
+    /// directory of its own.
+    RelativePatterns,
 }
 
 impl Ability {
     /// Every ability.
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::Configuration,
         Self::DynamicConfiguration,
         Self::DynamicWatchedFiles,
         Self::WorkDoneProgress,
+        Self::RelativePatterns,
     ];
 
     /// Where the parameters of `initialize` announce the ability.
@@ -43,6 +47,12 @@ impl Ability {
                 "dynamicRegistration",
             ],
             Self::WorkDoneProgress => &["capabilities", "window", "workDoneProgress"],
+            Self::RelativePatterns => &[
+                "capabilities",
+                "workspace",
+                "didChangeWatchedFiles",
+                "relativePatternSupport",
+            ],
         }
     }
 
@@ -53,6 +63,7 @@ impl Ability {
             Self::DynamicConfiguration => 2,
             Self::DynamicWatchedFiles => 4,
             Self::WorkDoneProgress => 8,
+            Self::RelativePatterns => 16,
         }
     }
 }
@@ -67,11 +78,13 @@ pub struct Options {
 
 impl Options {
     /// gopls's defaults, which hold until `initialize`: an editor that
-    /// can do everything but show progress. That one is not among
-    /// gopls's options: its `progress.Tracker` keeps it, and takes it
-    /// for missing until an `initialize` says otherwise.
+    /// answers and lets the server register, and no more. Progress is
+    /// not among gopls's options: its `progress.Tracker` keeps it, and
+    /// takes it for missing until an `initialize` says otherwise.
     pub const DEFAULT: Self = Self {
-        abilities: u32::MAX ^ Ability::WorkDoneProgress.bit(),
+        abilities: Ability::Configuration.bit()
+            | Ability::DynamicConfiguration.bit()
+            | Ability::DynamicWatchedFiles.bit(),
     };
 
     /// What the editor that sent `params` with its `initialize` can do.

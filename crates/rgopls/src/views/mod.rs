@@ -169,7 +169,8 @@ fn path(uri: &str) -> Cow<'_, str> {
 
 /// Whether `path` is `dir` or below it, by the names alone: Go's
 /// `InDir`, which gopls copies from the `go` command.
-fn in_dir(dir: &str, path: &str) -> bool {
+#[must_use]
+pub fn in_dir(dir: &str, path: &str) -> bool {
     let Some(rest) = path.strip_prefix(dir) else {
         return false;
     };
@@ -180,6 +181,15 @@ fn in_dir(dir: &str, path: &str) -> bool {
         return true;
     }
     rest.starts_with('/')
+}
+
+/// The views among `views` that may have a package with the file
+/// `uri`, by their places there, with the files read from `source`:
+/// [`Workspace::relevant`] for views that are kept apart from their
+/// folders.
+#[must_use]
+pub fn relevant<S: Source>(source: &S, uri: &str, views: &[&Definition]) -> Vec<usize> {
+    relevant::relevant(source, uri, views)
 }
 
 /// What decides the views of a session: where files come from, the

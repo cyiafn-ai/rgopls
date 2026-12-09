@@ -52,9 +52,9 @@ files beside the code.
   the same sessions played to gopls.
 - [Files and folders](./documents.md): what an editor tells of its
   folders and files, folders that come and go, the diagnostics of a
-  file no view holds, the `go` command asked about a folder, and the
-  same sessions played to a gopls without a `go` command or with one
-  that fails.
+  file no view holds, the `go` command asked about a folder, the view
+  a folder gets and its first load of packages, and the same sessions
+  played to a gopls without a `go` command or with one that fails.
 - [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
   on a tree with one planted violation per check.
 - [Full gate](./full-gate.md): `cargo xtask check`, the hooks-installed rule,

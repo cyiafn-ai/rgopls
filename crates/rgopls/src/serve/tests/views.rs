@@ -9,7 +9,7 @@ use std::{env, fs, thread};
 
 use json::Value;
 
-use super::sessions::{LIMIT, Session, framed, request};
+use super::sessions::{LIMIT, SILENCE, Session, framed, request, take};
 
 /// An editor that announces nothing.
 const INITIALIZE: &str =
@@ -41,6 +41,17 @@ const RELATIVE: &str =
 /// there, so the command cannot start in it.
 const FOUND: &str = "err: chdir /x: no such file or directory: stderr: ";
 
+/// A `go` command that tells the Go environment of a folder and lists
+/// no package.
+const ANSWERS: &str = r#"#!/bin/sh
+case "$*" in
+env*) printf '{"GOOS":"linux","GOARCH":"amd64"}\n' ;;
+*ReleaseTags*) printf '[go1.1 go1.27]\n' ;;
+*GOARCH*) printf 'amd64 gc\n' ;;
+version) printf 'go version go1.27.0 linux/amd64\n' ;;
+esac
+"#;
+
 /// The text of the message `body` for the user or the log.
 fn message(body: &str) -> String {
     let body = json::parse(body.as_bytes()).unwrap();
@@ -54,9 +65,10 @@ fn reason(dirs: &[&Path]) -> String {
     reason_in(dirs, "/x")
 }
 
-/// Why a server whose `PATH` holds `dirs` has no view of `folder`: it
-/// says so when the work on the folder ends.
-fn reason_in(dirs: &[&Path], folder: &str) -> String {
+/// What a server whose `PATH` holds `dirs` says when its work on
+/// `folder` ends, after a `didOpen` there that is answered with
+/// `count` messages.
+fn ended_in(dirs: &[&Path], folder: &str, count: usize) -> String {
     let path = env::join_paths(dirs).unwrap();
     let mut session = Session::start_in(Some(path));
     assert_eq!(session.step(framed(INITIALIZE), 1).len(), 1);
@@ -64,11 +76,20 @@ fn reason_in(dirs: &[&Path], folder: &str) -> String {
         session.step(framed(&request(None, "initialized")), 0).len(),
         0
     );
+    let told = session.step(framed(&open(folder)), count);
+    assert_eq!(session.end(true).code, 0);
+    assert_eq!(told.iter().find(|body| *body == SILENCE), None);
+    let mut said = told.iter().map(|body| message(body));
+    said.find(|text| text.ends_with("loading packages.") || text.starts_with("Error loading"))
+        .unwrap()
+}
+
+/// Why a server whose `PATH` holds `dirs` has no view of `folder`: it
+/// says so when the work on the folder ends.
+fn reason_in(dirs: &[&Path], folder: &str) -> String {
     // The start and the end of the work, the folders without a view,
     // and the diagnostics of the file.
-    let told = session.step(framed(&open(folder)), 4);
-    assert_eq!(session.end(true).code, 0);
-    let ended = message(&told[1]);
+    let ended = ended_in(dirs, folder, 4);
     let reason = ended.strip_prefix("Error loading packages: ");
     reason.unwrap().to_owned()
 }
@@ -116,28 +137,20 @@ fn the_go_command_is_looked_for_as_go_does() {
 /// with the load.
 #[test]
 fn a_go_command_that_answers_leads_to_the_view() {
-    const ANSWERS: &str = r#"#!/bin/sh
-case "$1" in
-env) printf '{"GOOS":"linux","GOARCH":"amd64"}\n' ;;
-list) printf '[go1.1 go1.27]\n' ;;
-version) printf 'go version go1.27.0 linux/amd64\n' ;;
-esac
-"#;
+    // The start of the work, the new view, the load that lists
+    // nothing, why that is a failure, the end of the work, and that
+    // the open file is not looked at.
+    const VIEW: usize = 6;
     let root = recorded::scratch("views").unwrap();
     recorded::program(&root.join("go"), ANSWERS).unwrap();
     let folder = root.to_str().unwrap();
-    assert_eq!(
-        reason_in(&[&root], folder),
-        "rgopls: views of folders are not built yet"
-    );
+    let finished = "Finished loading packages.";
+    assert_eq!(ended_in(&[&root], folder, VIEW), finished);
     // What the last command prints is not looked at, but it must not
     // fail.
     let silent = ANSWERS.replace("printf 'go version", ": 'go version");
     recorded::program(&root.join("go"), &silent).unwrap();
-    assert_eq!(
-        reason_in(&[&root], folder),
-        "rgopls: views of folders are not built yet"
-    );
+    assert_eq!(ended_in(&[&root], folder, VIEW), finished);
     let failing = ANSWERS.replace("printf 'go version", "exit 4 'go version");
     recorded::program(&root.join("go"), &failing).unwrap();
     assert_eq!(reason_in(&[&root], folder), "err: exit status 4: stderr: ");
@@ -210,4 +223,147 @@ fn folders_without_a_view_are_listed_as_first_tried() {
          failed to load view for file:///w/%61: {NO_GO}\n"
     );
     assert_eq!(message(told.last().unwrap()), want);
+}
+
+/// What the server of `session` sends up to a message that holds
+/// `mark`, that one too.
+fn until(session: &Session, mark: &str) -> Vec<String> {
+    let mut got = Vec::new();
+    while !got.last().is_some_and(|body: &String| body.contains(mark)) {
+        let body = take(&session.from_server, 1).pop();
+        assert_ne!(body.as_deref(), Some(SILENCE), "{got:?}");
+        got.extend(body);
+    }
+    got
+}
+
+/// What a server sends until its work on a folder ends.
+const LOADED: &str = "Finished loading packages.";
+
+/// A new directory with a `go` command that answers, and its path as
+/// text.
+fn answering() -> (PathBuf, String) {
+    let root = recorded::scratch("views").unwrap();
+    recorded::program(&root.join("go"), ANSWERS).unwrap();
+    let path = root.to_str().unwrap().to_owned();
+    (root, path)
+}
+
+/// Starts a server with the `go` command of `root` for the one folder
+/// `folder` and the settings `wishes`, the members of an object, and
+/// returns it with what it sends until the folder has its view.
+fn viewed(root: &Path, folder: &str, wishes: &str) -> (Session, Vec<String>) {
+    let initialize = format!(
+        concat!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"workspaceFolders":"#,
+            r#"[{{"uri":"file://{}","name":"f"}}],"initializationOptions":{{{}}},"capabilities":{{}}}}}}"#,
+        ),
+        folder, wishes
+    );
+    let session = Session::start_in(Some(root.into()));
+    assert_eq!(session.step(framed(&initialize), 1).len(), 1);
+    session.step(framed(&request(None, "initialized")), 0);
+    let got = until(&session, LOADED);
+    (session, got)
+}
+
+/// What the server says of the files of a folder that the setting
+/// `templateExtensions` names is not built, and it looks for them as
+/// gopls does: in every directory below, by what follows the last dot
+/// of a name, and never for a name without one.
+#[test]
+fn template_files_are_looked_for_in_the_whole_folder() {
+    const MARK: &str = "rgopls: template files in a folder are not built yet";
+    let (root, path) = answering();
+    for file in ["deep/sub/x.tmpl", "flat/plain", "flat/a.txt"] {
+        let file = root.join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "{{.}}\n").unwrap();
+    }
+    let cases = [
+        ("deep", r#"["tmpl"]"#, true),
+        ("flat", r#"["","tmpl"]"#, false),
+        ("flat", r#"["txt"]"#, true),
+    ];
+    for (folder, extensions, found) in cases {
+        let wishes = format!(r#""templateExtensions":{extensions}"#);
+        let (mut session, got) = viewed(&root, &format!("{path}/{folder}"), &wishes);
+        assert_eq!(session.end(true).code, 0);
+        assert_eq!(
+            got.iter().any(|body| body.contains(MARK)),
+            found,
+            "{folder} {extensions}"
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// A `go.work` file may name a directory by its whole path, and the
+/// module file there counts.
+#[test]
+fn a_workspace_file_may_use_a_whole_path() {
+    let (root, path) = answering();
+    fs::create_dir_all(root.join("w")).unwrap();
+    fs::create_dir_all(root.join("m")).unwrap();
+    fs::write(root.join("w/go.work"), format!("use {path}/m\n")).unwrap();
+    fs::write(root.join("m/go.mod"), "module example.com/m\n").unwrap();
+    let (mut session, got) = viewed(&root, &format!("{path}/w"), "");
+    assert_eq!(session.end(true).code, 0);
+    let missing = got
+        .iter()
+        .find(|body| body.contains("does not contain a module"));
+    assert_eq!(missing, None);
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// A file opened in a session with a view adds no folder: gopls only
+/// makes a view of the directory of a file while it has none.
+#[test]
+fn an_open_file_adds_no_folder_to_a_session_with_views() {
+    let (root, path) = answering();
+    let (mut session, _) = viewed(&root, &path, "");
+    let told = session.step(framed(&open("/x")), 1);
+    assert_eq!(session.end(true).code, 0);
+    let want = "rgopls: changes to files in a session with views are not built yet";
+    assert_eq!(
+        told.iter().filter(|body| body.contains(want)).count(),
+        1,
+        "{told:?}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// A module file the editor has open is there for a `go.work` file
+/// that uses its directory, whatever is on disk. The server says that
+/// it does not look at open files for a new view.
+#[test]
+fn an_open_module_file_is_there_for_the_workspace() {
+    const SYNC: &str = r#"{"jsonrpc":"2.0","id":9,"method":"$sync"}"#;
+    let (root, path) = answering();
+    fs::create_dir_all(root.join("w")).unwrap();
+    fs::write(root.join("w/go.work"), "use ./gone\n").unwrap();
+    let session = Session::start_in(Some(root.clone().into()));
+    assert_eq!(session.step(framed(INITIALIZE), 1).len(), 1);
+    let gomod = open(&format!("{path}/w/gone")).replace("a.go", "go.mod");
+    let steps = [request(None, "initialized"), gomod, SYNC.to_owned()];
+    for step in steps {
+        session.step(framed(&step), 0);
+    }
+    until(&session, r#""id":9"#);
+    let added = format!(
+        concat!(
+            r#"{{"jsonrpc":"2.0","method":"workspace/didChangeWorkspaceFolders","params":{{"event":"#,
+            r#"{{"added":[{{"uri":"file://{}/w","name":"w"}}],"removed":[]}}}}}}"#,
+        ),
+        path
+    );
+    session.step(framed(&added), 0);
+    let got = until(&session, LOADED);
+    let holds = |text: &str| got.iter().any(|body| body.contains(text));
+    let marks = [
+        "a view of a session whose files were opened is not built yet",
+        "does not contain a module",
+    ];
+    assert_eq!(marks.map(holds), [true, false], "{got:?}");
+    fs::remove_dir_all(root).unwrap();
 }

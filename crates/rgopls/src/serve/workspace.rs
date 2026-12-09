@@ -7,7 +7,7 @@ use std::io::Write;
 use jsonrpc::{Job, Reply, ResponseError};
 use lsptypes::{TypeId, Value};
 
-use super::client::Refusal;
+use super::client::{Level, Refusal};
 use super::options::Ability;
 use super::progress::DONE;
 use super::server::Server;
@@ -51,6 +51,12 @@ fn failed(scope: &str, reason: &str) -> ResponseError<'static> {
 /// the connection ended meanwhile.
 pub fn did_change_configuration<W: Write>(server: &mut Server<W>, job: &Job) -> Option<Reply> {
     let work = server.start(DIAGNOSIS.0, DIAGNOSIS.1)?;
+    if !server.views.is_empty() {
+        // gopls asks for the settings of each folder with a view, makes
+        // the views anew and diagnoses them.
+        let text = "rgopls: changes to the settings of a session with views are not built yet";
+        server.link.log(Level::Error, text);
+    }
     let asked = ask(server, job, "", Server::configure)?;
     work.end(&server.link, DONE);
     Some(asked.map(|()| String::new()))

@@ -13,7 +13,8 @@ use super::client::Level;
 use super::progress::DONE;
 use super::server::{Server, State};
 use super::session::{self, Action, Modification};
-use super::{diagnostics, folders};
+use super::{diagnostics, folders, watch};
+use crate::kind::Kind;
 
 /// Where a change to the files comes from: gopls's
 /// `ModificationSource`.
@@ -90,7 +91,7 @@ fn position(value: Option<Value<'_, '_>>) -> Position {
 /// text. While the server has no view, it first tries to make one of
 /// the directory of the file. It returns nothing if the connection
 /// ended meanwhile.
-pub fn did_open<W: Write>(
+pub fn did_open<W: Write + Send>(
     server: &mut Server<W>,
     job: &Job,
     params: Option<Value<'_, '_>>,
@@ -98,14 +99,18 @@ pub fn did_open<W: Write>(
     let uri = text(params, &["textDocument", "uri"]);
     // The decoder has read the URI as that of a file.
     let dir = protocol::dir_path(uri).unwrap_or_default();
-    let folder = folders::Folder {
-        uri: protocol::uri_from_path(&dir),
-        name: protocol::base(&dir).into(),
-    };
-    folders::add(server, job, &[folder])?;
+    // gopls makes a view of the directory only while it has none.
+    if server.views.is_empty() {
+        let folder = folders::Folder {
+            uri: protocol::uri_from_path(&dir),
+            name: protocol::base(&dir).into(),
+        };
+        folders::add(server, job, &[folder])?;
+    }
     let opened = Action::Open(
         version(params, &["textDocument", "version"]),
         text(params, &["textDocument", "text"]).into(),
+        Kind::of_language(text(params, &["textDocument", "languageId"])),
     );
     let mut changes = [Modification {
         uri,
@@ -345,6 +350,14 @@ fn take_in<W: Write>(
     if server.state == State::ShutDown {
         return Some(Err(failed("server is shut down")));
     }
+    if !server.views.is_empty() {
+        // gopls would hand the changes to its views, load the packages
+        // of the files and diagnose them.
+        let text = "rgopls: changes to files in a session with views are not built yet";
+        server.link.log(Level::Error, text);
+        return Some(Ok(String::new()));
+    }
+    server.touched = true;
     check_dependencies(server, made);
     if let Err(message) = server.session.modify(changes) {
         return Some(Err(failed(message)));
@@ -363,5 +376,5 @@ fn take_in<W: Write>(
         }
     }
     diagnostics::publish(server);
-    Some(folders::watch(server, job)?.map(|()| String::new()))
+    Some(watch::update(server, job)?.map(|()| String::new()))
 }

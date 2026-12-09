@@ -13,7 +13,7 @@ use super::folders::Folder;
 use super::options::{Ability, Options};
 use super::progress::{DONE, Work};
 use super::server::{Server, State};
-use super::{capabilities, folders};
+use super::{capabilities, folders, view};
 
 /// The id of the one session a server over the standard streams has.
 pub const SESSION: &str = "1";
@@ -72,6 +72,8 @@ pub fn initialize<W: Write>(server: &mut Server<W>, params: Option<Value<'_, '_>
         server.configure(wishes);
     }
     server.options = Options::of(params);
+    let name = params.and_then(|params| params.at(&["clientInfo", "name"]));
+    server.client = name.map_or("", Value::text).into();
     server.pending = pending(params);
     let (options, settings) = (server.options, &server.settings);
     Ok(capabilities::result(params, options, settings))
@@ -133,6 +135,7 @@ where
     }
     let pending = mem::take(&mut server.pending);
     folders::add(server, job, &pending)?;
+    view::check_go_versions(server);
     let answer = listen(server, job)?;
     // gopls does not come to the prompt when the editor refused.
     if answer.is_ok() {
@@ -153,6 +156,7 @@ pub fn shutdown<W: Write>(server: &mut Server<W>) -> String {
         server.link.log(Level::Info, &text);
         server.state = State::ShutDown;
         server.session.forget();
+        server.views.clear();
     }
     String::new()
 }

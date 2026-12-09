@@ -8,10 +8,12 @@
 
 mod capabilities;
 mod client;
+mod diagnose;
 mod diagnostics;
 mod folders;
 mod handshake;
 mod lifecycle;
+mod loading;
 mod options;
 mod progress;
 mod server;
@@ -21,6 +23,8 @@ mod sync;
 mod table;
 #[cfg(test)]
 mod tests;
+mod view;
+mod watch;
 mod workspace;
 
 use std::io::{BufReader, Read, Write};

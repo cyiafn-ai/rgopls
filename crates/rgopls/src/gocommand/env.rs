@@ -25,7 +25,7 @@ const VARIABLES: [&str; 11] = [
 ];
 
 /// What prints the release tags of the `go` command.
-const RELEASE_TAGS: [&str; 5] = ["-e", "-f", "{{context.ReleaseTags}}", "--", "unsafe"];
+pub const RELEASE_TAGS: [&str; 5] = ["-e", "-f", "{{context.ReleaseTags}}", "--", "unsafe"];
 
 /// What `go env -json` printed, `printed`, as the values of the
 /// variables in [`VARIABLES`] past the flag, in that order: Go's
@@ -69,7 +69,12 @@ fn release(tag: &[u8]) -> Option<i64> {
 /// The version of Go whose release tags `printed` lists, as
 /// `go list -f {{context.ReleaseTags}}` prints them: the number of the
 /// last tag that has one. gopls's `gocommand.GoVersion`.
-fn version(printed: &[u8]) -> Result<i64, String> {
+///
+/// # Errors
+///
+/// When `printed` is no list of release tags, or one without a tag
+/// that has a number, in the words of gopls.
+pub fn version(printed: &[u8]) -> Result<i64, String> {
     // The list stands in brackets with a line end behind them.
     let inside = printed.len().checked_sub(2).filter(|&end| end >= 1);
     let Some(tags) = inside.and_then(|end| printed.get(1..end)) else {
@@ -108,6 +113,27 @@ fn driver(host: &Surroundings, settings: &Settings) -> String {
     }
 }
 
+/// The version of the `go` command that `host` finds, asked in the
+/// directory `dir` with the variables `env` on top of the server's:
+/// gopls's `gocommand.GoVersion`. Modules are off for the question,
+/// so that a broken `go.mod` file does not stand in the way.
+fn go_version(
+    host: &Surroundings,
+    dir: &str,
+    env: &[(&str, &str)],
+    cancelled: &dyn Fn() -> bool,
+) -> Result<i64, String> {
+    let mut env = env.to_vec();
+    env.push(("GO111MODULE", "off"));
+    let invocation = Invocation {
+        verb: "list",
+        args: &RELEASE_TAGS,
+        env: &env,
+        dir,
+    };
+    version(&host.go(&invocation, cancelled)?)
+}
+
 /// Asks the `go` command that `host` finds about the folder at the
 /// path `dir`, whose settings are `settings`: gopls's `FetchGoEnv`.
 ///
@@ -125,15 +151,15 @@ pub fn fetch(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<GoEnv, String> {
     let set = settings.env();
-    let mut added: Vec<(&str, &str)> = set
+    let added: Vec<(&str, &str)> = set
         .iter()
         .map(|(name, value)| (&**name, &**value))
         .collect();
-    let ask = |verb, args: &[&str], env: &[(&str, &str)]| {
+    let ask = |verb, args: &[&str]| {
         let invocation = Invocation {
             verb,
             args,
-            env,
+            env: &added,
             dir,
         };
         host.go(&invocation, cancelled)
@@ -149,13 +175,9 @@ pub fn fetch(
         goprivate,
         goroot,
         gotoolchain,
-    ] = values(&ask("env", &VARIABLES, &added)?)?;
-    // gopls turns modules off for this one, so that a broken `go.mod`
-    // file does not stand in the way.
-    added.push(("GO111MODULE", "off"));
-    let go_version = version(&ask("list", &RELEASE_TAGS, &added)?)?;
-    added.pop();
-    let go_version_output = ask("version", &[], &added)?;
+    ] = values(&ask("env", &VARIABLES)?)?;
+    let go_version = go_version(host, dir, &added, cancelled)?;
+    let go_version_output = ask("version", &[])?;
     let gowork = set.get("GOWORK").cloned();
     Ok(GoEnv {
         goos,

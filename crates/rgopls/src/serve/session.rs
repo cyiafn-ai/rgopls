@@ -4,14 +4,17 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
+use std::fs::{self, File};
 use std::io::ErrorKind;
+use std::mem;
 use std::sync::OnceLock;
-use std::{fs, mem};
 
 use gosyntax::parser::{self, Mode};
 use protocol::{Lines, MapError, Mapper, Range};
 
+use crate::kind::Kind;
 use crate::oserror::path_error;
+use crate::views::Source;
 
 /// A file the editor has open: gopls's `overlay`.
 #[derive(Debug)]
@@ -20,6 +23,9 @@ pub struct Overlay {
     version: i32,
     /// The text.
     text: Vec<u8>,
+    /// The kind of file the editor said it is, if gopls knows the
+    /// language it named.
+    kind: Option<Kind>,
     /// The URI of the file with its path cleaned, under which gopls
     /// remembers that no view holds the file.
     place: Box<str>,
@@ -97,8 +103,9 @@ fn named(text: &[u8]) -> Option<Range> {
 /// each.
 #[derive(Debug)]
 pub enum Action<'a> {
-    /// The editor opened it with this version and text.
-    Open(i32, Vec<u8>),
+    /// The editor opened it with this version and text, as a file of
+    /// this kind if it named a language gopls knows.
+    Open(i32, Vec<u8>, Option<Kind>),
     /// The editor changed it to this version and text.
     Change(i32, Vec<u8>),
     /// The editor changed it to this version with one edit.
@@ -203,15 +210,21 @@ impl Session {
         Some(offsets.map(|(start, end)| Splice::at(start, end, new)))
     }
 
-    /// Whether gopls takes the folder `uri` for one it has a view of:
-    /// it does for every URI it remembers, also for one that it
-    /// remembers because no view holds it. gopls's `HasView`.
-    pub fn has_view(&self, uri: &str) -> bool {
-        protocol::cleaned(uri).is_ok_and(|place| self.sought.contains(&*place))
+    /// Whether gopls takes the folder remembered as `place` for one it
+    /// has a view of: it does for every URI it remembers, also for one
+    /// that it remembers because no view holds it. gopls's `HasView`.
+    pub fn has_view(&self, place: &str) -> bool {
+        self.sought.contains(place)
     }
 
-    /// Remembers that a view was looked for the file `uri`.
-    fn seek(&mut self, uri: &str) {
+    /// Whether the editor has no file open.
+    pub fn is_closed(&self) -> bool {
+        self.overlays.is_empty()
+    }
+
+    /// Remembers that a view was looked for the file `uri`, or that
+    /// the folder `uri`, a URI with its path cleaned, has one.
+    pub fn seek(&mut self, uri: &str) {
         if !self.sought.contains(uri) {
             self.sought.insert(uri.into());
         }
@@ -269,11 +282,12 @@ impl Session {
         let uri = change.uri;
         let open = self.overlays.get_mut(uri);
         match (&mut change.action, open) {
-            (Action::Open(version, text), _) => {
+            (Action::Open(version, text, kind), _) => {
                 let place = protocol::cleaned(uri).unwrap_or_default();
                 let overlay = Overlay {
                     version: *version,
                     text: mem::take(text),
+                    kind: *kind,
                     place: place.into(),
                     name: OnceLock::new(),
                     lines: OnceLock::new(),
@@ -301,5 +315,28 @@ impl Session {
             (Action::Save(_), Some(_)) => {}
         }
         Ok(())
+    }
+}
+
+/// The session is where a view reads its files from: an open file as
+/// the editor has it, and any other from disk.
+impl Source for Session {
+    fn read(&self, uri: &str) -> Result<Cow<'_, [u8]>, String> {
+        self.text(uri)
+    }
+
+    fn language(&self, uri: &str) -> Option<Kind> {
+        self.overlays.get(uri)?.kind
+    }
+
+    /// An open file is there, and so is a file on disk that can be
+    /// opened and is no directory. It is not read for that.
+    fn exists(&self, uri: &str) -> bool {
+        if self.overlays.contains_key(uri) {
+            return true;
+        }
+        let path = protocol::path_of(uri).unwrap_or_default();
+        let is_file = fs::metadata(&*path).is_ok_and(|found| !found.is_dir());
+        is_file && File::open(&*path).is_ok()
     }
 }

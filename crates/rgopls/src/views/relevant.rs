@@ -1,6 +1,8 @@
 //! Which views a file may be in, and which of them builds it: gopls's
 //! `RelevantViews` and `matchingView`.
 
+use std::borrow::Borrow;
+
 use protocol::uri_from_path;
 
 use super::define::find_root;
@@ -9,8 +11,8 @@ use crate::kind::Kind;
 
 /// Adds `view` to `views` if its root is as long as theirs, and puts it
 /// in their place if its root is longer: gopls's `pushView`.
-fn push(views: &mut Vec<usize>, all: &[Definition], view: usize) {
-    let root = |view: usize| all.get(view).map_or(0, |view| view.root.len());
+fn push<V: Borrow<Definition>>(views: &mut Vec<usize>, all: &[V], view: usize) {
+    let root = |view: usize| all.get(view).map_or(0, |view| view.borrow().root.len());
     let kept = views.first().map(|&first| root(first));
     if kept.is_none_or(|kept| root(view) >= kept) {
         if kept.is_some_and(|kept| root(view) > kept) {
@@ -31,7 +33,11 @@ fn port<'a, S>(workspace: &'a Workspace<'_, S>, view: &'a Definition) -> (&'a st
 
 /// The views among `views` that may have a package with the file `uri`:
 /// see [`Workspace::relevant`].
-pub(super) fn relevant<S: Source>(source: &S, uri: &str, views: &[Definition]) -> Vec<usize> {
+pub(super) fn relevant<S, V>(source: &S, uri: &str, views: &[V]) -> Vec<usize>
+where
+    S: Source,
+    V: Borrow<Definition>,
+{
     if views.is_empty() {
         return Vec::new();
     }
@@ -43,7 +49,7 @@ pub(super) fn relevant<S: Source>(source: &S, uri: &str, views: &[Definition]) -
         modules.is_ok_and(|modules| modules.contains(&gomod))
     };
     let [mut driven, mut work, mut module, mut gopath, mut ad_hoc] = [const { Vec::new() }; 5];
-    for (index, view) in views.iter().enumerate() {
+    for (index, view) in views.iter().map(Borrow::borrow).enumerate() {
         let encloses = || in_dir(&path(&view.root), &dir_path);
         match view.kind {
             ViewType::GoPackagesDriver if encloses() => push(&mut driven, views, index),
