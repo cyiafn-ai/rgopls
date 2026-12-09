@@ -11,6 +11,7 @@ buildconstraint = { path = "../buildconstraint" }
 gobuild = { path = "../gobuild" }
 gomodfile = { path = "../gomodfile" }
 gopath = { path = "../gopath" }
+gosort = { path = "../gosort" }
 gosyntax = { path = "../gosyntax" }
 gotypes = { path = "../gotypes" }
 gounicode = { path = "../gounicode" }

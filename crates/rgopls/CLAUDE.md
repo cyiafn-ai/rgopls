@@ -29,8 +29,9 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   v0.24.0 and builds a recorder inside a copy of the gopls module,
   because the recorder calls gopls's internal `cmd` and `cache`
   packages: `tools/gofixtures/cmd/rgopls_decide.go`,
-  `tools/gofixtures/cache/rgopls_views.go` and
-  `tools/gofixtures/cache/rgopls_metadata.go` are added to those packages
+  `tools/gofixtures/cache/rgopls_views.go`,
+  `tools/gofixtures/cache/rgopls_metadata.go` and
+  `tools/gofixtures/cache/rgopls_parse.go` are added to those packages
   and `tools/gofixtures/dump/` is the program. `record.sh table` writes the tables in `src/cli/table/`,
   `src/serve/table/`, `src/version/` and `src/views/`, `record.sh seeds` the answers the gate compares
   with, `record.sh all > FILE` the answers for 30,000 more argument
@@ -76,9 +77,15 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   and `record.sh filters > FILE` what gopls's directory filters say of
   100,000 made-up cases, for
   `RGOPLS_FILTERS=FILE cargo test --release -p rgopls filters_agree`.
-  `record.sh bench` times gopls on the cases of `examples/views.rs`
-  and go/packages and gopls's package graph on those of
-  `examples/load.rs`.
+  `record.sh folding > FILE` records what gopls folds in 30,000 files
+  of its own source after random edits (`dump/folding.go`, with the
+  seeds in `dump/foldingseeds.go` and the edits in
+  `dump/foldingrandom.go`), for
+  `RGOPLS_FOLDING=FILE cargo test --release -p rgopls folding_agrees`.
+  `record.sh bench` times gopls on the cases of `examples/views.rs`,
+  go/packages and gopls's package graph on those of
+  `examples/load.rs`, and gopls's folding ranges on those of
+  `examples/folding.rs`.
   It needs the `go` command and the module proxy, and nothing in the
   gate runs it.
 

@@ -7,7 +7,6 @@
   parsed inside a made-up file and cut out of what the printer gives.
 - `imports.rs` is `Sorted`, what Go's `ast.SortImports` changes in a
   file.
-- `sort.rs` is `sort_by`, Go's `slices.SortFunc`.
 - `printer/` is Go's `go/printer`.
 - `tests/` compares the crate with Go's answers.
 
@@ -35,10 +34,8 @@ after it, and the comments of a later run are found by their new places.
 Two import specs can compare equal and still print differently: the
 same path and name with the comments `// c` and `/* c */` have the same
 comment text. So the order of equal elements is part of gofmt's output,
-and `sort.rs` is Go's algorithm step for step, with its pivot choice,
-its xorshift generator seeded by the length, and its fall back to heap
-sort. The `sort` records of the seeds compare it with Go directly on
-lists whose equal elements can be told apart.
+and `imports.rs` sorts with the crate `gosort`, which is Go's algorithm
+step for step.
 
 `sort_groups` leaves a range alone that is already in order. Go sorts it
 anyway and gets the same: an insertion sort up to twelve elements, and

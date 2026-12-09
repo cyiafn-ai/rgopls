@@ -96,6 +96,7 @@ version = "0.1.0"
 dependencies = [
  "buildconstraint",
  "doccomment",
+ "gosort",
  "gosyntax",
  "gounicode",
  "recorded",
@@ -152,6 +153,13 @@ name = "gosemver"
 version = "0.1.0"
 dependencies = [
  "gosyntax",
+]
+
+[[package]]
+name = "gosort"
+version = "0.1.0"
+dependencies = [
+ "recorded",
 ]
 
 [[package]]
@@ -276,6 +284,7 @@ dependencies = [
  "gomodfile",
  "gopath",
  "goregexp",
+ "gosort",
  "gosyntax",
  "gotypes",
  "gounicode",

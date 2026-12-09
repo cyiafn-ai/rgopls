@@ -16,8 +16,9 @@
 #                              alone, src/settings/tests/defaults.tsv
 #                              and src/settings/tests/changes.tsv,
 #                              src/load/listed.tsv,
-#                              src/metadata/graphs.tsv and
-#                              src/filters/seeds.tsv
+#                              src/metadata/graphs.tsv,
+#                              src/filters/seeds.tsv and
+#                              src/golang/folding.tsv
 #   record.sh all > FILE       records 30,000 argument lists for RGOPLS_LINES
 #   record.sh sessions > FILE  records 12,000 sessions for RGOPLS_SESSIONS
 #   record.sh landed > FILE    records 5,000 sessions with a go command
@@ -39,6 +40,9 @@
 #   record.sh filters > FILE   records what gopls's directory filters
 #                              say of 100,000 made-up cases, for
 #                              RGOPLS_FILTERS
+#   record.sh folding > FILE   records what gopls folds in 30,000 edited
+#                              files of its own source, for
+#                              RGOPLS_FOLDING
 #   record.sh bench            times gopls's choice of views on the cases
 #                              of examples/views.rs and go/packages'
 #                              Load on those of examples/load.rs, in the
@@ -91,6 +95,7 @@ seeds)
     "$work/dump" -listed=0 > "$crate/src/load/listed.tsv"
     "$work/dump" -graphs=0 > "$crate/src/metadata/graphs.tsv"
     "$work/dump" -filters=0 > "$crate/src/filters/seeds.tsv"
+    "$work/dump" -src "$work/src" -folding=0 > "$crate/src/golang/folding.tsv"
     ;;
 bench) "$work/dump" -bench ;;
 all) "$work/dump" -gopls "$work/gopls" ;;
@@ -103,8 +108,9 @@ constraints) "$work/dump" -constraints=300000 ;;
 listed) "$work/dump" -listed=20000 ;;
 graphs) "$work/dump" -graphs=20000 ;;
 filters) "$work/dump" -filters=100000 ;;
+folding) "$work/dump" -src "$work/src" -folding=30000 ;;
 *)
-    echo "usage: record.sh table|seeds|all|sessions|landed|settings|changes|views|constraints|listed|graphs|filters|bench" >&2
+    echo "usage: record.sh table|seeds|all|sessions|landed|settings|changes|views|constraints|listed|graphs|filters|folding|bench" >&2
     exit 2
     ;;
 esac

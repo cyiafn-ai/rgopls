@@ -8,7 +8,6 @@
 mod format;
 mod imports;
 mod printer;
-mod sort;
 #[cfg(test)]
 mod tests;
 
