@@ -6,11 +6,11 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 use super::files::Files;
-use super::gover::{is_toolchain, mod_compare};
 use super::modcache::Release;
 use super::modules::{Read, Trouble, summary, toolchain_summary};
 use super::needs::Step;
 use super::session::Session;
+use gover::{is_toolchain, mod_compare};
 
 /// The modules that the build may take packages from.
 #[derive(Debug, Default)]
@@ -117,13 +117,9 @@ impl Graph {
     /// file of every module it requires, and below a module that was
     /// written for a Go older than 1.17 every file there is.
     pub(crate) fn read<F: Files>(session: &mut Session<'_, F>) -> Step<Self> {
-        let mut roots: Vec<Release> = session
-            .module
-            .roots
-            .iter()
-            .map(|root| root.release.clone())
-            .collect();
-        roots.extend(session.module.go_roots());
+        let main = session.main()?;
+        let required = main.roots.iter().map(|root| root.release.clone());
+        let roots: Vec<Release> = required.chain(main.go_roots()).collect();
         let mut reading = Reading {
             graph: Self::default(),
             read: HashMap::new(),

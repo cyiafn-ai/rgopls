@@ -9,16 +9,18 @@ use super::checks::{
     unsafe_name,
 };
 use super::embed::{Embedded, resolve_embed};
-use super::fault::{DataFault, refused_path};
+use super::fault::refused_path;
 use super::files::Files;
+use super::gopathmode::check_canonical;
 use super::linking::linker_deps;
 use super::loader::{Import, Loader, Place, Reached};
 use super::modpath::{is_safe_arg, to_fold};
-use super::modules::Trouble;
-use super::needs::Step;
-use super::package::{Build, ErrorId, PackageId};
-use super::paths::{is_local_import, is_standard_import_path};
-use super::resolve::{Lookup, Refusal, lookup};
+use super::named::{Asked, COMMAND_LINE};
+use super::needs::{NeedsGo, Step};
+use super::package::{ErrorId, PackageId};
+use super::paths::is_local_import;
+use super::read::read;
+use super::resolve::{Found, Lookup, lookup};
 use super::visible::refuse_importer;
 
 /// Import paths.
@@ -99,12 +101,51 @@ enum Entered {
 
 /// Go's `loadImport` for an import that no package being loaded has:
 /// one of the command line, or one of the tests of a package. It loads
-/// the package and everything it imports. Go calls itself for every
-/// import. Here the packages on the way down are a list, so that imports
-/// nested deep need no deep stack.
+/// the package and everything it imports.
 pub fn load_import<F: Files>(loader: &mut Loader<'_, '_, F>, root: &Import<'_>) -> Step<Reached> {
+    let entered = enter(loader, root)?;
+    follow(loader, root, entered)
+}
+
+/// Loads the package that the `go` command makes of the Go files of
+/// the command line, and everything it imports: the second half of
+/// Go's `GoFilesPackage`.
+pub fn load_named<F: Files>(loader: &mut Loader<'_, '_, F>) -> Step<PackageId> {
+    let Asked::Files(named) = &loader.session.asked else {
+        return Err(NeedsGo::Internal);
+    };
+    let dir = named.dir.clone();
+    // Where modules hide a package, the files stand for their
+    // directory. Without modules the directory itself decides.
+    let named_at = loader.session.mains.dir_import_path(&dir);
+    let root = Import::root(COMMAND_LINE);
+    let id = loader.add(COMMAND_LINE, Box::default());
+    let package = loader.package(id)?;
+    package.local = true;
+    package.named_at = Some(named_at.into());
+    let found = Lookup {
+        path: COMMAND_LINE.into(),
+        found: Found {
+            dir: Some(dir),
+            ..Found::default()
+        },
+    };
+    let is_checked = true;
+    let arrived = Entered::Arrived(Arrival { id, is_checked });
+    let entered = open(loader, id, &root, found)?.map_or(arrived, Entered::Open);
+    Ok(follow(loader, &root, entered)?.id)
+}
+
+/// Follows the imports of the package that `root` led to, `entered`,
+/// to the end. Go calls itself for every import. Here the packages on
+/// the way down are a list, so that imports nested deep need no deep
+/// stack.
+fn follow<F: Files>(
+    loader: &mut Loader<'_, '_, F>,
+    root: &Import<'_>,
+    mut entered: Entered,
+) -> Step<Reached> {
     let mut above: Vec<Frame> = Vec::new();
-    let mut entered = enter(loader, root)?;
     loop {
         let arrived = descend(loader, root, &mut above, entered)?;
         let import = above.last().map_or(*root, Frame::import);
@@ -165,17 +206,16 @@ fn enter<F: Files>(loader: &mut Loader<'_, '_, F>, import: &Import<'_>) -> Step<
     let parent = import
         .parent
         .and_then(|parent| loader.packages.get(parent.0));
-    let standard_parent = parent
-        .filter(|parent| parent.standard)
-        .map(|parent| parent.public.import_path.clone());
-    let found = lookup(
-        loader.session,
-        loader.graph,
-        standard_parent.as_deref(),
-        path,
-    )?;
+    let found = lookup(loader.session, loader.graph, parent, path)?;
+    if *found.path == *COMMAND_LINE && matches!(loader.session.asked, Asked::Files(_)) {
+        // A second package of the name that the files have.
+        return Err(NeedsGo::Pattern(COMMAND_LINE.into()));
+    }
     let is_checked = true;
     if let Some(id) = loader.by_path.get(&found.path).copied() {
+        if let Some(expected) = &loader.package(id)?.expected {
+            expected.same_for(path)?;
+        }
         loader.stack.push(path.into());
         loader.reuse(id)?;
         loader.stack.pop();
@@ -184,9 +224,11 @@ fn enter<F: Files>(loader: &mut Loader<'_, '_, F>, import: &Import<'_>) -> Step<
     let id = loader.add(&found.path, Box::default());
     loader.package(id)?.local = is_local_import(path);
     loader.by_path.insert(found.path.clone(), id);
-    let opened = open(loader, id, import, found)?;
-    let arrived = Entered::Arrived(Arrival { id, is_checked });
-    Ok(opened.map_or(arrived, Entered::Open))
+    let Some(opened) = open(loader, id, import, found)? else {
+        check_canonical(loader, id, import)?;
+        return Ok(Entered::Arrived(Arrival { id, is_checked }));
+    };
+    Ok(Entered::Open(opened))
 }
 
 /// What Go's `load` does with the package `dep` of the import that
@@ -224,6 +266,7 @@ fn leave<F: Files>(
     loader.package(id)?.deps = Some(frame.deps);
     check_c_files(loader, id, import)?;
     loader.stack.pop();
+    check_canonical(loader, id, import)?;
     let is_checked = true;
     Ok(Arrival { id, is_checked })
 }
@@ -255,74 +298,6 @@ fn refuse_import<F: Files>(
     Ok(Some(error))
 }
 
-/// Reads the directory that `lookup` found for the package `id`:
-/// Go's `loadPackageData` and `copyBuild`. It gives the package as
-/// `gobuild` read it, for the places of its imports.
-fn read<F: Files>(
-    loader: &mut Loader<'_, '_, F>,
-    id: PackageId,
-    import: &Import<'_>,
-    lookup: Lookup,
-) -> Step<Option<gobuild::Package>> {
-    let Lookup { path, found } = lookup;
-    let refusal = found.refusal.map(|refusal| match refusal {
-        Refusal::NoGo => None,
-        Refusal::Text(text) => Some(DataFault::Other(text)),
-        Refusal::Sums => {
-            loader.session.modules.owe(Trouble::Sum);
-            None
-        }
-    });
-    let Some(dir) = found.dir else {
-        let fault = refusal.flatten().unwrap_or_else(|| {
-            DataFault::Other(
-                format!(
-                    "unknown import path {}: internal error: module loader did not resolve import",
-                    quote(&path)
-                )
-                .into(),
-            )
-        });
-        loader.set_data_error(id, import, fault)?;
-        return Ok(None);
-    };
-    let Some(mut built) = loader.session.import(&dir, None)? else {
-        let text = format!("cannot find package \".\" in:\n\t{dir}");
-        loader.set_data_error(id, import, DataFault::Other(text.into()))?;
-        return Ok(None);
-    };
-    let standard = loader.session.is_in_goroot(&dir) && is_standard_import_path(&path);
-    let fault = built
-        .fault
-        .take()
-        .map(DataFault::from)
-        .or_else(|| refusal.flatten());
-    let package = loader.package(id)?;
-    package.public.dir = dir;
-    package.public.name.clone_from(&built.name);
-    package.public.files.clone_from(&built.files);
-    package.standard = standard;
-    package.build = match (built.binary_only, built.go_debug.contains(&Part::Package)) {
-        (true, _) => Build::BinaryOnly,
-        (false, true) => Build::ChecksGoDebug,
-        (false, false) => Build::Lists,
-    };
-    let texts = |part| -> Vec<Box<str>> {
-        let declared = built.declared(Declared::Import, part);
-        declared
-            .map(|declaration| declaration.text.clone())
-            .collect()
-    };
-    package.public.imports = texts(Part::Package);
-    package.raw_imports = texts(Part::Package);
-    package.public.test_imports = texts(Part::Test);
-    package.public.xtest_imports = texts(Part::XTest);
-    if let Some(fault) = fault {
-        loader.set_data_error(id, import, fault)?;
-    }
-    Ok(Some(built))
-}
-
 /// The checks of `load` on the import path, before the imports are
 /// followed. It says whether the loading goes on.
 fn check_path<F: Files>(
@@ -330,7 +305,13 @@ fn check_path<F: Files>(
     id: PackageId,
     import: &Import<'_>,
 ) -> Step<bool> {
-    let path = loader.package(id)?.public.import_path.clone();
+    let package = loader.package(id)?;
+    if package.named_at.is_some() {
+        // Go checks the path `.`, which the package of the files of a
+        // command line has while it is loaded.
+        return Ok(true);
+    }
+    let path = package.public.import_path.clone();
     let fold = to_fold(&path);
     let other = loader
         .folds
@@ -372,7 +353,7 @@ fn open<F: Files>(
     // passed these checks.
     let graph = loader.graph;
     let package = loader.package(id)?;
-    if !package.public.dir.is_empty() {
+    if let Some(graph) = graph.filter(|_| !package.public.dir.is_empty()) {
         package.public.module = graph.owner(&package.public.import_path);
     }
     // From here to `leave` the package is on the stack of imports.

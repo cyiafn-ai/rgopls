@@ -12,7 +12,10 @@ use gobuild::Context;
 use recorded::scratch;
 
 use super::{GOROOT, Memory, limited};
-use crate::{Disk, Files, Folder, Kind, Listing, NeedsGo, Owner, Request, Toolchain, list};
+use crate::{
+    Disk, Files, Folder, Kind, Listing, ModuleMode, NeedsGo, Owner, Request, Toolchain, WorkFile,
+    list,
+};
 
 /// A module with a command, and a package that imports what is not
 /// there.
@@ -43,7 +46,7 @@ const Name = \"lib\"
 const SMALL_STACK: usize = 128 * 1024;
 
 /// The build for a system, with cgo or without.
-fn build(goos: &str, goarch: &str, cgo_enabled: bool) -> Context {
+pub fn build(goos: &str, goarch: &str, cgo_enabled: bool) -> Context {
     Context {
         goos: goos.into(),
         goarch: goarch.into(),
@@ -71,6 +74,9 @@ fn listed_for<F: Files>(
             version: "1.27.0",
         },
         context,
+        modules: ModuleMode::On,
+        work: WorkFile::Auto,
+        gopath: &[],
         module_cache: &format!("{root}/mc"),
         dir: &format!("{root}/m"),
         patterns: &[pattern],
@@ -85,7 +91,7 @@ fn listed<F: Files>(files: &F, root: &str, pattern: &str) -> Result<Listing, Nee
 }
 
 /// The made-up GOROOT and the module `module` in memory, under `root`.
-fn memory(root: &str, module: &[u8]) -> Memory {
+pub fn memory(root: &str, module: &[u8]) -> Memory {
     let mut memory = Memory::default();
     memory.add(&format!("{root}/goroot"), GOROOT, true);
     memory.add(&format!("{root}/m"), module, true);
@@ -158,7 +164,7 @@ fn the_disk_is_read_as_the_memory_is() {
             "the error of what it imports"
         );
         assert!(
-            !lib.dep_only && lib.module == Owner::Main,
+            !lib.dep_only && lib.module == Owner::Main(0),
             "matched by the pattern"
         );
         assert!(
@@ -352,6 +358,9 @@ fn a_go_mod_file_is_named_by_the_shorter_of_its_paths() {
                 version: "1.27.0",
             },
             context: &context,
+            modules: ModuleMode::On,
+            work: WorkFile::Auto,
+            gopath: &[],
             module_cache: "/r/mc",
             dir: "/r/m/deep",
             patterns: &["."],

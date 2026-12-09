@@ -1,7 +1,7 @@
 //! What a listing is asked for.
 
 use gobuild::Context;
-use gopath::join;
+use gopath::{clean, is_abs, join};
 
 /// The Go installation a listing is made for.
 #[derive(Clone, Copy, Debug)]
@@ -12,6 +12,30 @@ pub struct Toolchain<'a> {
     pub version: &'a str,
 }
 
+/// Whether the `go` command works with modules: GO111MODULE.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModuleMode {
+    /// `on`, or not set: always.
+    On,
+    /// `auto`: where a `go.mod` or `go.work` file is in the working
+    /// directory or above it.
+    Auto,
+    /// `off`: never.
+    Off,
+}
+
+/// Which `go.work` file the `go` command works with: GOWORK.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkFile<'a> {
+    /// Not set, or `auto`: the nearest `go.work` file in the working
+    /// directory or above it.
+    Auto,
+    /// `off`: none.
+    Off,
+    /// The file at this absolute path.
+    At(&'a str),
+}
+
 /// One call of `go list`, as gopls makes it: with `-e`, `-deps`,
 /// `-compiled` and the fields gopls reads.
 #[derive(Clone, Copy, Debug)]
@@ -20,11 +44,19 @@ pub struct Request<'a> {
     pub toolchain: Toolchain<'a>,
     /// What the build is for.
     pub context: &'a Context,
+    /// GO111MODULE.
+    pub modules: ModuleMode,
+    /// GOWORK.
+    pub work: WorkFile<'a>,
+    /// The directories of GOPATH, absolute paths. They are looked at
+    /// in a listing without modules, and for Go files on the command
+    /// line.
+    pub gopath: &'a [&'a str],
     /// The module cache, GOMODCACHE, an absolute and clean path.
     pub module_cache: &'a str,
     /// The working directory, an absolute and clean path.
     pub dir: &'a str,
-    /// The patterns.
+    /// The patterns, or the Go files that make one package.
     pub patterns: &'a [&'a str],
     /// Whether the tests of the packages that match are listed too:
     /// the flag `-test`.
@@ -32,6 +64,16 @@ pub struct Request<'a> {
 }
 
 impl Request<'_> {
+    /// The absolute path of a path that may be relative to the working
+    /// directory.
+    pub(crate) fn absolute(&self, path: &str) -> String {
+        if is_abs(path) {
+            clean(path)
+        } else {
+            join(self.dir, path)
+        }
+    }
+
     /// The directory of the standard library.
     pub(crate) fn goroot_src(&self) -> String {
         join(self.toolchain.goroot, "src")

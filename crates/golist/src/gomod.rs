@@ -1,4 +1,5 @@
-//! The main module: the `go.mod` file above the working directory.
+//! A main module: what its `go.mod` file says, read as the `go` command
+//! reads the one above the working directory.
 
 use std::cmp::Ordering;
 use std::iter::once;
@@ -7,22 +8,22 @@ use gomodfile::{File, Require};
 use gopath::join;
 
 use super::files::Files;
-use super::gover::{compare, from_toolchain, mod_compare};
 use super::modcache::{Release, has_place};
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
-use super::paths::{in_dir, parent, relative};
+use super::paths::{parent, relative};
 use super::request::Request;
 use super::tree::Tree;
+use gover::{compare, from_toolchain, is_toolchain, mod_compare};
 
 /// The first Go that knows toolchain lines: Go's `GoStrictVersion`.
-const FIRST_STRICT_GO: &str = "1.21";
+pub const FIRST_STRICT_GO: &str = "1.21";
 
 /// The first Go whose modules are built from their vendor directory.
 const FIRST_VENDOR_GO: &str = "1.14";
 
 /// The Go version of a module that names none.
-const DEFAULT_GO: &str = "1.16";
+pub const DEFAULT_GO: &str = "1.16";
 
 /// The first Go whose modules name every module they build with, so
 /// that the `go.mod` files below those they name need not be read: Go's
@@ -39,18 +40,16 @@ pub struct Root {
     pub indirect: bool,
 }
 
-/// The main module.
+/// A main module.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Module {
     /// Its path.
     pub path: Box<str>,
     /// Its directory.
     pub root: Box<str>,
-    /// The version of its `go` directive.
+    /// The version of its `go` directive, as `go list` prints it. A
+    /// module of a `go.work` file that has no such directive has none.
     pub go_version: Box<str>,
-    /// Why the `go` command does not build from the vendor directory
-    /// that the module has, in Go's words, or `None` without one.
-    pub build_mod_reason: Option<Box<str>>,
     /// The modules it requires, in Go's order: by path, and the
     /// versions of one path from low to high.
     pub roots: Vec<Root>,
@@ -70,6 +69,16 @@ impl Module {
         once(go).chain(toolchain).collect()
     }
 
+    /// Whether the module requires one module at two versions. Its
+    /// `go.mod` file would have to change then, and the `go` command
+    /// stops once it has read it. It goes on where the module only
+    /// requires itself.
+    pub(crate) fn requires_two_versions(&self) -> bool {
+        let releases = || self.roots.iter().map(|root| &root.release);
+        let mut pairs = releases().zip(releases().skip(1));
+        pairs.any(|(one, next)| one.path == next.path && one.version != next.version)
+    }
+
     /// The path of its `go.mod` file.
     #[must_use]
     pub fn go_mod(&self) -> String {
@@ -77,8 +86,19 @@ impl Module {
     }
 }
 
-/// The nearest directory at or above `dir` that has the file `name`.
-fn above<F: Files>(
+/// The main module of a listing without a `go.work` file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Alone {
+    /// The module.
+    pub module: Module,
+    /// Why the `go` command does not build from the vendor directory
+    /// that the module has, in Go's words, or `None` without one.
+    pub vendor_unused: Option<Box<str>>,
+}
+
+/// The nearest directory at or above `dir` that has the file `name`,
+/// looking no further up than below `stop`.
+pub fn above<F: Files>(
     tree: &mut Tree<'_, F>,
     dir: &str,
     name: &str,
@@ -98,7 +118,7 @@ fn above<F: Files>(
 }
 
 /// The verb of the first directive that the loader does not handle.
-fn unhandled(file: &File) -> Option<&'static str> {
+pub fn unhandled(file: &File) -> Option<&'static str> {
     [
         ("replace", file.replaces.is_empty()),
         ("exclude", file.excludes.is_empty()),
@@ -164,13 +184,15 @@ fn roots(file: &File, data: &[u8]) -> Step<Vec<Root>> {
     Ok(roots)
 }
 
-/// Why the `go` command does not build from the vendor directory of the
-/// module in `root`, whose go line says `written`: Go's
-/// `BuildModReason`. It is `None` without such a directory, and where
-/// the `go` command does build from it the module is left to it.
-fn vendor_unused<F: Files>(
+/// Why the `go` command does not build from the vendor directory in
+/// `root`, the directory of the file `source`, `go.mod` or `go.work`,
+/// whose go line says `written`: Go's `BuildModReason`. It is `None`
+/// without such a directory, and where the `go` command does build from
+/// it the listing is left to it.
+pub fn vendor_unused<F: Files>(
     tree: &mut Tree<'_, F>,
     root: &str,
+    source: &str,
     written: Option<&str>,
 ) -> Step<Option<Box<str>>> {
     if !tree.is_dir(&join(root, "vendor"))? {
@@ -181,12 +203,13 @@ fn vendor_unused<F: Files>(
         Some(version) if compare(version, FIRST_VENDOR_GO) == Ordering::Less => version,
         Some(_) => return Err(NeedsGo::Vendor),
     };
-    let reason = format!("Go version in go.mod is {version}, so vendor directory was not used.");
+    let reason = format!("Go version in {source} is {version}, so vendor directory was not used.");
     Ok(Some(reason.into()))
 }
 
-/// Reads the `go.mod` file of the module in `root`.
-fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str) -> Step<Module> {
+/// Reads the `go.mod` file of the module in `root`, the main module of
+/// a listing without a `go.work` file.
+pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str) -> Step<Alone> {
     let name = join(root, "go.mod");
     let data = tree.read(&name)?;
     // The `go` command names the file as seen from where it runs.
@@ -213,7 +236,7 @@ fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str) -> 
     let roots = roots(&file, &data)?;
     let module = file.module.ok_or(NeedsGo::ModulePath)?;
     let path = text(&file, module.value)?;
-    if matches!(path, "go" | "toolchain") || check_import_path(path).is_err() {
+    if is_toolchain(path) || check_import_path(path).is_err() {
         return Err(NeedsGo::ModulePath);
     }
     if !roots.is_empty() && compare(go_version, FIRST_PRUNED_GO) == Ordering::Less {
@@ -230,34 +253,17 @@ fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str) -> 
         return Err(NeedsGo::Stops);
     }
     let written = file.go.is_some().then_some(go_version);
-    Ok(Module {
+    let module = Module {
         path: path.into(),
         root: root.into(),
         go_version: go_version.into(),
-        build_mod_reason: vendor_unused(tree, root, written)?,
         roots,
         toolchain: file.toolchain.is_some().then(|| toolchain.into()),
+    };
+    Ok(Alone {
+        module,
+        vendor_unused: vendor_unused(tree, root, "go.mod", written)?,
     })
-}
-
-/// Finds and reads the main module of a request, as the `go` command
-/// does when it starts.
-pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Module> {
-    let goroot = request.toolchain.goroot;
-    if above(tree, request.dir, "go.work", goroot)?.is_some() {
-        return Err(NeedsGo::Workspace);
-    }
-    let root = above(tree, request.dir, "go.mod", "")?.ok_or(NeedsGo::NoModule)?;
-    if in_dir(&root, goroot).is_some() {
-        return Err(NeedsGo::InGoroot);
-    }
-    if in_dir(&root, request.module_cache).is_some() {
-        // The `go` command has rules of its own for a module that was
-        // downloaded, and gopls opens its files from the module that
-        // requires it.
-        return Err(NeedsGo::InModuleCache);
-    }
-    read(tree, request, &root)
 }
 
 #[cfg(test)]

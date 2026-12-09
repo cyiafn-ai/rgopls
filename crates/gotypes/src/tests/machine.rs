@@ -162,6 +162,14 @@ impl Machine {
         self.stack.pop()
     }
 
+    /// The type that `program` leaves on top.
+    pub fn made(&mut self, program: &str) -> TypeId {
+        let Some(Item::Type(Some(typ))) = self.run(program) else {
+            panic!("{program} makes no type");
+        };
+        typ
+    }
+
     /// Runs one word. `None` is where Go panics.
     fn step(&mut self, word: &Word<'_>) -> Option<Item> {
         let name = *word.0.first()?;

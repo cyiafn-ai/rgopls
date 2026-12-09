@@ -7,7 +7,9 @@ use std::{fs, io};
 use gosyntax::literal::{quote, quote_bytes};
 use recorded::{compare, compare_file};
 
-use super::super::{Declared, DirImports, Fault, Flavour, List, Package, Part, ScanFault, Scanned};
+use super::super::{
+    Declared, DirImports, Fault, Flavour, List, Package, Part, Raw, ScanFault, Scanned,
+};
 use super::context;
 
 /// Go's answers for the seeds of the recorder.
@@ -57,7 +59,7 @@ fn files(mut rest: &[u8], dir: &str) -> Vec<Scanned> {
         };
         let (data, after) = rest.split_at(length);
         rest = after;
-        scanned.extend(Scanned::scan(name, || Ok(data)));
+        scanned.extend(Scanned::scan_with_comments(name, || Ok(data)));
     }
     // A directory is read in the order of its names.
     scanned.sort_by(|a, b| a.name.cmp(&b.name));
@@ -81,7 +83,7 @@ fn files_on_disk(dir: &str) -> Vec<Scanned> {
             format!("open {dir}/{name}: {reason}").into()
         };
         scanned.extend(match fs::metadata(&path) {
-            Ok(_) => Scanned::scan(name, || fs::read(&path).map_err(text)),
+            Ok(_) => Scanned::scan_with_comments(name, || fs::read(&path).map_err(text)),
             Err(error) => Scanned::irregular(name, text(error)),
         });
     }
@@ -111,6 +113,9 @@ fn dump(package: &Package) -> String {
         quote(&package.name),
         package.binary_only
     );
+    if let Some(comment) = &package.import_comment {
+        writeln!(text, "ImportComment={}", quote_bytes(comment)).unwrap();
+    }
     for list in List::ALL {
         let names: Vec<String> = package.listed(list).map(quote).collect();
         if !names.is_empty() {
@@ -149,11 +154,6 @@ fn dump(package: &Package) -> String {
 fn import_answer(input: &[u8]) -> String {
     let mut rest = input;
     let (flavour, context_line) = line(&mut rest).split_once(' ').unwrap();
-    let flavour = match flavour {
-        "build" => Flavour::Build,
-        "index" => Flavour::Index,
-        other => panic!("{other} is no flavour"),
-    };
     let dir = line(&mut rest);
     let scanned = if rest == b"@disk" {
         files_on_disk(dir)
@@ -161,6 +161,12 @@ fn import_answer(input: &[u8]) -> String {
         files(rest, dir)
     };
     let context = context(context_line);
+    let flavour = match flavour {
+        "build" => Flavour::Build,
+        "index" => Flavour::Index,
+        "comments" => return dump(&Package::import_outside_modules(&context, dir, &scanned)),
+        other => panic!("{other} is no flavour"),
+    };
     let package = Package::import(&context, flavour, dir, &scanned);
     let scan = DirImports::scan(&context, flavour, dir, &scanned);
     format!("{}{}", dump(&package), dump_scan(scan))
@@ -168,7 +174,7 @@ fn import_answer(input: &[u8]) -> String {
 
 #[test]
 fn packages_agree_with_go_on_the_seeds() {
-    assert_eq!(compare(IMPORT_SEEDS, import_answer), Ok(2560));
+    assert_eq!(compare(IMPORT_SEEDS, import_answer), Ok(2680));
 }
 
 #[test]
@@ -212,6 +218,18 @@ fn a_file_that_cannot_be_opened_stops_the_reader_and_counts_for_the_index() {
 }
 
 #[test]
+fn an_import_comment_is_read_only_when_asked() {
+    // Finding it is a second pass over the comments above the package
+    // clause, which a listing with modules has no use for.
+    let source = b"// Doc.\n\npackage p // import \"x/y\"\n";
+    let comment = |scanned: Scanned| scanned.top.unwrap().go.unwrap().import_comment;
+    let plain = Scanned::scan("a.go", || Ok(source)).unwrap();
+    assert_eq!(comment(plain), None);
+    let asked = Scanned::scan_with_comments("a.go", || Ok(source)).unwrap();
+    assert_eq!(comment(asked).as_deref(), Some(&b"\"x/y\""[..]));
+}
+
+#[test]
 fn a_go_debug_line_above_the_package_clause_is_noted() {
     // From reading Go: `readGoInfo` keeps the `//go:` comments above
     // the package clause, and the builder checks those that start with
@@ -234,4 +252,60 @@ fn a_go_debug_line_above_the_package_clause_is_noted() {
         "a.go",
         "//go:build ignore\n\n//go:debug panicnil=1\npackage p\n"
     ));
+}
+
+#[test]
+fn named_files_count_whatever_their_build_and_keep_their_order() {
+    // Go's `UseAllFiles`, which the `go` command sets for Go files
+    // named on its command line. `crates/golist` compares the outcome
+    // with `go list`.
+    let context = context("linux amd64 1 27 - -");
+    let scan = |name: &str, source: &str| Scanned::scan(name, || Ok(source.as_bytes())).unwrap();
+    let files = [
+        scan("b_windows.go", "//go:build ignore\n\npackage b\n"),
+        scan("a.go", "package a\n"),
+        scan("c.go", "//go:build (\n\npackage b\n"),
+    ];
+    let named: Vec<&Scanned> = files.iter().collect();
+    let package = Package::import_named(&context, "/d", &named);
+    assert_eq!(&*package.name, "b", "the first file names the package");
+    let listed: Vec<&str> = package.listed(List::Go).collect();
+    assert_eq!(listed, ["b_windows.go", "a.go"]);
+    let clash = "found packages b (b_windows.go) and a (a.go) in /d";
+    assert_eq!(
+        package.fault.map(|fault| fault.to_string()),
+        Some(clash.into())
+    );
+    // A wrong line is an error even so, and the first error stays.
+    let wrong: Vec<&Scanned> = files.iter().rev().collect();
+    let package = Package::import_named(&context, "/d", &wrong);
+    let text = "c.go: parsing //go:build line: missing close paren";
+    assert_eq!(
+        package.fault.map(|fault| fault.to_string()),
+        Some(text.into())
+    );
+    // A directory takes neither file.
+    let package = Package::import(&context, Flavour::Build, "/d", &files);
+    assert_eq!(package.listed(List::Go).collect::<Vec<_>>(), ["a.go"]);
+}
+
+#[test]
+fn the_module_loader_reads_the_imports_of_a_named_file_whatever_its_build() {
+    // Go's `ReadImports` as `imports.ScanFiles` calls it: every string
+    // of the import declarations, and no look at the build constraint.
+    let raw = |source: &str| Raw::read(source.as_bytes());
+    let read =
+        raw("//go:build ignore\n//go:build linux\n\npackage p\n\nimport (\n\t\"a\"\n\t\"C\"\n)\n");
+    let read = read.unwrap();
+    assert_eq!(read.paths, [Box::from(&b"a"[..]), Box::from(&b"C"[..])]);
+    assert!(read.imports_c);
+    assert_eq!(
+        raw("package p\n\nvar x = 1\n").map(|raw| raw.paths.len()),
+        Some(0)
+    );
+    // It stops at a NUL byte, also after a place the parser gives up at.
+    assert_eq!(raw("package p\n\nimport \"a\"\n\0"), None);
+    assert_eq!(raw("package p\n\nimport (\n\0"), None);
+    assert_eq!(raw("func {\n\0"), None);
+    assert!(raw("func {\n").is_some());
 }

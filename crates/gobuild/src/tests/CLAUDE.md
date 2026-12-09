@@ -10,7 +10,9 @@ answers are recorded.
 - `import.rs` compares `Package::import` and `DirImports::scan` with the
   records of `tools/importfixtures`. It writes both answers down as the
   recorder does, and for a record of a directory on disk it reads that
-  directory. One test is not from a record: a file that cannot be
-  opened, which the recorder cannot make.
+  directory. Three tests are not from a record: a file that cannot be
+  opened, which the recorder cannot make, and the two readers of Go
+  files named on a command line, `Package::import_named` and
+  `Raw::read`, which the records of `golist` compare with Go.
 - `testdata/` holds Go's answers for the seeds of the two recorders,
   `match.tsv` and `import.tsv`. Never edit them: record them again.

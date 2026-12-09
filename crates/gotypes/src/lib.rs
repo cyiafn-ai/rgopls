@@ -11,13 +11,18 @@ mod causes;
 mod commonunder;
 mod compare;
 mod construct;
+mod cycles;
 mod declare;
 mod embedded;
 mod expand;
+mod exprstring;
 mod id;
 mod identical;
 mod ids;
 mod implements;
+mod infer;
+mod inferunify;
+mod inside;
 mod instance;
 mod instantiate;
 mod lookup;
@@ -29,6 +34,7 @@ mod nesting;
 mod object;
 mod objstring;
 mod package;
+mod parameterized;
 mod path;
 mod predicates;
 mod scope;
@@ -48,6 +54,7 @@ mod typestring;
 mod under;
 mod unify;
 mod unifyfaces;
+mod uninferred;
 
 pub use arena::{Pools, Types};
 pub use basic::{Basic, Info};
@@ -62,6 +69,7 @@ pub use declare::{
     id, innermost, insert, lookup_parent, name, names, new_package, new_scope, path,
 };
 pub use expand::{expand, fulfil, settled};
+pub use exprstring::{expr_string, write_expr};
 pub use id::{
     AliasRef, ConstRef, CtxId, IfaceRef, InstRef, List, NamedRef, ObjId, PkgId, ScopeId, SigRef,
     TypeId, append, extend,
@@ -69,6 +77,7 @@ pub use id::{
 pub use identical::{identical, identical_ignore_tags};
 pub use ids::{same_id, same_pkg};
 pub use implements::{Unmet, assertable_to, assertion_lacks, implements, satisfies, unmet};
+pub use infer::{Argument, ArgumentKind, Call, Inferred, infer};
 pub use instance::{Instance, Instances, Need};
 pub use instantiate::{Refused, instance_of, instantiate, instantiate_checked, new_context};
 pub use lookup::{Lookup, lookup_field_or_method};
@@ -98,3 +107,4 @@ pub use typeset::{Method, TypeSet, type_set};
 pub use typestring::{Qualifier, type_string, write_signature, write_type, write_type_params};
 pub use under::{as_named, unalias, under};
 pub use unify::{Mode, Unifier};
+pub use uninferred::{Known, Uninferred, Wording};

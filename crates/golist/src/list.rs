@@ -8,17 +8,19 @@ use gobuild::List;
 use super::checks::no_go_text;
 use super::files::Files;
 use super::gomod::Module;
-use super::load::load_import;
+use super::gopathmode;
+use super::load::{load_import, load_named};
 use super::loader::{Import, Loaded, Loader};
 use super::modinfo::{Required, describe_all};
+use super::named::{Asked, first_walk, not_go};
 use super::needs::{NeedsGo, Step};
-use super::order::{deps_of, is_set, mark, post_order};
+use super::order::{deps_of, has_open_cycle, is_cyclic, is_set, mark, post_order};
 use super::package::{Build, Compiled, ErrorId, Loading, Mapped, Package, PackageError, PackageId};
 use super::print::{Owners, write_package};
 use super::recompile::{TestSet, no_copy_of_a_cycle};
 use super::request::Request;
-use super::resolve::{resolve, resolve_tests};
-use super::roots::{MatchFault, Matched, matches};
+use super::resolve::{Graph, resolve, resolve_tests};
+use super::roots::{self, MatchFault, Matched};
 use super::session::Session;
 use super::variants::add_tests;
 
@@ -30,8 +32,10 @@ pub struct Listing {
     pub packages: Vec<Package>,
     /// The errors that the packages name.
     pub errors: Vec<PackageError>,
-    /// The main module.
-    pub module: Module,
+    /// The main modules: one, or those of a `go.work` file in its
+    /// order. A listing without modules has none: with GO111MODULE
+    /// `off`, or `auto` and neither a `go.mod` nor a `go.work` file.
+    pub modules: Vec<Module>,
     /// The modules of the module cache that packages are in.
     pub required: Vec<Required>,
     /// What `go list` writes to its standard error.
@@ -50,7 +54,7 @@ impl Listing {
     pub fn json(&self) -> String {
         let mut out = String::new();
         let owners = Owners {
-            main: &self.module,
+            mains: &self.modules,
             required: &self.required,
         };
         for package in &self.packages {
@@ -67,16 +71,19 @@ impl Listing {
 /// The reason why only the `go` command can answer.
 pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, NeedsGo> {
     let mut session = Session::new(files, request)?;
-    let matches = matches(&mut session)?;
-    let asked: Vec<Box<str>> = matches
-        .iter()
-        .flat_map(|matched| matched.packages.iter().cloned())
-        .collect();
-    let graph = resolve(&mut session, &asked)?;
-    let mut loader = Loader::new(&mut session, &graph);
+    if let Asked::NotGo(name) = &session.asked {
+        return Ok(not_go(name));
+    }
+    let Start { matches, graph } = Start::find(&mut session)?;
+    let is_named = matches!(session.asked, Asked::Files(_));
+    let mut loader = Loader::new(&mut session, graph.as_ref());
     let mut roots = Roots::default();
     for matched in &matches {
         roots.load(&mut loader, matched)?;
+    }
+    if is_named {
+        let id = load_named(&mut loader)?;
+        roots.add(id);
     }
     if request.tests {
         roots.add_tests(&mut loader)?;
@@ -90,6 +97,11 @@ pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, Needs
         mut packages,
         mut errors,
     } = loader.done();
+    if session.mains.is_empty() && has_open_cycle(&packages, &errors, &order) {
+        // Only without modules does a package lose the error of its
+        // cycle, to the one for an import path that is not clean.
+        return Err(NeedsGo::EndlessBuild);
+    }
     let required = describe_all(&mut session, &mut packages, &order)?;
     build(&mut packages, &mut errors, &order)?;
     name_for_tests(&mut packages, &order);
@@ -112,10 +124,38 @@ pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, Needs
     Ok(Listing {
         packages: listed,
         errors,
-        module: session.module,
+        modules: session.mains.modules,
         required,
         warnings: roots.warnings,
     })
+}
+
+/// Where the second walk starts.
+struct Start {
+    /// What the patterns of the command line name. Go files there are
+    /// no patterns.
+    matches: Vec<Matched>,
+    /// What the first walk found, or `None` without modules.
+    graph: Option<Graph>,
+}
+
+impl Start {
+    /// Finds what the command line of `session` names, and with
+    /// modules walks the imports from there for the first time.
+    fn find<F: Files>(session: &mut Session<'_, F>) -> Step<Self> {
+        let (mut matches, mut graph) = (Vec::new(), None);
+        if matches!(session.asked, Asked::Files(_)) {
+            graph = first_walk(session)?;
+        } else if session.mains.is_empty() {
+            matches = gopathmode::matches(session)?;
+        } else {
+            matches = roots::matches(session)?;
+            let packages = matches.iter().flat_map(|matched| &matched.packages);
+            let asked: Vec<Box<str>> = packages.cloned().collect();
+            graph = Some(resolve(session, &asked, session.request.tests)?);
+        }
+        Ok(Self { matches, graph })
+    }
 }
 
 /// What `go list` does once the packages are loaded: the build that
@@ -136,10 +176,17 @@ fn build(
         let Some(package) = packages.get_mut(id.0) else {
             continue;
         };
-        // The build of a package does not start when one it needs failed.
-        let is_started = is_set(&is_built, *id) && !deps.iter().any(|dep| is_set(&failed, *dep));
-        let finds_nothing = package.build != Build::BinaryOnly && !has_go_files(package);
-        if is_started && package.public.error.is_none() && finds_nothing {
+        // The build comes to a package that has Go files or that one
+        // with Go files imports. It does not start when the package has
+        // an error or one that it needs failed.
+        let needs_failed = deps.iter().any(|dep| is_set(&failed, *dep));
+        let is_asked = has_go_files(package) || is_set(&is_built, *id);
+        let is_started = is_asked && !needs_failed && package.public.error.is_none();
+        if is_started {
+            // Its checks and tools come before it looks for Go files.
+            needs_tools(package)?;
+        }
+        if is_started && package.build != Build::BinaryOnly && !has_go_files(package) {
             // The build finds nothing to compile. It does not look for a
             // package that says it is binary-only.
             errors.push(PackageError {
@@ -148,13 +195,9 @@ fn build(
             });
             package.public.error = Some(ErrorId(errors.len().saturating_sub(1)));
         }
-        let has_failed =
-            package.public.error.is_some() || deps.iter().any(|dep| is_set(&failed, *dep));
+        let has_failed = package.public.error.is_some() || needs_failed;
         if let Some(slot) = failed.get_mut(id.0) {
             *slot = has_failed;
-        }
-        if !has_failed {
-            needs_tools(package)?;
         }
         package.public.compiled = compiled(package, has_failed);
         let compiled = package.compiled_imports.iter().cloned();
@@ -319,13 +362,9 @@ fn has_go_files(package: &Loading) -> bool {
 /// does not look at the imports of a package in an import cycle.
 fn built(packages: &[Loading], errors: &[PackageError], order: &[PackageId]) -> Vec<bool> {
     let mut is_built = Vec::new();
-    let is_cyclic = |package: &Loading| {
-        let error = package.public.error.and_then(|id| errors.get(id.0));
-        error.is_some_and(|error| error.is_cycle)
-    };
     for id in order {
         let package = packages.get(id.0);
-        if package.is_some_and(|package| has_go_files(package) && !is_cyclic(package)) {
+        if package.is_some_and(|package| has_go_files(package) && !is_cyclic(package, errors)) {
             for dep in deps_of(packages, *id) {
                 mark(&mut is_built, *dep);
             }

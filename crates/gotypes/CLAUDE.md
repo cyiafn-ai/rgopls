@@ -6,9 +6,10 @@ checker. The type checker fills a store with them, and hover, completion
 and the diagnostics print them, so the texts are held to Go's own.
 
 - `Cargo.toml` inherits everything from the workspace. `goconstant` is
-  the values of constants, `gosyntax` the positions, the quoting and
-  the test for an exported name, and `gounicode` the comparison of two
-  names without their case. `recorded` is for the tests and
+  the values of constants, `gosyntax` the positions, the quoting,
+  the test for an exported name and the tree of an expression, and
+  `gounicode` the comparison of two names without their case and the
+  text of bytes that are no UTF-8. `recorded` is for the tests and
   `stopwatch` for the benchmark.
 - `src/` holds the code. Its `CLAUDE.md` has the design, what differs
   from Go and what is not here yet.
@@ -28,24 +29,31 @@ and the diagnostics print them, so the texts are held to Go's own.
   implement, of the underlying type a type set shares and of an
   instance that is validated, and makes the constraints for them,
   `unify.go` what a unifier says of pairs of types and makes the
-  programs for it, `programs.go` makes the programs, the ones written by hand
-  first, and `pairs.go` makes those of two types and of type sets. It
-  is its own Go module. Nothing in the gate builds it.
+  programs for it, `infer.go` what the checker infers for a call and
+  makes the calls, `exprs.go` the text of an expression and makes
+  the sources for it, `programs.go` makes the programs, the ones
+  written by hand first, and `pairs.go` makes those of two types and
+  of type sets. It is its own Go module. Nothing in the gate builds
+  it.
 - `tools/gobench/` is the benchmark again, for Go's `go/types`:
   `main.go` is the program, `members.go` its cases of fields and
   methods, `generics.go` its cases of instances, `methods.go` its
   cases of the methods of instances, `implementing.go` its cases
-  of what implements what and `unifying.go` its cases of
-  unification. It is its own Go module.
+  of what implements what, `unifying.go` its cases of unification,
+  `inferring.go` its cases of inference, which reach the
+  checker's `infer` by `//go:linkname`, and `exprs.go` its cases of
+  the text of an expression. It is its own Go module.
 
 ## Checking against Go
 
-Of Go's own tests only `TestIsAlias` runs without the checker. It is
-ported in `src/tests/alias.rs`. The gate compares with Go's recorded
-answers for 17,933 observations, in `src/tests/recorded.tsv`,
+Of Go's own tests `TestIsAlias` and `TestExprString` run without the
+checker. They are ported in `src/tests/alias.rs` and
+`src/tests/exprs.rs`. The gate compares with Go's recorded answers
+for 21,644 observations, in `src/tests/recorded.tsv`,
 `src/tests/members.tsv`, `src/tests/generics.tsv`,
-`src/tests/methods.tsv`, `src/tests/implements.tsv` and
-`src/tests/unify.tsv`, without needing Go. After a change, compare
+`src/tests/methods.tsv`, `src/tests/implements.tsv`,
+`src/tests/unify.tsv`, `src/tests/infer.tsv` and
+`src/tests/exprs.tsv`, without needing Go. After a change, compare
 on a large recorded file too:
 
 ```sh
@@ -58,7 +66,7 @@ That takes Go two minutes and the comparison a minute and a half. `-seed`
 picks other programs, and `-run "same basic:2 basic:3"` prints Go's
 answer for one record, with what Go panicked for on standard error
 when `GOFIXTURES_WHY` is set. After changing the recorder, record the
-gate's files again, which are the six parts of one run:
+gate's files again, which are the eight parts of one run:
 
 ```sh
 GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate types > ../../src/tests/recorded.tsv
@@ -67,22 +75,27 @@ GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate generics > ../../s
 GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate methods > ../../src/tests/methods.tsv
 GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate implements > ../../src/tests/implements.tsv
 GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate unify > ../../src/tests/unify.tsv
+GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate infer > ../../src/tests/infer.tsv
+GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate exprs > ../../src/tests/exprs.tsv
 ```
 
 `generics.tsv` has the first 960 of the 1,500 random programs of
 instances that a gate run makes, `methods.tsv` the programs of
 methods of its first 720 rounds, of which every fourth makes them,
 `implements.tsv` the records of `implements.go` of its first 220
-rounds, and `unify.tsv` the programs of unification written by hand
+rounds, `unify.tsv` the programs of unification written by hand
 and the random ones of all 1,500 rounds, of which every second makes
-one. That keeps each under the megabyte that a file read into a
-test may have.
+one, `infer.tsv` the calls written by hand and one random call
+of each of the 1,500 rounds, and `exprs.tsv` the sources written by
+hand and one random source of each round. That keeps each under the
+megabyte that a file read into a test may have.
 
-The flag lets `sets.go`, `members.go`, `implements.go` and `unify.go`
-reach by `//go:linkname` the predicates, the type set, the checker's
-`missingMethod`, `implements` and `assertableTo`, `commonUnder`
-with the text of its error, and the unifier (`newUnifier`, `unify`,
-`unknowns`), which `go/types` does not export. `types.go` reaches
+The flag lets `sets.go`, `members.go`, `implements.go`, `unify.go`
+and `infer.go` reach by `//go:linkname` the predicates, the type
+set, the checker's `missingMethod`, `implements` and `assertableTo`,
+`commonUnder` with the text of its error, the unifier (`newUnifier`,
+`unify`, `unknowns`) and the checker's `infer`, which `go/types`
+does not export. `types.go` reaches
 `setType` of an object the same way, for the word that gives a
 variable its type after the interface around it was made.
 
@@ -192,7 +205,51 @@ gate's file agreed at the first comparison. To see that the
 comparison can fail, the depth at which Go panics was set to 49,
 and one record differed.
 
-The recorder leaves out a `set` and a `size` of something that is no
+Inference came last on 2026-12-09: all 9,533,409 answers agree for
+seeds 1 and 2, and 600,118 of them are inferences. A record is a
+call: the type parameters, the type arguments that are given, and a
+parameter with its argument as often as the call has them. Go's
+answer is the type arguments, or the text of its error. A random
+call has one to three type parameters, two in five of them with a
+constraint of 16 kinds (one type, a type with a tilde, a union,
+methods, an earlier type parameter, a type with another type
+parameter inside), a parameter for most of them, typed and untyped
+arguments that mostly fit, a type argument one time in four, and now
+and then a generic function for an argument. Of 100 answers 48 are
+type arguments, 22 that a type parameter cannot be inferred, 13 that
+a type does not satisfy its constraint, 6 none for an invalid
+argument, and the rest mismatches and panics. Every recording also
+has 189 calls written by hand. The gate's file and both large files
+agreed at the first comparison. To see that the comparison can fail,
+one word of an error was changed, and 555 of 1,661 records differed.
+The first random calls taught more about Go than about this crate:
+an interface inside itself and a type parameter that is its own
+constraint overflow Go's stack, which no recorder survives, so the
+programs avoid both, and one type parameter cannot be the type
+parameter of two generic function arguments.
+
+The text of an expression came after inference on 2026-12-09, the
+first piece of the checker: all 10,134,460 answers agree for seeds 1
+and 2, and 601,048 of them are expressions. A record is a source.
+Go parses it as an expression, errors or not, and the answer is the
+text of what the parser gives and of every expression inside it, so
+one record asks about each name, argument, field and statement of a
+function literal too. A random source is made up from a grammar of
+every kind of expression and type, four deep at most, or taken from
+the standard library, which has 1,008,638 different expressions of
+160 bytes or less that are neither a name nor a literal, and every
+second source then has bytes cut out, put in or said twice. The gate
+has none from the standard library, which takes seconds to read.
+Every recording also has 524 sources written by hand, the 78 of
+Go's own test among them. The gate's file and both large files
+agreed at the first comparison. To see that the comparison can
+fail, the word `literal` got another bracket in Go's answers, and 24
+of 2,016 records differed. No source of a record is as deep as the
+writer calls itself, so the test writes every text also with its
+list of waiting pieces from the depths 0 to 3.
+
+The recorder leaves out an `infer` whose answer changes from run to
+run, a `set` and a `size` of something that is no
 type, an `impl`, `sat` or `assert` where one of the two is no type,
 and a `same`, an `inst` or a `valid` where Go panics while it
 compares two generic function types of which one has a type
@@ -285,6 +342,19 @@ names up. The three `held` lines are bytes.
 | `unify/under` | 50 | 212 | 4.2 |
 | `unify/methods` | 299 | 971 | 3.2 |
 | `unify/core` | 78 | 271 | 3.5 |
+| `infer/slice` | 170 | 998 | 5.9 |
+| `infer/two` | 246 | 1,407 | 5.7 |
+| `infer/core` | 440 | 2,007 | 4.6 |
+| `infer/untyped` | 142 | 1,051 | 7.4 |
+| `infer/given` | 195 | 1,345 | 6.9 |
+| `infer/methods` | 241 | 1,806 | 7.5 |
+| `infer/fails` | 283 | 1,245 | 4.4 |
+| `expr/name` | 19 | 47 | 2.5 |
+| `expr/call` | 95 | 155 | 1.6 |
+| `expr/literal` | 91 | 156 | 1.7 |
+| `expr/type` | 94 | 155 | 1.6 |
+| `expr/deep` | 13,187 | 6,416 | 0.5 |
+| `expr/chain` | 29,662 | 19,275 | 0.6 |
 
 The `same` cases compare two types that were made the same way and are
 identical: a struct of eight fields, `func(a int, b string) (bool,
@@ -408,6 +478,79 @@ of `signature/make` made by a function that the cases of `unify`
 shared, the case read 84,000 ns against 62,000, though the crate
 made it the same way. The case has its own code again and
 `unify/func` a smaller type.
+
+The `infer` rows are one call of a generic function each, as the
+checker hands it to its inference: `F[P any]([]P)` with a slice of
+`int`, `F[P, Q any](P, []Q)` with an `int` and a slice of `string`,
+`F[S ~[]E, E any](S)` with a slice of `int`, where the constraint
+gives `E`, `F[P any](P, P)` with an untyped integer and an untyped
+float, the call of two type parameters with the first type argument
+given, a type parameter over the interface of five methods with the
+defined type that has them, and `[]P` with an `int`, which fails.
+Both programs print how many type arguments they inferred, and both
+write the text of the error in the last case, because Go's inference
+writes it. Their rows are lowest medians of five runs on 2026-12-09:
+`inst/make` read 370,730 and 3,603,549 in the same runs,
+`member/method` 36 and 54, and `missing/none` 132 and 304.
+
+The `expr` rows write an expression that was parsed before, as an
+error of the checker names it: `x`, `f(a, b.c[i], x + y*z, s...)`,
+`func(a, b int, c ...string) (n int, err error) { return }`, which
+is written as its type and the word `literal`,
+`map[string][]struct{a, b int; c chan<- func(x T) error}`, `x` in
+1,000 parentheses, and `x + "a" + "a"` with 1,000 times `"a"`, which
+is 1,000 deep too. Both programs print the length of the text. Their
+rows are lowest medians of five runs on 2026-12-09: `inst/make` read
+377,823 and 3,649,302 in the same runs, `member/method` 37 and 56,
+and `missing/none` 134 and 298.
+
+What bounds them: the first four make one allocation, the text, and
+run 406, 1,894, 1,909 and 1,970 instructions. Go allocates its
+buffer and the text. The first version here kept every piece of an
+expression in a list before it wrote it, made 2, 7, 8 and 7
+allocations and ran 546, 4,414, 5,380 and 5,175 instructions: it was
+ahead of Go for the name alone (35 ns against 56) and behind for the
+others (286 against 213, 370 against 207, 343 against 185). Now the
+writer calls itself as Go's does and writes a piece when it is said.
+That alone left the function literal and the type behind Go (212
+against 161, 200 against 156), because each name and literal was
+made a text of its own, a quarter of the instructions. The writer
+now copies bytes and makes one text at the end.
+
+The last two rows are behind Go and stay there. An expression is
+written on the stack down to 160 deep, and from a list below that,
+so that a source 100,000 deep, which the parser takes, cannot run
+out of stack. Go's stack grows. From the list a level of
+parentheses runs 180 instructions and a level of the sum 480, where
+on the stack they run 100 and 270: 150 additions take 40,206
+instructions, 1,000 take 478,778. Four ways to make the list
+cheaper were measured and one stayed (a text that waits is written
+without the bookkeeping of a piece that says more). No error of a
+real program names an expression that deep but for a generated sum
+or concatenation of hundreds of operands, and that one costs 30
+microseconds.
+
+What bounds them: `infer/slice` runs 3,485 instructions and makes 5
+allocations, of which one is the answer and the others are lists of
+the unifier and of the walk for type parameters. A first version
+ran 6,181 and made 16, over a third of its time: each walk and each
+substitution had lists of its own, and every type that was found
+was walked for cycles and substituted in. Now one inference has one
+room for its walks, one substitution writes all parameters, and a
+type with nothing inside is done when it is found. The other cases
+went from 8,697 to 5,174 (`two`), 11,275 to 8,844 (`core`), 5,797 to
+2,871 (`untyped`), 7,365 to 4,439 (`given`), 8,602 to 5,327
+(`methods`) and 2,902 to 1,868 (`fails`, without its text). Go's
+side was not profiled.
+
+The older cases were counted against a build of the commit before.
+They run the same, but for three: the text of a function runs 4,313
+instructions against 4,363, the missing method of an interface 15
+fewer of 3,000, and the text of a defined type 1,032 against 1,020.
+The qualifier has a third way to write a package, for the checker's
+errors, and is one function for the text of a type and of an
+object. It is no longer put into the writer of a type name, and a
+hint to inline it changed nothing.
 
 What bounds these: `impl/methods` is `missing/none`, the search for
 each of five methods, and 720 instructions around it of 3,730 for
@@ -795,3 +938,72 @@ with the same methods, a type parameter that stands for one that is
 not bound, a method with type parameters of its own, and two cycles
 that go through the underlying type which the type set of a type
 parameter shares.
+
+For inference, 340 one-line breaks of the lines that were added or
+changed in fourteen files of `src/` (infer, inferunify, uninferred,
+parameterized, cycles, inside, subst, nesting and what they changed
+in the unifier, the missing methods and the texts) were run the same
+day: 92 fail a test, 239 do not compile, 6 pass, and 3 never end,
+which the tool stops: they take the exit from the loop of the
+simplification or of the constraints. 116 larger ones were made by
+hand: 112 fail a test and 4 pass. The 10 change no answer:
+
+- 3 say yes where Go has panicked already or where no id of this
+  store leads: after a type that is none, and a defined type without
+  an entry.
+- 2 are about a place that is always there or a kind of type that
+  no caller hands over: the place of a type parameter in the list of
+  what was found, and what is inside a type that has nothing inside.
+- 1 takes a type parameter without a type for one that still has
+  something inside, which only spares the early answer.
+- 3 decide which of two equal ways is taken: which of the two types
+  of a constraint's shared underlying type is unified with the other,
+  and for the function types of two methods their order and whether
+  they are unified exactly or as in an assignment.
+- 1 drops the test for a failed substitution in the text of a
+  mismatch. The parameter was substituted in once before, and no
+  program was found where the second time fails alone.
+
+The rounds before had 14 of 318 and 13 of 100 that passed, and the
+breaks found two answers that differed from Go, which neither the
+600,000 random calls nor the gate had shown. A generic function type
+whose own type parameters are those of the call got new ones when
+no type argument was known, so it no longer had a type parameter of
+the call inside. And an interface that embeds a type parameter made
+the substitution fail where Go's checker never asks for its type
+set. What the breaks showed to be unneeded is gone: the tilde of a
+shared underlying type, a filter and the alias in the search for
+cycles, the test of a function type before it loses its type
+parameters, and a count of the interfaces a walk is inside. 28
+programs for the recorder were added (a field without a type that
+one step alone meets, for each step; cycles through a method, an
+embedded interface, a term and an alias; a type parameter listed
+twice; generic function types over the type parameters of the call;
+instances that only the last look expands; interfaces without a
+type set) and 5 unit tests (the package in an error, arguments and
+parameters that are not as many, more type arguments than type
+parameters, a method without a type, and the room of a walk that is
+used again).
+
+For the text of an expression, 184 one-line breaks of
+`src/exprstring.rs` were run the same day: 99 fail a test, 68 do not
+compile, and 17 pass. 103 larger ones were made by hand, of which 55
+give one text of the file another wording: 93 fail a test, 4 of them
+by running out of stack, and 10 pass. The 27 change no text:
+
+- 18 move the depth from which the pieces wait in a list, or stop
+  counting the depth, so that the list is used sooner, later or
+  always. Both ways write the same.
+- 5 change how much room a text starts with.
+- 3 let a piece wait in the list that could be written at once.
+- 1 asks for the third index of a slice expression where the flag
+  for it is asked, which the parser sets together.
+
+The first version, which kept every piece in a list, had 100
+one-line breaks of which none passed, and 100 by hand of which 3
+passed and one showed a gap: nothing had a cut-off encoding in a
+literal, which is one U+FFFD for each of its bytes and not one for
+all. 8 sources for the recorder and a case of a unit test were
+added. What the breaks cannot show is in the test: every record is
+written with the list from the depths 0 to 3 as well, because no
+recorded source is 160 deep.

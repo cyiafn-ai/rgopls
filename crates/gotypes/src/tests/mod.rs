@@ -64,9 +64,12 @@ fn a_type_is_sixteen_bytes() {
 
 mod alias;
 mod arenas;
+mod exprs;
 mod fields;
 mod generic;
 mod implementing;
+mod inferred;
+mod inferring;
 mod instances;
 mod machine;
 mod members;

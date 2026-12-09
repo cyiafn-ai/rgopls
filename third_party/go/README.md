@@ -27,10 +27,12 @@ against them.
 - `src/go/constant/` holds the tests of `go/constant`: `value_test.go`,
   whose tables the tests of `crates/goconstant` read.
 
-- `src/go/types/` holds one file of the tests of `go/types`:
-  `object_test.go`. `crates/gotypes` has its `TestIsAlias`, ported by
-  hand. The other tests of the file, and the other 34 test files of the
-  package, need the type checker and come with it.
+- `src/go/types/` holds two files of the tests of `go/types`:
+  `object_test.go` and `exprstring_test.go`. `crates/gotypes` has
+  `TestIsAlias` of the first, ported by hand, and reads the table of
+  the second for `TestExprString`. The other tests of the first file,
+  and the other 33 test files of the package, need the type checker
+  and come with it.
 
 ## Rules
 

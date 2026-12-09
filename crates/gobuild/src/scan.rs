@@ -70,9 +70,32 @@ impl Scanned {
         R: FnOnce() -> Result<B, Box<str>>,
         B: AsRef<[u8]>,
     {
+        Self::read(name, read, false)
+    }
+
+    /// Reads as [`Self::scan`] does, and the import comment of the
+    /// package clause of a Go file too, which only
+    /// [`Package::import_outside_modules`](crate::Package::import_outside_modules)
+    /// asks for. Looking for it costs a second pass over the comments
+    /// above the clause, so a scan for the other readers leaves it out.
+    pub fn scan_with_comments<R, B>(name: &str, read: R) -> Option<Self>
+    where
+        R: FnOnce() -> Result<B, Box<str>>,
+        B: AsRef<[u8]>,
+    {
+        Self::read(name, read, true)
+    }
+
+    /// Reads the top of the file `name` through `read`, with the import
+    /// comment of a Go file where `import_comment` says so.
+    fn read<R, B>(name: &str, read: R, import_comment: bool) -> Option<Self>
+    where
+        R: FnOnce() -> Result<B, Box<str>>,
+        B: AsRef<[u8]>,
+    {
         Self::of(name, |kind| {
             let source = read().map_err(Unread::Open)?;
-            top(kind, source.as_ref())
+            top(kind, source.as_ref(), import_comment)
         })
     }
 
@@ -89,8 +112,9 @@ impl Scanned {
     }
 }
 
-/// Reads the top of `source`, a file of kind `kind`.
-fn top(kind: Kind, source: &[u8]) -> Result<Top, Unread> {
+/// Reads the top of `source`, a file of kind `kind`, with the import
+/// comment of a Go file where `import_comment` says so.
+fn top(kind: Kind, source: &[u8], import_comment: bool) -> Result<Top, Unread> {
     if kind != Kind::Go {
         let header = Header::read(comments(source)?)?;
         return Ok(Top { header, go: None });
@@ -102,7 +126,7 @@ fn top(kind: Kind, source: &[u8]) -> Result<Top, Unread> {
         },
         other @ (Unread::Open(_) | Unread::Irregular(_) | Unread::Nul | Unread::Syntax) => other,
     })?;
-    let go = Box::new(GoFile::read(without_mark(source), &head));
+    let go = Box::new(GoFile::read(without_mark(source), &head, import_comment));
     Ok(Top {
         header,
         go: Some(go),

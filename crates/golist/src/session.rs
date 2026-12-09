@@ -1,12 +1,15 @@
-//! What every step of a listing shares: the request, the main module and
-//! the directories read so far.
+//! What every step of a listing shares: the request, the main modules
+//! and the directories read so far.
 
-use gobuild::{Flavour, Package};
+use gobuild::{Flavour, Package, Scanned};
 use gopath::{is_abs, join};
 
 use super::files::{Files, Kind};
-use super::gomod::{Module, find};
+use super::gomod::Module;
+use super::gopathmode::sources;
+use super::mains::{Mains, find};
 use super::modules::Modules;
+use super::named::{Asked, asked};
 use super::needs::{NeedsGo, Step};
 use super::paths::{has_path_prefix, in_dir, parent, relative, trim_path_prefix};
 use super::request::Request;
@@ -19,12 +22,16 @@ pub struct Session<'a, F> {
     pub request: &'a Request<'a>,
     /// The directories read so far.
     pub tree: Tree<'a, F>,
-    /// The main module.
-    pub module: Module,
-    /// The modules it requires.
+    /// What the command line asks for.
+    pub asked: Asked,
+    /// The main modules, none for a listing without modules.
+    pub mains: Mains,
+    /// The modules that the main module requires.
     pub modules: Modules,
     /// `GOROOT/src`.
     pub goroot_src: String,
+    /// The `src` directories of GOPATH, for a listing without modules.
+    pub gopath_src: Vec<String>,
 }
 
 /// A directory of a module.
@@ -40,40 +47,34 @@ impl<'a, F: Files> Session<'a, F> {
     /// Starts a listing: finds the main module of the request.
     pub(crate) fn new(files: &'a F, request: &'a Request<'a>) -> Step<Self> {
         let mut tree = Tree::new(files, request.module_cache);
-        let go_files = request
-            .patterns
-            .iter()
-            .filter(|pattern| pattern.strip_suffix(".go").is_some());
-        for pattern in go_files {
-            // Go files named on the command line make a package of
-            // their own, whatever the module is.
-            let path = if is_abs(pattern) {
-                gopath::clean(pattern)
-            } else {
-                join(request.dir, pattern)
-            };
-            if tree.is_file(&path)? {
-                return Err(NeedsGo::Pattern((*pattern).into()));
-            }
-        }
-        let module = find(&mut tree, request)?;
+        let asked = asked(&mut tree, request)?;
+        let mains = match &asked {
+            // The `go` command answers before it looks for a module.
+            Asked::NotGo(_) => Mains::default(),
+            Asked::Patterns | Asked::Files(_) => find(&mut tree, request)?,
+        };
+        let gopath_src = if mains.is_empty() {
+            tree.read_comments();
+            sources(request)?
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             request,
             tree,
-            modules: Modules::new(&module),
-            module,
+            asked,
+            modules: Modules::new(mains.single()),
+            mains,
             goroot_src: request.goroot_src(),
+            gopath_src,
         })
     }
 
-    /// The absolute path of a path that may be relative to the working
-    /// directory.
-    pub(crate) fn absolute(&self, path: &str) -> String {
-        if is_abs(path) {
-            gopath::clean(path)
-        } else {
-            join(self.request.dir, path)
-        }
+    /// The main module of a listing without a `go.work` file. Only
+    /// the steps that deal with what a module requires ask for it, and
+    /// a workspace that gets this far has no module that requires one.
+    pub(crate) fn main(&self) -> Step<&Module> {
+        self.mains.single().ok_or(NeedsGo::Internal)
     }
 
     /// Go's `base.ShortPath`: `path` as seen from the working directory
@@ -91,11 +92,12 @@ impl<'a, F: Files> Session<'a, F> {
         Ok(short)
     }
 
-    /// The directory of the package `path` in the main module and whether
-    /// it has Go files, or `None` for a path that is not in the module or
-    /// is in a module nested in it.
-    pub(crate) fn dir_in_module(&mut self, path: &str) -> Step<Option<InModule>> {
-        let (module, root) = (self.module.path.clone(), self.module.root.clone());
+    /// The directory of the package `path` in the main module at
+    /// `place` and whether it has Go files, or `None` for a path that is
+    /// not in the module or is in a module nested in it.
+    pub(crate) fn dir_in_main(&mut self, place: usize, path: &str) -> Step<Option<InModule>> {
+        let main = self.mains.modules.get(place).ok_or(NeedsGo::Internal)?;
+        let (module, root) = (main.path.clone(), main.root.clone());
         self.dir_in(path, &module, &root)
     }
 
@@ -156,12 +158,19 @@ impl<'a, F: Files> Session<'a, F> {
 
     /// What the directory `dir` holds as a package for the reader
     /// `flavour`, or `None` where there is no such directory: Go's
-    /// `ImportDir`.
+    /// `ImportDir`. A listing without modules has one reader.
     pub(crate) fn import(&mut self, dir: &str, flavour: Option<Flavour>) -> Step<Option<Package>> {
         let context = self.request.context;
+        let has_modules = !self.mains.is_empty();
         let Some(scanned) = self.tree.scan(dir)? else {
             return Ok(None);
         };
+        if !has_modules {
+            // Without modules the `go` command reads every directory
+            // with `go/build`, and asks for the import comments.
+            let files = &scanned.scanned;
+            return Ok(Some(Package::import_outside_modules(context, dir, files)));
+        }
         let flavour = flavour.unwrap_or_else(|| scanned.flavour());
         Ok(Some(Package::import(
             context,
@@ -169,6 +178,24 @@ impl<'a, F: Files> Session<'a, F> {
             dir,
             &scanned.scanned,
         )))
+    }
+
+    /// What the Go files of the command line hold as a package, or
+    /// `None` where their directory is gone: Go's `ImportDir` over a
+    /// directory that shows only those files, in the order of the
+    /// command line. A name that is no source file of a package is not
+    /// shown.
+    pub(crate) fn import_named(&mut self) -> Step<Option<Package>> {
+        let Asked::Files(named) = &self.asked else {
+            return Err(NeedsGo::Internal);
+        };
+        let Some(scanned) = self.tree.scan(&named.dir)? else {
+            return Ok(None);
+        };
+        let shown = |name: &str| scanned.scanned.iter().find(|file| *file.name == *name);
+        let files: Vec<&Scanned> = named.names.iter().filter_map(|name| shown(name)).collect();
+        let context = self.request.context;
+        Ok(Some(Package::import_named(context, &named.dir, &files)))
     }
 
     /// Whether something is at `path`.

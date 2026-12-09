@@ -2,6 +2,8 @@
 
 use gobuild::{List, Listed};
 
+use super::gopathmode::Expected;
+
 /// An error of a package: Go's `PackageError`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PackageError {
@@ -58,8 +60,9 @@ pub enum Owner {
     /// None: the package is in the standard library or was not found.
     #[default]
     None,
-    /// The main module.
-    Main,
+    /// A main module. It holds the place of the module in
+    /// `Listing::modules`.
+    Main(usize),
     /// A module that the build takes from the module cache. It holds
     /// the place of the module in `Listing::required`.
     Required(usize),
@@ -129,9 +132,16 @@ pub struct Loading {
     pub standard: bool,
     /// Whether the import path names a directory.
     pub local: bool,
+    /// For the package of the Go files of a command line, the import
+    /// path that their directory has in the main modules, `.` where it
+    /// has none: what Go's `CmdlineFiles` makes of the importer.
+    pub named_at: Option<Box<str>>,
     /// What the `go` command makes of the package when it builds it,
     /// before it compiles anything.
     pub build: Build,
+    /// What the import comment of the directory asks, in a listing
+    /// without modules.
+    pub expected: Option<Box<Expected>>,
     /// The imports as the files have them.
     pub raw_imports: Vec<Box<str>>,
     /// The imports that the compiler needs and no file has.

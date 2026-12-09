@@ -10,10 +10,55 @@ use std::fmt::{self, Display, Formatter};
 /// `go` command instead.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NeedsGo {
-    /// No `go.mod` is in the working directory or above it.
+    /// No `go.mod` is in the working directory or above it, or the one
+    /// that is there is in `/tmp`, where the `go` command passes over
+    /// it.
     NoModule,
-    /// A `go.work` file is in the working directory or above it.
-    Workspace,
+    /// A listing without modules names something that is in GOROOT or
+    /// in a directory of GOPATH by its directory, or asks for a package
+    /// that a directory of GOPATH has.
+    InGopath,
+    /// A listing without modules has an import path with an element
+    /// such as `v2` that no directory of GOROOT has. The `go` command
+    /// then looks for `go.mod` files that leave the element out. It
+    /// holds the path.
+    Versioned(Box<str>),
+    /// A listing without modules has a package of GOROOT that imports
+    /// a package that is nowhere. The error of the `go` command names
+    /// the `vendor` directories above the importer that asked first,
+    /// and which that is follows from its read-ahead.
+    Lost,
+    /// A listing without modules has a directory with an import
+    /// comment that is imported by two paths, and the comment allows
+    /// one of them. The `go` command reports the directory for the
+    /// path it reads first, and which that is follows from its
+    /// read-ahead.
+    ImportComment,
+    /// A listing without modules has an import cycle through a package
+    /// that is imported by a path that is not clean. The `go` command
+    /// gives the package the error of the path in place of the one of
+    /// the cycle, and its build then follows the cycle until it has no
+    /// stack left.
+    EndlessBuild,
+    /// GOPATH has an entry that the `go` command refuses or warns
+    /// about: one that is no absolute path, or GOROOT. It holds the
+    /// entry.
+    GopathEntry(Box<str>),
+    /// The `go` command stops over the `go.work` file or over the
+    /// `go.mod` file of a module that it names: a file that is not
+    /// there or does not parse, a module twice, a module for a newer
+    /// Go than the workspace is for.
+    WorkStops,
+    /// The `go.work` file has a directive that is not handled yet. It
+    /// holds the verb.
+    WorkDirective(&'static str),
+    /// The `go.work` file names no module.
+    WorkWithoutModules,
+    /// A module of the `go.work` file requires a module. The `go`
+    /// command then reads the `go.mod` file of every module that is
+    /// required, from the module cache or a server, whether a package
+    /// is imported from it or not. That is not done yet.
+    WorkRequires,
     /// The module is inside GOROOT.
     InGoroot,
     /// The module is inside the module cache.
@@ -31,6 +76,11 @@ pub enum NeedsGo {
     ModulePath,
     /// A pattern that is not handled yet. It holds the pattern.
     Pattern(Box<str>),
+    /// The command line names Go files, and the `go` command stops over
+    /// them: one that is not there or is a directory, files of two
+    /// directories, a NUL byte, or no file left for the build once the
+    /// ones that import `C` are gone without cgo.
+    FilesStop,
     /// An entry that is neither a file nor a directory. It holds the
     /// path.
     Irregular(Box<str>),
@@ -92,7 +142,24 @@ impl Display for NeedsGo {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoModule => f.write_str("no go.mod file"),
-            Self::Workspace => f.write_str("a go.work file"),
+            Self::InGopath => {
+                f.write_str("a package of GOPATH, or a directory in GOPATH or GOROOT")
+            }
+            Self::Versioned(path) => write!(f, "the versioned import {path} without modules"),
+            Self::Lost => f.write_str("a package of GOROOT that imports what is nowhere"),
+            Self::ImportComment => {
+                f.write_str("an import comment that one of two paths to its package meets")
+            }
+            Self::EndlessBuild => {
+                f.write_str("an import cycle that the build of the go command never leaves")
+            }
+            Self::GopathEntry(entry) => write!(f, "the GOPATH entry {entry}"),
+            Self::WorkStops => {
+                f.write_str("go.work or a go.mod file it names stops the go command")
+            }
+            Self::WorkDirective(verb) => write!(f, "the directive {verb} in go.work"),
+            Self::WorkWithoutModules => f.write_str("a go.work file that names no module"),
+            Self::WorkRequires => f.write_str("requirements in a module of a go.work file"),
             Self::InGoroot => f.write_str("a module inside GOROOT"),
             Self::InModuleCache => f.write_str("a module inside the module cache"),
             Self::Vendor => f.write_str("a vendor directory"),
@@ -101,6 +168,7 @@ impl Display for NeedsGo {
             Self::NewerGo => f.write_str("go.mod asks for a newer Go"),
             Self::ModulePath => f.write_str("the module path"),
             Self::Pattern(pattern) => write!(f, "the pattern {pattern}"),
+            Self::FilesStop => f.write_str("Go files on the command line stop the go command"),
             Self::Irregular(path) => write!(f, "{path} is no file and no directory"),
             Self::Unreadable(text) => write!(f, "cannot read {text}"),
             Self::Stops => f.write_str("go.mod, go.sum or the module cache stops the go command"),

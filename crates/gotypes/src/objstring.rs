@@ -55,8 +55,9 @@ fn write_prefix(store: &Store, out: &mut String, object: &Object, qualifier: Qua
     let Some(pkg) = object.pkg else {
         return;
     };
-    if qualifier != Qualifier::RelativeTo(pkg) && !path(store, pkg).is_empty() {
-        out.push_str(path(store, pkg));
+    let prefix = qualifier.prefix(store, pkg);
+    if !prefix.is_empty() {
+        out.push_str(prefix);
         out.push('.');
     }
 }

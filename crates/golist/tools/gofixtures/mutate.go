@@ -3,6 +3,7 @@ package main
 import (
 	"math/rand"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -19,8 +20,11 @@ var (
 		"", "", "sub", "sub", "sub/deep", "internal/x", "sub/internal/y", "vendor/v", "sub/vendor/v",
 		"testdata", "_h", ".d", "cmd/c", "x", "y", "SUB", "a.go", "data", "data/more",
 	}
-	packageNames = []string{"a", "a", "a", "main", "a_test", "x", "documentation", "_", "sub"}
-	importPaths  = []string{
+	packageNames = []string{
+		"a", "a", "a", "main", "a_test", "x", "documentation", "_", "sub",
+		`a // import "x/y"`, `a /* import "." */`, `a // import "example.com/m"`, `a // import x`,
+	}
+	importPaths = []string{
 		"fmt", "os", "net", "unsafe", "C", "embed", "errors", "testing", "runtime", "runtime/cgo",
 		"syscall", "sync", "strings", "internal/abi", "cmd/hello", "cmd/internal/greet",
 		"golang.org/x/net/idna", "vendor/golang.org/x/net/idna", "testing/internal/testdeps",
@@ -29,6 +33,7 @@ var (
 		"$/sub/vendor/v", "$/x", "$/y", "$/cmd/c", "$/nosuch", "$/SUB", "$/testdata", "$/data",
 		"", ".", "./x", "../x", "/abs", "a@v1", "mod/x", "std", "all", "appengine", "example.org/other",
 		"Example.com/m", "$/sub/", "$//sub", "a b",
+		"./sub", "./sub", "./internal/x", "../m/sub", "./sub/", "..", "fmt/", "x/y", "x/v2/y",
 	}
 	lines = []string{
 		"//go:build linux", "//go:build !linux", "//go:build ignore", "// +build windows",
@@ -45,7 +50,16 @@ var (
 		"../...", "./nosuch", "$M/sub", "$M/...", "./.../deep", "./s...", "sub", "./vendor/...",
 		"./internal/...", "unsafe", "./cmd/...", "net", "os", "errors", "./sub/", "$/nosuch",
 		"./testdata", "./_h/...", "nosuch", "./a.go", "./a.go/...", "./data/...", "$/x@v1",
+		"./sub/../sub", "$M", "$G/src/fmt", "./../m", "x/y", "fmt/", "vendor/golang.org/x/net/idna",
 	}
+	// goFiles are arguments that name Go files, or look as if they did.
+	goFiles = []string{
+		"a.go", "a.go", "b.go", "c.go", "a_test.go", "x_test.go", "./a.go", "./b.go", "sub/a.go", "./sub/a.go",
+		"sub/b.go", "$M/a.go", "$M/b.go", "$M/sub/a.go", "../a.go", "../m/a.go", "a_linux.go", "a_windows.go",
+		"_a.go", ".a.go", "A.go", "nosuch.go", "a.txt", "./...", "-a.go", "a b.go", "sub/deep/a.go", "x/a.go",
+		"internal/x/a.go", "$G/src/fmt/print.go", "$R/gopath/src/x/y/y.go", "$R/out/x.go", "testdata/a.go",
+	}
+	modes    = []string{"on", "auto", "auto", "off"}
 	systems  = [][2]string{{"linux", "amd64"}, {"linux", "amd64"}, {"windows", "amd64"}, {"darwin", "arm64"}, {"js", "wasm"}, {"linux", "arm"}}
 	tagLists = []string{"", "", "foo", "foo,bar"}
 	modules  = []string{"example.com/m", "example.com/m", "m", "example.com/m/v2", "fmt", "errors/x"}
@@ -131,12 +145,20 @@ func mutate(random *rand.Rand, in input) input {
 	in.patterns = append([]string(nil), in.patterns...)
 	for range 1 + random.Intn(4) {
 		n := namesOf(in)
+		if isWorkspace(in) && random.Intn(2) == 0 {
+			editWork(random, &in, n)
+			continue
+		}
 		at := random.Intn(len(in.files))
 		chosen := in.files[at]
 		isRoot := chosen.path == "m/go.mod"
-		switch random.Intn(14) {
+		switch random.Intn(15) {
 		case 0, 1, 2:
 			name := path.Join("m", pick(random, dirNames), pick(random, fileNames))
+			if random.Intn(40) == 0 {
+				// A package of GOPATH, which counts without modules.
+				name = "gopath/src/x/y/y.go"
+			}
 			if name == "m/go.mod" || strings.HasPrefix(name, "m/vendor/") {
 				continue
 			}
@@ -154,6 +176,11 @@ func mutate(random *rand.Rand, in input) input {
 				in.files[at].content = goSource(random, n)
 			}
 		case 7:
+			if hasGoFile(in.patterns) && random.Intn(4) > 0 {
+				// An input that names Go files mostly keeps doing so.
+				editFiles(random, &in)
+				continue
+			}
 			in.patterns = nil
 			for range random.Intn(4) {
 				in.patterns = append(in.patterns, n.pattern(random))
@@ -175,6 +202,23 @@ func mutate(random *rand.Rand, in input) input {
 			}
 		case 11:
 			in.cgo = random.Intn(3) == 0
+		case 12:
+			// GO111MODULE, and with auto half of the time no go.mod
+			// file, which is the go command without modules.
+			in.mode = pick(random, modes)
+			if in.mode == "auto" && random.Intn(2) == 0 {
+				in.files = slices.DeleteFunc(in.files, func(f file) bool { return f.path == "m/go.mod" })
+				if len(in.files) == 0 {
+					in.files = []file{{"m/a.go", "package a\n"}}
+				}
+			}
+			for i, pattern := range in.patterns {
+				// Without modules rgopls leaves a pattern with dots
+				// to the go command, so most of them go.
+				if rest, isWild := strings.CutSuffix(pattern, "/..."); isWild && in.mode != "on" && random.Intn(4) > 0 {
+					in.patterns[i] = rest
+				}
+			}
 		default:
 			editModules(random, &in, n)
 		}
@@ -185,6 +229,29 @@ func mutate(random *rand.Rand, in input) input {
 	// gopls asks with -test, so half of the inputs do.
 	in.tests = in.tests || random.Intn(2) == 0
 	return dedup(in)
+}
+
+// hasGoFile reports whether an argument looks like a Go file.
+func hasGoFile(arguments []string) bool {
+	return slices.ContainsFunc(arguments, func(argument string) bool { return strings.HasSuffix(argument, ".go") })
+}
+
+// editFiles changes the arguments of an input that names Go files: one
+// more, one less, or another in the place of one.
+func editFiles(random *rand.Rand, in *input) {
+	root := *work + "/k0"
+	argument := strings.NewReplacer("$M", root+"/m", "$G", *work+"/goroot", "$R", root).Replace(pick(random, goFiles))
+	at := random.Intn(len(in.patterns))
+	switch random.Intn(4) {
+	case 0:
+		if len(in.patterns) > 1 {
+			in.patterns = slices.Delete(in.patterns, at, at+1)
+		}
+	case 1:
+		in.patterns[at] = argument
+	default:
+		in.patterns = slices.Insert(in.patterns, at, argument)
+	}
 }
 
 // dedup keeps the last of the files with one path, and no file under a
@@ -209,17 +276,20 @@ func dedup(in input) input {
 	// The working directory is one that a file is in.
 	hasCwd := false
 	for _, f := range files {
-		hasCwd = hasCwd || strings.HasPrefix(f.path, in.cwd+"/")
+		hasCwd = hasCwd || in.cwd == "." || strings.HasPrefix(f.path, in.cwd+"/")
 	}
 	if !hasCwd {
 		in.cwd = "m"
 	}
-	// A pattern that names a Go file asks for another kind of listing.
-	in.declined = ""
-	for _, pattern := range in.patterns {
-		_, isFile := last[path.Join(in.cwd, pattern)]
-		if isFile && strings.HasSuffix(pattern, ".go") && in.declined == "" {
-			in.declined = "the pattern " + pattern
+	// Without modules rgopls leaves a package of GOROOT that imports a
+	// path with a version to the go command, and says which path. Only
+	// seeds ask for that package, so that the recorder need not know
+	// the reason.
+	if in.mode != "on" {
+		for i, pattern := range in.patterns {
+			if pattern == "odd/nov" {
+				in.patterns[i] = "odd/ver"
+			}
 		}
 	}
 	return in

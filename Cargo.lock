@@ -98,6 +98,7 @@ dependencies = [
  "gosemver",
  "gosyntax",
  "gounicode",
+ "gover",
  "hexcode",
  "json",
  "recorded",
@@ -162,6 +163,13 @@ dependencies = [
 [[package]]
 name = "gounicode"
 version = "0.1.0"
+
+[[package]]
+name = "gover"
+version = "0.1.0"
+dependencies = [
+ "gosemver",
+]
 
 [[package]]
 name = "hexcode"

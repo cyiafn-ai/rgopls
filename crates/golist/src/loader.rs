@@ -79,8 +79,9 @@ pub struct Loaded {
 pub struct Loader<'s, 'a, F> {
     /// The listing this is part of.
     pub session: &'s mut Session<'a, F>,
-    /// What the first walk found.
-    pub graph: &'s Graph,
+    /// What the first walk found, or `None` for a listing without
+    /// modules, which has no first walk.
+    pub graph: Option<&'s Graph>,
     /// The packages.
     pub packages: Vec<Loading>,
     /// The errors.
@@ -95,7 +96,7 @@ pub struct Loader<'s, 'a, F> {
 
 impl<'s, 'a, F: Files> Loader<'s, 'a, F> {
     /// A loader with nothing loaded.
-    pub(crate) fn new(session: &'s mut Session<'a, F>, graph: &'s Graph) -> Self {
+    pub(crate) fn new(session: &'s mut Session<'a, F>, graph: Option<&'s Graph>) -> Self {
         Self {
             session,
             graph,
@@ -123,6 +124,17 @@ impl<'s, 'a, F: Files> Loader<'s, 'a, F> {
     /// The package `id`.
     pub(crate) fn package(&mut self, id: PackageId) -> Step<&mut Loading> {
         self.packages.get_mut(id.0).ok_or(NeedsGo::Internal)
+    }
+
+    /// What the directory `dir` of the package `id` holds as a
+    /// package, or `None` where it is gone: Go's `ImportDir`. Of the
+    /// package of the Go files of the command line it is those files.
+    pub(crate) fn import(&mut self, id: PackageId, dir: &str) -> Step<Option<gobuild::Package>> {
+        if self.package(id)?.named_at.is_some() {
+            self.session.import_named()
+        } else {
+            self.session.import(dir, None)
+        }
     }
 
     /// Adds a package with the import path `path` in the directory

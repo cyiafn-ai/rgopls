@@ -89,6 +89,14 @@ fn follow<F: Files>(
         followed.raw.push(path.into());
         followed.resolved.push(resolved);
     }
+    // Go names the packages in the place of the paths that the files
+    // have. The two differ for a path that names a directory.
+    let public = &mut loader.package(tested)?.public;
+    let written = match part {
+        Part::XTest => &mut public.xtest_imports,
+        Part::Test | Part::Package => &mut public.test_imports,
+    };
+    written.clone_from(&followed.resolved);
     if has_simd(loader.session.request.context, &followed.resolved) {
         let import = Import {
             path: SIMD_BRIDGE,
@@ -357,7 +365,7 @@ fn import_tests<F: Files>(loader: &mut Loader<'_, '_, F>, set: &TestSet) -> Step
 pub fn add_tests<F: Files>(loader: &mut Loader<'_, '_, F>, tested: PackageId) -> Step<TestSet> {
     let package = &loader.package(tested)?.public;
     let (dir, path) = (package.dir.clone(), package.import_path.clone());
-    let built = loader.session.import(&dir, None)?;
+    let built = loader.import(tested, &dir)?;
     let built = built.ok_or(NeedsGo::Internal)?;
     loader.stack.push(format!("{path} (test)").into());
     let inner = follow(loader, tested, &built, Part::Test)?;

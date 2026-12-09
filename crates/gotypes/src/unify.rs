@@ -6,8 +6,11 @@ use crate::commonunder::common;
 use crate::compare::{Compare, Env, In};
 use crate::id::{IfaceRef, ObjId, TypeId};
 use crate::identical::{Pair, matching_fields, of_elements, same, same_origin};
+use crate::inside::{typ_of, type_args};
+use crate::missing::Judge;
 use crate::store::Store;
 use crate::types::{ChanDir, Named, Signature, Type};
+use crate::typeset::Method;
 use crate::under::as_defined;
 use crate::unifyfaces::{exactly, has_methods, loosely};
 
@@ -59,17 +62,24 @@ pub struct Unifier<'s> {
     interfaces: bool,
 }
 
-/// The type of an object.
-pub fn typ_of(store: &Store, obj: ObjId) -> Option<TypeId> {
-    store.objects.get(obj)?.typ
-}
+/// A method that a type has is the one a constraint asks for when
+/// their types unify exactly: what inference passes to Go's
+/// `missingMethod`.
+impl<'s> Judge<'s> for Unifier<'s> {
+    fn cx(&mut self) -> &mut Compare<'s> {
+        &mut self.cx
+    }
 
-/// The type arguments of a defined type.
-fn type_args<'s>(store: &'s Store, named: &Named) -> &'s [TypeId] {
-    let instance = named.inst.and_then(|inst| store.instances.get(inst));
-    instance.map_or(&[], |instance| {
-        instance.targs.of(&store.types.pools().types)
-    })
+    fn alike(&mut self, have: Method, method: Method) -> bool {
+        let store = self.cx.store();
+        let Some(found) = typ_of(store, have.obj) else {
+            // Go's checker declares the method here and asserts that
+            // it has a declaration.
+            self.cx.fail();
+            return false;
+        };
+        self.unify(Some(found), typ_of(store, method.obj), Mode::Exact)
+    }
 }
 
 impl<'s> Unifier<'s> {
@@ -123,6 +133,22 @@ impl<'s> Unifier<'s> {
     #[must_use]
     pub fn unknowns(&self) -> usize {
         self.bindings.unknowns()
+    }
+
+    /// What each of `tparams` stands for so far, as Go's
+    /// `unifier.inferred`.
+    pub(crate) fn known(&self, tparams: &[TypeId]) -> Vec<Option<TypeId>> {
+        tparams.iter().map(|&tparam| self.at(tparam)).collect()
+    }
+
+    /// Gives the type parameter `tparam` the type `typ`, whatever it
+    /// stands for, as Go's `unifier.set`.
+    pub(crate) fn settle(&mut self, tparam: TypeId, typ: TypeId) {
+        match self.bindings.place(tparam) {
+            Some(place) => self.set(place, Some(typ)),
+            // Go has no handle for it.
+            None => self.cx.fail(),
+        }
     }
 
     /// Whether `x` and `y` unify in `mode`, as Go's `unifier.unify`.

@@ -15,7 +15,8 @@ use gosyntax::scanner::{
 use gosyntax::token::Token;
 use gounicode::{lossy, trim_space};
 
-use super::read::GoHeader;
+use super::importcomment;
+use super::read::{GoHeader, go_header};
 
 /// Where something is in a file, as Go reports it: after the `//line`
 /// directives of the file are applied.
@@ -72,6 +73,17 @@ pub struct Raw {
 }
 
 impl Raw {
+    /// What the reader takes the Go file `source` to import, whatever
+    /// build the file is for: Go's `ReadImports` as the module loader
+    /// calls it for a file named on a command line. There is `None`
+    /// for a file it refuses, which is one with a NUL byte where the
+    /// reader gets to it.
+    #[must_use]
+    pub fn read(source: &[u8]) -> Option<Self> {
+        let header = go_header(source).ok()?;
+        Some(Self::of(&header)).filter(|raw| !raw.nul)
+    }
+
     fn of(header: &GoHeader<'_>) -> Self {
         let unquoted = |literal: &&[u8]| unquote_bytes(literal).ok().map(Box::from);
         Self {
@@ -113,6 +125,10 @@ pub struct GoFile {
     /// Whether a comment above the package clause starts with
     /// `//go:debug`.
     pub go_debug: bool,
+    /// What follows `import` in a comment on the line of the package
+    /// clause, as written: the import comment, which `go/build` reads
+    /// for the `go` command outside modules.
+    pub import_comment: Option<Box<[u8]>>,
 }
 
 /// The tables that turn an offset in a source into a [`Place`].
@@ -314,9 +330,13 @@ fn embeds(source: &[u8]) -> Vec<Located> {
 
 impl GoFile {
     /// Reads a Go file. `source` is the whole file without its byte order
-    /// mark, and `header` what the reader made of its start.
-    pub(crate) fn read(source: &[u8], header: &GoHeader<'_>) -> Self {
+    /// mark, and `header` what the reader made of its start. The import
+    /// comment is looked for where `comments` says so.
+    pub(crate) fn read(source: &[u8], header: &GoHeader<'_>, comments: bool) -> Self {
         let mut file = Self::parse(source, header.text);
+        if comments {
+            file.import_comment = importcomment::find(header.text).map(Box::from);
+        }
         if !file.is_written_plainly(header) {
             let raw = Raw::of(header);
             file.raw = (!raw.is_plain(&file)).then(|| Box::new(raw));

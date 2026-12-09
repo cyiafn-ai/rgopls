@@ -10,9 +10,10 @@
 # The go command gets an empty build cache, and the files it and the
 # cgo tool write there are named <testmain> and <cgo> on both sides.
 # The two listings stay in the directory for temporary files, and their
-# names are printed when they differ.
+# names are printed when they differ. A go.work file counts only when
+# GOWORK says so, as with GOWORK=auto for a workspace.
 set -eu
-export GOTOOLCHAIN=go1.27.0 GOFLAGS= GOWORK=off
+export GOTOOLCHAIN=go1.27.0 GOFLAGS= GOWORK="${GOWORK:-off}"
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 dir=$(cd "$1" && pwd)
 shift

@@ -230,6 +230,53 @@ import (
 package net_test
 
 import _ "golang.org/x/net/idna"
+-- src/nogo/nogo.go --
+package nogo
+-- src/odd/claimed/claimed.go --
+package claimed
+
+import "claims"
+-- src/odd/lost/lost.go --
+package lost
+
+import "nosuch/pkg"
+-- src/odd/nov/nov.go --
+package nov
+
+import "nosuch/v2/x"
+-- src/odd/odd.go --
+package odd
+
+import (
+	"inner"
+	"nogo"
+)
+-- src/odd/testdata/t/t.go --
+package t
+
+import "golang.org/x/net/idna"
+
+var _ = idna.ToASCII
+-- src/odd/user/user.go --
+package user
+
+import "odd/withtest"
+-- src/odd/v2/v2.go --
+package v2
+-- src/odd/vendor/claims/claims.go --
+package claims // import "elsewhere"
+-- src/odd/vendor/inner/inner.go --
+package inner // import "inner"
+-- src/odd/ver/ver.go --
+package ver
+
+import "odd/v2"
+-- src/odd/withtest/w.go --
+package withtest
+-- src/odd/withtest/w_test.go --
+package withtest
+
+import "./inner"
 -- src/os/file.go --
 package os
 
@@ -475,7 +522,7 @@ type Name struct{}
 
 var _ = errors.New
 -- src/vendor/golang.org/x/net/idna/idna.go --
-package idna
+package idna // import "golang.org/x/net/idna"
 
 import "golang.org/x/net/dns/dnsmessage"
 
@@ -485,3 +532,7 @@ var _ dnsmessage.Name
 ## explicit; go 1.27
 golang.org/x/net/dns/dnsmessage
 golang.org/x/net/idna
+-- src/vendor/nogo/README --
+no Go files
+-- src/vendor/nogo/dir.go/README --
+a directory with the name of a Go file

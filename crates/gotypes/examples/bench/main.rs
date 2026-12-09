@@ -12,8 +12,10 @@
 //! `tools/gobench` is the same program for Go's `go/types`, with the same
 //! cases and the same output.
 
+mod exprs;
 mod generics;
 mod implementing;
+mod inferring;
 mod members;
 mod methods;
 mod sizes;
@@ -315,8 +317,8 @@ fn type_param(store: &mut Store, pkg: PkgId, text: &str) -> Option<TypeId> {
     new_type_param(store, obj, any)
 }
 
-/// The function type `func[S ~[]E, E any](s S) E`.
-fn generic(store: &mut Store, pkg: PkgId) -> Option<TypeId> {
+/// The type parameters `S ~[]E` and `E any`.
+fn slice_and_element(store: &mut Store, pkg: PkgId) -> Option<[TypeId; 2]> {
     let elem = type_param(store, pkg, "E")?;
     let slice = store.types.push(Type::Slice(elem));
     let union = store.types.union(&[Term {
@@ -324,7 +326,12 @@ fn generic(store: &mut Store, pkg: PkgId) -> Option<TypeId> {
         typ: slice,
     }]);
     let obj = declares(store, pkg, "S");
-    let slices = new_type_param(store, obj, Some(union))?;
+    Some([new_type_param(store, obj, Some(union))?, elem])
+}
+
+/// The function type `func[S ~[]E, E any](s S) E`.
+fn generic(store: &mut Store, pkg: PkgId) -> Option<TypeId> {
+    let [slices, elem] = slice_and_element(store, pkg)?;
     let param = var(store, VarKind::Param, "s", slices);
     let result = var(store, VarKind::Result, "", elem);
     let signature = Signature {
@@ -439,5 +446,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     generics::instantiating()?;
     methods::selecting()?;
     implementing::implementing()?;
-    unifying::unifying()
+    unifying::unifying()?;
+    inferring::inferring()?;
+    exprs::writing_exprs()
 }

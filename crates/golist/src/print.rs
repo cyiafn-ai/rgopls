@@ -160,7 +160,7 @@ fn compiled_files(package: &Package) -> Vec<&str> {
     }
 }
 
-/// Writes the main module as the value of a member of a package.
+/// Writes a main module as the value of a member of a package.
 fn write_module(out: &mut String, module: &Module) {
     let mut object = Object::open(out, 1);
     object.text("Path", &module.path);
@@ -202,10 +202,31 @@ fn write_import_map(out: &mut String, map: &[Mapped]) {
 /// The modules that the packages of a listing are in.
 #[derive(Clone, Copy, Debug)]
 pub struct Owners<'a> {
-    /// The main module.
-    pub main: &'a Module,
+    /// The main modules.
+    pub mains: &'a [Module],
     /// The modules of the module cache.
     pub required: &'a [Required],
+}
+
+impl Owners<'_> {
+    /// Writes the module `owner` as the member `Module` of `object`.
+    fn write(self, object: &mut Object<'_>, owner: Owner) {
+        match owner {
+            Owner::None => {}
+            Owner::Main(place) => {
+                if let Some(main) = self.mains.get(place) {
+                    object.name("Module");
+                    write_module(object.out, main);
+                }
+            }
+            Owner::Required(place) => {
+                if let Some(required) = self.required.get(place) {
+                    object.name("Module");
+                    write_required(object.out, required);
+                }
+            }
+        }
+    }
 }
 
 /// Appends `package` to `out` as `go list -json` prints it, with a line
@@ -219,17 +240,7 @@ where
     object.text("ImportPath", &package.import_path);
     object.text("Name", &package.name);
     object.text("ForTest", &package.for_test);
-    let required = match package.module {
-        Owner::Required(place) => owners.required.get(place),
-        Owner::None | Owner::Main => None,
-    };
-    if package.module == Owner::Main {
-        object.name("Module");
-        write_module(object.out, owners.main);
-    } else if let Some(required) = required {
-        object.name("Module");
-        write_required(object.out, required);
-    }
+    owners.write(&mut object, package.module);
     object.flag("DepOnly", package.dep_only);
     object.list("GoFiles", package.listed(List::Go));
     object.list("CgoFiles", package.listed(List::Cgo));

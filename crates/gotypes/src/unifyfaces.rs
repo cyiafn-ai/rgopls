@@ -8,12 +8,13 @@ use crate::compare::Env;
 use crate::id::{IfaceRef, ObjId, TypeId};
 use crate::identical::Pair;
 use crate::ids::same_id;
+use crate::inside::typ_of;
 use crate::lookup::{Lookup, Wanted, member};
 use crate::object::ObjKind;
 use crate::terms::equal;
 use crate::types::Type;
 use crate::typeset::{Method, TypeSet};
-use crate::unify::{Mode, Unifier, typ_of};
+use crate::unify::{Mode, Unifier};
 
 /// The type sets of two interfaces.
 type Sets<'s> = (Cow<'s, TypeSet>, Cow<'s, TypeSet>);

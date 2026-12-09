@@ -10,6 +10,7 @@ mod context;
 mod gofile;
 mod header;
 mod import;
+mod importcomment;
 mod list;
 mod package;
 mod read;

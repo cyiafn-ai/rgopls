@@ -1,0 +1,139 @@
+//! The main modules of a listing: the module above the working
+//! directory, or the modules that a `go.work` file names. Go's
+//! `modload.Init` and what `loadModFile` makes of it.
+
+use gopath::join;
+
+use super::files::Files;
+use super::gomod::{Module, above, read};
+use super::needs::{NeedsGo, Step};
+use super::paths::in_dir;
+use super::request::{ModuleMode, Request};
+use super::tree::Tree;
+use super::work;
+
+/// The main modules of a listing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Mains {
+    /// The modules: one, or those of a `go.work` file in its order. A
+    /// listing without modules has none.
+    pub modules: Vec<Module>,
+    /// The directory of the `go.work` file, or `None` without one.
+    pub work_dir: Option<Box<str>>,
+    /// Why the `go` command does not build from the vendor directory
+    /// beside `go.mod` or `go.work`, in Go's words, or `None` without
+    /// such a directory.
+    pub vendor_unused: Option<Box<str>>,
+    /// The place of the module whose directory is the nearest one with
+    /// a `go.mod` file at or above the working directory: Go's
+    /// `modContainingCWD`.
+    pub at_cwd: Option<usize>,
+}
+
+impl Mains {
+    /// Whether the listing is one without modules.
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.modules.is_empty()
+    }
+
+    /// Whether the modules are those of a `go.work` file.
+    pub(crate) const fn is_workspace(&self) -> bool {
+        self.work_dir.is_some()
+    }
+
+    /// The main module of a listing without a `go.work` file.
+    pub(crate) const fn single(&self) -> Option<&Module> {
+        match self.modules.as_slice() {
+            [module] if !self.is_workspace() => Some(module),
+            _ => None,
+        }
+    }
+
+    /// The place of the module with the path `path`.
+    pub(crate) fn of_path(&self, path: &str) -> Option<usize> {
+        self.modules.iter().position(|module| &*module.path == path)
+    }
+
+    /// The place of the module whose directory is `root`.
+    pub(crate) fn of_root(&self, root: &str) -> Option<usize> {
+        self.modules.iter().position(|module| &*module.root == root)
+    }
+
+    /// Go's `DirImportPath`: the import path of the directory `dir` in
+    /// the main modules, or `.` where none has it. The module whose
+    /// directory it is comes first, then of the modules above it the
+    /// one with the greatest path.
+    pub(crate) fn dir_import_path(&self, dir: &str) -> String {
+        if let Some(module) = self.modules.iter().find(|module| *module.root == *dir) {
+            return module.path.to_string();
+        }
+        let above = self.modules.iter().filter_map(|module| {
+            let rest = in_dir(dir, &module.root)?;
+            Some((&module.path, rest))
+        });
+        let Some((path, rest)) = above.max_by_key(|(path, _)| *path) else {
+            return ".".into();
+        };
+        let vendored = rest.strip_prefix("vendor/");
+        vendored.map_or_else(|| join(path, rest), String::from)
+    }
+
+    /// Go's words for where a directory has to be.
+    pub(crate) const fn scope(&self) -> &'static str {
+        if self.is_workspace() {
+            "modules listed in go.work or their selected dependencies"
+        } else {
+            "main module or its selected dependencies"
+        }
+    }
+}
+
+/// Where the `go` command passes over a `go.mod` file: the directory
+/// for temporary files, as far as it is known here. The command asks
+/// TMPDIR, which a request does not have.
+const TEMP_DIR: &str = "/tmp";
+
+/// Finds and reads the main modules of a request, as the `go` command
+/// does when it starts. There are none where the command works without
+/// modules.
+pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Mains> {
+    if request.modules == ModuleMode::Off {
+        return Ok(Mains::default());
+    }
+    let nearest = above(tree, request.dir, "go.mod", "")?;
+    if let Some(file) = work::find_file(tree, request)? {
+        let work = work::read(tree, request, &file)?;
+        let modules = work.modules;
+        return Ok(Mains {
+            at_cwd: nearest.and_then(|root| modules.iter().position(|module| module.root == root)),
+            modules,
+            work_dir: Some(work.dir),
+            vendor_unused: work.vendor_unused,
+        });
+    }
+    let Some(root) = nearest else {
+        return match request.modules {
+            ModuleMode::Auto => Ok(Mains::default()),
+            ModuleMode::On | ModuleMode::Off => Err(NeedsGo::NoModule),
+        };
+    };
+    if *root == *TEMP_DIR {
+        return Err(NeedsGo::NoModule);
+    }
+    if in_dir(&root, request.toolchain.goroot).is_some() {
+        return Err(NeedsGo::InGoroot);
+    }
+    if in_dir(&root, request.module_cache).is_some() {
+        // The `go` command has rules of its own for a module that was
+        // downloaded, and gopls opens its files from the module that
+        // requires it.
+        return Err(NeedsGo::InModuleCache);
+    }
+    let alone = read(tree, request, &root)?;
+    Ok(Mains {
+        modules: vec![alone.module],
+        work_dir: None,
+        vendor_unused: alone.vendor_unused,
+        at_cwd: Some(0),
+    })
+}

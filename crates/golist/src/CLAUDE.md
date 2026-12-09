@@ -1,15 +1,16 @@
 # crates/golist/src
 
-One call, `list`, in the order the `go` command works: find the module,
-turn the patterns into packages, walk the imports once to decide what
+One call, `list`, in the order the `go` command works: find the main
+modules, turn the patterns into packages, walk the imports once to decide what
 every path resolves to, walk them again to read each package and find
 what is wrong with it, then do what `go list` does with the result.
 
 The request and its answer:
 
 - `lib.rs` names what the crate exports.
-- `request.rs` is what a listing is asked for: `Request` and
-  `Toolchain`.
+- `request.rs` is what a listing is asked for: `Request`,
+  `Toolchain`, `ModuleMode`, the setting of GO111MODULE, and
+  `WorkFile`, the setting of GOWORK.
 - `files.rs` is the file system the loader reads through: the trait
   `Files` with `Folder`, `Entry` and `Kind`.
 - `disk.rs` is `Disk`, the file system of the machine. An entry that
@@ -29,22 +30,56 @@ The steps:
 - `list.rs` is `list` and `Listing`: the packages of the command line,
   what the build of `-compiled` adds, and Go's names for the packages
   that are built for a test.
-- `order.rs` is Go's order of the packages, `PackageList`, and the
-  flags that the steps over it keep for each package.
-- `session.rs` is `Session`, what every step shares: the request, the
-  main module and the directories read so far.
+- `order.rs` is Go's order of the packages, `PackageList`, the flags
+  that the steps over it keep for each package, and `has_open_cycle`,
+  the walk of Go's build that finds an import cycle the `go` command
+  would never leave.
+- `session.rs` is `Session`, what every step shares: the request,
+  what its command line asks for, the main modules and the directories
+  read so far. `import` and `import_named` are Go's `ImportDir`, the
+  second over a directory that shows only the files of the command
+  line.
 - `tree.rs` is `Tree`, the directories read so far. Each is listed once
-  and its source files are scanned once.
-- `gomod.rs` finds and reads the `go.mod` file, with the modules it
-  requires (`Root`), and declines what the module asks for that is not
-  done here.
+  and its source files are scanned once, with their import comments
+  after `Tree::read_comments`, which `session.rs` calls without a
+  module.
+- `mains.rs` is `Mains`, the main modules of a listing, and `find`,
+  which decides whether the `go` command works with modules at all,
+  with one module or with a workspace: Go's `modload.Init`. It also
+  knows the module the command runs in (`at_cwd`), why a vendor
+  directory is not used, and the import path of a directory among the
+  main modules (`dir_import_path`, Go's `DirImportPath`).
+- `gomod.rs` is `Module`, a main module, and reads the `go.mod` file
+  of the one above the working directory, with the modules it requires
+  (`Root`). It declines what the module asks for that is not done
+  here.
+- `work.rs` reads a `go.work` file and the `go.mod` file of every
+  module it names: Go's `FindGoWork`, `LoadWorkFile` and the half of
+  `loadModFile` for a workspace. It looks for what stops the `go`
+  command first and for what is not done here after that.
+- `gopathmode.rs` is the listing without modules: what the patterns
+  name (Go's `ImportPathsQuiet`), what an import resolves to (the
+  resolving half of `loadPackageData` and the search of
+  `build.Import`), the `vendor` directories of GOROOT, the import
+  comment of a directory (`Expected`) and the check for an import path
+  that is not clean.
+- `named.rs` is the command line that names Go files: `asked` tells
+  it from patterns (`Asked`), `first_walk` is Go's `ImportFromFiles`,
+  whose roots are what the files import, and `not_go` is the answer
+  for an argument that is no Go file. `COMMAND_LINE` is the import
+  path of the package the files make.
 - `roots.rs` turns patterns into packages: Go's `MatchDirs` and its
-  resolving of a directory to an import path.
+  resolving of a directory to an import path, over every main module.
 - `resolve.rs` is the first walk, Go's module loader, and `lookup`,
   which the second walk asks what an import resolves to.
 - `locate.rs` finds the package of one import path for the first walk:
-  Go's `importFromModules`, over the main module, the modules it
-  requires and, when none of them has the package, the graph.
+  Go's `importFromModules`, over the main modules, the modules the
+  main module requires and, when none of them has the package, the
+  graph. For a package that no module has it answers `None`, and
+  `missing_text` has Go's error once the walk is done.
+- `importer.rs` is `Chains`, Go's `buildStacks`: the shortest chain of
+  imports from the command line to each package, which says what main
+  module needs a package that no module has.
 - `modules.rs` is `Modules`, what is known of the required modules,
   and the two questions the `go` command asks the module cache: where
   the directory of a module is (`fetch`) and what its `go.mod` file
@@ -66,7 +101,11 @@ The steps:
 - `loader.rs` is `Loader`, what the second walk has so far: packages,
   errors, the stack of imports, and Go's ways of giving a package its
   error.
-- `load.rs` is the second walk, Go's `loadImport` and `load`.
+- `load.rs` is the second walk, Go's `loadImport` and `load`, from an
+  import (`load_import`) or from the Go files of the command line
+  (`load_named`).
+- `read.rs` reads the directory of a package for the second walk and
+  fills the package in: Go's `loadPackageData` and `copyBuild`.
 - `variants.rs` makes the packages that `-test` adds for a package of
   the command line: Go's `TestPackagesAndErrors`.
 - `testfuncs.rs` reads a test file whole and refuses a function that
@@ -89,9 +128,6 @@ The steps:
 Ports of small Go packages that the steps use:
 
 - `glob.rs` is `path.Match` and `filepath.Glob`.
-- `gover.rs` is the order of Go versions, `internal/gover`, with the
-  order of the versions of a module and the go line of a `go.mod` file
-  read as the `go` command reads it from a module directory.
 - `modpath.rs` is `CheckImportPath`, `CheckFilePath` and `CheckPath`
   of `golang.org/x/mod`, and the `go` command's checks of a name it
   would hand to a tool.
@@ -110,6 +146,12 @@ Ports of small Go packages that the steps use:
   stack for it. `matches_pieces` in `pattern.rs` is the one exception:
   it calls itself once for each `...` of a pattern, and patterns come
   from the caller, not from files.
+- The package of Go files on the command line is in no map of import
+  paths. Go loads it under the path `.` and names it
+  `command-line-arguments` afterwards, so an import of that name is
+  another package, which is left to the `go` command. What the package
+  is for the rules of `internal` directories is `Loading::named_at`:
+  its directory as the main modules name it.
 - The second walk must stay Go's walk step for step. Which package gets
   an error, which import stack an error shows and which of two errors
   wins all follow from the order in which Go's `loadImport` meets the
@@ -168,7 +210,49 @@ Ports of small Go packages that the steps use:
   second walk asks for the package (`Refusal::Sums`).
 - A directory of the module cache is always read through the module
   index, whatever the times of its files.
+- Without modules (`Session::mains` is empty) there is no first
+  walk and no graph: `list` hands the patterns to `gopathmode` and
+  the second walk asks `gopathmode::lookup` for every import. Every
+  directory is read with `go/build` and its import comments, never
+  through the index.
+- `Session::main` is the one main module of a listing without a
+  `go.work` file. Only the code that deals with what a module requires
+  asks for it: the module cache, the graph, `go.sum`, the check of
+  `go.mod` after the first walk. A workspace must not get there, and
+  one that is answered has no module that requires another
+  (`NeedsGo::WorkRequires`). `locate.rs`, `roots.rs` and `resolve.rs`
+  each say so at the place where a workspace turns off.
+- In a workspace the reasons have an order: whatever stops the `go`
+  command (`NeedsGo::WorkStops`), in `go.work` or in any module, comes
+  before a reason of this crate. The recorder gives a workspace that
+  the `go` command stops over that reason, so a reason of ours for
+  the same input would be a difference.
+- The words of Go's error for a package that no module has depend on
+  the whole first walk: the `go` command names the directory of the
+  main module that needs the package where that is not the module it
+  runs in. `resolve.rs` gives the error after the walk
+  (`Graph::refuse_missing`), with one walk of `Chains` for all such
+  packages.
+- Without modules the `go` command keeps what it read of a directory
+  under the path the directory resolves to, and reads ahead of its
+  listing in goroutines. Two things it keeps depend on who asked
+  first: the `vendor` directories named in the error for a package
+  that is nowhere, where the importer is in GOROOT, and whether the
+  import comment of the directory refuses the path it was asked by.
+  `gopathmode` declines both (`NeedsGo::Lost`, `NeedsGo::ImportComment`)
+  wherever a second asker could get the other answer, whatever the
+  order here.
 - The tests of one package are made whole before those of the next.
   Go reads the test files and makes the copies of several packages at
   the same time. That shows in nothing it prints: each such step
   changes only the packages of its own test.
+- The build in `list.rs` asks `needs_tools` before it looks for Go
+  files, as the build of the `go` command runs SWIG first: a package
+  with SWIG files and test files alone that another package imports
+  is `NeedsGo::Swig`, not a package with an error. A package that is
+  not built, because it has an error from loading or nothing that is
+  built imports it, is not asked.
+- `has_open_cycle` is asked without modules only. The `go` command
+  can lose the error of an import cycle only to the error for a path
+  that is not clean, and with modules it refuses such a path before
+  it loads the package.
