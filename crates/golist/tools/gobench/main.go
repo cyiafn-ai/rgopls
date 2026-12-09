@@ -8,7 +8,8 @@
 // run before the timing fills it: the go command keeps its index of the
 // standard library and the files of the cgo tool there, so the time is
 // the one of a second run, the best the go command does. Its work is the
-// number of packages.
+// number of packages. GOWORK is the one of the environment, as in
+// examples/bench.rs.
 package main
 
 import (
@@ -31,7 +32,7 @@ func list(dir string, patterns []string) (int, error) {
 	}, patterns...)
 	cmd := exec.Command("go", args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOFLAGS=", "GOWORK=off")
+	cmd.Env = append(os.Environ(), "GOFLAGS=")
 	out, err := cmd.Output()
 	if err != nil {
 		return 0, err

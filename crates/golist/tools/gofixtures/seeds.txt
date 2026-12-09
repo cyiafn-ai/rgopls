@@ -703,13 +703,6 @@ go 1.27
 require example.com/x v1.0.0
 -- a.go --
 package a
-==== m ./... declined=a go.work file
--- /go.work --
-go 1.27
-
-use ./m
--- a.go --
-package a
 ==== m ./... declined=a vendor directory
 -- a.go --
 package a

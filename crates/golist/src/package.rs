@@ -60,8 +60,9 @@ pub enum Owner {
     /// None: the package is in the standard library or was not found.
     #[default]
     None,
-    /// The main module.
-    Main,
+    /// A main module. It holds the place of the module in
+    /// `Listing::modules`.
+    Main(usize),
     /// A module that the build takes from the module cache. It holds
     /// the place of the module in `Listing::required`.
     Required(usize),

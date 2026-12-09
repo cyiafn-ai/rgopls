@@ -24,6 +24,18 @@ pub enum ModuleMode {
     Off,
 }
 
+/// Which `go.work` file the `go` command works with: GOWORK.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkFile<'a> {
+    /// Not set, or `auto`: the nearest `go.work` file in the working
+    /// directory or above it.
+    Auto,
+    /// `off`: none.
+    Off,
+    /// The file at this absolute path.
+    At(&'a str),
+}
+
 /// One call of `go list`, as gopls makes it: with `-e`, `-deps`,
 /// `-compiled` and the fields gopls reads.
 #[derive(Clone, Copy, Debug)]
@@ -34,6 +46,8 @@ pub struct Request<'a> {
     pub context: &'a Context,
     /// GO111MODULE.
     pub modules: ModuleMode,
+    /// GOWORK.
+    pub work: WorkFile<'a>,
     /// The directories of GOPATH, absolute paths. They are looked at
     /// only in a listing without modules.
     pub gopath: &'a [&'a str],

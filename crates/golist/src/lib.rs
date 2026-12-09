@@ -17,11 +17,13 @@ mod glob;
 mod gomod;
 mod gopathmode;
 mod gover;
+mod importer;
 mod linking;
 mod list;
 mod load;
 mod loader;
 mod locate;
+mod mains;
 mod modcache;
 mod modgraph;
 mod modinfo;
@@ -44,6 +46,7 @@ mod tidy;
 mod tree;
 mod variants;
 mod visible;
+mod work;
 
 #[cfg(test)]
 mod tests;
@@ -56,4 +59,4 @@ pub use modcache::Release;
 pub use modinfo::Required;
 pub use needs::NeedsGo;
 pub use package::{Compiled, ErrorId, Mapped, Owner, Package, PackageError, TESTMAIN};
-pub use request::{ModuleMode, Request, Toolchain};
+pub use request::{ModuleMode, Request, Toolchain, WorkFile};

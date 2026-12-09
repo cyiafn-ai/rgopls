@@ -18,9 +18,10 @@ use super::session::Session;
 /// of the packages of the command line, `roots`, import where those
 /// are in the main module.
 fn in_all<'g>(graph: &'g Graph, roots: &[Box<str>]) -> HashSet<&'g str> {
-    let of_main = graph.owners().filter(|(_, owner)| *owner == Owner::Main);
+    let is_of_main = |owner: Owner| matches!(owner, Owner::Main(_));
+    let of_main = graph.owners().filter(|(_, owner)| is_of_main(*owner));
     let mut pending: Vec<&str> = of_main.map(|(path, _)| path).collect();
-    for root in roots.iter().filter(|root| graph.owner(root) == Owner::Main) {
+    for root in roots.iter().filter(|root| is_of_main(graph.owner(root))) {
         let tested = graph.edges(root).into_iter();
         pending.extend(tested.flat_map(|edges| edges.test_imports.iter().map(|path| &**path)));
     }
@@ -49,7 +50,7 @@ fn checked<F: Files>(
         .chain(named)
         .filter_map(|path| match graph.owner(path) {
             Owner::Required(place) => Some(place),
-            Owner::None | Owner::Main => None,
+            Owner::None | Owner::Main(_) => None,
         })
         .collect();
     places.sort_unstable();

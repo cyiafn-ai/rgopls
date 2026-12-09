@@ -39,11 +39,16 @@ type names struct {
 	// deps are the import paths of the directories of the module cache
 	// that hold a file, and dirs those directories below mc.
 	deps, dirs []string
+	// others are the paths of the modules of a workspace.
+	others []string
 }
 
 // namesOf finds the names of an input.
 func namesOf(in input) names {
 	found := names{module: modulePath(in)}
+	if isWorkspace(in) {
+		_, found.others = moduleRoots(in)
+	}
 	seen := map[string]bool{}
 	for _, c := range cachedModules(in.files) {
 		for _, f := range c.files {
@@ -63,6 +68,9 @@ func namesOf(in input) names {
 func (n names) imported(random *rand.Rand) string {
 	if len(n.deps) > 0 && random.Intn(3) == 0 {
 		return pick(random, n.deps) + pick(random, []string{"", "", "", "", "/nosuch"})
+	}
+	if len(n.others) > 0 && random.Intn(3) == 0 {
+		return pick(random, n.others) + pick(random, workImports)
 	}
 	return strings.ReplaceAll(pick(random, importPaths), "$", n.module)
 }

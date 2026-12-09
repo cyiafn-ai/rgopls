@@ -1,12 +1,13 @@
-//! What every step of a listing shares: the request, the main module and
-//! the directories read so far.
+//! What every step of a listing shares: the request, the main modules
+//! and the directories read so far.
 
 use gobuild::{Flavour, Package};
 use gopath::{is_abs, join};
 
 use super::files::{Files, Kind};
-use super::gomod::{Module, find};
+use super::gomod::Module;
 use super::gopathmode::sources;
+use super::mains::{Mains, find};
 use super::modules::Modules;
 use super::needs::{NeedsGo, Step};
 use super::paths::{has_path_prefix, in_dir, parent, relative, trim_path_prefix};
@@ -20,9 +21,9 @@ pub struct Session<'a, F> {
     pub request: &'a Request<'a>,
     /// The directories read so far.
     pub tree: Tree<'a, F>,
-    /// The main module, or `None` for a listing without modules.
-    pub module: Option<Module>,
-    /// The modules it requires.
+    /// The main modules, none for a listing without modules.
+    pub mains: Mains,
+    /// The modules that the main module requires.
     pub modules: Modules,
     /// `GOROOT/src`.
     pub goroot_src: String,
@@ -59,27 +60,28 @@ impl<'a, F: Files> Session<'a, F> {
                 return Err(NeedsGo::Pattern((*pattern).into()));
             }
         }
-        let module = find(&mut tree, request)?;
-        let gopath_src = if module.is_some() {
-            Vec::new()
-        } else {
+        let mains = find(&mut tree, request)?;
+        let gopath_src = if mains.is_empty() {
             tree.read_comments();
             sources(request)?
+        } else {
+            Vec::new()
         };
         Ok(Self {
             request,
             tree,
-            modules: Modules::new(module.as_ref()),
-            module,
+            modules: Modules::new(mains.single()),
+            mains,
             goroot_src: request.goroot_src(),
             gopath_src,
         })
     }
 
-    /// The main module. Only the steps of a listing with modules ask
-    /// for it.
+    /// The main module of a listing without a `go.work` file. Only
+    /// the steps that deal with what a module requires ask for it, and
+    /// a workspace that gets this far has no module that requires one.
     pub(crate) fn main(&self) -> Step<&Module> {
-        self.module.as_ref().ok_or(NeedsGo::Internal)
+        self.mains.single().ok_or(NeedsGo::Internal)
     }
 
     /// The absolute path of a path that may be relative to the working
@@ -107,11 +109,11 @@ impl<'a, F: Files> Session<'a, F> {
         Ok(short)
     }
 
-    /// The directory of the package `path` in the main module and whether
-    /// it has Go files, or `None` for a path that is not in the module or
-    /// is in a module nested in it.
-    pub(crate) fn dir_in_module(&mut self, path: &str) -> Step<Option<InModule>> {
-        let main = self.main()?;
+    /// The directory of the package `path` in the main module at
+    /// `place` and whether it has Go files, or `None` for a path that is
+    /// not in the module or is in a module nested in it.
+    pub(crate) fn dir_in_main(&mut self, place: usize, path: &str) -> Step<Option<InModule>> {
+        let main = self.mains.modules.get(place).ok_or(NeedsGo::Internal)?;
         let (module, root) = (main.path.clone(), main.root.clone());
         self.dir_in(path, &module, &root)
     }
@@ -176,7 +178,7 @@ impl<'a, F: Files> Session<'a, F> {
     /// `ImportDir`. A listing without modules has one reader.
     pub(crate) fn import(&mut self, dir: &str, flavour: Option<Flavour>) -> Step<Option<Package>> {
         let context = self.request.context;
-        let has_modules = self.module.is_some();
+        let has_modules = !self.mains.is_empty();
         let Some(scanned) = self.tree.scan(dir)? else {
             return Ok(None);
         };

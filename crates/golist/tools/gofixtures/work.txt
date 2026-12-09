@@ -1,0 +1,983 @@
+The seeds of the recorder with a go.work file. The head of seeds.txt
+says how a seed is written. Two things are only here: the option
+work=, which is GOWORK, either off or the path of a file, and $R, the
+directory that holds m, in a pattern or in that path.
+
+==== m ./... builtin test
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+
+import "example.com/b/lib"
+
+var _ = lib.X
+-- a_test.go --
+package a
+
+import "testing"
+
+func TestA(t *testing.T) {}
+-- /b/go.mod --
+module example.com/b
+
+go 1.20
+-- /b/lib/lib.go --
+package lib
+
+var X = 1
+-- /b/other/other.go --
+package other
+==== . $R/m/... $R/b/... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+
+import "example.com/b/lib"
+
+var _ = lib.X
+-- /b/go.mod --
+module example.com/b
+
+go 1.20
+-- /b/lib/lib.go --
+package lib
+
+var X = 1
+-- /b/other/other.go --
+package other
+==== . $R/... $R/b/... builtin
+-- /go.work --
+use .
+use ./b
+-- /go.mod --
+module example.com
+
+go 1.18
+-- /a.go --
+package a
+
+import "example.com/b"
+
+var _ = b.X
+-- /sub/sub.go --
+package sub
+-- /b/go.mod --
+module example.com/b
+
+go 1.20
+-- /b/b.go --
+package b
+
+var X = 1
+-- /c/go.mod --
+module example.com/c
+-- /c/c.go --
+package c
+==== c ./...
+-- /go.work --
+go 1.27
+
+use ./m
+-- a.go --
+package a
+-- /c/go.mod --
+module example.com/c
+
+go 1.27
+-- /c/c.go --
+package c
+==== c .
+-- /go.work --
+go 1.27
+
+use ./m
+-- a.go --
+package a
+-- /c/go.mod --
+module example.com/c
+
+go 1.27
+-- /c/c.go --
+package c
+==== d . ./... ../m
+-- /go.work --
+go 1.27
+
+use ./m
+-- a.go --
+package a
+-- /d/d.go --
+package d
+==== m example.com/b/lib . ../b/lib
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+
+import "example.com/nowhere"
+-- /b/go.mod --
+module example.com/b
+
+go 1.20
+-- /b/lib/lib.go --
+package lib
+
+import (
+	"example.com/b/absent"
+	"example.com/m/absent"
+	"nosuch"
+	"other.org/x"
+)
+==== m ./... $R/other/...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./other
+-- a.go --
+package a
+
+import "example.com/m/sub/x"
+-- sub/x/x.go --
+package x
+-- /other/go.mod --
+module example.com/m/sub
+
+go 1.27
+-- /other/x/x.go --
+package x
+==== m example.com/b/... example.com/m/... declined=the pattern example.com/b/...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+-- sub/sub.go --
+package sub
+-- /b/go.mod --
+module example.com/b
+
+go 1.20
+-- /b/lib/lib.go --
+package lib
+==== m example.com/... declined=the pattern example.com/...
+-- /go.work --
+go 1.27
+
+use ./b
+use ./m
+-- a.go --
+package a
+-- sub/sub.go --
+package sub
+-- /b/go.mod --
+module example.com/b
+
+go 1.20
+-- /b/lib/lib.go --
+package lib
+==== m ./...
+-- /go.work --
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.20
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+-- /b/lib/lib.go --
+package lib
+==== m ./...
+-- /go.work --
+use ./m
+-- go.mod --
+module example.com/m
+
+go 1.22
+-- a.go --
+package a
+==== m ./...
+-- /go.work --
+go 1.21
+
+use ./m
+-- go.mod --
+module example.com/m
+
+go 1.22
+-- a.go --
+package a
+==== m ./...
+-- /go.work --
+go 1.20
+
+use ./m
+-- go.mod --
+module example.com/m
+
+go 1.20.1
+-- a.go --
+package a
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+use m
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+-- /b/b.go --
+package b
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/m
+
+go 1.27
+-- /b/b.go --
+package b
+==== m ./... work=off
+-- /go.work --
+go 1.27
+
+use ./b
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+-- /b/b.go --
+package b
+==== m ./... $R/b/... work=$R/x/other.work
+-- /go.work --
+go 1.27
+
+use ./nosuch
+-- /x/other.work --
+go 1.27
+
+use ../m
+use ../b
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+-- /b/b.go --
+package b
+==== d . ../m mode=auto
+-- /go.work --
+go 1.27
+
+use ./m
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.go --
+package a
+-- /d/d.go --
+package d
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+-- /vendor/modules.txt --
+-- a.go --
+package a
+==== m ./...
+-- /go.work --
+use ./m
+-- /vendor/x/x.go --
+package x
+-- go.mod --
+module example.com/m
+
+go 1.18
+-- a.go --
+package a
+
+import (
+	"nosuch.org/x"
+	"x"
+)
+==== m ./...
+-- /go.work --
+go 1.13
+
+use ./m
+-- /vendor/x/x.go --
+package x
+-- go.mod --
+module example.com/m
+
+go 1.13
+-- a.go --
+package a
+
+import "nosuch.org/x"
+==== m ./... ./vendor/x
+-- /go.work --
+go 1.27
+
+use ./m
+-- a.go --
+package a
+
+import "x"
+-- vendor/x/x.go --
+package x
+-- vendor/modules.txt --
+==== m ./... $R/m/sub/... $R/m/sub/deep
+-- /go.work --
+go 1.27
+
+use (
+	./m/sub/
+	$R/m
+)
+-- a.go --
+package a
+
+import (
+	"example.com/m/sub/deep"
+	"example.com/zz/deep"
+)
+-- sub/go.mod --
+module example.com/zz
+
+go 1.27
+-- sub/deep/deep.go --
+package deep
+-- sub2/go.mod --
+module example.com/sub2
+-- sub2/s.go --
+package s
+==== m ./...
+-- /go.work --
+go 1.27
+
+toolchain go1.27.0
+
+use ./m
+-- a.go --
+package a
+==== m ./...
+-- /go.work --
+go 1.27
+
+toolchain go1.21.0
+
+use ./m
+-- a.go --
+package a
+==== m ./...
+-- /go.work --
+go 1.27
+
+toolchain go1.27.1
+
+use ./m
+-- a.go --
+package a
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+
+replace example.com/x => ./x
+-- a.go --
+package a
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+
+godebug panicnil=1
+-- a.go --
+package a
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+require example.com/m v0.0.1
+-- /b/b.go --
+package b
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+nonsense
+-- /b/b.go --
+package b
+==== m ./... test
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+
+import (
+	"example.com/b/internal/secret"
+	"example.com/b/lib"
+)
+-- a_test.go --
+package a
+
+import "example.com/b/helper"
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/internal/secret/s.go --
+package secret
+-- /b/lib/lib.go --
+package lib
+-- /b/helper/h.go --
+package helper
+
+import "example.com/m"
+==== m ./...
+-- /go.work/keep --
+-- a.go --
+package a
+==== m/sub/deep . ./...
+-- /go.work --
+go 1.27
+
+use ./m
+-- a.go --
+package a
+-- sub/deep/d.go --
+package d
+==== m ./...
+-- /x/go.work --
+go 1.27
+
+use ../m
+-- a.go --
+package a
+==== m ./...
+-- /go.work --
+go 1.27
+-- a.go --
+package a
+==== . ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+-- a.go --
+package a
+==== m ./... errors
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+
+import "example.com/b"
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+
+import "errors"
+
+var _ = errors.New
+-- /b/b_test.go --
+package b
+-- /b/nogo/README --
+==== m ./... ../b/nogo ../b/nosuch
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /b/nogo/README --
+==== m ./...
+-- /go.work --
+go 1.99
+
+use ./m
+-- a.go --
+package a
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./m
+-- a.go --
+package a
+==== m ./... ./sub2 ./sub2/... ./sub2/deep ./nogo
+-- /go.work --
+go 1.27
+
+use ./m
+-- a.go --
+package a
+-- sub2/go.mod --
+module example.com/sub2
+-- sub2/s.go --
+package s
+-- sub2/deep/d.go --
+package d
+-- nogo/README --
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+use ./c
+use ./d
+-- a.go --
+package a
+-- /b/go.mod --
+go 1.27
+-- /c/go.mod --
+module example.com/c
+
+go 1.99
+-- /d/go.mod --
+module example.com/d/
+
+go 1.27
+==== b ./... ../m/...
+-- /go.work --
+go 1.27
+
+use (
+	./m // the first
+	"./b"
+)
+-- a.go --
+package a
+
+import "example.com/b"
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+toolchain go1.21.0
+-- /b/b.go --
+package b
+
+import "example.com/m"
+==== m ./... test
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+-- a_test.go --
+package a
+
+import (
+	"testing"
+
+	"example.com/b/lib"
+	"nosuch.org/z"
+)
+
+func TestA(t *testing.T) {}
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/lib/lib.go --
+package lib
+
+import "nosuch.org/y"
+==== m . example.com/b nosuch.org/root
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+
+import "example.com/m/deep"
+-- deep/deep.go --
+package deep
+
+import (
+	"nosuch.org/q"
+	"nosuch.org/root"
+)
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+
+import "nosuch.org/q"
+==== . ./m/... ./b
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+
+import "nosuch.org/x"
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+
+import "example.com/m"
+==== m ./...
+-- /go.work --
+go 1.27
+
+use $R/./m
+-- a.go --
+package a
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+use $R/m
+-- a.go --
+package a
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/.b
+
+go 1.27
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b.
+
+go 1.27
+==== m ./... declined=the directive replace in go.mod
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+replace example.com/x => ../x
+==== m ./sub/x/y $R/m/sub/x/y/...
+-- /go.work --
+go 1.27
+
+use ./m/sub
+use ./m
+-- go.mod --
+module example.com/mmmmmm
+
+go 1.27
+-- a.go --
+package a
+-- sub/go.mod --
+module example.com/s
+
+go 1.27
+-- sub/s.go --
+package s
+-- sub/x/go.mod --
+module example.com/x
+
+go 1.27
+-- sub/x/y/y.go --
+package y
+==== m ./sub/x/y
+-- /go.work --
+go 1.27
+
+use ./m
+use ./m/sub
+-- go.mod --
+module example.com/mmmmmm
+
+go 1.27
+-- a.go --
+package a
+-- sub/go.mod --
+module example.com/s
+
+go 1.27
+-- sub/s.go --
+package s
+-- sub/x/go.mod --
+module example.com/x
+
+go 1.27
+-- sub/x/y/y.go --
+package y
+==== m ./...
+-- /go.work --
+go 1.20
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.20
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.21
+==== m ./...
+-- /go.work --
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.21
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+-- /b/go.mod --
+module go
+
+go 1.27
+==== m ./... work=$R/none.work
+-- /go.work --
+go 1.27
+
+use ./m
+-- a.go --
+package a
+==== m . mode=off
+-- /go.work --
+go 1.27
+
+use ./m
+use ./nosuch
+-- a.go --
+package a
+==== m example.com/b .
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+
+import "nosuch.org/q"
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+
+import "nosuch.org/q"
+==== m ./x@v1 ./sub/y@v2/...
+-- /go.work --
+go 1.27
+
+use ./m
+-- a.go --
+package a
+-- x@v1/x.go --
+package x
+-- sub/y@v2/y.go --
+package y
+==== b ../m/... test
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+-- a_test.go --
+package a
+
+import (
+	"testing"
+
+	"nosuch.org/t"
+)
+
+func TestA(t *testing.T) {}
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+==== m ./vendorx ./vendor/x ./...
+-- /go.work --
+go 1.27
+
+use ./m
+-- a.go --
+package a
+-- vendorx/x.go --
+package x
+-- vendor/x/x.go --
+package x
+==== m $G/src/f... ./...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./b
+use ./m
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+require example.com/x v1.0.0
+==== m ./sub/x/y
+-- /go.work --
+go 1.27
+
+use ./m
+use ./m/sub
+-- go.mod --
+module example.com/aa
+
+go 1.27
+-- a.go --
+package a
+-- sub/go.mod --
+module example.com/bb
+
+go 1.27
+-- sub/s.go --
+package s
+-- sub/x/go.mod --
+module example.com/x
+
+go 1.27
+-- sub/x/y/y.go --
+package y
+==== m ./...
+-- /go.work --
+go 1.20
+
+use ./m
+-- go.mod --
+module example.com/m
+-- a.go --
+package a

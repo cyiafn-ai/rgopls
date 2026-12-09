@@ -15,7 +15,8 @@ use gopath::join;
 
 use super::files::Files;
 use super::gopathmode;
-use super::locate::locate;
+use super::importer::Chains;
+use super::locate::{locate, missing_text};
 use super::modpath::check_import_path;
 use super::needs::Step;
 use super::package::{Loading, Owner};
@@ -190,12 +191,17 @@ pub fn resolve<F: Files>(session: &mut Session<'_, F>, roots: &[Box<str>]) -> St
     } else {
         HashSet::new()
     };
+    let mut missing: Vec<Box<str>> = Vec::new();
     let mut pending: Vec<Box<str>> = roots.iter().rev().cloned().collect();
     while let Some(path) = pending.pop() {
         if graph.found.contains_key(&path) {
             continue;
         }
-        let mut found = locate(session, &path)?;
+        let located = locate(session, &path)?;
+        if located.is_none() {
+            missing.push(path.clone());
+        }
+        let mut found = located.unwrap_or_default();
         let with_tests = tested.contains(&*path);
         let edges = imports_of(session, &path, &mut found, with_tests)?;
         pending.extend(edges.imports.iter().cloned());
@@ -203,7 +209,12 @@ pub fn resolve<F: Files>(session: &mut Session<'_, F>, roots: &[Box<str>]) -> St
         graph.found.insert(path.clone(), found);
         graph.edges.insert(path, edges);
     }
-    check_requirements(session, &graph, roots)?;
+    graph.refuse_missing(session, roots, &missing);
+    if !session.mains.is_workspace() {
+        // The `go` command changes no `go.mod` file of a workspace, so
+        // it does not look whether one would have to change.
+        check_requirements(session, &graph, roots)?;
+    }
     Ok(graph)
 }
 
@@ -283,6 +294,27 @@ fn resolved<F: Files>(
 }
 
 impl Graph {
+    /// Gives each package of `missing`, which no module has, Go's error
+    /// for it. The error names the main module that imports the
+    /// package, which is known now that the walk from `roots` is done.
+    fn refuse_missing<F: Files>(
+        &mut self,
+        session: &Session<'_, F>,
+        roots: &[Box<str>],
+        missing: &[Box<str>],
+    ) {
+        if missing.is_empty() {
+            return;
+        }
+        let chains = Chains::walk(self, roots);
+        let importers: Vec<Option<usize>> =
+            missing.iter().map(|path| chains.importer(path)).collect();
+        for (path, importer) in missing.iter().zip(importers) {
+            let text = missing_text(session, path, importer);
+            self.found.insert(path.clone(), Found::refused(text));
+        }
+    }
+
     /// Whether the walk has an error for a package that is in no
     /// module. For such a package the `go` command reads the graph of
     /// all `go.mod` files when the walk is done, to know which lines of

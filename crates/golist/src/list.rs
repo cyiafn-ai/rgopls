@@ -31,9 +31,10 @@ pub struct Listing {
     pub packages: Vec<Package>,
     /// The errors that the packages name.
     pub errors: Vec<PackageError>,
-    /// The main module, or `None` for a listing without modules:
-    /// with GO111MODULE `off`, or `auto` and no `go.mod` file.
-    pub module: Option<Module>,
+    /// The main modules: one, or those of a `go.work` file in its
+    /// order. A listing without modules has none: with GO111MODULE
+    /// `off`, or `auto` and neither a `go.mod` nor a `go.work` file.
+    pub modules: Vec<Module>,
     /// The modules of the module cache that packages are in.
     pub required: Vec<Required>,
     /// What `go list` writes to its standard error.
@@ -52,7 +53,7 @@ impl Listing {
     pub fn json(&self) -> String {
         let mut out = String::new();
         let owners = Owners {
-            main: self.module.as_ref(),
+            mains: &self.modules,
             required: &self.required,
         };
         for package in &self.packages {
@@ -69,7 +70,9 @@ impl Listing {
 /// The reason why only the `go` command can answer.
 pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, NeedsGo> {
     let mut session = Session::new(files, request)?;
-    let (matches, graph) = if session.module.is_some() {
+    let (matches, graph) = if session.mains.is_empty() {
+        (gopathmode::matches(&session)?, None)
+    } else {
         let matches = matches(&mut session)?;
         let asked: Vec<Box<str>> = matches
             .iter()
@@ -77,8 +80,6 @@ pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, Needs
             .collect();
         let graph = resolve(&mut session, &asked)?;
         (matches, Some(graph))
-    } else {
-        (gopathmode::matches(&session)?, None)
     };
     let mut loader = Loader::new(&mut session, graph.as_ref());
     let mut roots = Roots::default();
@@ -97,7 +98,7 @@ pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, Needs
         mut packages,
         mut errors,
     } = loader.done();
-    if session.module.is_none() && has_open_cycle(&packages, &errors, &order) {
+    if session.mains.is_empty() && has_open_cycle(&packages, &errors, &order) {
         // Only without modules does a package lose the error of its
         // cycle, to the one for an import path that is not clean.
         return Err(NeedsGo::EndlessBuild);
@@ -124,7 +125,7 @@ pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, Needs
     Ok(Listing {
         packages: listed,
         errors,
-        module: session.module,
+        modules: session.mains.modules,
         required,
         warnings: roots.warnings,
     })

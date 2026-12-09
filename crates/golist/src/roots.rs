@@ -5,9 +5,10 @@ use gobuild::{Fault, Flavour, List};
 use gopath::{clean, join};
 
 use super::files::{Files, Kind};
+use super::gomod::above;
 use super::modules::path_in_cache;
 use super::needs::{NeedsGo, Step};
-use super::paths::{base, in_dir, parent, trim_path_prefix};
+use super::paths::{base, in_dir, parent};
 use super::pattern::{Matcher, Pattern};
 use super::session::Session;
 
@@ -76,10 +77,8 @@ fn resolve_local<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<Reso
         }
         None | Some(_) => {}
     }
-    if let Some(rest) = in_dir(&abs, &session.main()?.root)
-        && !rest.contains('@')
-    {
-        return resolve_in_module(session, &abs);
+    if let Some(resolved) = resolve_in_mains(session, &abs)? {
+        return Ok(resolved);
     }
     Ok(match in_dir(&abs, &session.goroot_src) {
         Some("builtin") => {
@@ -87,60 +86,76 @@ fn resolve_local<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<Reso
         }
         Some(rest) if rest != "." && !rest.contains('@') => Resolved::Package(rest.into()),
         Some(_) | None => {
-            if let Some(path) = path_in_cache(session, &abs)? {
+            if !session.mains.is_workspace()
+                && let Some(path) = path_in_cache(session, &abs)?
+            {
+                // The modules of a workspace that gets this far
+                // require nothing, so none is in the module cache.
                 return Ok(Resolved::Package(path));
             }
-            let short = session.short_path(&abs)?;
-            let named = if short == "." {
-                "current directory".into()
-            } else {
-                format!("directory {short}")
-            };
-            Resolved::Fault(MatchFault::Other(
-                format!("{named} outside main module or its selected dependencies").into(),
-            ))
+            Resolved::Fault(MatchFault::Other(outside(session, &abs)?.into()))
         }
     })
 }
 
-/// The import path of the directory `abs` of the main module.
-fn resolve_in_module<F: Files>(session: &mut Session<'_, F>, abs: &str) -> Step<Resolved> {
-    let suffix = trim_path_prefix(abs, &session.main()?.root);
-    if suffix.is_empty() {
-        return Ok(Resolved::Package(session.main()?.path.to_string()));
+/// Go's error for the directory `abs`, which is in no module of the
+/// build.
+fn outside<F: Files>(session: &mut Session<'_, F>, abs: &str) -> Step<String> {
+    let short = session.short_path(abs)?;
+    let named = if short == "." {
+        "current directory".into()
+    } else {
+        format!("directory {short}")
+    };
+    if !session.mains.is_workspace() {
+        return Ok(format!("{named} outside {}", session.mains.scope()));
     }
-    if suffix.starts_with("vendor/") {
-        return Ok(Resolved::Fault(MatchFault::Other(
-            format!("without -mod=vendor, directory {abs} has no package path").into(),
-        )));
-    }
-    let package = format!("{}/{suffix}", session.main()?.path);
-    Ok(match session.dir_in_module(&package)? {
-        Some(found) if found.has_go => Resolved::Package(package),
-        Some(_) | None => Resolved::Fault(MatchFault::Other(
-            format!(
-                "main module ({}) does not contain package {package}",
-                session.main()?.path
-            )
-            .into(),
-        )),
+    Ok(match above(&mut session.tree, abs, "go.mod", "")? {
+        Some(root) => format!(
+            "{named} is contained in a module that is not one of the workspace modules \
+             listed in go.work. You can add the module to the workspace using:\n\tgo work use {}",
+            session.short_path(&root)?
+        ),
+        None => format!("{named} outside {}", session.mains.scope()),
     })
 }
 
-/// The nearest directory at or above `dir` with a `go.mod` file:
-/// Go's `findModuleRoot`.
-fn module_root_of<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<Option<String>> {
-    let mut at = dir;
-    loop {
-        if session.tree.is_file(&join(at, "go.mod"))? {
-            return Ok(Some(at.into()));
-        }
-        let up = parent(at);
-        if up == at {
-            return Ok(None);
-        }
-        at = up;
+/// The import path of the directory `abs` where a main module has it,
+/// or `None` where none could. The module whose directory it is comes
+/// first. Then the modules are asked in their order, and where none has
+/// the package the error names the one with the longest path.
+fn resolve_in_mains<F: Files>(session: &mut Session<'_, F>, abs: &str) -> Step<Option<Resolved>> {
+    let mains = &session.mains.modules;
+    if let Some(module) = mains.iter().find(|module| *module.root == *abs) {
+        return Ok(Some(Resolved::Package(module.path.to_string())));
     }
+    let mains = mains.len();
+    let (mut longest, mut lacking) = (0, None);
+    for place in 0..mains {
+        let Some(module) = session.mains.modules.get(place) else {
+            continue;
+        };
+        let Some(suffix) = in_dir(abs, &module.root).filter(|rest| !rest.contains('@')) else {
+            continue;
+        };
+        if suffix.starts_with("vendor/") {
+            return Ok(Some(Resolved::Fault(MatchFault::Other(
+                format!("without -mod=vendor, directory {abs} has no package path").into(),
+            ))));
+        }
+        let module = module.path.clone();
+        let package = format!("{module}/{suffix}");
+        let held = session.dir_in_main(place, &package)?;
+        if held.is_some_and(|held| held.has_go) {
+            return Ok(Some(Resolved::Package(package)));
+        }
+        if module.len() > longest {
+            longest = module.len();
+            let text = format!("main module ({module}) does not contain package {package}");
+            lacking = Some(Resolved::Fault(MatchFault::Other(text.into())));
+        }
+    }
+    Ok(lacking)
 }
 
 /// Go's `matchLocalDirs` and `MatchDirs`: the directories that a
@@ -150,15 +165,18 @@ fn match_dirs<F: Files>(session: &mut Session<'_, F>, matched: &mut Matched) -> 
     let wild = pattern.find("...").unwrap_or(pattern.len());
     let head = pattern.get(..wild.saturating_add(3)).unwrap_or(&pattern);
     let prefix_dir = session.absolute(parent(&clean(head)));
-    let is_ours = module_root_of(session, &prefix_dir)?.as_deref() == Some(&*session.main()?.root);
-    if !is_ours
-        && in_dir(&prefix_dir, &session.goroot_src).is_none()
-        && path_in_cache(session, &prefix_dir)?.is_none()
-    {
+    let nearest = above(&mut session.tree, &prefix_dir, "go.mod", "")?;
+    let is_ours = nearest.is_some_and(|root| session.mains.of_root(&root).is_some());
+    let is_cached = |session: &mut Session<'_, F>| -> Step<bool> {
+        // The modules of a workspace that gets this far require
+        // nothing, so none is in the module cache.
+        let is_asked = !session.mains.is_workspace();
+        Ok(is_asked && path_in_cache(session, &prefix_dir)?.is_some())
+    };
+    if !is_ours && in_dir(&prefix_dir, &session.goroot_src).is_none() && !is_cached(session)? {
         let short = session.short_path(&prefix_dir)?;
-        matched.fail_with(format!(
-            "directory prefix {short} does not contain main module or its selected dependencies"
-        ));
+        let scope = session.mains.scope();
+        matched.fail_with(format!("directory prefix {short} does not contain {scope}"));
         return Ok(Vec::new());
     }
     let mut cleaned = clean(&pattern);
@@ -174,10 +192,17 @@ fn match_dirs<F: Files>(session: &mut Session<'_, F>, matched: &mut Matched) -> 
         .and_then(|before| before.rsplit_once('/'))
         .map_or("", |(dir, _)| if dir.is_empty() { "/" } else { dir });
     let top_abs = session.absolute(top);
-    if in_dir(&top_abs, &session.main()?.root).is_none() {
+    let roots = session.mains.modules.iter().map(|module| &*module.root);
+    if !roots.clone().any(|root| in_dir(&top_abs, root).is_some()) {
+        let plural = if session.mains.modules.len() > 1 {
+            "s"
+        } else {
+            ""
+        };
+        let roots: Vec<&str> = roots.collect();
         matched.fail_with(format!(
-            "directory {top_abs} is outside module root ({})",
-            session.main()?.root
+            "directory {top_abs} is outside module root{plural} ({})",
+            roots.join(", ")
         ));
     }
     let wanted = Walk {
