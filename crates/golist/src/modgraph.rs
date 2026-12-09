@@ -8,9 +8,10 @@ use std::rc::Rc;
 use super::files::Files;
 use super::gomod::{FIRST_PRUNED_GO, Module};
 use super::modcache::Release;
-use super::modules::{Read, Trouble, summary, toolchain_summary};
+use super::modules::{Read, Trouble, summary};
 use super::needs::Step;
 use super::session::Session;
+use super::summary::toolchain_summary;
 use gover::{compare, is_toolchain, mod_compare};
 
 /// The modules that the build may take packages from.

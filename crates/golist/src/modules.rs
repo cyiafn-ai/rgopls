@@ -8,22 +8,17 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use gomodfile::File;
 use gopath::join;
 
 use super::files::{Files, Kind};
-use super::gomod::{FIRST_PRUNED_GO, FIRST_STRICT_GO};
 use super::mains::Mains;
 use super::modcache::{Release, dir, file, has_place};
 use super::modgraph::Graph;
 use super::needs::{NeedsGo, Step};
 use super::session::Session;
-use super::sums::{Sums, go_mod_hash, is_hash_shaped};
+use super::summary::{Summary, in_cache, in_directory};
+use super::sums::{Sums, is_hash_shaped};
 use gover::{compare, go_line, mod_compare};
-
-/// What a `go.mod` file starts with that an early `go` command wrote
-/// for a module without one. The `go` command fetches such a file anew.
-const OLD_PREFIX: &[u8] = b"//vgo 0.0.";
 
 /// Why a module of the module cache cannot be used. The `go` command
 /// gives the packages that need the module an error and goes on, so the
@@ -42,27 +37,6 @@ pub enum Trouble {
     /// Its `go.mod` file asks for a newer Go than the toolchain. The
     /// `go` command stops over a package with this error.
     TooNew,
-}
-
-/// What a `go.mod` file of the module cache says: Go's
-/// `modFileSummary`.
-#[derive(Debug)]
-pub struct Summary {
-    /// The version of the `go` line, as written, or `None` without one.
-    pub go_version: Option<Box<str>>,
-    /// What the module requires, in the order of the file. A module for
-    /// Go 1.21 or later requires that Go as the module `go`.
-    pub requires: Vec<Release>,
-}
-
-impl Summary {
-    /// Whether the modules this one requires are all it builds with, so
-    /// that their `go.mod` files need not be read: Go's `pruned`.
-    pub(crate) fn is_pruned(&self) -> bool {
-        self.go_version
-            .as_deref()
-            .is_some_and(|version| compare(version, FIRST_PRUNED_GO) != Ordering::Less)
-    }
 }
 
 /// The directory of a module in the module cache, or what keeps the
@@ -220,7 +194,7 @@ fn read_sums<F: Files>(session: &mut Session<'_, F>) -> Step<()> {
 /// Whether no file with hashes has a line for a module path and
 /// version. A workspace without the line is left to the `go` command
 /// when the walk is done.
-fn lacks_sum<F: Files>(session: &mut Session<'_, F>, path: &str, version: &str) -> Step<bool> {
+pub fn lacks_sum<F: Files>(session: &mut Session<'_, F>, path: &str, version: &str) -> Step<bool> {
     read_sums(session)?;
     let lacks = !session.modules.sums().has(path, version);
     if lacks && session.mains.is_workspace() {
@@ -305,6 +279,11 @@ fn find_dir<F: Files>(session: &mut Session<'_, F>, release: &Release) -> Step<F
 /// The directory of `release` in the module cache: Go's `fetch` for a
 /// module that is not the main one.
 pub fn fetch<F: Files>(session: &mut Session<'_, F>, release: &Release) -> Step<Fetched> {
+    if let Some(target) = session.mains.replacements.of(release) {
+        // A directory needs no hash, and it was there when `go.mod`
+        // was read.
+        return Ok(Ok(target.dir.clone()));
+    }
     if lacks_sum_first(session, &release.path, &release.version)? {
         return Ok(Err(Trouble::Sum));
     }
@@ -325,95 +304,28 @@ pub fn go_mod_key(version: &str) -> String {
     format!("{version}/go.mod")
 }
 
-/// Reads the `go.mod` file of `release` from the module cache: Go's
-/// `rawGoModSummary` with the checks of `goModSummary` after it.
-fn read_summary<F: Files>(
-    session: &mut Session<'_, F>,
-    release: &Release,
-) -> Step<Result<Summary, Trouble>> {
-    let cache = session.request.module_cache;
-    let name = file(cache, release, "mod");
-    if !has_place(release) {
-        return Err(NeedsGo::ModuleCache(name.into()));
-    }
-    if !session.tree.is_file(&name)? {
-        return Ok(Err(Trouble::Download));
-    }
-    let data = session.tree.read(&name)?;
-    if data.starts_with(OLD_PREFIX) {
-        return Ok(Err(Trouble::Download));
-    }
-    let version = go_mod_key(&release.version);
-    if lacks_sum(session, &release.path, &version)? {
-        return Ok(Err(Trouble::Sum));
-    }
-    let sums = session.modules.sums();
-    sums.check(&release.path, &version, &go_mod_hash(&data))?;
-    // The `go` command reads the file with a parser that passes over
-    // what only a main module may say. Where the two parsers may differ
-    // the file is left to it.
-    let unread =
-        || NeedsGo::DependencyGoMod(format!("{}@{}", release.path, release.version).into());
-    let parsed = File::parse("go.mod", &data).ok().ok_or_else(unread)?;
-    let text = |text| {
-        str::from_utf8(parsed.syntax.text(text))
-            .ok()
-            .ok_or_else(unread)
-    };
-    let declared = parsed.module.map(|module| text(module.value)).transpose()?;
-    if declared != Some(&*release.path) {
-        return Err(unread());
-    }
-    let go_version = parsed.go.map(|go| text(go.value)).transpose()?;
-    let mut requires = Vec::with_capacity(parsed.requires.len().saturating_add(1));
-    for require in &parsed.requires {
-        let (path, version) = (text(require.module.path)?, text(require.module.version)?);
-        requires.push(Release::new(path, version));
-    }
-    let strict = go_version.filter(|go| compare(go, FIRST_STRICT_GO) != Ordering::Less);
-    if let Some(go) = strict {
-        requires.push(Release::new("go", go));
-        if compare(go, session.request.toolchain.version) == Ordering::Greater {
-            return Ok(Err(Trouble::TooNew));
-        }
-    }
-    Ok(Ok(Summary {
-        go_version: go_version.map(Box::from),
-        requires,
-    }))
-}
-
 /// What the `go.mod` file of `release` says: Go's `goModSummary` for a
 /// module that is not the main one.
 pub fn summary<F: Files>(session: &mut Session<'_, F>, release: &Release) -> Step<Read> {
-    if lacks_sum_first(session, &release.path, &go_mod_key(&release.version))? {
+    let replaced = session.mains.replacements.of(release);
+    let replaced = replaced.map(|target| target.dir.clone());
+    if replaced.is_none() && lacks_sum_first(session, &release.path, &go_mod_key(&release.version))?
+    {
         return Ok(Err(Trouble::Sum));
     }
     if let Some(known) = session.modules.summaries.get(release) {
         return Ok(known.clone());
     }
-    let read = read_summary(session, release)?.map(Rc::new);
+    let read = match replaced {
+        Some(dir) => in_directory(session, &dir)?,
+        None => in_cache(session, release)?,
+    };
+    let read = read.map(Rc::new);
     session
         .modules
         .summaries
         .insert(release.clone(), read.clone());
     Ok(read)
-}
-
-/// What a module that stands for a version of Go requires: nothing, or
-/// for the module `go` the toolchain of that version.
-pub fn toolchain_summary(release: &Release) -> Summary {
-    let is_strict =
-        &*release.path == "go" && compare(&release.version, FIRST_STRICT_GO) != Ordering::Less;
-    let toolchain = Release::new("toolchain", &format!("go{}", release.version));
-    Summary {
-        go_version: None,
-        requires: if is_strict {
-            vec![toolchain]
-        } else {
-            Vec::new()
-        },
-    }
 }
 
 /// The graph of the `go.mod` files, read when it is first needed: Go's
@@ -437,19 +349,40 @@ pub fn graph_if_read<F: Files>(session: &Session<'_, F>) -> Option<Rc<Graph>> {
     session.modules.graph.clone()
 }
 
-/// Whether `release` is the version that the main module requires of
-/// its path, and no other module's `go.mod` file is known to ask for
-/// more: Go's spot check of one root, which fails as well when the file
-/// cannot be read.
-pub fn passes_spot_check<F: Files>(session: &mut Session<'_, F>, release: &Release) -> Step<bool> {
+/// What Go's spot check of one module finds in its `go.mod` file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spot {
+    /// Nothing: no module's file is known to ask for more than the
+    /// main module does.
+    Passes,
+    /// The file asks for the main module itself. The `go` command
+    /// holds that against no version at all, so the check fails and
+    /// it reads the graph, which takes the main module as it is.
+    NamesMain,
+    /// The file cannot be read, or it asks for a higher version of a
+    /// module than the main module requires.
+    Fails,
+}
+
+/// Go's spot check of `release`, a module that a package came from:
+/// whether its `go.mod` file asks for more than the main module does.
+pub fn spot_check<F: Files>(session: &mut Session<'_, F>, release: &Release) -> Step<Spot> {
     let Ok(summary) = summary(session, release)? else {
-        return Ok(false);
+        return Ok(Spot::Fails);
     };
-    let is_low = |required: &Release| {
+    let main = session.mains.single().map(|module| &*module.path);
+    let mut found = Spot::Passes;
+    for required in &summary.requires {
+        if Some(&*required.path) == main {
+            found = Spot::NamesMain;
+            continue;
+        }
         let root = session.modules.root_version(&required.path);
-        root.is_some_and(|root| {
+        if root.is_some_and(|root| {
             mod_compare(&required.path, root, &required.version) == Ordering::Less
-        })
-    };
-    Ok(!summary.requires.iter().any(is_low))
+        }) {
+            return Ok(Spot::Fails);
+        }
+    }
+    Ok(found)
 }

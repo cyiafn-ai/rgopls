@@ -101,6 +101,12 @@ pub enum NeedsGo {
     /// asks a server about: a version that is not written in full, or a
     /// module path that no server has. It holds the module path.
     Requirement(Box<str>),
+    /// A `replace` line of a main module names a directory that has no
+    /// `go.mod` file, or one that the parser for the main module's
+    /// refuses. The `go` command gives the packages that need the
+    /// module an error, or reads the file with a parser that passes
+    /// over more. It holds the directory.
+    Replacement(Box<str>),
     /// The module cache holds something for a module that is not as the
     /// `go` command leaves it. It holds the path of the file.
     ModuleCache(Box<str>),
@@ -175,6 +181,7 @@ impl Display for NeedsGo {
             Self::Stops => f.write_str("go.mod, go.sum or the module cache stops the go command"),
             Self::Unpruned => f.write_str("requirements in a module older than go 1.17"),
             Self::Requirement(path) => write!(f, "the requirement of {path} in go.mod"),
+            Self::Replacement(dir) => write!(f, "the replacement directory {dir}"),
             Self::ModuleCache(path) => write!(f, "{path} in the module cache"),
             Self::DependencyGoMod(module) => write!(f, "the go.mod file of {module}"),
             Self::Download => f.write_str("a module that is not in the module cache"),

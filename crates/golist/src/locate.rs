@@ -6,6 +6,7 @@
 //! `go.mod` files read, and the modules it selects are asked. In a
 //! workspace that is every module but the main ones.
 
+use std::cmp::Ordering;
 use std::rc::Rc;
 
 use gopath::{is_abs, join};
@@ -15,14 +16,15 @@ use super::files::Files;
 use super::gomod::Module;
 use super::modcache::Release;
 use super::modgraph::Graph as ModuleGraph;
-use super::modpath::check_import_path;
+use super::modpath::{check_import_path, is_module_path};
 use super::modules::{Trouble, fetch, graph as module_graph, summary};
-use super::needs::Step;
+use super::needs::{NeedsGo, Step};
 use super::package::Owner;
 use super::paths::{is_local_import, is_standard_import_path};
+use super::replace::is_zero_pseudo;
 use super::resolve::{Found, Refusal};
 use super::session::Session;
-use gover::is_toolchain;
+use gover::{is_toolchain, mod_compare};
 
 /// The error for an import path that is no package path at all.
 fn refuse_shape(path: &str) -> Option<String> {
@@ -190,20 +192,77 @@ fn owed<F: Files>(session: &mut Session<'_, F>, trouble: Trouble) -> Found {
     }
 }
 
-/// The answer for the package `path` that no module has, or `None`
-/// where the words of the error wait for the end of the walk.
-fn missing<F: Files>(session: &Session<'_, F>, path: &str) -> Option<Found> {
+/// Go's `queryImport` as far as it looks into the directories of
+/// `replace` lines: the error for the package `path`, which no module
+/// of `graph` has, where a module that is replaced and that the graph
+/// does not take at so high a version could have it. The longest such
+/// module path with the package is named. Where none has it and no
+/// server could have the path either, the error names the longest.
+fn in_replacement<F: Files>(
+    session: &mut Session<'_, F>,
+    path: &str,
+    graph: &ModuleGraph,
+) -> Step<Option<String>> {
+    let mut holders = session.mains.replacements.holders(path);
+    holders.retain(|release| {
+        let selected = graph.selected(&release.path);
+        selected.is_none_or(|selected| {
+            mod_compare(&release.path, selected, &release.version) == Ordering::Less
+        })
+    });
+    for release in &holders {
+        let target = session.mains.replacements.of(release);
+        let root = target.ok_or(NeedsGo::Internal)?.dir.clone();
+        let held = session.dir_in(path, &release.path, &root)?;
+        if held.is_some_and(|held| held.has_go) {
+            let module = &release.path;
+            let version = &release.version;
+            let at = if is_zero_pseudo(version) {
+                String::new()
+            } else {
+                format!("@{version}")
+            };
+            return Ok(Some(format!(
+                "module {module} provides package {path} and is replaced but not required; \
+                 to add it:\n\tgo get {module}{at}"
+            )));
+        }
+    }
+    let Some(longest) = holders.first().filter(|_| !is_module_path(path)) else {
+        return Ok(None);
+    };
+    let target = session.mains.replacements.of(longest);
+    let shown = &target.ok_or(NeedsGo::Internal)?.shown;
+    Ok(Some(format!(
+        "module {}@latest found ({}, replaced by {shown}), but does not contain package {path}",
+        longest.path, longest.version
+    )))
+}
+
+/// The answer for the package `path` that no module of `graph` has,
+/// or `None` where the words of the error wait for the end of the
+/// walk.
+fn missing<F: Files>(
+    session: &mut Session<'_, F>,
+    path: &str,
+    graph: &ModuleGraph,
+) -> Step<Option<Found>> {
+    if let Some(text) = in_replacement(session, path, graph)? {
+        return Ok(Some(Found::refused(text)));
+    }
     if is_standard_import_path(path) {
-        return Some(Found::refused(format!(
+        return Ok(Some(Found::refused(format!(
             "package {path} is not in std ({})",
             join(&session.goroot_src, path)
-        )));
+        ))));
     }
-    let reason = session.mains.vendor_unused.as_deref()?;
-    Some(Found::refused(format!(
+    let Some(reason) = session.mains.vendor_unused.as_deref() else {
+        return Ok(None);
+    };
+    Ok(Some(Found::refused(format!(
         "cannot find module providing package {path}: \
          import lookup disabled by -mod=readonly\n\t({reason})"
-    )))
+    ))))
 }
 
 /// Go's `ImportMissingError` for the package `path` that no module has
@@ -291,8 +350,8 @@ pub fn locate<F: Files>(session: &mut Session<'_, F>, path: &str) -> Step<Option
         if let Some(hit) = search.hits.pop() {
             return held(session, hit).map(Some);
         }
-        if graph.is_some() {
-            return Ok(missing(session, path));
+        if let Some(graph) = &graph {
+            return missing(session, path, graph);
         }
         let read = module_graph(session)?;
         if let Some(trouble) = read.trouble() {

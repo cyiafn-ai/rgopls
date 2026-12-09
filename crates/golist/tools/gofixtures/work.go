@@ -27,8 +27,9 @@ var workModuleStops = []string{"checksum mismatch", "malformed go.sum", "verifyi
 
 // newerDependency finds the words of the go command for a required
 // module that is written for a newer Go. Its words for a module of the
-// workspace or for go.work name no version of a module.
-var newerDependency = regexp.MustCompile(`@\S+ requires go >= `)
+// workspace or for go.work name no version of a module. A module
+// that a directory stands in the place of is named by the directory.
+var newerDependency = regexp.MustCompile(`(@\S+|module \S+) requires go >= `)
 
 // lacksSum says whether a module of the module cache has a file, its
 // go.mod file or the list of all its files, whose hash is in no file
@@ -80,6 +81,7 @@ func workSum(work string) string {
 var workFatal = []string{
 	"error loading go.work", "errors parsing go.work", "reading go.work", "listed in go.work file",
 	"appears multiple times in workspace", " requires go >= ", "malformed module path",
+	"conflicting replacements", "used for two different module paths",
 }
 
 // workFileOf returns the go.work file of the go command that runs in dir
@@ -162,6 +164,7 @@ func workDeclines(work string) []string {
 	if len(uses) == 0 {
 		reasons = append(reasons, "a go.work file that names no module")
 	}
+	var roots []string
 	for _, use := range uses {
 		use = strings.Trim(use, "\"`")
 		if filepath.IsAbs(use) && filepath.Clean(use) != use {
@@ -169,8 +172,23 @@ func workDeclines(work string) []string {
 			// so has two names for one directory.
 			reasons = append(reasons, "the directive use in go.work")
 		}
+		if !filepath.IsAbs(use) {
+			use = filepath.Join(dir, use)
+		}
+		roots = append(roots, filepath.Clean(use))
 	}
-	return reasons
+	hasGraph := requiresModules(roots)
+	for _, root := range roots {
+		for _, why := range replaceDeclines(root, hasGraph) {
+			if !slices.Contains(reasons, why) {
+				reasons = append(reasons, why)
+			}
+		}
+	}
+	if replaceClash(roots) || replaceShares(roots) {
+		reasons = append(reasons, workStops)
+	}
+	return append(reasons, unplaced(roots)...)
 }
 
 // workAnswer is the answer for an input with a go.work file, for which
@@ -202,7 +220,9 @@ func workAnswer(work, answer, stderr string, failed bool, saw seen, isSeed bool)
 		// which the go command of the recorder passes over before it
 		// stops.
 		saw.wroteSums = saw.wroteSums || stop == stops && saw.lacksSum
-		reasons = append([]string{stop}, reasons...)
+		if !slices.Contains(reasons, stop) {
+			reasons = append([]string{stop}, reasons...)
+		}
 		if saw.wentOut {
 			reasons = append(reasons, strings.TrimPrefix(downloads, "needs go: "))
 		}

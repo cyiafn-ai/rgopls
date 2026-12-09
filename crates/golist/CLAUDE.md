@@ -35,12 +35,15 @@ There is no third outcome: no listing is a guess.
   answer down, `seeds.go` reads the seeds from `seeds.txt`, for the
   ones without modules `outside.txt`, for the ones with a `go.work`
   file `work.txt`, for the ones that name Go files `files.txt` and
-  for the ones with `godebug` and `//go:debug` lines `godebug.txt`,
+  for the ones with `godebug` and `//go:debug` lines `godebug.txt`
+  and for the ones with `replace` lines `replace.txt`,
   `modcache.go` adds to a seed what a download leaves
   in the module cache and the lines of `go.sum`, `mutate.go` makes new
   inputs by editing the seeds at random, `mutatemod.go` has the edits
   of `go.mod`, `go.sum` and the module cache, `mutatework.go` the
-  edits of a workspace, `gopath.go` knows where this crate leaves a
+  edits of a workspace, `mutatereplace.go` the edits of `replace`
+  lines, `replace.go` knows where this crate leaves `replace` lines
+  to the `go` command, `gopath.go` knows where this crate leaves a
   listing without modules to the `go` command, `work.go` where it
   leaves a workspace to it, `named.go` what the `go` command makes
   of Go files on its command line, and `godebugs.go` records what the
@@ -124,6 +127,19 @@ standard library. So a workspace is answered where every such file
 is in the module cache with a hash, and declined as a download or a
 missing hash where one is not.
 
+A `replace` line of a main module that puts a directory in the place
+of a module is done here, for one main module and for the modules of
+a workspace, for every version of the module or for one, see
+"Replace lines". The directory is read as the module: its `go.mod`
+file is the module's, with any module path or none and without a
+hash, and its packages are the module's packages. `go list` prints
+such a module with its required version and a `Replace` object
+(`Required::replace`, a `Replaced`), and with the directory, `go.mod`
+file and Go version of the replacement. `Module::replaces` has the
+lines of a main module. This is how a repository with several
+modules is built without a `go.work` file, and how a fork on disk
+takes the place of a dependency.
+
 Go files as the arguments, `go list a.go b.go`, make one package
 named `command-line-arguments` (`COMMAND_LINE`) out of exactly those
 files, whatever their names and build constraints say. gopls asks
@@ -169,7 +185,9 @@ gopls drops such a program when its file is in the build cache.
 The `go` command is needed, and `NeedsGo` says which of these it is, for:
 
 - a `go.mod` with any directive but `module`, `go`, `toolchain`,
-  `godebug` and `require`, a module inside GOROOT or inside the module cache, no
+  `godebug`, `require` and `replace`, a `replace` line that is not
+  done here (`NeedsGo::Directive("replace")`, `NeedsGo::Replacement`,
+  see "Replace lines"), a module inside GOROOT or inside the module cache, no
   module where GO111MODULE is `on` or not set, and a `go.mod` file
   directly in `/tmp`, which the `go` command passes over when that is
   its directory for temporary files,
@@ -179,8 +197,10 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   that does not parse or has no module path or a path the `go` command
   refuses, a module for a newer Go than `go.work` is for, where the
   module is for 1.21 or later and a `go.work` file without a go line
-  counts as 1.18, and a directory or a module path twice. It is one
-  reason and it comes before the others, see the recorder's rules,
+  counts as 1.18, a directory or a module path twice, and `replace`
+  lines of the modules that the `go` command cannot take together. It
+  is one reason and it comes before the others, see the recorder's
+  rules,
 - a `go.work` file with a `replace` or `toolchain` line, or
   with a directory written as an absolute path that is not clean
   (`NeedsGo::WorkDirective`), and one that names no module,
@@ -192,7 +212,7 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   The marker tests of gopls require a module at a made-up version in
   a workspace, with GOPROXY off or a directory without it. To answer
   those the request would have to say that no server can be asked,
-  which is the slice after `replace`,
+  which is the next slice,
 - without modules: a package that a directory of GOPATH has, and a
   directory inside GOROOT or GOPATH as a pattern or an import
   (`NeedsGo::InGopath`), an entry of GOPATH that is relative or is
@@ -313,15 +333,132 @@ found in its source and by hand, and held by the seeds of `work.txt`:
 - A `go.mod` file of a dependency for a newer Go stops the `go`
   command only where an import makes it read the graph.
 
+### Replace lines
+
+What Go 1.27 does with a `replace` line whose right side is a
+directory, found in its source and by hand, and held by the seeds of
+`replace.txt`:
+
+- A line names a module at one version or at every version. A line
+  for the version wins over a line for all (`Replacements::of`). The
+  main module itself is never replaced. A relative directory is seen
+  from the directory of the `go.mod` file. Lines in the `go.mod` file
+  of a replacement or of any other module that is no main module
+  count for nothing.
+- The directory stands for the module everywhere: where the module
+  cache is asked for a directory or a `go.mod` file (`fetch` and
+  `summary` in `src/modules.rs`), and where a directory is a pattern
+  (`path_in_cache` in `src/roots.rs`). No hash is asked for, and
+  nothing is asked of a server or of an `.info` file. The `go.mod`
+  file of the directory may declare any module path or none.
+- `go list` prints the module with the version that is required,
+  then `Replace` with `Path`, `Dir`, `GoMod` and `GoVersion`, and no
+  `Time`, `Sum` or `GoModSum`. `Dir`, `GoMod` and `GoVersion` of the
+  module are those of the replacement. `Replace.Path` is the
+  directory as the line spells it, `./../r/.` too. In a workspace it
+  is the directory as seen from `go.work`, with `./` in front where
+  it does not start with a dot, and an absolute one stays as written.
+- An import that no module of the build has is looked for in the
+  directories of `replace` lines whose module path starts the import
+  (Go's `queryImport`, `in_replacement` in `src/locate.rs`). Each
+  such module counts at the highest version it has a line for, and a
+  module with lines for all versions alone at the lowest version of
+  its major version, `v0.0.0-00010101000000-000000000000`. A module
+  that the build has at that version or a higher one is passed over.
+  The longest module path with the package is named: `module X
+  provides package P and is replaced but not required; to add it:`,
+  then `go get X`, with `@version` for a line of one version. Where
+  none has the package and the import path is one that no server
+  could have, such as `local/x/nosuch`, the error is `module
+  local/x@latest found (v0.0.0-00010101000000-000000000000, replaced
+  by ../r), but does not contain package local/x/nosuch`. Otherwise
+  the usual error for a missing package stands.
+- A required module with a path that the module cache has no place
+  for, such as `local/x`, is fine where a line replaces it
+  (`unplaced` in `src/gomod.rs`).
+- In a workspace each module is asked for a line of the version,
+  then for a line of all versions, and the last module with a line
+  wins (Go's `replacementFrom`, `winner` in `src/replace.rs`). A
+  module of the workspace that a line replaces by its own directory,
+  the shape of a repository with several modules, stays a main
+  module: the line counts for the version another module requires,
+  whose `go.mod` file is then the directory's.
+- A `go.mod` file of a replacement for a newer Go stops the `go`
+  command where it reads the file, as one of the module cache does.
+
+Left to the `go` command, all decided when `go.mod` is read, from its
+text and from what is at the directory. The `go` command meets some
+of these only later, or only for some listings, and all such
+listings are left to it:
+
+- a right side with a version, which is another module in the module
+  cache, a left side with a version that is not written in full, a
+  line for the module `go` or `toolchain`, and an absolute directory
+  that is not clean, which the `go` command has two names for
+  (`NeedsGo::Directive("replace")`),
+- a right side that is no directory (`NeedsGo::Replacement` with the
+  directory): an import under the module path makes the `go` command
+  say `replacement directory ../r does not exist`, required or not,
+- where a main module, in a workspace any of them, has a `require`
+  line: a directory without a `go.mod` file that is a file, and a
+  replacement `go.mod` file that the strict parser of `gomodfile`
+  refuses (`NeedsGo::Replacement` with the first such directory,
+  `Lines::unread`). For the first the `go` command gives every
+  package that needs the module an error. The second it reads with a
+  parser that passes over more, if it reads the file at all. So
+  every such file is read once when the line is read, needed or not.
+  Without a `require` line no module is in the graph, the `go`
+  command reads no `go.mod` file of a replacement, and the listing
+  is answered: gopls's own test data replaces a module that nothing
+  requires by a directory of packages,
+- two lines of one file for one module, or one version of it, that
+  name two directories, over which the `go` command stops when it has
+  read the file, before it looks at the module path (`NeedsGo::Stops`,
+  in a workspace `NeedsGo::WorkStops`),
+- one directory in the place of two modules, over which the `go`
+  command stops when it has loaded the packages and chose both (the
+  same two reasons),
+- in a workspace, two modules with a line for one module, or one
+  version of it, that name two directories, over which the `go`
+  command stops at once, and a line for a version in a module after
+  another module's line for that version or for all that is spelled
+  another way, over which it stops when it looks the module up
+  (`NeedsGo::WorkStops`),
+- a `replace` line in `go.work` (`NeedsGo::WorkDirective`).
+
+Four more rules of the `go` command came out of the random edits of
+`replace` lines and are older than they are:
+
+- A main module that requires its own path is fine, but one that
+  requires it at two versions has a `go.mod` file the `go` command
+  wants changed, since it writes one line for a path
+  (`requires_itself_twice` in `src/tidy.rs`).
+- Where the `go.mod` file of a module that a package came from
+  requires the main module itself, the spot check of the `go` command
+  fails: it holds the requirement against no version. It then reads
+  the graph, which takes the main module as it is, so nothing is
+  wrong unless a file of the graph is missing or has no hash, which
+  stops it (`Spot::NamesMain` in `src/modules.rs`, `spot_checked` in
+  `src/tidy.rs`). Two modules that require each other are common.
+- A module path has no element that starts with a dot (Go's
+  `module.CheckPath`), though an import path may. So
+  `example.com/y/.d/p` is a path that no server could have
+  (`is_module_path` in `src/modpath.rs`).
+- A wrong `godebug` line of `go.mod` stops the `go` command before it
+  looks at the module path, as two `replace` lines that clash do. So
+  a module path it would refuse is the reason only where neither is
+  there (`stops_first` in `read` of `src/gomod.rs`).
+
 Still to come, by the number of loads of gopls's marker tests that
-each would answer (see "The loads of gopls"): `replace`, and the
-made-up versions of a workspace, for which the request has to say
-that no server can be asked.
+each would answer (see "The loads of gopls"): the made-up versions of
+a workspace, for which the request has to say that no server can be
+asked.
 Then patterns with `...` without modules, packages of GOPATH, main
 modules older than go 1.17, the lax parser for the `go.mod` file of a
 dependency, the errors for a missing `go.sum` line in Go's words,
-patterns with `...` over the modules of the build and
-`vendor/modules.txt`.
+patterns with `...` over the modules of the build,
+`vendor/modules.txt`, and of `replace` lines the ones that name
+another module of the module cache and the ones of `go.work`.
 
 ## The loads of gopls
 
@@ -339,17 +476,21 @@ one runs with GO111MODULE `auto`. The patterns are a directory with
 `/...` and `builtin` in 294 loads, which is a module or a workspace,
 `./` and `builtin` in 147, which is a folder without `go.mod`, a
 directory in 13, import paths in 12 and a Go file in 5. The counts
-move by a few from run to run: the run after workspaces with
-requirements had 470 loads. This crate answers 461 of those as the
-`go` command does, where it answered 463 of 473 before them, 456 of
-471 before `godebug` lines, 451 before Go files as arguments, 439
-before workspaces and 291 before listings without modules. It leaves
-8 to the `go` command: 4 for `replace`, three of them in a module of
-a workspace, 3 for a workspace that requires a module at a made-up
-version, which the `go` command looks for and does not find, since
-GOPROXY is off or a directory without it, and 1 for requirements
-under an old go line. One load differs: a cgo file that the `cgo`
-tool refuses, see "Differences from Go".
+move by a few from run to run: the run after `replace` lines had
+473 loads. This crate answers 468 of those as the `go` command does,
+where it answered 461 of 470 before them, 463 of 473 before
+workspaces with requirements, 456 of 471 before `godebug` lines, 451
+before Go files as arguments, 439 before workspaces and 291 before
+listings without modules. It leaves 4 to the `go` command: 3 for a
+workspace that requires a module at a made-up version, which the
+`go` command looks for and does not find, since GOPROXY is off or a
+directory without it, and 1 for requirements under an old go line.
+One load differs: a cgo file that the `cgo` tool refuses, see
+"Differences from Go". The 4 loads with `replace` lines are
+answered: one module that requires the module of a directory beside
+it, and a workspace in which a module replaces a module that nothing
+requires by one of its own package directories, which has no
+`go.mod` file.
 
 ## Checking against Go
 
@@ -415,7 +556,22 @@ only a required module names. 4,822 workspaces are left to the `go`
 command for a download, 839 for a missing hash and 1,760 for a stop
 after `go.mod` is read. The recording with seed 605 found a fault
 older than workspaces: a module that requires its own path and names
-that path's directory of the module cache.
+that path's directory of the module cache. With `replace` lines all
+595 seeds agreed, 237 of `seeds.txt`, 32 of `outside.txt`, 131 of
+`work.txt`, 77 of `files.txt`, 41 of `godebug.txt` and 77 of
+`replace.txt`, and 89,996 edited seeds in three recordings: 39,996
+from all seeds (random seed 704), 30,000 from the seeds of
+`replace.txt` (705) and 20,000 from those of `work.txt` (706).
+31,327 of them have a `replace` line, 8,334 of those in a workspace,
+and both answer 15,547: 5,699 list a package of a replaced module,
+2,764 carry the error for a module that is replaced but not
+required, and 720 the one for a replacement without the package.
+5,888 are left to the `go` command for a `replace` line that is not
+done here and 8,428 for a stop. The recordings before these, made
+while the rules settled, found the four older rules of "Replace
+lines" and where two reasons meet: each new seed changes what the
+random edits reach, and the last 70,000 inputs before the final
+rules still showed nine differences of that kind.
 `tools/std.sh` lists a module that imports the whole standard library
 of Go 1.27, and every package of that library with its tests, on the
 real GOROOT: 2,659 packages, 3,515,446 bytes of JSON, equal.
@@ -433,15 +589,17 @@ equal. For that one put the `go` binary of Go 1.27 first on the
 of a server.
 
 After adding a seed, record the gate's files again, and never edit
-them. There are five, because the gate takes no file over a megabyte
+them. There are six, because the gate takes no file over a megabyte
 into a test: the seeds of `seeds.txt`, the ones without modules of
 `outside.txt`, the ones with a `go.work` file of `work.txt`, the
-ones that name Go files of `files.txt` and the ones with `godebug`
-and `//go:debug` lines of `godebug.txt`. `seeds.tsv` is at 930,000
+ones that name Go files of `files.txt`, the ones with `godebug`
+and `//go:debug` lines of `godebug.txt` and the ones with `replace`
+lines of `replace.txt`. `seeds.tsv` is at 935,000
 bytes, so a new seed goes into one of the others. A seed is the
 start of random edits whichever file it is in, and `-base work`,
-`-base files` or `-base godebug` makes every edited input start from
-a seed of that file, which is how to look hard at one kind.
+`-base files`, `-base godebug` or `-base replace` makes every edited
+input start from a seed of that file, which is how to look hard at
+one kind.
 
 ```sh
 (cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds seeds \
@@ -454,10 +612,12 @@ a seed of that file, which is how to look hard at one kind.
     > ../../src/tests/testdata/files.tsv)
 (cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds godebug \
     > ../../src/tests/testdata/godebug.tsv)
+(cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds replace \
+    > ../../src/tests/testdata/replace.tsv)
 ```
 
 The table of GODEBUG settings in `src/godebug.rs` is held against
-Go's own by a sixth file. With `-godebugs` the recorder takes the
+Go's own by a seventh file. With `-godebugs` the recorder takes the
 names of the settings from the source of the Go that runs it
 (`internal/godebugs/table.go`), writes each with five values and a
 few settings beside them as the `godebug` line of a `go.mod` file,
@@ -555,7 +715,11 @@ recorder writes them all with `or` between them and the test takes
 any. That is why `src/work.rs` looks for a stop in `go.work` and in
 every module before it gives one of its own reasons: for an input
 that stops the `go` command, the stop is the reason that is always
-among them. A directive of a module's `go.mod` file that is not done
+among them. One stop comes after the directives of `go.work`: the
+`replace` lines of two modules that clash. A `replace` line of
+`go.work` for the same module settles them for the `go` command,
+which then answers, and the directive is a reason the recorder
+always finds. A directive of a module's `go.mod` file that is not done
 here has no rule, as with one module, so the random edits do not
 write one and a seed with `declined=` covers it.
 
@@ -582,6 +746,54 @@ the files of the module cache and every file with hashes
 that name a module by its directory or path, and a `vendor` directory
 beside `go.work`. An import of an edited file names a package of
 another module of the workspace one time in three.
+
+### Replace lines in the recorder
+
+This crate leaves a file with `replace` lines to the `go` command for
+reasons the `go` command does not share: it answers for a directory
+without a `go.mod` file, and it meets two lines that clash only when
+it looks the module up. So every such reason is one that `replace.go`
+finds in the files, with the same rule as `src/replace.rs`: a right
+side with a version or an absolute directory that is not clean
+(`replaceDeclines`), a right side that is no directory (the same),
+where a main module has a `require` line (`requiresModules`) the
+first directory without a regular `go.mod` file or with one that the
+strict parser refuses (the same, and `parses` asks `go mod edit
+-json` of the file, which reads it with that parser), lines of two
+modules of a workspace that clash (`replaceClash`), and one
+directory for two modules (`replaceShares`). `replaceDeclines` looks
+at the text of every line before it looks at a directory, as `lines`
+in `src/replace.rs` does: a missing directory in the first line and
+a version in the second is the directive. `unplaced` finds a
+required module whose path has no dot in its first element, so that
+no server could have it, and that no line replaces: `src/gomod.rs`
+leaves it to the `go` command by the same name, and an edit that
+takes a `replace` line away leaves such a requirement behind.
+`replaced` puts the reasons in the place of the answer for one main
+module, and `workDeclines` adds them for a workspace. An edited input
+has every reason that holds with `or` between them, and the stop of
+the `go` command where it stops. A seed has one reason, and the
+recorder refuses a seed with two. That is why a rule must not depend
+on what the walk finds: the recorder could not follow it.
+
+Two reasons have no rule, and the random edits stay away from them:
+a left side with a version that is not written in full, for which a
+seed says `declined=`, and a line for the module `go` or
+`toolchain`.
+
+In a seed, `$R` in a `go.mod` file is the directory that holds all
+files, as in `go.work`, for a line with an absolute directory.
+
+`mutatereplace.go` edits the lines at random, one time in five for an
+input with a `go.mod` file and more often for one that has such lines
+already: a new line for a module of a small list or for the module
+of a package of the module cache, most often with the `require` line
+that goes with it, a directory out of those with a `go.mod` file,
+written as a relative path, now and then as an absolute one, a
+directory that is not there, or a version on either side. It also
+changes and removes lines, and writes the `go.mod` file of a new
+replacement. The packages of the directories are among the imports
+and patterns that the other edits pick from (`names.local`).
 
 ### Go files in the recorder
 
@@ -850,6 +1062,28 @@ main one is there too, the order of two reasons of a module of the
 workspace, and a missing module as the trouble of the graph of one
 main module, where the stop it replaces is a reason as well.
 
+`replace` lines got three rounds on 2026-12-09. Of the first 108
+breaks of the code they added, 105 were caught, 1 did not compile
+and 2 passed, one of which gave a seed: a module path the `go`
+command refuses beside two lines that clash and a requirement under
+an old go line. Then the marker tests showed a rule that left too
+much to the `go` command, a directory without a `go.mod` file for a
+module that nothing requires, and the rule and its breaks changed.
+The last round took 126 breaks against the final code, the ones
+that had not compiled rewritten, and all compiled. The 71 seeds of
+then let 4 pass, one of which gave a seed, a file where a directory
+should be. Five more seeds came from the recordings between the
+rounds: a wrong `godebug` line beside a module path the `go` command
+refuses, with and without two lines that clash, a missing directory
+in the line before one with a version, a `replace` line of `go.work`
+over two modules whose lines clash, and a requirement of a path that
+no server could have beside a line for another version. With them
+123 are caught by the seeds, and the 3 that pass also pass 89,996
+edited seeds. They change no answer: a
+choice between two lines that are the same when it is made, and
+which of two reasons is named for a workspace that has both, where
+the recorder takes either.
+
 ## Benchmark
 
 ```sh
@@ -873,7 +1107,9 @@ is one file of the first case named by its whole path, as gopls asks
 for a file that no package has: 190 packages. The sixth is a
 workspace of two modules that require modules: the second case with
 one more import, and a module that requires `golang.org/x/mod` too,
-listed as the fourth is: 183 packages. On 2026-12-09, lowest
+listed as the fourth is: 183 packages. The seventh is the second
+case with one more requirement, a module that a `replace` line puts
+in a directory beside it: 182 packages. On 2026-12-09, lowest
 median of five or six runs of each, ten for the fourth, seven for the
 fifth:
 
@@ -885,12 +1121,14 @@ fifth:
 | time, workspace | 44.3 ms | 68.2 ms |
 | time, a Go file | 40.6 ms | 74.6 ms |
 | time, workspace with requirements | 46.8 ms | 74.3 ms |
+| time, a replaced module | 54.2 ms | 85.2 ms |
 | peak memory, no requirements | 7.5 MB | 31.1 MB |
 | peak memory, with requirements | 6.8 MB | 28.9 MB |
 | peak memory, no module | 7.4 MB | 28.8 MB |
 | peak memory, workspace | 7.7 MB | 31.9 MB |
 | peak memory, a Go file | 6.9 MB | 28.9 MB |
 | peak memory, workspace with requirements | 7.0 MB | 28.2 MB |
+| peak memory, a replaced module | 6.4 MB | 29.4 MB |
 
 The machine was slower that day than the day before, when the first
 case took 38.8 ms: the code of the day before, built again and timed
@@ -961,6 +1199,19 @@ code before and then for this one, in millions: 211.89 and 212.14,
 179.85 and 179.98, 250.72 and 250.85, 205.24 and 205.25, 178.79 and
 178.77. Two counts of one binary differ by up to 0.18%, since the
 hash maps start from a random state, so these are the same.
+
+The seventh row was timed after `replace` lines were built, in turns
+with the first case, on a machine that was a third slower than for
+the rows above: the first case took 66.8 ms here, 67.8 ms with the
+code before and 94.8 ms with the `go` command. So the row is to be
+read against those, not against the rows above it. The seventh case
+is 173.4 million instructions. The other six cost what they did.
+Three counts of each, lowest first for the code before and then for
+this one, in millions: 213.87 and 213.82, 181.86 and 181.89, 252.72
+and 252.65, 205.24 and 205.21, 178.76 and 178.76, 172.99 and 173.03.
+A `go.mod` file without `replace` lines pays for an empty list, and
+one with them for a second reading of each replacement's `go.mod`
+file.
 
 This crate starts from nothing each time: it lists every directory and
 reads every file whole, and the test files a second time for their

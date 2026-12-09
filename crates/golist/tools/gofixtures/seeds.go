@@ -11,7 +11,7 @@ import (
 // see the head of seeds.txt for how one is written.
 var seedFiles = []struct{ name, text string }{
 	{"seeds", seedText}, {"outside", outsideText}, {"work", workText}, {"files", filesText},
-	{"godebug", godebugText},
+	{"godebug", godebugText}, {"replace", replaceText},
 }
 
 //go:embed seeds.txt
@@ -28,6 +28,9 @@ var filesText string
 
 //go:embed godebug.txt
 var godebugText string
+
+//go:embed replace.txt
+var replaceText string
 
 const gomod = "module example.com/m\n\ngo 1.27\n"
 
@@ -53,6 +56,7 @@ func seedsOf(text string) []input {
 		head, body, _ := strings.Cut(text, "\n")
 		head, declined, _ := strings.Cut(head, " declined=")
 		declined = strings.ReplaceAll(declined, "$C", filepath.Join(*work, "k0", "mc"))
+		declined = strings.ReplaceAll(declined, "$R", filepath.Join(*work, "k0"))
 		words := strings.Fields(head)
 		in := input{goos: "linux", goarch: "amd64", mode: "on", cwd: words[0], declined: declined}
 		for _, word := range words[1:] {
@@ -89,7 +93,7 @@ func seedsOf(text string) []input {
 			}
 			hasMod = hasMod || path == "m/go.mod"
 			content := f.content
-			if filepath.Base(path) == "go.work" {
+			if base := filepath.Base(path); base == "go.work" || base == "go.mod" {
 				content = strings.ReplaceAll(content, "$R", filepath.Join(*work, "k0"))
 			}
 			in.files = append(in.files, file{path, content})

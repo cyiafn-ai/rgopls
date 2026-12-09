@@ -1431,13 +1431,13 @@ go 1.27
 ignore ./node_modules
 -- a.go --
 package a
-==== m ./... declined=the directive replace in go.mod
+==== m ./...
 -- go.mod --
 module example.com/m
 
 go 1.27
 
-replace example.com/x => ../x
+replace example.com/x => example.com/y v1.0.0
 -- a.go --
 package a
 ==== m ./... declined=the module path
@@ -3968,3 +3968,71 @@ go 1.21
 package m
 
 const V = "v1.0.0"
+==== m .
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+
+require example.com/m v1.0.0 // indirect
+require example.com/m v1.0.0-pre // indirect
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+const V = "v1.0.0"
+==== m .
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+
+require example.com/m v0.1.0
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+-- /mc/example.com/m@v0.1.0/go.mod --
+module example.com/m
+
+go 1.21
+-- /mc/example.com/m@v0.1.0/m.go --
+package m
+==== m .
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+
+require example.com/y v1.0.0 // indirect
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+
+require example.com/m v0.1.0
+-- /mc/example.com/x@v1.0.0/x.go --
+package x

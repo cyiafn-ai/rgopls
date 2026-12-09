@@ -741,7 +741,7 @@ package a
 module example.com/b.
 
 go 1.27
-==== m ./... declined=the directive replace in go.mod
+==== m ./...
 -- /go.work --
 go 1.27
 
@@ -754,7 +754,7 @@ module example.com/b
 
 go 1.27
 
-replace example.com/x => ../x
+replace example.com/x => example.com/y v1.0.0
 ==== m ./sub/x/y $R/m/sub/x/y/...
 -- /go.work --
 go 1.27
@@ -3631,7 +3631,7 @@ go 1.27
 
 require example.com/y v1.1
 
-replace example.com/y => ../y
+replace example.com/y => example.com/z v1.0.0
 -- /b/b.go --
 package b
 ==== m ./...

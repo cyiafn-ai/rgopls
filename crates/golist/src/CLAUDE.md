@@ -57,13 +57,21 @@ The steps:
   main modules (`dir_import_path`, Go's `DirImportPath`).
 - `gomod.rs` is `Module`, a main module, and reads the `go.mod` file
   of the one above the working directory, with the modules it requires
-  (`Root`). It declines what the module asks for that is not done
-  here.
+  (`Root`) and its `replace` lines. It declines what the module asks
+  for that is not done here. `unplaced` finds a required module that
+  the module cache has no place for and no `replace` line stands in
+  for.
+- `replace.rs` is the `replace` lines that put a directory in the
+  place of a module: `Line`, one line as its file has it, `lines`,
+  Go's `toReplaceMap` for one file, and `Replacements`, the lines of
+  all main modules with Go's `Replacement` (`of`) and the modules that
+  could hold a missing import (`holders`, Go's `highestReplaced`).
+  Every reason to leave such lines to the `go` command is found here.
 - `work.rs` reads a `go.work` file and the `go.mod` file of every
-  module it names, with what each requires: Go's `FindGoWork`,
-  `LoadWorkFile` and the half of `loadModFile` for a workspace. It
-  looks for what stops the `go` command first and for what is not
-  done here after that.
+  module it names, with what each requires and replaces: Go's
+  `FindGoWork`, `LoadWorkFile` and the half of `loadModFile` for a
+  workspace. It looks for what stops the `go` command first and for
+  what is not done here after that.
 - `gopathmode.rs` is the listing without modules: what the patterns
   name (Go's `ImportPathsQuiet`), what an import resolves to (the
   resolving half of `loadPackageData` and the search of
@@ -84,8 +92,10 @@ The steps:
 - `locate.rs` finds the package of one import path for the first walk:
   Go's `importFromModules`, over the main modules, the modules that a
   main module which is alone requires and, when none of them has the
-  package, the graph. For a package that no module has it answers `None`, and
-  `missing_text` has Go's error once the walk is done.
+  package, the graph. For a package that no module has it asks the
+  directories of `replace` lines as Go's `queryImport` does
+  (`in_replacement`), and else answers `None`: `missing_text` has
+  Go's error once the walk is done.
 - `importer.rs` is `Chains`, Go's `buildStacks`: the shortest chain of
   imports from the command line to each package, which says what main
   module needs a package that no module has.
@@ -93,7 +103,13 @@ The steps:
   and the two questions the `go` command asks the module cache: where
   the directory of a module is (`fetch`) and what its `go.mod` file
   says (`summary`). It reads the files with hashes when one is first
-  asked for.
+  asked for. A module that a directory replaces is that directory,
+  and needs no hash.
+- `summary.rs` is `Summary`, what the `go.mod` file of a module that
+  is no main module says, read from the module cache (`in_cache`) or
+  from a directory that replaces a module (`in_directory`): Go's
+  `rawGoModSummary`. `summarise` is the reading itself, which
+  `replace.rs` asks when a line is read.
 - `modgraph.rs` reads the graph of all `go.mod` files and selects a
   version of each module: Go's `readModGraph`, with the second
   reading that a workspace gets (`Reading::reload`).
@@ -105,7 +121,8 @@ The steps:
   import from and gives Go's error for an import from a module that
   only a required module names.
 - `modinfo.rs` is `Required`, what `go list` prints of a required
-  module. It describes every module the walk found a package in, also
+  module, with `Replaced`, the directory that stands in its place. It
+  describes every module the walk found a package in, also
   one that the listing does not show, because the `go` command may:
   see "The read-ahead of the `go` command" in the crate's briefing.
 - `sums.rs` is `Sums`, the files with hashes: `go.sum` of one main
@@ -297,6 +314,32 @@ Ports of small Go packages that the steps use:
   the directory of the package and each one above it becomes its path
   from the working directory where that is shorter, so with the
   working directory `/m/sub` a file `/m/subway/z.go` is `.way/z.go`.
+
+- A `replace` line is declined when its `go.mod` file is read, never
+  later: `lines` in `replace.rs` for one file, `Replacements::new`
+  for what only all main modules together show. The `go` command
+  meets some of these only when it looks a module up or has loaded
+  the packages, so it answers listings that are left to it here. The
+  recorder knows the same rules from the text of the files, which is
+  why they must not depend on the walk.
+- The directory of a `replace` line has two names. `Line::written` is
+  what the file says, which the `go` command compares and prints for
+  one main module, and `Line::dir` is the directory itself. In a
+  workspace `go list` prints the directory as seen from `go.work`
+  (`Target::shown`).
+- The `go.mod` file of a replacement is read with the strict parser
+  of `gomodfile`, as every file is. Where that refuses a file the
+  listing is left to the `go` command (`NeedsGo::Replacement`), which
+  reads it with a lax one. `lines` reads every such file for that
+  alone, and `in_directory` reads it again where the module is
+  needed: a second reading of a small file, for a `Line` that holds
+  nothing but text. A directory without a file that reads is
+  `Lines::unread`, and whoever read the main modules declines over it
+  where one of them has a `require` line (`read` in `gomod.rs` and in
+  `work.rs`). Without such a line no module is in the graph and the
+  `go` command reads no `go.mod` file of a replacement, so
+  `in_directory` is never asked for one that does not read. What is
+  no directory at all is declined at once.
 
 - `has_open_cycle` is asked without modules only. The `go` command
   can lose the error of an import cycle only to the error for a path
