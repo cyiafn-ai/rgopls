@@ -641,3 +641,208 @@ import (
 )
 -- vendor/v/internal/w/w.go --
 package w
+==== m x.txt
+-- a.go --
+package a
+-- x.txt --
+text
+==== m a.go $M/a.go
+-- a.go --
+package a
+==== m a.go
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/dep v1.0.0
+require example.com/dep v1.0.0
+-- a.go --
+package a
+
+import "C"
+==== m a.go
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/dep v1.0.0
+require example.com/other v1.1.0
+-- a.go --
+package a
+
+import "C"
+==== m a.go a.txt x.txt
+-- a.go --
+package a
+-- a.txt --
+text
+-- x.txt --
+text
+==== m a.go.x ./... a.go
+-- a.go --
+package a
+==== m/a x.go work=$R/go.work
+-- /go.work --
+go 1.27
+
+use (
+	./m
+	./m/a
+)
+-- /m/go.mod --
+module example.com/m
+
+go 1.27
+-- /m/a/go.mod --
+module example.com/a
+
+go 1.27
+-- /m/a/x.go --
+package a
+
+import _ "example.com/a/internal/j"
+-- /m/a/internal/j/j.go --
+package j
+==== m a_test.go mode=auto test
+-- /m/a_test.go --
+package a
+
+import "testing"
+
+func TestA(t *testing.T) {}
+-- /m/x_test.go --
+package a
+
+import _ "nosuch"
+==== m $G/src/errors/errors.go
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/dep v1.1.0
+require example.com/dep v1.0.0
+-- a.go --
+package a
+==== m a.go test
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/nosuch v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/m/sub"
+-- sub/sub.go --
+package sub
+-- sub/sub_test.go --
+package sub
+
+import _ "example.com/nosuch/p"
+==== m a.go test
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/nosuch v1.0.0
+-- go.sum --
+example.com/nosuch v1.0.0 h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+example.com/nosuch v1.0.0/go.mod h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+-- a.go --
+package a
+
+import _ "example.com/m/sub"
+-- sub/sub.go --
+package sub
+-- sub/sub_test.go --
+package sub
+
+import _ "example.com/nosuch/p"
+==== m $R/out/x.go $R/out/x_test.go work=$R/m/go.work
+-- /m/go.work --
+go 1.27
+
+use (
+	./a
+	./b
+)
+-- /m/a/go.mod --
+module example.com/a
+
+go 1.27
+-- /m/a/p/p.go --
+package p
+
+import _ "nosuch.example/x"
+-- /m/b/go.mod --
+module example.com/b
+
+go 1.27
+-- /m/b/q/q.go --
+package q
+
+import _ "nosuch.example/x"
+-- /out/x.go --
+package x
+
+import _ "example.com/b/q"
+-- /out/x_test.go --
+package x
+
+import _ "example.com/a/p"
+==== m $R/out/x.go work=$R/m/go.work
+-- /m/go.work --
+go 1.27
+
+use (
+	./a
+	./b
+)
+-- /m/a/go.mod --
+module example.com/a
+
+go 1.27
+-- /m/a/p/p.go --
+package p
+
+import _ "nosuch.example/x"
+-- /m/b/go.mod --
+module example.com/b
+
+go 1.27
+-- /m/b/q/q.go --
+package q
+
+import _ "nosuch.example/x"
+-- /out/x.go --
+package x
+
+import (
+	_ "example.com/b/q"
+	_ "example.com/a/p"
+)
+==== m a.go tags=cgo
+-- a.go --
+package a
+
+import "C"
+
+import _ "example.com/m/sub"
+-- sub/sub.go --
+package sub
+==== m sub/x.go
+-- go.mod --
+module Command-Line-Arguments
+
+go 1.27
+-- a.go --
+package a
+-- sub/x.go --
+package x
+
+import _ "Command-Line-Arguments"

@@ -11,10 +11,11 @@
 // of its own, so an answer does not depend on the Go that is installed
 // and the test can hold the whole standard library in memory.
 //
-// With -seeds and the name of a file of seeds, seeds or outside, it
-// records the seeds of that file alone, which is what the gate compares
-// on: see ../../CLAUDE.md. Otherwise it also edits the seeds of both at
-// random until it has -n inputs.
+// With -seeds and the name of a file of seeds, which is seeds, outside,
+// work or files, it records the seeds of that file alone, which is what
+// the gate compares on: see ../../CLAUDE.md. Otherwise it also edits
+// the seeds of all four at random until it has -n inputs, or with -base
+// the seeds of one.
 package main
 
 import (
@@ -706,10 +707,13 @@ func canonical(wentOut bool, stderr string, stdout []byte, cache string) string 
 				declined = "needs go: SWIG files in " + path
 			case strings.Contains(err, " //go:debug"):
 				declined = "needs go: a //go:debug line in " + path
-			case strings.HasPrefix(err, "# ") && len(p.CgoFiles) > 0:
-				// The cgo tool refused the package. rgopls says of
-				// such a package only that the go command makes its
-				// compiled files, so there is nothing to compare.
+			case strings.HasPrefix(err, "# ") && len(p.CgoFiles) > 0,
+				strings.Contains(err, `exec: "gfortran"`) && len(p.CgoFiles) > 0:
+				// The cgo tool or a compiler it needs refused the
+				// package, or the machine has no Fortran compiler for
+				// its Fortran files. rgopls says of such a package
+				// only that the go command makes its compiled files,
+				// so there is nothing to compare.
 				declined = dropped
 			}
 		}
