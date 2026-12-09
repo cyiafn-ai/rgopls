@@ -4,13 +4,15 @@
 use goconstant::{Value, make_bool, make_int64};
 use gosyntax::ast::Pos;
 
+use crate::arena::Types;
 use crate::basic::Basic;
-use crate::id::{List, ObjId, PkgId, ScopeId, TypeId, append};
+use crate::id::{ObjId, PkgId, ScopeId, TypeId, append};
+use crate::instance::Instances;
 use crate::names::{Name, Names};
 use crate::object::{Builtin, ObjKind, Object, Objects, VarKind};
 use crate::package::{Package, Packages};
 use crate::scope::Scopes;
-use crate::types::{Alias, Interface, Named, Signature, Type, Types};
+use crate::types::{Alias, Interface, Named, Signature, Type};
 use crate::typeset::TypeSet;
 
 /// What Go's package has as globals: the universe scope, package
@@ -51,6 +53,8 @@ pub struct Store {
     pub scopes: Scopes,
     /// The packages.
     pub packages: Packages,
+    /// What the instances of generic types were made from.
+    pub instances: Instances,
     /// The universe.
     pub universe: Universe,
 }
@@ -114,12 +118,7 @@ impl Parts {
         let empty = Name::EMPTY;
         let error = self.names.intern("Error");
         let obj = self.def("error", |name| Object::type_name(Pos::NONE, None, name));
-        let named = self.types.push_named(Named {
-            obj,
-            underlying: None,
-            tparams: List::EMPTY,
-            methods: List::EMPTY,
-        });
+        let named = self.types.push_named(Named::of(obj, None));
         let var = |kind, typ| Object::var(kind, Pos::NONE, None, empty).of(Some(typ));
         let recv = self.objects.push(var(VarKind::Recv, named));
         let result = self.objects.push(var(VarKind::Result, Basic::String.id()));
@@ -182,6 +181,7 @@ impl Store {
             objects: parts.objects,
             scopes: parts.scopes,
             packages,
+            instances: Instances::default(),
             universe,
         }
     }
@@ -241,21 +241,15 @@ fn predeclared(parts: &mut Parts) -> Universe {
         kept.get_or_init(|| TypeSet::COMPARABLE);
     }
     let any = parts.def("any", |name| Object::type_name(Pos::NONE, None, name));
-    let alias = parts.types.push_alias(Alias {
-        obj: any,
-        rhs: empty_interface,
-        actual: empty_interface,
-        tparams: List::EMPTY,
-    });
+    let alias = parts
+        .types
+        .push_alias(Alias::of(any, empty_interface, empty_interface));
     let comparable = parts.def("comparable", |name| {
         Object::type_name(Pos::NONE, None, name)
     });
-    let named = parts.types.push_named(Named {
-        obj: comparable,
-        underlying: Some(comparable_interface),
-        tparams: List::EMPTY,
-        methods: List::EMPTY,
-    });
+    let named = parts
+        .types
+        .push_named(Named::of(comparable, Some(comparable_interface)));
     for (obj, typ) in [(any, alias), (comparable, named)] {
         if let Some(object) = parts.objects.get_mut(obj) {
             object.typ = Some(typ);

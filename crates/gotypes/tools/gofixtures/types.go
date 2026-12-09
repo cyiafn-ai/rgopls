@@ -13,10 +13,15 @@ type machine struct {
 	// pkgs are the packages a word names by number. 0 is no package.
 	pkgs  []*types.Package
 	stack []any
+	// kept are the values a word keeps by number, and ctxts the
+	// contexts a word names by number. 0 is no context.
+	kept  map[int]any
+	ctxts []*types.Context
 }
 
 func newMachine() *machine {
-	return &machine{pkgs: []*types.Package{
+	return &machine{kept: map[int]any{}, ctxts: []*types.Context{nil, types.NewContext(), types.NewContext(),
+		types.NewContext()}, pkgs: []*types.Package{
 		nil,
 		types.NewPackage("example.com/a", "a"),
 		types.NewPackage("example.com/long/b", "b"),
@@ -210,6 +215,20 @@ func run(program []string) (top any, m *machine) {
 				panic("no underlying type")
 			}
 			result = under
+		case "keep":
+			result = m.pop()
+			m.kept[num(1)] = result
+		case "load":
+			result = m.kept[num(1)]
+		case "inst":
+			// inst:2:1 is the type below two type arguments with them, by
+			// the context 1.
+			targs := popN[types.Type](m, num(1))
+			inst, err := types.Instantiate(m.ctxts[num(2)], m.typ(), targs, false)
+			if err != nil {
+				panic(err)
+			}
+			result = inst
 		case "dup":
 			result = m.stack[len(m.stack)-1]
 		case "pick":

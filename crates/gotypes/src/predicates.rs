@@ -95,7 +95,7 @@ pub fn is_generic(store: &Store, typ: TypeId) -> bool {
     if let Type::Alias(alias) = types.get(typ)
         && types
             .alias(alias)
-            .is_some_and(|alias| !alias.tparams.is_empty())
+            .is_some_and(|alias| !alias.tparams.is_empty() && alias.targs.is_empty())
     {
         return true;
     }

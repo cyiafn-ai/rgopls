@@ -12,6 +12,7 @@
 //! `tools/gobench` is the same program for Go's `go/types`, with the same
 //! cases and the same output.
 
+mod generics;
 mod members;
 mod sizes;
 
@@ -114,11 +115,16 @@ fn methods(store: &mut Store, pkg: PkgId, sig: TypeId) -> [ObjId; 5] {
     })
 }
 
-/// The defined type `text` over `under`.
-fn named_over(store: &mut Store, pkg: PkgId, text: &str, under: TypeId) -> Option<TypeId> {
+/// The object that declares a type under the name `text`.
+fn declares(store: &mut Store, pkg: PkgId, text: &str) -> ObjId {
     let name = store.names.intern(text);
     let obj = Object::type_name(Pos::NONE, Some(pkg), name);
-    let obj = store.objects.push(obj);
+    store.objects.push(obj)
+}
+
+/// The defined type `text` over `under`.
+fn named_over(store: &mut Store, pkg: PkgId, text: &str, under: TypeId) -> Option<TypeId> {
+    let obj = declares(store, pkg, text);
     new_named(store, obj, Some(under), &[])
 }
 
@@ -299,22 +305,22 @@ fn writing() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// A type parameter `text any`.
+fn type_param(store: &mut Store, pkg: PkgId, text: &str) -> Option<TypeId> {
+    let obj = declares(store, pkg, text);
+    let any = store.objects.get(store.universe.any)?.typ;
+    new_type_param(store, obj, any)
+}
+
 /// The function type `func[S ~[]E, E any](s S) E`.
 fn generic(store: &mut Store, pkg: PkgId) -> Option<TypeId> {
-    let type_name = |store: &mut Store, text| {
-        let name = store.names.intern(text);
-        let obj = Object::type_name(Pos::NONE, Some(pkg), name);
-        store.objects.push(obj)
-    };
-    let any = store.objects.get(store.universe.any)?.typ;
-    let obj = type_name(store, "E");
-    let elem = new_type_param(store, obj, any)?;
+    let elem = type_param(store, pkg, "E")?;
     let slice = store.types.push(Type::Slice(elem));
     let union = store.types.union(&[Term {
         tilde: true,
         typ: slice,
     }]);
-    let obj = type_name(store, "S");
+    let obj = declares(store, pkg, "S");
     let slices = new_type_param(store, obj, Some(union))?;
     let param = var(store, VarKind::Param, "s", slices);
     let result = var(store, VarKind::Result, "", elem);
@@ -406,7 +412,8 @@ fn holding() -> Result<(), Box<dyn Error>> {
             .filter(|_| signature(&mut store).is_some())
             .count();
         Some((store, work))
-    })
+    })?;
+    held("held/instance", || generics::instances(MANY, false))
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -417,5 +424,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     writing()?;
     comparing()?;
     sizes::measuring()?;
-    members::selecting()
+    members::selecting()?;
+    generics::instantiating()
 }

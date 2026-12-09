@@ -9,8 +9,9 @@ use std::borrow::Cow;
 use std::cell::Cell;
 
 use crate::basic::Basic;
-use crate::id::{IfaceRef, List, TypeId};
+use crate::id::{IfaceRef, InstRef, List, TypeId};
 use crate::store::Store;
+use crate::tparams::type_params;
 use crate::types::{Type, TypeParam};
 use crate::typeset::{TOP, TypeSet, compute};
 
@@ -136,9 +137,7 @@ impl<'s> Compare<'s> {
         self.store
     }
 
-    /// Whether Go panics on the way to its answer. Only the comparison
-    /// with Go's recorded answers asks.
-    #[cfg(test)]
+    /// Whether Go panics on the way to its answer.
     #[must_use]
     pub const fn broken(&self) -> bool {
         self.broken.get()
@@ -230,12 +229,28 @@ impl<'s> Compare<'s> {
         let plain = (List::EMPTY, at.typ);
         let (tparams, typ) = match types.get(at.typ) {
             Type::Alias(alias) => {
-                let alias = types.alias(alias);
-                alias.map_or(plain, |alias| (alias.tparams, alias.actual))
+                let Some(alias) = types.alias(alias) else {
+                    return In::plain(at.typ);
+                };
+                if at.env != Env::NONE && !alias.targs.is_empty() {
+                    // An instance under a substitution is what it
+                    // stands for, read under it.
+                    return self.open(at.inner(alias.actual));
+                }
+                (alias.tparams, alias.actual)
             }
             Type::Named(named) => {
-                let named = types.named(named);
-                named.map_or(plain, |named| (named.tparams, at.typ))
+                if at.env == Env::NONE {
+                    // Nothing is put into a type that is read plainly.
+                    return at;
+                }
+                let Some(named) = types.named(named) else {
+                    return In::plain(at.typ);
+                };
+                if let Some(inst) = named.inst {
+                    return self.instance(at, inst);
+                }
+                (named.tparams, at.typ)
             }
             Type::Basic(_) => plain,
             Type::TypeParam(param) => {
@@ -259,6 +274,21 @@ impl<'s> Compare<'s> {
             In::plain(typ)
         } else {
             In::INVALID
+        }
+    }
+
+    /// An instance of a defined type as it is read under a
+    /// substitution: its type arguments are read under it. Go leaves an
+    /// instance of a type without type parameters alone, and one with
+    /// another number of type arguments is the invalid type.
+    fn instance(&self, at: In, inst: InstRef) -> In {
+        let Some(instance) = self.store.instances.get(inst) else {
+            return at;
+        };
+        match type_params(self.store, instance.orig).len() {
+            0 => In::plain(at.typ),
+            count if count == instance.targs.len() => at,
+            _ => In::INVALID,
         }
     }
 
@@ -314,7 +344,14 @@ impl<'s> Compare<'s> {
         let types = &self.store.types;
         let node = types.get(at.typ);
         if let Type::Named(named) = node {
-            return types.named(named)?.underlying.map(In::plain);
+            let named = types.named(named)?;
+            return match (named.underlying, named.inst) {
+                (Some(under), None) => Some(In::plain(under)),
+                // An instance is read as it is itself.
+                (Some(under), Some(_)) => Some(at.inner(under)),
+                (None, None) => None,
+                (None, Some(inst)) => self.unexpanded(at.typ, inst),
+            };
         }
         let Type::TypeParam(param) = node else {
             return Some(at);
@@ -332,6 +369,19 @@ impl<'s> Compare<'s> {
             typ: bound,
             env: within,
         })
+    }
+
+    /// An instance that has no underlying type yet is noted as wanted,
+    /// and Go panics for one that cannot be expanded.
+    #[cold]
+    fn unexpanded(&self, typ: TypeId, inst: InstRef) -> Option<In> {
+        let instances = &self.store.instances;
+        if instances.get(inst).is_some_and(|instance| instance.failed) {
+            self.fail();
+        } else {
+            instances.want(typ);
+        }
+        None
     }
 
     /// The interface under `at` and where it is read, if that is what
@@ -360,6 +410,11 @@ impl<'s> Compare<'s> {
         };
         let kept = store.types.type_set(at).filter(|_| env == Env::NONE);
         if let Some(set) = kept.and_then(|kept| kept.get()) {
+            // Go panics for the set of an interface that embeds one
+            // whose set it panicked for.
+            if set.broken {
+                self.fail();
+            }
             return Cow::Borrowed(set);
         }
         if self.computing.contains(&(at, env)) {
@@ -371,7 +426,9 @@ impl<'s> Compare<'s> {
         set.broken |= self.broken.get();
         self.broken.set(was || set.broken);
         self.computing.pop();
-        match kept {
+        // A set that was computed without an instance it needed is not
+        // the set, so it is not kept.
+        match kept.filter(|_| store.instances.pending().is_none()) {
             Some(kept) => Cow::Borrowed(kept.get_or_init(|| set)),
             None => Cow::Owned(set),
         }

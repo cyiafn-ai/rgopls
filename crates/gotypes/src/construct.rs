@@ -5,6 +5,7 @@
 use crate::basic::{Basic, Info};
 use crate::compare::{Compare, In};
 use crate::declare::name;
+use crate::expand::{complete, settled};
 use crate::id::{List, ObjId, TypeId, append, extend};
 use crate::identical::identical;
 use crate::ids::{Ids, order, same_pkg, unordered};
@@ -13,7 +14,6 @@ use crate::object::{Object, VarKind};
 use crate::predicates::specific;
 use crate::store::Store;
 use crate::types::{Alias, Interface, Named, Signature, Struct, Type, TypeParam};
-use crate::typeset::type_set;
 use crate::under::{as_named, constraint_interface, unalias, under};
 
 /// Whether two of `fields` that are not blank have one id, which Go's
@@ -114,7 +114,7 @@ pub fn new_signature(
     recv_tparams: &[TypeId],
     tparams: &[TypeId],
 ) -> Option<TypeId> {
-    if signature.variadic && !takes_rest(store, signature) {
+    if signature.variadic && !settled(store, |store| takes_rest(store, signature)) {
         return None;
     }
     if !recv_tparams.is_empty() && signature.recv.is_none() {
@@ -212,10 +212,8 @@ pub fn new_named(
     }
     let methods = append(&mut store.types.pools_mut().objs, methods);
     let named = store.types.push_named(Named {
-        obj,
-        underlying,
-        tparams: List::EMPTY,
         methods,
+        ..Named::of(obj, underlying)
     });
     declare(store, obj, named);
     Some(named)
@@ -288,12 +286,8 @@ pub fn set_type_params(store: &mut Store, typ: TypeId, tparams: &[TypeId]) -> bo
 
 /// Adds the alias that `obj` declares for `rhs`, as Go's `NewAlias`.
 pub fn new_alias(store: &mut Store, obj: ObjId, rhs: TypeId) -> TypeId {
-    let alias = store.types.push_alias(Alias {
-        obj,
-        rhs,
-        actual: unalias(store, rhs),
-        tparams: List::EMPTY,
-    });
+    let actual = unalias(store, rhs);
+    let alias = store.types.push_alias(Alias::of(obj, rhs, actual));
     declare(store, obj, alias);
     alias
 }
@@ -331,7 +325,7 @@ pub fn set_constraint(store: &mut Store, param: TypeId, bound: TypeId) -> bool {
 /// A constraint whose underlying type is no interface is put in an
 /// implicit one: `[P int]` means `[P interface{int}]`.
 fn constrain(store: &mut Store, param: TypeId, old: TypeParam, bound: TypeId) -> bool {
-    let implicit = if constraint_interface(store, bound).is_none() {
+    let implicit = if interface_of(store, bound).is_none() {
         implicit_interface(store, bound)
     } else {
         None
@@ -342,9 +336,12 @@ fn constrain(store: &mut Store, param: TypeId, old: TypeParam, bound: TypeId) ->
         ..old
     };
     store.types.set(param, Type::TypeParam(new));
-    let interface = constraint_interface(store, bound);
-    let set = interface.and_then(|interface| type_set(store, interface));
-    set.is_none_or(|set| !set.broken)
+    interface_of(store, bound).is_none_or(|interface| complete(store, interface))
+}
+
+/// The interface of the constraint `bound`, behind an instance too.
+fn interface_of(store: &mut Store, bound: TypeId) -> Option<TypeId> {
+    settled(store, |store| constraint_interface(store, bound))
 }
 
 /// The implicit interface of the one type `bound`.

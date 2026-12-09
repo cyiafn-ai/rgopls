@@ -14,6 +14,7 @@ use crate::id::{List, ObjId, PkgId, TypeId};
 use crate::names::Name;
 use crate::nesting::Nesting;
 use crate::store::Store;
+use crate::tparams::{Piece, type_param_pieces};
 use crate::types::{Chan, ChanDir, Interface, Signature, Struct, Type};
 
 /// How the package of a type name is written, as Go's `Qualifier`.
@@ -265,23 +266,53 @@ fn type_steps(store: &Store, typ: TypeId, node: Type, steps: &mut Vec<Step>) {
         Type::Interface(at) => interface_steps(store, typ, types.interface(at), steps),
         Type::Named(at) => {
             if let Some(named) = types.named(at) {
-                declared_steps(store, named.obj, named.tparams, steps);
+                let inst = named.inst.and_then(|inst| store.instances.get(inst));
+                let targs = inst.map_or(List::EMPTY, |inst| inst.targs);
+                declared_steps(store, named.obj, (targs, named.tparams), steps);
             }
         }
         Type::Alias(at) => {
             if let Some(alias) = types.alias(at) {
-                declared_steps(store, alias.obj, alias.tparams, steps);
+                declared_steps(store, alias.obj, (alias.targs, alias.tparams), steps);
             }
         }
     }
 }
 
-/// Plans the name of a defined type or an alias and its type parameters.
-fn declared_steps(store: &Store, obj: ObjId, tparams: List<TypeId>, steps: &mut Vec<Step>) {
+/// Plans the name of a defined type or an alias with its type arguments,
+/// or with its type parameters when it has none.
+fn declared_steps(
+    store: &Store,
+    obj: ObjId,
+    (targs, tparams): (List<TypeId>, List<TypeId>),
+    steps: &mut Vec<Step>,
+) {
     steps.push(Step::TypeName(obj));
-    if !tparams.is_empty() {
-        type_params_steps(store, tparams, steps);
+    if !(targs.is_empty() && tparams.is_empty()) {
+        bracket_steps(store, (targs, tparams), steps);
     }
+}
+
+/// Plans what follows the name of a generic type or an instance in
+/// brackets. Few types have it, so it is kept out of the way of the
+/// rest.
+#[inline(never)]
+fn bracket_steps(
+    store: &Store,
+    (targs, tparams): (List<TypeId>, List<TypeId>),
+    steps: &mut Vec<Step>,
+) {
+    let targs = targs.of(&store.types.pools().types);
+    if targs.is_empty() {
+        type_params_steps(store, tparams, steps);
+        return;
+    }
+    let mut separator = "[";
+    for &targ in targs {
+        steps.extend([Step::Text(separator), Step::Type(Some(targ))]);
+        separator = ", ";
+    }
+    steps.push(Step::Text("]"));
 }
 
 /// Plans a channel type: the element of `chan (<-chan T)` is in
@@ -367,29 +398,17 @@ fn interface_steps(store: &Store, typ: TypeId, interface: Interface, steps: &mut
     steps.push(Step::Text("}"));
 }
 
-/// Plans a list of type parameters in brackets. Neighbours with one
-/// constraint share it: `[P, Q any]`.
+/// Plans a list of type parameters in brackets.
 fn type_params_steps(store: &Store, tparams: List<TypeId>, steps: &mut Vec<Step>) {
     steps.push(Step::Text("["));
-    let mut previous = None;
-    for (index, &param) in tparams.of(&store.types.pools().types).iter().enumerate() {
-        let bound = if let Type::TypeParam(param) = store.types.get(param) {
-            param.bound
-        } else {
-            None
-        };
-        if index > 0 {
-            if bound != previous {
-                steps.extend([Step::Text(" "), Step::Type(previous)]);
-            }
-            steps.push(Step::Text(", "));
+    let mut separator = "";
+    type_param_pieces(store, tparams, |piece| match piece {
+        Piece::Param(param) => {
+            steps.extend([Step::Text(separator), Step::Type(Some(param))]);
+            separator = ", ";
         }
-        previous = bound;
-        steps.push(Step::Type(Some(param)));
-    }
-    if previous.is_some() {
-        steps.extend([Step::Text(" "), Step::Type(previous)]);
-    }
+        Piece::Bound(bound) => steps.extend([Step::Text(" "), Step::Type(bound)]),
+    });
     steps.push(Step::Text("]"));
 }
 

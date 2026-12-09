@@ -37,7 +37,8 @@ func observeSize(_ string, program []string) (answer string) {
 		return skipped
 	}
 	var fields []*types.Var
-	isStruct := try(func() string {
+	probe := func() string {
+		fields = nil
 		s, ok := t.Underlying().(*types.Struct)
 		if !ok {
 			return ""
@@ -46,14 +47,33 @@ func observeSize(_ string, program []string) (answer string) {
 			fields = append(fields, s.Field(i))
 		}
 		return "struct"
-	}) == "struct"
+	}
+	kind := try(probe)
+	// After a panic Go's types are not what they were: an interface
+	// keeps the type set of every type, and an instance is expanded
+	// again. So every question after one is asked of the program run
+	// anew, as the first that is asked of it.
+	ask := func(question func() string) string {
+		answer := try(question)
+		if answer == "!" {
+			top, _ := run(program)
+			t = top.(types.Type)
+			if kind == "struct" {
+				probe()
+			}
+		}
+		return answer
+	}
+	if kind == "!" {
+		ask(func() string { return "!" })
+	}
 	var parts []string
 	for _, layout := range layouts {
 		sizes := types.SizesFor(layout[0], layout[1])
-		part := try(func() string { return fmt.Sprint(sizes.Alignof(t)) }) + "/" +
-			try(func() string { return fmt.Sprint(sizes.Sizeof(t)) })
-		if isStruct {
-			part += "/" + try(func() string {
+		part := ask(func() string { return fmt.Sprint(sizes.Alignof(t)) }) + "/" +
+			ask(func() string { return fmt.Sprint(sizes.Sizeof(t)) })
+		if kind == "struct" {
+			part += "/" + ask(func() string {
 				var offsets []string
 				for _, offset := range sizes.Offsetsof(fields) {
 					offsets = append(offsets, fmt.Sprint(offset))

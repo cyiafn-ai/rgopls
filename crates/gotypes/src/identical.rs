@@ -3,10 +3,11 @@
 use crate::compare::{Compare, Env, In};
 use crate::id::{IfaceRef, ObjId, TypeId};
 use crate::ids::{same_id, same_pkg};
+use crate::instantiate::instance_of;
 use crate::names::Name;
 use crate::store::Store;
 use crate::terms::equal;
-use crate::types::{Signature, Struct, Type};
+use crate::types::{Named, Signature, Struct, Type};
 use crate::typeset::union_set;
 
 /// Two interfaces that are being compared, and those around them.
@@ -93,13 +94,38 @@ fn both(cx: &mut Compare<'_>, x: In, y: In, how: How<'_>) -> bool {
         (Type::Interface(a), Type::Interface(b)) => {
             same_interfaces(cx, (a, x.env), (b, y.env), how)
         }
-        (Type::Named(a), Type::Named(b)) => {
-            let obj = |named| types.named(named).map(|named| named.obj);
-            obj(a) == obj(b)
-        }
+        (Type::Named(a), Type::Named(b)) => match (types.named(a), types.named(b)) {
+            (Some(a), Some(b)) if a.inst.is_none() && b.inst.is_none() => a.obj == b.obj,
+            (Some(a), Some(b)) => a.obj == b.obj && same_instances(cx, (x, a), (y, b)),
+            _ => false,
+        },
         (Type::TypeParam(_), Type::TypeParam(_)) => cx.stands_for(x) == cx.stands_for(y),
         _ => false,
     }
+}
+
+/// Whether two defined types of one name, of which one at least is an
+/// instance, have identical type arguments and are made from the same
+/// type.
+///
+/// Go compares the arguments with a comparison of its own, which
+/// compares tags whatever the one around it does.
+fn same_instances(cx: &mut Compare<'_>, x: (In, Named), y: (In, Named)) -> bool {
+    let store = cx.store();
+    let instance = |named: Named| store.instances.get(named.inst?);
+    let (Some(first), Some(second)) = (instance(x.1), instance(y.1)) else {
+        return false;
+    };
+    let pool = &store.types.pools().types;
+    let (targs, others) = (first.targs.of(pool), second.targs.of(pool));
+    // An instance of an instance has a name of its own in Go.
+    let nested = |orig| instance_of(store, orig).is_some();
+    targs.len() == others.len()
+        && (first.orig == second.orig || !(nested(first.orig) || nested(second.orig)))
+        && targs
+            .iter()
+            .zip(others)
+            .all(|(&a, &b)| same(cx, Some(x.0.inner(a)), Some(y.0.inner(b))))
 }
 
 /// Whether two objects, each read in an environment, have identical

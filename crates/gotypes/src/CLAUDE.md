@@ -8,9 +8,10 @@
   `Name`, and `Mix`, the hasher of the tables.
 - `basic.rs` is `Basic`, the predeclared types in Go's order with their
   `Info`, and `byte` and `rune`.
-- `types.rs` is `Type`, the 16 bytes of a type, the larger kinds that
-  live in side tables (`Signature`, `Interface`, `Named`, `Alias`), and
-  `Types`, the arena with its pools.
+- `types.rs` is `Type`, the 16 bytes of a type, and the larger kinds
+  that live in side tables (`Signature`, `Interface`, `Named`,
+  `Alias`).
+- `arena.rs` is `Types`, the arena of the types with its pools.
 - `object.rs` is `Object`, what a name is declared as, its `ObjKind`,
   and `Objects`, the arena with the values of constants.
 - `scope.rs` is `Scope` and `Scopes`: the tree of scopes and one table
@@ -27,6 +28,9 @@
 - `under.rs` is `under`, `unalias` and `as_named`, which ask a
   `Compare` for a type that is read without a substitution.
 - `typestring.rs` is the text of a type: Go's `typestring.go`.
+- `tparams.rs` is `type_params`, the type parameters of a type, and
+  the order in which Go writes a list of them with their constraints,
+  which the text and the hash share.
 - `nesting.rs` is `Nesting`, a list of what a walk is inside or has
   met, which finds an item again and says where it is: the types the
   writer of a text is inside, the types `comparable` has seen, the ids
@@ -64,6 +68,19 @@
 - `selection.rs` is `Selection`, what `x.f` selects, with
   `lookup_selection` and `selection_string`: Go's `selection.go`.
 - `methodset.rs` is `MethodSet` and `method_set`: Go's `methodset.go`.
+- `instance.rs` is `Instances`, what a store keeps about instances:
+  what each was made from, the contexts that find one again, and the
+  instance that a question needed expanded.
+- `typehash.rs` is the hash of an instance, by which a context finds
+  it: Go's `instanceHash` and the hashing mode of its type writer.
+- `subst.rs` is `Subst`, which puts types in place of type parameters
+  and makes the new types: Go's `subst.go`.
+- `instantiate.rs` is `instantiate`, `new_context` and `instance_of`:
+  Go's `Instantiate` without validation, `Checker.instance` and the
+  lookup and update of a `Context`.
+- `expand.rs` is `expand`, which gives an instance its underlying
+  type, and `settled`, which asks a question again after expanding
+  what it needed: Go's `Named.Underlying` for an instance.
 - `tests/` holds the comparison with Go and the unit tests.
 
 ## The store
@@ -127,10 +144,11 @@ is a list up to 32 types and a set beyond. A basic type is written at once
 and needs neither. A type inside itself is `<cycle to *Kind>` as in Go,
 which Go's own constructors cannot make but `Types::set` can.
 
-Go's writer has two modes that are not here: the one that hashes a type
-for a `Context` (`ctxt`, `tpSubscripts`, no parameter names), which
-instances will need, and `pkgInfo`, which Go's own error messages turn
-on to name the package of an unexported field.
+Go's writer has two modes more. The one that hashes a type for a
+`Context` (`ctxt`, `tpSubscripts`, no parameter names) is
+`typehash.rs`, which makes a number and no text. `pkgInfo`, which Go's
+own error messages turn on to name the package of an unexported field,
+is not here.
 
 ## A type under a substitution
 
@@ -259,9 +277,78 @@ compares the two names alone where both ids have one path, which they
 have unless unexported methods of two packages are in one set.
 
 `Walk::enter` tells defined types apart by their number. That is Go's
-`Identical` as long as there are no instances: two instances of one
-generic type with identical arguments are one type to Go and will be
-two numbers here, so instances have to change it.
+`Identical` only without instances: two instances of one generic type
+with identical arguments are one type to Go and can be two numbers
+here. The lookup does not go through instances yet, and has to change
+this when it does.
+
+## Instances
+
+An instance is a type of the store like any other, and `instantiate`
+is Go's `Instantiate` without validation, which needs `implements`.
+
+- An instance of a defined type is a `Named` with the object of the
+  generic type, no underlying type and an `Instance` in
+  `store.instances`: the generic type, the type arguments, a context
+  and whether it failed. Its type parameters are those of the generic
+  type, which `type_params` reads.
+- An instance of an alias is made whole, because Go substitutes the
+  right-hand side at once.
+- An instance of a function type is the function type with the
+  arguments in place and without type parameters.
+
+Go gives an instance of a defined type its underlying type when that
+is first asked for, behind a lock. A question here reads a store it
+cannot change. `Compare::under` therefore notes an instance without an
+underlying type as wanted, in one atomic number of the store, and
+answers as for a type without one. `settled` takes a store that can
+be changed, asks the question, and for as long as the question left an
+instance wanted it calls `expand` and asks again. Its answer is Go's.
+An answer that is read without `settled` is Go's when
+`store.instances.pending()` is none afterwards. A type set that is
+computed while an instance is wanted is not kept.
+
+`expand` substitutes the type arguments in the underlying type of the
+generic type, gives the methods of an interface that have the generic
+type for a receiver the instance instead, and follows aliases and
+defined types to a type that is neither. An instance that Go panics
+for is marked `failed`, is not tried again, and makes every question
+that reads it fail, which `Compare::broken` says.
+
+`Subst` is Go's `subster`. It returns the id it was given when nothing
+in a type changed, as Go returns the same pointer, and `changed` is
+Go's `substList`. A copy of a field, parameter or method remembers
+the object it was copied from. A function type with type parameters of
+its own that are not the ones replaced gets new ones.
+
+A `CtxId` is Go's `*Context`. All contexts of a store share one table,
+from a context and a hash to the instances that the context knows for
+it, in the order they came. `instance` is Go's `Checker.instance`: it
+asks the context of the instance that is being expanded and then the
+one it was given for an entry with identical type arguments and an
+identical generic type, makes the instance when neither has one, and
+then lets both know it, the given one first. A context that knows an
+identical instance by then answers with that one. A new instance of a
+defined type takes the context of the one being expanded when both
+generic types are declared in one package, as in Go, which is how a
+type that is inside itself comes back to one type.
+
+Go finds an instance by a text that its type writer makes in a mode of
+its own. `instance_hash` hashes the same pieces into 64 bits with
+`Mix` and writes no text. An entry is taken only when it is
+identical, so two instances with one hash cost a comparison and are
+never mistaken. What decides is which identical types Go writes
+differently, because those are two instances to a context: the name of
+an alias, `byte` beside `uint8`, the order of the terms of a union, an
+implicit interface with a method beside the explicit one. Only a
+tuple writes how many items it has, the rest is told apart by the
+kind of type that follows. There is no hash where Go panics: a type
+inside itself, a part without a type, a function type with type
+parameters inside another.
+
+Expansions run inside each other, one for each instance that the one
+before needs, and `DEEPEST` stops them at 100 so that a type whose
+expansion never ends does not run out of stack.
 
 ## Differences from Go
 
@@ -318,6 +405,27 @@ two numbers here, so instances have to change it.
 - Two objects of one id are found by comparing numbers (`ids.rs`). The
   texts of the ids are compared only when a name has a dot, which is
   the one way two different names can make one id.
+- An instance of a defined type has the object of its generic type.
+  Go makes a new `TypeName` for each, with the same name and package.
+- An instance of an alias, or the underlying type of an instance,
+  that is read under a substitution is what it was expanded to, read
+  under that substitution. Go makes a new instance with the
+  substituted type arguments, which is identical to that.
+- Expanding substitutes in the underlying type of the generic type.
+  Go substitutes in the right-hand side of its declaration, which is
+  not kept here.
+- Expansions go 100 deep and Go's as deep as its stack: `G[G[..int]]`
+  with 101 times `G`, where `G[P any]` is declared as `P`, has no
+  underlying type here. A type that expands without end ends Go's
+  process.
+- An instance that failed stays failed. Go's is left half expanded
+  after the panic and may answer the next question.
+- An instance keeps its context after it is expanded. Go drops it,
+  which nothing can observe.
+- Go panics when it compares two generic function types of which one
+  has a type parameter without a constraint, also inside the type
+  arguments of two instances. The recorder leaves those out, as it
+  does outside instances.
 
 ## Go facts that the code keeps
 
@@ -343,13 +451,35 @@ two numbers here, so instances have to change it.
 - `MissingMethod` does not look at the type when the interface has no
   methods: a type parameter without a constraint, which it otherwise
   panics for, then lacks nothing.
+- `Instantiate` of a defined type does not count the type arguments
+  unless it validates. With the wrong number the instance has the
+  invalid type under it.
+- Two instances are identical when their generic types have one
+  object and their arguments are identical, and the arguments are
+  compared with their tags whatever the comparison around them
+  ignores. `isGeneric` is false for an instance of an alias.
+- A context tells generic types apart by what they are, not by how
+  they are written: two generic aliases of one name, or two identical
+  generic function types, give two instances for the same arguments.
+- Unexported fields of two packages are written the same, so one text
+  can stand for several instances that are not identical.
+- Go asserts that no function type with type parameters is inside
+  another while it hashes, also inside the type arguments of an
+  instance and when a type argument gets there during an expansion.
+- A type parameter of a function type that is used outside that
+  function type is not replaced by the new one the function type gets.
+- Go panics for the type set of an interface that embeds a type
+  parameter each time it is asked for, so also on the second pass of
+  `settled`, which reads the kept set.
 
 ## Not here yet
 
-Instances, substitution that makes types, unification, core types
-(`commonUnder`), the questions of `instantiate.go` that are asked with
-them (`implements`, `AssertableTo`, `Satisfies`), and the checker,
-which also has the text that says why a method is missing. Go's `sizes_test.go` checks sources
+The methods of an instance and the lookup, method sets and missing
+methods through instances. Validation in `instantiate`, with the
+questions of `instantiate.go` it asks (`implements`, `AssertableTo`,
+`Satisfies`), core types (`commonUnder`), unification and inference,
+and the checker, which also has the text that says why a method is
+missing. Go's `sizes_test.go` checks sources
 and is ported with the checker. `Identical` with a `Context`, and
 the `ignoreInvalids` mode of the comparer that unification uses, come
 with those.
