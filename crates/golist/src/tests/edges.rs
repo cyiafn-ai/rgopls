@@ -13,8 +13,8 @@ use recorded::scratch;
 
 use super::{GOROOT, Memory, limited};
 use crate::{
-    Disk, Files, Folder, Kind, Listing, ModuleMode, NeedsGo, Owner, Request, Toolchain, WorkFile,
-    list,
+    Disk, Files, Folder, Kind, Listing, ModuleMode, NeedsGo, Owner, Proxy, Request, Toolchain,
+    WorkFile, list,
 };
 
 /// A module with a command, and a package that imports what is not
@@ -78,6 +78,7 @@ fn listed_for<F: Files>(
         work: WorkFile::Auto,
         gopath: &[],
         module_cache: &format!("{root}/mc"),
+        proxy: Proxy::Servers,
         dir: &format!("{root}/m"),
         patterns: &[pattern],
         tests,
@@ -362,6 +363,7 @@ fn a_go_mod_file_is_named_by_the_shorter_of_its_paths() {
             work: WorkFile::Auto,
             gopath: &[],
             module_cache: "/r/mc",
+            proxy: Proxy::Servers,
             dir: "/r/m/deep",
             patterns: &["."],
             tests: false,

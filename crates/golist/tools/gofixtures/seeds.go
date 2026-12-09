@@ -78,6 +78,8 @@ func seedsOf(text string) []input {
 				in.mode = value
 			case isOption && key == "work":
 				in.gowork = strings.ReplaceAll(value, "$R", filepath.Join(*work, "k0"))
+			case isOption && key == "proxy":
+				in.goproxy = value
 			default:
 				word = strings.ReplaceAll(word, "$M", filepath.Join(*work, "k0", "m"))
 				word = strings.ReplaceAll(word, "$R", filepath.Join(*work, "k0"))

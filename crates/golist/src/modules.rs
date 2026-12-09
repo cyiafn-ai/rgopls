@@ -31,6 +31,10 @@ pub enum Trouble {
     /// then asks the checksum database and writes `go.work.sum`, so
     /// such a listing is left to it.
     Sum,
+    /// The module cache lacks its `go.mod` file and no proxy can have
+    /// it, see [`Proxy`](crate::Proxy): the `go` command fails to get
+    /// the file and goes on where nothing needs it.
+    Unreachable,
     /// The module cache lacks a file or the directory, which the `go`
     /// command would download.
     Download,
@@ -146,7 +150,7 @@ impl Modules {
         match self.owed {
             None => Ok(()),
             Some(Trouble::Sum) => Err(NeedsGo::Sums),
-            Some(Trouble::Download) => Err(NeedsGo::Download),
+            Some(Trouble::Unreachable | Trouble::Download) => Err(NeedsGo::Download),
             Some(Trouble::TooNew) => Err(NeedsGo::Stops),
         }
     }

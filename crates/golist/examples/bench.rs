@@ -25,7 +25,7 @@ use std::fs;
 use std::io::{self, Write as _};
 
 use gobuild::Context;
-use golist::{Disk, ModuleMode, Request, Toolchain, WorkFile, list};
+use golist::{Disk, ModuleMode, Proxy, Request, Toolchain, WorkFile, list};
 
 /// The tags that the Go 1.27 toolchain sets on linux/amd64.
 const TOOL_TAGS: [&str; 8] = [
@@ -45,6 +45,27 @@ fn version(goroot: &str) -> Result<String, Box<dyn Error>> {
     let first = file.lines().next().unwrap_or_default();
     let version = first.strip_prefix("go").ok_or("VERSION names no release")?;
     Ok(version.to_owned())
+}
+
+/// What GOPROXY, whose value is `goproxy`, is to a listing. Whatever
+/// might ask a server counts as one, and GONOPROXY and GOPRIVATE make
+/// the `go` command ask the home of a module. A `file://` URL counts
+/// as a directory where its path needs no decoding.
+fn proxy(goproxy: &str) -> Proxy<'_> {
+    let is_plain = |dir: &&str| !dir.contains(['%', '?', '#']);
+    let dir = goproxy
+        .strip_prefix("file://")
+        .filter(|dir| gopath::is_abs(dir) && gopath::clean(dir) == *dir)
+        .filter(is_plain);
+    let is_direct = ["GONOPROXY", "GOPRIVATE"]
+        .iter()
+        .any(|name| env::var(name).is_ok_and(|value| !value.is_empty()));
+    match (goproxy, dir) {
+        _ if is_direct => Proxy::Servers,
+        ("off", _) => Proxy::Off,
+        (_, Some(dir)) => Proxy::Dir(dir),
+        _ => Proxy::Servers,
+    }
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -74,6 +95,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let module_cache = env::var("GOMODCACHE")
         .or_else(|_| env::var("HOME").map(|home| format!("{home}/go/pkg/mod")))?;
     let work = setting("GOWORK", "");
+    let goproxy = setting("GOPROXY", "");
     let request = Request {
         toolchain: Toolchain {
             goroot,
@@ -92,6 +114,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         },
         gopath: &gopath,
         module_cache: &module_cache,
+        proxy: proxy(&goproxy),
         dir,
         patterns: &patterns,
         tests: true,

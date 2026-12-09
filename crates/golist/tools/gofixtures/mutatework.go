@@ -95,13 +95,39 @@ func editWorkFile(random *rand.Rand, text string, roots []string) string {
 	return text
 }
 
+// editProxy sets GOPROXY to off, to a directory or to the server of the
+// recorder. Three times in four it also takes the go.mod file of a
+// module out of the module cache, and now and then puts it into the
+// directory, from where the go command downloads it.
+func editProxy(random *rand.Rand, in *input) {
+	in.goproxy = pick(random, []string{"", "off", "off", "dir", "dir"})
+	var mods []int
+	for i, f := range in.files {
+		if strings.HasPrefix(f.path, "mc/cache/download/") && strings.HasSuffix(f.path, ".mod") {
+			mods = append(mods, i)
+		}
+	}
+	if len(mods) == 0 || random.Intn(4) == 0 {
+		return
+	}
+	at := mods[random.Intn(len(mods))]
+	moved := in.files[at]
+	in.files = append(in.files[:at:at], in.files[at+1:]...)
+	if random.Intn(4) == 0 {
+		moved.path = "proxy/" + strings.TrimPrefix(moved.path, "mc/cache/download/")
+		in.files = append(in.files, moved)
+	}
+}
+
 // editWork changes what an input says about its workspace: the go.work
 // file, the go.mod file of a module, a file of a module, GOWORK, the
 // working directory or the patterns.
 func editWork(random *rand.Rand, in *input, n names) {
 	roots, paths := moduleRoots(*in)
 	at := random.Intn(len(in.files))
-	switch random.Intn(12) {
+	switch random.Intn(14) {
+	case 12, 13:
+		editProxy(random, in)
 	case 0, 1, 2:
 		for i, f := range in.files {
 			if path.Base(f.path) == "go.work" {

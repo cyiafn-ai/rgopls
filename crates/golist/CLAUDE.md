@@ -127,6 +127,15 @@ standard library. So a workspace is answered where every such file
 is in the module cache with a hash, and declined as a download or a
 missing hash where one is not.
 
+`Request::proxy`, a `Proxy`, says where the `go` command would ask
+for a module that the module cache does not have: servers, nowhere
+(`GOPROXY=off`), or one directory (`GOPROXY=file:///dir`). It is read
+for a workspace alone. Where nothing can have the `go.mod` file of a
+required module, the `go` command goes on without it, and so does
+this crate, see "Where no server can be asked". gopls's marker tests
+make such workspaces: modules that require each other at a version
+nobody published.
+
 A `replace` line of a main module that puts a directory in the place
 of a module is done here, for one main module and for the modules of
 a workspace, for every version of the module or for one, see
@@ -209,10 +218,9 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   has a hash in no file (`NeedsGo::Sums`). The `go` command asks a
   server for the first, and for the second it asks the checksum
   database or takes the file as it is, and writes `go.work.sum`.
-  The marker tests of gopls require a module at a made-up version in
-  a workspace, with GOPROXY off or a directory without it. To answer
-  those the request would have to say that no server can be asked,
-  which is the next slice,
+  Where `Request::proxy` says that nothing can have the file, the
+  first is declined only for an import that needs the graph, see
+  "Where no server can be asked",
 - without modules: a package that a directory of GOPATH has, and a
   directory inside GOROOT or GOPATH as a pattern or an import
   (`NeedsGo::InGopath`), an entry of GOPATH that is relative or is
@@ -333,6 +341,57 @@ found in its source and by hand, and held by the seeds of `work.txt`:
 - A `go.mod` file of a dependency for a newer Go stops the `go`
   command only where an import makes it read the graph.
 
+### Where no server can be asked
+
+What Go 1.27 does in a workspace where the `go.mod` file of a required
+module is not in the module cache and no proxy has it, found by hand
+and held by seeds 132 to 150 of `work.txt`:
+
+- The `go` command asks for one file, `<module>/@v/<version>.mod`,
+  and for nothing else. With `GOPROXY=off` it asks nobody, with a
+  `file://` directory it looks into the directory. It asks before it
+  looks for a hash, so a missing hash does not matter then.
+- A graph that could not be read whole is no failure by itself. The
+  reading for the hashes drops the error, so a listing in which every
+  import is found in a main module or in the standard library is the
+  one of a workspace without that requirement: exit 0, no error,
+  nothing written. The module below the missing file is not read, and
+  the rest of the graph is.
+- An import that needs the graph gets the first error of the graph as
+  its own, in Go's words `<module>@<version>: module lookup disabled
+  by GOPROXY=off` or `reading file:///...mod: no such file or
+  directory`. This crate renders neither and says
+  `NeedsGo::Download`, where the listing would show the error. It
+  does not always: the module loader asks for every import of a
+  package, and the listing stops short of the imports of a package
+  with a file name that the `go` command refuses, or leaves out a
+  file that does not parse. So the trouble is kept with the import
+  (`Refusal::Unreachable` in `src/resolve.rs`) and declines when the
+  second walk asks for the package (`src/read.rs`), as a missing line
+  of `go.sum` does.
+- The first error is found from the main modules sorted by path, one
+  level after the other, and the `require` lines of a module of a
+  workspace count in the order of its file, not sorted
+  (`Root::place` in `src/gomod.rs`, `Start::of` in
+  `src/modgraph.rs`). That order decides between a file for a newer
+  Go, which stops the `go` command, and a missing one, which is the
+  error of a package.
+- A `go.mod` file of the cache that starts with `//vgo 0.0.` counts
+  as missing, the `go` command asks for it again.
+- GONOPROXY and GOPRIVATE make the `go` command ask the module's own
+  server whatever GOPROXY says. A caller passes `Proxy::Servers`
+  where either is set, or where GOPROXY is anything but `off` or one
+  `file://` URL of a clean absolute path.
+
+So `in_cache` of `src/summary.rs` answers `Trouble::Unreachable` in
+place of `Trouble::Download` for such a file: the graph does not
+count it as a download, `check_workspace` goes on, and only an
+import that needs the graph and that the listing follows declines. With a directory as the proxy
+the file has to be plainly absent from it. A proxy directory that has
+the file is a download, which the `go` command would copy into the
+cache. One main module keeps its declines: there the `go` command
+wants every file, and its errors are not built.
+
 ### Replace lines
 
 What Go 1.27 does with a `replace` line whose right side is a
@@ -449,11 +508,7 @@ Four more rules of the `go` command came out of the random edits of
   a module path it would refuse is the reason only where neither is
   there (`stops_first` in `read` of `src/gomod.rs`).
 
-Still to come, by the number of loads of gopls's marker tests that
-each would answer (see "The loads of gopls"): the made-up versions of
-a workspace, for which the request has to say that no server can be
-asked.
-Then patterns with `...` without modules, packages of GOPATH, main
+Still to come: patterns with `...` without modules, packages of GOPATH, main
 modules older than go 1.17, the lax parser for the `go.mod` file of a
 dependency, the errors for a missing `go.sum` line in Go's words,
 patterns with `...` over the modules of the build,
@@ -476,21 +531,25 @@ one runs with GO111MODULE `auto`. The patterns are a directory with
 `/...` and `builtin` in 294 loads, which is a module or a workspace,
 `./` and `builtin` in 147, which is a folder without `go.mod`, a
 directory in 13, import paths in 12 and a Go file in 5. The counts
-move by a few from run to run: the run after `replace` lines had
-473 loads. This crate answers 468 of those as the `go` command does,
-where it answered 461 of 470 before them, 463 of 473 before
-workspaces with requirements, 456 of 471 before `godebug` lines, 451
-before Go files as arguments, 439 before workspaces and 291 before
-listings without modules. It leaves 4 to the `go` command: 3 for a
-workspace that requires a module at a made-up version, which the
-`go` command looks for and does not find, since GOPROXY is off or a
-directory without it, and 1 for requirements under an old go line.
-One load differs: a cgo file that the `cgo` tool refuses, see
-"Differences from Go". The 4 loads with `replace` lines are
-answered: one module that requires the module of a directory beside
-it, and a workspace in which a module replaces a module that nothing
-requires by one of its own package directories, which has no
-`go.mod` file.
+move by a few from run to run: the last run had 473 loads. This
+crate answers 471 of those as the `go` command does, where it
+answered 468 of 473 before `Request::proxy`, 461 of 470 before
+`replace` lines, 463 of 473 before workspaces with requirements, 456
+of 471 before `godebug` lines, 451 before Go files as arguments, 439
+before workspaces and 291 before listings without modules. It leaves
+1 to the `go` command, for requirements under an old go line. One
+load differs: a cgo file that the `cgo` tool refuses, see
+"Differences from Go". The 3 loads that `Request::proxy` gained are
+workspaces whose modules require each other at a version nobody
+published, with GOPROXY off or a directory without it: the `go`
+command looks for the `go.mod` file, does not find it and lists the
+workspace all the same. The 4 loads with `replace` lines are one
+module that requires the module of a directory beside it, and a
+workspace in which a module replaces a module that nothing requires
+by one of its own package directories, which has no `go.mod` file.
+The stand-in runs the benchmark in its own environment, and the
+benchmark makes the `Proxy` of its request from GOPROXY, GONOPROXY
+and GOPRIVATE.
 
 ## Checking against Go
 
@@ -571,7 +630,19 @@ done here and 8,428 for a stop. The recordings before these, made
 while the rules settled, found the four older rules of "Replace
 lines" and where two reasons meet: each new seed changes what the
 random edits reach, and the last 70,000 inputs before the final
-rules still showed nine differences of that kind.
+rules still showed nine differences of that kind. With
+`Request::proxy` all 614 seeds agreed, 150 of them of `work.txt`,
+and 139,994 edited seeds in four recordings: 39,997 twice from all
+seeds (random seeds 804 and 807) and 30,000 twice from the seeds of
+`work.txt` (805 and 806). 16,913 of them have GOPROXY off or a
+directory, and both answer 6,497 of those. In 10,051 a module of
+the workspace requires a module whose `go.mod` file the cache
+lacks: both answer 3,083, 1,075 of them with an error of a package,
+3,731 are left to the `go` command as a download and 3,237 for
+another reason. The first recording of 30,000 showed 18 differences
+of two kinds, see "Where no server can be asked" for the import
+that the listing does not follow and "A workspace in the recorder"
+for the download that leaves no trace.
 `tools/std.sh` lists a module that imports the whole standard library
 of Go 1.27, and every package of that library with its tests, on the
 real GOROOT: 2,659 packages, 3,515,446 bytes of JSON, equal.
@@ -586,7 +657,10 @@ one whose two modules require `golang.org/x/mod`, `x/text` and
 `x/tools` gave 183 packages for both modules and 47 for the second,
 equal. For that one put the `go` binary of Go 1.27 first on the
 `PATH` and set `GOPROXY=off GOSUMDB=off`, so that nothing is asked
-of a server.
+of a server. The same way, the workspace of the benchmark with a
+`require` line in each module for the other at `v0.0.1`, which
+nobody has, gave 227 packages with `GOPROXY=off` and with an empty
+directory as the proxy, and 133 from its second module, equal.
 
 After adding a seed, record the gate's files again, and never edit
 them. There are six, because the gate takes no file over a megabyte
@@ -702,7 +776,11 @@ A seed of `work.txt` has files beside the module `m`, written with a
 `/` in front: `/go.work`, `/b/go.mod`. `$R` is the directory that
 holds them all, in a pattern, in a `go.work` file or in the option
 `work=`, which is GOWORK. The mode of a record is GO111MODULE, with
-`,work=` and GOWORK after it where that is set.
+`,work=` and GOWORK after it where that is set, and `,proxy=off` or
+`,proxy=dir` where the seed has the option `proxy=`. The first is
+`GOPROXY=off`, the second `GOPROXY=file://$R/proxy`, a directory the
+seed may fill with files written as `/proxy/...`. The option counts
+for a workspace alone, like `Request::proxy`.
 
 `work.go` has the rules. Where the `go` command stops and its words
 are those of a workspace (`workFatal`), the answer is the one reason
@@ -738,13 +816,30 @@ that is a directory has no rule. The `go` command answers some such
 inputs by an accident of its code, this crate declines them all, and
 a seed with `declined=` says so.
 
+With `proxy=` no server counts, so the rule for a download is another
+one (`lacked`, `cachedFiles` in `work.go`): the `go` command printed
+that it could not get a module, `module lookup disabled by
+GOPROXY=off` or `reading file://`, in a package's error or as its
+last words, or the files of the module cache are not the ones from
+before the run, which is what a proxy directory with the file leads
+to. The directories of the cache do not count: the `go` command makes
+them before it asks. One download leaves no trace: the `go` command
+takes a `go.mod` file from the proxy directory, finds another hash
+for it in a file with hashes, stops and keeps nothing. So where the
+`go` command stops and the proxy directory has a `go.mod` file that
+the module cache lacks (`offers`), a download is among the reasons
+of the record.
+
 `mutatework.go` edits a workspace at random: the lines of `go.work`,
 the `go.mod` file of a module, with `require` lines among the edits,
 a new module with or without its `use` line, a file in any module,
 the files of the module cache and every file with hashes
-(`mutatemod.go`, which also makes a `go.work.sum` out of a `go.sum`), GOWORK, the working directory, patterns
-that name a module by its directory or path, and a `vendor` directory
-beside `go.work`. An import of an edited file names a package of
+(`mutatemod.go`, which also makes a `go.work.sum` out of a `go.sum`),
+GOWORK, the working directory, patterns that name a module by its
+directory or path, a `vendor` directory beside `go.work`, and the
+proxy (`editProxy`: off, a directory or servers, most times with a
+`go.mod` file taken out of the module cache and now and then put into
+the proxy directory). An import of an edited file names a package of
 another module of the workspace one time in three.
 
 ### Replace lines in the recorder
@@ -1084,6 +1179,24 @@ choice between two lines that are the same when it is made, and
 which of two reasons is named for a workspace that has both, where
 the recorder takes either.
 
+`Request::proxy` got four rounds on 2026-12-09, 48 breaks that
+compiled, counting each once. Of the first 43, 33 compiled, and the
+145 seeds of `work.txt` of then let 4 pass, 2 of which a recording
+of 70,000 caught. Five seeds came from the rounds: a `go.mod` file
+from before modules in the cache where a server could be asked, one
+main module beside a `go.work` file with GOWORK and GOPROXY off,
+with a module that the cache lacks and with requirements whose
+sorted order decides, a directory where the proxy would have the
+file, and two main modules whose paths sort another way than their
+directories. Three more came from the first recording, see "Where
+no server can be asked": the import that the listing does not
+follow, and the same import in a test file with and without
+`-test`. With them 45 are caught by the seeds, and the 3 that pass
+also pass the recordings. They change no answer: `Unreachable` for
+one main module, which `absent` never gives, which of two reasons a
+workspace with a missing hash and a missing module is left for,
+where the recorder takes either, and a path with two slashes.
+
 ## Benchmark
 
 ```sh
@@ -1109,9 +1222,11 @@ workspace of two modules that require modules: the second case with
 one more import, and a module that requires `golang.org/x/mod` too,
 listed as the fourth is: 183 packages. The seventh is the second
 case with one more requirement, a module that a `replace` line puts
-in a directory beside it: 182 packages. On 2026-12-09, lowest
-median of five or six runs of each, ten for the fourth, seven for the
-fifth:
+in a directory beside it: 182 packages. The eighth is the fourth
+with a `require` line in each module for the other at a version
+nobody has, and GOPROXY off, which is the shape of gopls's own test
+workspaces: 227 packages. On 2026-12-09, lowest median of five or
+six runs of each, ten for the fourth, seven for the fifth:
 
 | | this crate | `go list`, caches warm |
 | --- | --- | --- |
@@ -1122,6 +1237,7 @@ fifth:
 | time, a Go file | 40.6 ms | 74.6 ms |
 | time, workspace with requirements | 46.8 ms | 74.3 ms |
 | time, a replaced module | 54.2 ms | 85.2 ms |
+| time, workspace, no server | 48.6 ms | 72.3 ms |
 | peak memory, no requirements | 7.5 MB | 31.1 MB |
 | peak memory, with requirements | 6.8 MB | 28.9 MB |
 | peak memory, no module | 7.4 MB | 28.8 MB |
@@ -1129,6 +1245,7 @@ fifth:
 | peak memory, a Go file | 6.9 MB | 28.9 MB |
 | peak memory, workspace with requirements | 7.0 MB | 28.2 MB |
 | peak memory, a replaced module | 6.4 MB | 29.4 MB |
+| peak memory, workspace, no server | 7.3 MB | 31.6 MB |
 
 The machine was slower that day than the day before, when the first
 case took 38.8 ms: the code of the day before, built again and timed
@@ -1213,6 +1330,20 @@ A `go.mod` file without `replace` lines pays for an empty list, and
 one with them for a second reading of each replacement's `go.mod`
 file.
 
+The eighth row was timed after `Request::proxy` was built, in turns
+with the first case on a noisy machine: the first case took 49.7 ms
+here, 50.7 ms with the code before and 75.3 ms with the `go`
+command. The eighth case is 206.6 million instructions, what the
+fourth costs: the graph is two modules that are not there. The
+other seven cost what they did. Three counts of each, lowest first
+for the code before and then for this one, in millions: 215.32 and
+215.32, 183.07 and 183.06, 258.80 and 258.84, 206.45 and 206.47,
+179.94 and 179.97, 174.04 and 174.16, 174.39 and 174.40. The counts
+before are higher than the ones of the row above, by 0.4% to 2.2%.
+That is `is_clean` of `gopath`, which became a loop over bytes
+between the two rows: with the `split` it had before, the code
+before counts 214.39, 182.49, 253.22, 205.22, 178.79 and 173.07.
+
 This crate starts from nothing each time: it lists every directory and
 reads every file whole, and the test files a second time for their
 test functions. The `go` command reads its index of GOROOT and its
@@ -1243,10 +1374,12 @@ between two listings, are the next steps.
   GO111MODULE, GOWORK and GOPATH would say. GOFLAGS and GOTOOLCHAIN
   are taken as not set, so a caller whose environment sets them has
   to run the `go` command. A GOWORK that is no absolute path stops
-  the `go` command, and a caller must not pass one on. GOPROXY and
-  GOSUMDB do not matter, because whatever would be downloaded is left
-  to the `go` command, and so is a workspace with a file of the module
-  cache whose hash no file has.
+  the `go` command, and a caller must not pass one on. GOSUMDB does
+  not matter, because whatever would be downloaded is left to the
+  `go` command, and so is a workspace with a file of the module cache
+  whose hash no file has. GOPROXY matters for a workspace alone and
+  is `Request::proxy`. GONOPROXY, GOPRIVATE and GOINSECURE are not
+  read: a caller whose environment sets one passes `Proxy::Servers`.
 - A file with hashes that is a directory is left to the `go` command.
   In a workspace the `go` command fails at the first question about a
   hash and then goes on with the files it had read by then

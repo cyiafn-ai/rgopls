@@ -65,4 +65,4 @@ pub use modinfo::{Replaced, Required};
 pub use needs::NeedsGo;
 pub use package::{Compiled, ErrorId, Mapped, Owner, Package, PackageError, TESTMAIN};
 pub use replace::Line;
-pub use request::{ModuleMode, Request, Toolchain, WorkFile};
+pub use request::{ModuleMode, Proxy, Request, Toolchain, WorkFile};

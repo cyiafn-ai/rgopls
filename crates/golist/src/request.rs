@@ -36,6 +36,22 @@ pub enum WorkFile<'a> {
     At(&'a str),
 }
 
+/// Where the `go` command could get a module that the module cache
+/// lacks: GOPROXY, as far as a listing depends on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Proxy<'a> {
+    /// A server, or anything this crate cannot look into. A caller
+    /// says this too where GONOPROXY or GOPRIVATE is set, which make
+    /// the `go` command ask the home of a module whatever GOPROXY
+    /// says.
+    Servers,
+    /// `off`: nowhere.
+    Off,
+    /// One `file://` URL and nothing else: the directory it names, an
+    /// absolute and clean path, with the escapes of the URL decoded.
+    Dir(&'a str),
+}
+
 /// One call of `go list`, as gopls makes it: with `-e`, `-deps`,
 /// `-compiled` and the fields gopls reads.
 #[derive(Clone, Copy, Debug)]
@@ -54,6 +70,10 @@ pub struct Request<'a> {
     pub gopath: &'a [&'a str],
     /// The module cache, GOMODCACHE, an absolute and clean path.
     pub module_cache: &'a str,
+    /// GOPROXY. It is looked at for a workspace alone, where the `go`
+    /// command passes over a `go.mod` file that it cannot get as long
+    /// as no import needs the graph.
+    pub proxy: Proxy<'a>,
     /// The working directory, an absolute and clean path.
     pub dir: &'a str,
     /// The patterns, or the Go files that make one package.

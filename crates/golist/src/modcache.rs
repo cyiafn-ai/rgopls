@@ -80,12 +80,17 @@ pub fn dir(cache: &str, release: &Release) -> String {
 /// extension `kind`, such as `mod` for its `go.mod` file: Go's
 /// `CachePath`.
 pub fn file(cache: &str, release: &Release, kind: &str) -> String {
-    let name = format!(
-        "cache/download/{}/@v/{}.{kind}",
+    join(&join(cache, "cache/download"), &proxied(release, kind))
+}
+
+/// The path of that file as a module proxy serves it, and as the `go`
+/// command keeps it below `cache/download`.
+pub fn proxied(release: &Release, kind: &str) -> String {
+    format!(
+        "{}/@v/{}.{kind}",
         escape(&release.path),
         escape(&release.version)
-    );
-    join(cache, &name)
+    )
 }
 
 /// A number of exactly `digits` digits at the start of `text`, and the

@@ -1,7 +1,10 @@
 The seeds of the recorder with a go.work file. The head of seeds.txt
-says how a seed is written. Two things are only here: the option
-work=, which is GOWORK, either off or the path of a file, and $R, the
-directory that holds m, in a pattern or in that path.
+says how a seed is written. Three things are only here: the option
+work=, which is GOWORK, either off or the path of a file, $R, the
+directory that holds m, in a pattern or in that path, and the option
+proxy=, which is GOPROXY for a workspace: off, or dir for the
+directory /proxy beside m. A seed has no comments: a line between two
+seeds is part of the last file of the first.
 
 ==== m ./... builtin test
 -- /go.work --
@@ -3654,3 +3657,609 @@ go 1.27
 require example.com/nosuch v1.0.0
 -- /b/b.go --
 package b
+==== m $R/m/... $R/b/... $R/c/... builtin test proxy=dir
+-- /go.work --
+go 1.22
+
+use ./m
+use ./b
+use ./c
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/b v0.0.1
+-- a.go --
+package a
+
+import _ "example.com/b"
+-- /b/go.mod --
+module example.com/b
+
+go 1.22
+-- /b/b.go --
+package b
+-- /c/go.mod --
+module example.com/c
+
+go 1.22
+
+require example.com/m v0.0.1
+require example.com/b v0.0.1
+-- /c/c.go --
+package c
+
+import _ "example.com/b"
+==== m $R/m/... $R/b/... $R/c/... builtin proxy=off
+-- /go.work --
+go 1.22
+
+use ./m
+use ./b
+use ./c
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/b v0.0.1
+-- a.go --
+package a
+
+import _ "example.com/b"
+-- /b/go.mod --
+module example.com/b
+
+go 1.22
+-- /b/b.go --
+package b
+-- /c/go.mod --
+module example.com/c
+
+go 1.22
+
+require example.com/m v0.0.1
+require example.com/b v0.0.1
+-- /c/c.go --
+package c
+
+import _ "example.com/b"
+==== m $R/m/... $R/b/... $R/c/... builtin proxy=off
+-- /go.work --
+go 1.22
+
+use ./m
+use ./b
+use ./c
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/b v0.0.1
+-- a.go --
+package a
+
+import _ "example.com/b"
+import _ "example.com/q/p"
+-- /b/go.mod --
+module example.com/b
+
+go 1.22
+-- /b/b.go --
+package b
+-- /c/go.mod --
+module example.com/c
+
+go 1.22
+
+require example.com/m v0.0.1
+require example.com/b v0.0.1
+-- /c/c.go --
+package c
+
+import _ "example.com/b"
+==== m $R/m/... $R/b/... $R/c/... builtin proxy=dir
+-- /go.work --
+go 1.22
+
+use ./m
+use ./b
+use ./c
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/b v0.0.1
+-- a.go --
+package a
+
+import _ "example.com/b"
+import _ "example.com/q/p"
+-- /b/go.mod --
+module example.com/b
+
+go 1.22
+-- /b/b.go --
+package b
+-- /c/go.mod --
+module example.com/c
+
+go 1.22
+
+require example.com/m v0.0.1
+require example.com/b v0.0.1
+-- /c/c.go --
+package c
+
+import _ "example.com/b"
+==== m $R/m/... $R/b/... $R/c/... builtin proxy=dir declined=a module that is not in the module cache
+-- /go.work --
+go 1.22
+
+use ./m
+use ./b
+use ./c
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/b v0.0.1
+-- a.go --
+package a
+
+import _ "example.com/b"
+-- /b/go.mod --
+module example.com/b
+
+go 1.22
+-- /b/b.go --
+package b
+-- /c/go.mod --
+module example.com/c
+
+go 1.22
+
+require example.com/m v0.0.1
+require example.com/b v0.0.1
+-- /c/c.go --
+package c
+
+import _ "example.com/b"
+-- /proxy/example.com/b/@v/v0.0.1.mod --
+module example.com/b
+==== m $R/m/... $R/b/... builtin proxy=off
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+require example.com/nosuch v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/q"
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.99
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+==== m $R/m/... $R/b/... builtin proxy=off
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/nosuch v1.0.0
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/q"
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.99
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+==== m $R/m/... $R/b/... builtin proxy=off
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/nosuch v1.0.0
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/b"
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.99
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+==== m $R/m/... $R/b/... builtin proxy=off
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/q"
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+require example.com/nosuch v1.0.0
+-- /b/b.go --
+package b
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.99
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+==== m $R/m/... $R/b/... $R/c/... builtin proxy=dir
+-- /go.work --
+go 1.22
+
+use ./m
+use ./b
+use ./c
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/b v0.0.1
+-- a.go --
+package a
+
+import _ "example.com/b"
+-- /b/go.mod --
+module example.com/b
+
+go 1.22
+-- /b/b.go --
+package b
+-- /c/go.mod --
+module example.com/c
+
+go 1.22
+
+require example.com/m v0.0.1
+require example.com/b v0.0.1
+-- /c/c.go --
+package c
+
+import _ "example.com/b"
+-- /proxy/example.com/b --
+a file where a directory should be
+==== m $R/m/... $R/b/... $R/c/... builtin proxy=off
+-- /go.work --
+go 1.22
+
+use ./m
+use ./b
+use ./c
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/b v0.0.1
+-- a.go --
+package a
+
+import _ "example.com/b"
+-- /b/go.mod --
+module example.com/b
+
+go 1.22
+-- /b/b.go --
+package b
+-- /c/go.mod --
+module example.com/c
+
+go 1.22
+
+require example.com/m v0.0.1
+require example.com/b v0.0.1
+-- /c/c.go --
+package c
+
+import _ "example.com/b"
+-- /mc/cache/download/example.com/b/@v/v0.0.1.mod --
+//vgo 0.0.
+module example.com/b
+==== m $R/m/... $R/b/... builtin proxy=off
+-- /go.work --
+go 1.22
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/b v0.0.1
+require example.com/q v1.0.0
+-- a.go --
+package a
+-- -x.go --
+package a
+
+import _ "example.com/q/p"
+-- /b/go.mod --
+module example.com/b
+
+go 1.22
+-- /b/b.go --
+package b
+==== m $R/m/... $R/b/... builtin test proxy=dir
+-- /go.work --
+go 1.22
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/b v0.0.1
+require example.com/q v1.0.0
+-- a.go --
+package a
+-- a_test.go --
+package a
+
+import _ "example.com/q/p"
+-- /b/go.mod --
+module example.com/b
+
+go 1.22
+-- /b/b.go --
+package b
+==== m $R/m/... $R/b/... builtin proxy=dir
+-- /go.work --
+go 1.22
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/b v0.0.1
+require example.com/q v1.0.0
+-- a.go --
+package a
+-- a_test.go --
+package a
+
+import _ "example.com/q/p"
+-- /b/go.mod --
+module example.com/b
+
+go 1.22
+-- /b/b.go --
+package b
+==== m $R/m/... $R/b/... $R/c/... builtin
+-- /go.work --
+go 1.22
+
+use ./m
+use ./b
+use ./c
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/b v0.0.1
+-- a.go --
+package a
+
+import _ "example.com/b"
+-- /b/go.mod --
+module example.com/b
+
+go 1.22
+-- /b/b.go --
+package b
+-- /c/go.mod --
+module example.com/c
+
+go 1.22
+
+require example.com/b v0.0.1
+-- /c/c.go --
+package c
+
+import _ "example.com/b"
+-- /mc/cache/download/example.com/b/@v/v0.0.1.mod --
+//vgo 0.0.
+module example.com/b
+==== m ./... builtin test work=off proxy=off
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+-- /mc/cache/download/example.com/y/@v/v1.1.0.mod/ --
+-- go.sum --
+example.com/y v1.1.0/go.mod h1:?
+==== m ./... builtin test work=off proxy=off
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+require example.com/nosuch v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/q"
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.99
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+==== m $R/m/... $R/b/... $R/c/... builtin test proxy=dir
+-- /go.work --
+go 1.22
+
+use ./m
+use ./b
+use ./c
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/b v0.0.1
+-- a.go --
+package a
+
+import _ "example.com/b"
+-- /b/go.mod --
+module example.com/b
+
+go 1.22
+-- /b/b.go --
+package b
+-- /c/go.mod --
+module example.com/c
+
+go 1.22
+
+require example.com/m v0.0.1
+require example.com/b v0.0.1
+-- /c/c.go --
+package c
+
+import _ "example.com/b"
+-- /proxy/example.com/b/@v/v0.0.1.mod/ --
+-- /proxy/example.com/m/@v/v0.0.1.mod/x --
+x
+==== m $R/m/... $R/b/... builtin proxy=off
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/nosuch v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/b"
+-- /b/go.mod --
+module x
+
+go 1.27
+
+require example.com/x v1.0.0
+-- /b/b.go --
+package b
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.99
+-- /mc/example.com/x@v1.0.0/x.go --
+package x

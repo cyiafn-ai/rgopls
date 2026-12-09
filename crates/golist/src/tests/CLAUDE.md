@@ -14,7 +14,9 @@ recorded.
   mistake there may be a loop without end. Its seven tests compare
   `list` with the six files of seeds and, when `GOLIST_FIXTURES`
   names a file, with the records of that file. The mode of a record
-  has GOWORK after `,work=` where the recorder set it.
+  has GOWORK after `,work=` where the recorder set it, and
+  `,proxy=off` or `,proxy=dir` for a `Proxy` that is off or the
+  directory `proxy` beside the files.
 - `edges.rs` tests what no record shows: that `Disk` gives what `Memory`
   gives for the same files, what `Disk` makes of links and of the times
   of files, that a file or directory that cannot be read and an entry

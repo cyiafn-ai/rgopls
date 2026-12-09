@@ -4,7 +4,7 @@
 
 use super::edges::{build, memory};
 use super::limited;
-use crate::{Files, Listing, ModuleMode, NeedsGo, Request, Toolchain, WorkFile, list};
+use crate::{Files, Listing, ModuleMode, NeedsGo, Proxy, Request, Toolchain, WorkFile, list};
 
 /// Lists `pattern` from the directory `m` of `root` for the setting
 /// `modules` of GO111MODULE, with GOPATH set to `gopath`.
@@ -25,6 +25,7 @@ fn listed<F: Files>(
         work: WorkFile::Auto,
         gopath,
         module_cache: &format!("{root}/mc"),
+        proxy: Proxy::Servers,
         dir: &format!("{root}/m"),
         patterns: &[pattern],
         tests: false,

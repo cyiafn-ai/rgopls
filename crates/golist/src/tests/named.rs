@@ -4,7 +4,7 @@
 
 use super::edges::{build, memory};
 use super::{Memory, limited};
-use crate::{Kind, ModuleMode, NeedsGo, Request, Toolchain, WorkFile, list};
+use crate::{Kind, ModuleMode, NeedsGo, Proxy, Request, Toolchain, WorkFile, list};
 
 /// A module with one Go file.
 const MODULE: &[u8] = b"-- go.mod --\nmodule example.com/m\n\ngo 1.27\n-- a.go --\npackage a\n";
@@ -28,6 +28,7 @@ fn listed(
         work: WorkFile::Auto,
         gopath,
         module_cache: "/r/mc",
+        proxy: Proxy::Servers,
         dir: "/r/m",
         patterns: arguments,
         tests: false,

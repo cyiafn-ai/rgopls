@@ -125,7 +125,7 @@ impl Search {
     ) -> Step<Result<(), Found>> {
         match fetch(session, &release)? {
             Err(Trouble::Sum) => self.lacks_sum = true,
-            Err(trouble @ (Trouble::Download | Trouble::TooNew)) => {
+            Err(trouble @ (Trouble::Unreachable | Trouble::Download | Trouble::TooNew)) => {
                 return Ok(Err(owed(session, trouble)));
             }
             Ok(root) => {
@@ -177,10 +177,12 @@ fn search<F: Files>(
 /// command answers with an error of the package. Where it would
 /// download a module, what it then finds is unknown, so the listing is
 /// left to it once the walk is done, whether the error would show or
-/// not. A line that `go.sum` lacks changes nothing but the error.
+/// not. A line that `go.sum` lacks changes nothing but the error, and
+/// neither does a graph with a file that the `go` command cannot get.
 fn owed<F: Files>(session: &mut Session<'_, F>, trouble: Trouble) -> Found {
     let refusal = match trouble {
         Trouble::Sum => Refusal::Sums,
+        Trouble::Unreachable => Refusal::Unreachable,
         Trouble::Download | Trouble::TooNew => {
             session.modules.owe(trouble);
             Refusal::Text("".into())
