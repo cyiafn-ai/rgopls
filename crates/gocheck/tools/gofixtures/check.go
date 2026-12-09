@@ -186,6 +186,24 @@ func (c *checked) sets() string {
 	return strings.Join(out, "\n")
 }
 
+// selections lists what each selector expression selects: Go's text
+// of the selection, the object, the way to it and whether a pointer
+// was followed.
+func (c *checked) selections() string {
+	var out []string
+	c.walk(func(n ast.Node) {
+		x, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return
+		}
+		if sel, ok := c.info.Selections[x]; ok {
+			out = append(out, fmt.Sprintf("%s:%s %s -> %s index=%v indirect=%v", c.at(x.Pos()), c.at(x.End()),
+				types.SelectionString(sel, nil), c.object(sel.Obj()), sel.Index(), sel.Indirect()))
+		}
+	})
+	return strings.Join(out, "\n")
+}
+
 // terms writes the list of terms of a type set, which go/types does
 // not export: "all" for every type, or the terms in braces.
 func terms(list reflect.Value) string {
@@ -304,9 +322,9 @@ func (c *checked) scopes() string {
 // v=VERSION and one escaped source per file. The answer has a part for
 // the errors, the expressions, the identifiers that declare, the
 // identifiers that use, the scopes, the objects without a name with
-// the scopes of the function types, and the type sets of the
-// interface types, each shortened by itself so that a difference
-// names its part.
+// the scopes of the function types, the type sets of the interface
+// types, and the selections, each shortened by itself so that a
+// difference names its part.
 func observeCheck(_ string, program []string) (answer string) {
 	version := strings.TrimPrefix(program[0], "v=")
 	var sources []string
@@ -335,7 +353,7 @@ func observeCheck(_ string, program []string) (answer string) {
 	if !built(c) {
 		return unbuilt
 	}
-	parts := []string{c.errors(), c.typesOf(), c.idents(c.info.Defs), c.idents(c.info.Uses), c.scopes(), c.implicits(), c.sets()}
+	parts := []string{c.errors(), c.typesOf(), c.idents(c.info.Defs), c.idents(c.info.Uses), c.scopes(), c.implicits(), c.sets(), c.selections()}
 	if full {
 		return strings.Join(parts, "\n--\n")
 	}

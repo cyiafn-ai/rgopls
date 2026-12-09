@@ -82,14 +82,18 @@
   and `members`, the fields or the interface that a type on the walk
   has under it.
 - `lookup.rs` is the lookup of a field or method by name: `Lookup`,
-  `lookup_field_or_method` and, for the crate, `Wanted`, `find` and
-  `member`. Go's `lookup.go` without its second half.
+  `lookup_field_or_method`, `lookup_any_case` (Go's lookup with
+  `foldCase`, which a checker asks to say what a selector may have
+  meant) and, for the crate, `Wanted`, `find` and `member`. Go's
+  `lookup.go` without its second half.
 - `missing.rs` is `missing_method`, the method of an interface that a
   type does not have, and `Why`: the second half of Go's `lookup.go`.
   `Judge` is who says that a method found is the method wanted: a
   `Compare` asks for identical types, a `Unifier` unifies them.
-- `selection.rs` is `Selection`, what `x.f` selects, with
-  `lookup_selection` and `selection_string`: Go's `selection.go`.
+- `selection.rs` is `Selection`, what `x.f` selects (a field, a
+  method of a value, or a method of a type, which only a checker
+  notes), with `lookup_selection` and `selection_string`: Go's
+  `selection.go`.
 - `methodset.rs` is `MethodSet` and `method_set`: Go's `methodset.go`.
 - `instance.rs` is `Instances`, what a store keeps about instances:
   what each was made from, the contexts that find one again, and

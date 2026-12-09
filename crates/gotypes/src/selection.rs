@@ -1,5 +1,5 @@
 //! A selector expression `x.f` as Go describes it: Go's `Selection`
-//! for a field and for a method value.
+//! for a field, a method value and a method expression.
 
 use crate::declare::name;
 use crate::id::{ObjId, PkgId, TypeId};
@@ -7,7 +7,7 @@ use crate::lookup::{Lookup, lookup_field_or_method};
 use crate::object::ObjKind;
 use crate::path::Path;
 use crate::store::Store;
-use crate::types::Type;
+use crate::types::{Signature, Type};
 use crate::typestring::{Qualifier, write_signature, write_type};
 
 /// What a selector expression selects.
@@ -17,6 +17,9 @@ pub enum SelectionKind {
     FieldVal,
     /// `x.f` is a method.
     MethodVal,
+    /// `T.f` is a method of the type `T`, as a function that takes
+    /// the receiver first. Only a checker makes such a selection.
+    MethodExpr,
 }
 
 /// A selector expression `x.f`: Go's `Selection`.
@@ -72,7 +75,8 @@ pub fn lookup_selection(
 }
 
 /// The text of a selection, as Go's `SelectionString`:
-/// `field (T) f int` or `method (T) m(x int) bool`.
+/// `field (T) f int`, `method (T) m(x int) bool` or
+/// `method expr (T) m(T, x int) bool`.
 ///
 /// `None` where Go panics: the selection is a method that has no
 /// function type or no receiver.
@@ -86,6 +90,7 @@ pub fn selection_string(
     out.push_str(match selection.kind {
         SelectionKind::FieldVal => "field (",
         SelectionKind::MethodVal => "method (",
+        SelectionKind::MethodExpr => "method expr (",
     });
     write_type(store, &mut out, Some(selection.recv), qualifier);
     out.push_str(") ");
@@ -101,7 +106,40 @@ pub fn selection_string(
             signature.recv?;
             write_signature(store, &mut out, signature, qualifier);
         }
-        (SelectionKind::MethodVal, _) => return None,
+        (SelectionKind::MethodExpr, Some(Type::Signature(signature))) => {
+            let signature = store.types.signature(signature);
+            write_method_expr(store, &mut out, (selection.recv, signature), qualifier)?;
+        }
+        (SelectionKind::MethodVal | SelectionKind::MethodExpr, _) => return None,
     }
     Some(out)
+}
+
+/// Appends the text of the method `signature` as a function whose
+/// first parameter is its receiver, with the type `recv` and the
+/// name that the method gave it: the type of Go's `Selection` for a
+/// method expression.
+fn write_method_expr(
+    store: &Store,
+    out: &mut String,
+    (recv, signature): (TypeId, Signature),
+    qualifier: Qualifier,
+) -> Option<()> {
+    let named = name(store, signature.recv?);
+    out.push('(');
+    if !named.is_empty() {
+        out.push_str(named);
+        out.push(' ');
+    }
+    write_type(store, out, Some(recv), qualifier);
+    let mut rest = String::new();
+    write_signature(store, &mut rest, signature, qualifier);
+    // The text of a signature starts with its parameters in
+    // parentheses.
+    let rest = rest.strip_prefix('(')?;
+    if !rest.starts_with(')') {
+        out.push_str(", ");
+    }
+    out.push_str(rest);
+    Some(())
 }

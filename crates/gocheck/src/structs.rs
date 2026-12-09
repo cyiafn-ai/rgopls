@@ -112,12 +112,15 @@ fn declare_in_set(check: &mut Checker<'_>, fields: &mut Fields, obj: ObjId) -> b
 }
 
 /// The identifier that names an embedded field of the type `e`: Go's
-/// `embeddedFieldIdent`. The parser puts a name, or a pointer to a
-/// name, where a field is embedded.
+/// `embeddedFieldIdent`. The parser puts a name, a name selected
+/// of another (`p.T`), or a pointer to one of the two, where a field
+/// is embedded.
 fn embedded_field_ident(check: &Checker<'_>, e: ExprId) -> Option<Id<Ident>> {
     let named = |e| {
         if let Built::Ident(id) = kind(e) {
             Some(id)
+        } else if let Built::Selector(id) = kind(e) {
+            Some(check.tree().get(id).sel)
         } else {
             None
         }

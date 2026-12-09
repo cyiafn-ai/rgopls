@@ -26,6 +26,9 @@ type generator struct {
 	// faces says that it writes interface types too: two packages of
 	// three with struct and function types do.
 	faces bool
+	// selects says that it selects fields and methods too: two
+	// packages of three with interface types do.
+	selects bool
 }
 
 func pick[T any](g *generator, of []T) T { return of[g.random.IntN(len(of))] }
@@ -116,6 +119,12 @@ func (g *generator) leaf(kind byte) string {
 	if g.faces && g.chance(8) {
 		return pick(g, facedUses)
 	}
+	if g.selects && g.chance(6) {
+		if g.chance(2) {
+			return g.selector(pick(g, names))
+		}
+		return pick(g, selectedUses)
+	}
 	if g.types && g.chance(6) {
 		if g.chance(3) {
 			return pick(g, declared)
@@ -172,6 +181,9 @@ func (g *generator) expr(kind byte, depth int) string {
 		return g.leaf(kind)
 	}
 	sub := func() string { return g.expr(kind, depth-1) }
+	if g.selects && g.chance(12) {
+		return g.selector(sub())
+	}
 	switch g.random.IntN(12) {
 	case 0:
 		return "(" + sub() + ")"
@@ -250,6 +262,9 @@ func (g *generator) typ(depth int) string {
 	}
 	if g.faces && g.chance(4) {
 		return g.faced(depth)
+	}
+	if g.selects && g.chance(30) {
+		return g.selector(pick(g, []string{"a", "T", "x", "b"}))
 	}
 	if depth <= 0 || g.chance(3) {
 		if g.chance(2) {
@@ -401,6 +416,12 @@ func (g *generator) operand() string {
 	if g.chance(12) {
 		return pick(g, declared) + "(" + pick(g, typedVars) + ")"
 	}
+	if g.selects && g.chance(3) {
+		if g.chance(5) {
+			return g.selector(pick(g, declared))
+		}
+		return g.selector(pick(g, typedVars))
+	}
 	return pick(g, typedVars)
 }
 
@@ -436,7 +457,10 @@ func (g *generator) use() string {
 // typedDecls are the declarations of a typed file: most of the types
 // T, U, V, A and B, variables of types made of them, and variables
 // and constants whose values use those. So the types are used, where
-// the other random files mostly name what is not declared.
+// the other random files mostly name what is not declared. In a
+// package that selects, half of the types are struct and interface
+// types and half of the variables are of the declared types, so that
+// a selector finds something.
 func (g *generator) typedDecls() []string {
 	var out []string
 	for _, name := range []string{"T", "U", "V", "A", "B"} {
@@ -446,10 +470,21 @@ func (g *generator) typedDecls() []string {
 		if g.chance(3) {
 			name += " ="
 		}
-		out = append(out, "type "+name+" "+g.typ(1+g.random.IntN(2)))
+		typ := g.typ(1 + g.random.IntN(2))
+		if g.selects && g.chance(2) {
+			typ = g.structType(1 + g.random.IntN(2))
+			if g.chance(3) {
+				typ = g.faced(1 + g.random.IntN(2))
+			}
+		}
+		out = append(out, "type "+name+" "+typ)
 	}
 	for _, name := range typedVars[:2+g.random.IntN(4)] {
-		out = append(out, "var "+name+" "+g.typ(g.random.IntN(3)))
+		typ := g.typ(g.random.IntN(3))
+		if g.selects && g.chance(2) {
+			typ = pick(g, []string{"", "", "*", "**"}) + pick(g, declared)
+		}
+		out = append(out, "var "+name+" "+typ)
 	}
 	for range 1 + g.random.IntN(5) {
 		name := pick(g, []string{"f", "g", "h", "f, g", "g, h", "f, ok", "_", "f, g, h"})
@@ -477,7 +512,9 @@ func (g *generator) file(name string) string {
 		out = pick(g, headers)
 	}
 	out += "package " + name + "\n\n"
-	if g.types && g.chance(2) {
+	if g.selects && !g.chance(3) {
+		out += strings.Join(g.selectingDecls(), "\n") + "\n"
+	} else if g.types && g.chance(2) {
 		out += strings.Join(g.typedDecls(), "\n") + "\n"
 	}
 	for range 1 + g.random.IntN(4) {
@@ -534,6 +571,7 @@ func (g *generator) pkg() (string, []string) {
 	g.types = g.vars && !g.chance(3)
 	g.shapes = g.types && !g.chance(3)
 	g.faces = g.shapes && !g.chance(3)
+	g.selects = g.faces && !g.chance(3)
 	name := "p"
 	if g.chance(15) {
 		name = pick(g, []string{"main", "_", "q", "init"})

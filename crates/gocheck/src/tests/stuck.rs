@@ -7,7 +7,7 @@
 use gotypes::{Basic, Store, Type, TypeId};
 
 use crate::tests::deep::checked;
-use crate::{Config, check};
+use crate::{Config, Unchecked, check};
 
 /// The messages of the errors of the package of the one file `src`,
 /// and whether the checker is stuck on it.
@@ -67,6 +67,22 @@ fn where_go_panics_the_checker_is_stuck_and_goes_on() {
     let unknown = "package p\n\nvar d U = 017 << 1074\ntype U A\n";
     let said = owned(&["undefined: A", "constant shift overflow"]);
     assert_eq!(outcome(unknown), (said, true));
+    // A selector that looks through an embedded field whose type is
+    // still being declared: Go asserts that the type has one under
+    // it.
+    let embedded = "package p\n\ntype S struct {\n\tf int\n\tg [T.f]int\n}\ntype T struct{ S }\n";
+    let (said, stuck) = outcome(embedded);
+    assert!(stuck, "{said:?}");
+}
+
+#[test]
+fn where_the_stack_of_go_overflows_the_package_is_declined() {
+    // Two aliases, an interface and a struct, that hold each other
+    // with no defined type between them: Go looks for a type that
+    // holds itself and never comes to one it knows.
+    let src = "package p\n\ntype T = interface{ U }\ntype U = struct{ y V; T }\ntype W struct{ U }\ntype V struct{ x *T }\n";
+    let declined = checked(src, |_, _| ());
+    assert_eq!(declined, Err(Unchecked::Deep));
 }
 
 #[test]

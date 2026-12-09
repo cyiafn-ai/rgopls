@@ -18,6 +18,7 @@ use crate::interfaces::interface_type;
 use crate::operand::{Mode, Operand, operand_text};
 use crate::report::{error, span, span_of};
 use crate::resolve::ident_text;
+use crate::selector::selector;
 use crate::signature::func_type;
 use crate::structs::struct_type;
 
@@ -84,6 +85,7 @@ fn named_type(check: &mut Checker<'_>, e: ExprId, def: ObjId) -> TypeId {
         | Built::Binary(_)
         | Built::Star(_)
         | Built::Call(_)
+        | Built::Selector(_)
         | Built::Array(_)
         | Built::Map(_)
         | Built::Chan(_)
@@ -124,6 +126,12 @@ fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
                 return x.typ;
             }
         }
+        Built::Selector(id) => {
+            // No package is imported, so no selector is a type: it
+            // ends invalid with its error.
+            let mut x = Operand::new();
+            selector(check, &mut x, id, e, true);
+        }
         Built::Paren(paren) => return type_expr(check, check.tree().get(paren).x),
         Built::Star(star) => {
             let star: StarExpr = check.tree().get(star);
@@ -147,16 +155,7 @@ fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
             later(check, Delayed::MapKey { file, expr, key });
             return check.store.types.push(Type::Map(Map { key, elem }));
         }
-        Built::Chan(chan) => {
-            let chan: ChanType = check.tree().get(chan);
-            let dir = match chan.dir {
-                Written::Both => ChanDir::SendRecv,
-                Written::Send => ChanDir::SendOnly,
-                Written::Recv => ChanDir::RecvOnly,
-            };
-            let elem = var_type(check, chan.value);
-            return check.store.types.push(Type::Chan(Chan { dir, elem }));
-        }
+        Built::Chan(chan) => return chan_type(check, check.tree().get(chan)),
         Built::Struct(written) => {
             let written = check.tree().get(written);
             return struct_type(check, written);
@@ -173,6 +172,17 @@ fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
         }
     }
     Basic::Invalid.id()
+}
+
+/// The channel type that `chan` is.
+fn chan_type(check: &mut Checker<'_>, chan: ChanType) -> TypeId {
+    let dir = match chan.dir {
+        Written::Both => ChanDir::SendRecv,
+        Written::Send => ChanDir::SendOnly,
+        Written::Recv => ChanDir::RecvOnly,
+    };
+    let elem = var_type(check, chan.value);
+    check.store.types.push(Type::Chan(Chan { dir, elem }))
 }
 
 /// The slice or array type that `array` is, or none for an array

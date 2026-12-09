@@ -7,11 +7,13 @@
 // package: its source with every byte that is not a visible ASCII
 // character, the percent sign and the colon written as % and two
 // hexadecimal digits. The answer is "unbuilt" for a package outside
-// what the Rust checker checks, or seven parts with " | " between
+// what the Rust checker checks, "overflow" for one on which Go's
+// checker overflows its stack, or eight parts with " | " between
 // them: the errors, what is recorded for each expression, the
 // identifiers that declare, the identifiers that use, the scopes, the
-// objects without a name, and the type sets of the interface types. A
-// part over 64 bytes is written as its hash and its length.
+// objects without a name, the type sets of the interface types, and
+// what the selectors select. A part over 64 bytes is written as its
+// hash and its length.
 //
 //	go run . -n 300000 > /tmp/gocheck.tsv
 //	go run . -gate hand > ../../src/tests/recorded.tsv
@@ -80,14 +82,49 @@ func unescape(word string) string {
 	return string(out)
 }
 
-// record writes the record of a package.
-func record(out *bufio.Writer, version string, sources []string) {
-	program := []string{"v=" + version}
+// program is the input of the record of a package.
+func program(version string, sources []string) []string {
+	words := []string{"v=" + version}
 	for _, source := range sources {
-		program = append(program, escape(source))
+		words = append(words, escape(source))
 	}
-	answer := observeCheck("check", program)
-	fmt.Fprintf(out, "%s\t%s\n", strconv.Quote("check "+strings.Join(program, " ")), strconv.Quote(answer))
+	return words
+}
+
+// write writes a record: the package and the answer for it.
+func write(out *bufio.Writer, words []string, answer string) {
+	fmt.Fprintf(out, "%s\t%s\n", strconv.Quote("check "+strings.Join(words, " ")), strconv.Quote(answer))
+}
+
+// sequence gives the packages of a run one after the other: the ones
+// written by hand, each at two versions, unless the random file of the
+// gate is asked for, and then the random ones.
+func sequence(gate string, count int, seed uint64) func() (string, []string, bool) {
+	var hand [][]string
+	if gate != "random" {
+		hand = written()
+	}
+	g := &generator{random: rand.New(rand.NewPCG(seed, 41))}
+	switch gate {
+	case "hand":
+		count = 0
+	case "random":
+		count = 1200
+	default:
+		g.corpus = fromGo()
+	}
+	at := 0
+	return func() (string, []string, bool) {
+		at++
+		if i := at - 1; i < 2*len(hand) {
+			return []string{"", "go1.12"}[i%2], hand[i/2], true
+		}
+		if at > 2*len(hand)+count {
+			return "", nil, false
+		}
+		version, sources := g.pkg()
+		return version, sources, true
+	}
 }
 
 func main() {
@@ -95,32 +132,30 @@ func main() {
 	seed := flag.Uint64("seed", 1, "the seed of the random packages")
 	gate := flag.String("gate", "", "record a file of the gate: hand or random")
 	one := flag.String("run", "", "print the answer of this record and stop")
+	from := flag.Int("from", -1, "record the packages from this one on, in this process: what survive asks")
 	flag.Parse()
-	if what, program, ok := strings.Cut(*one, " "); ok {
+	if what, words, ok := strings.Cut(*one, " "); ok {
 		full = true
-		fmt.Println(observeCheck(what, strings.Fields(program)))
+		fmt.Println(observeCheck(what, strings.Fields(words)))
+		return
+	}
+	next := sequence(*gate, *count, *seed)
+	if *from < 0 {
+		survive(next, os.Args[1:])
 		return
 	}
 	out := bufio.NewWriter(os.Stdout)
-	defer out.Flush()
-	if *gate != "random" {
-		for _, sources := range written() {
-			for _, version := range []string{"", "go1.12"} {
-				record(out, version, sources)
-			}
+	for i := 0; ; i++ {
+		version, sources, ok := next()
+		if !ok {
+			return
 		}
-	}
-	g := &generator{random: rand.New(rand.NewPCG(*seed, 41))}
-	switch *gate {
-	case "hand":
-		return
-	case "random":
-		*count = 1200
-	default:
-		g.corpus = fromGo()
-	}
-	for range *count {
-		version, sources := g.pkg()
-		record(out, version, sources)
+		if i < *from {
+			continue
+		}
+		words := program(version, sources)
+		write(out, words, observeCheck("check", words))
+		// The process may not live to write the next one.
+		out.Flush()
 	}
 }

@@ -9,7 +9,7 @@ var (
 	fieldNames = []string{"x", "y", "z", "x", "y", "a", "_", "T", "U", "X", "int", "b"}
 	// embedded are the types of fields without a name.
 	embedded = []string{"T", "U", "V", "A", "*T", "*U", "*V", "int", "*int", "string", "any", "error", "*any", "*error",
-		"**T", "(T)", "*(U)", "[]int", "a", "nil", "comparable", "*comparable", "T", "U", "*B", "B", "x", "*x", "_", "*_"}
+		"**T", "(T)", "*(U)", "[]int", "a", "nil", "comparable", "*comparable", "T", "U", "*B", "B", "x", "*x", "_", "*_", "a.T", "*x.U"}
 	// tags are what follows the type of a field.
 	tags = []string{`"t"`, "`r`", `"t"`, `"a:\"b\""`, `""`, `"\xff"`, "\"\xff\"", "1", "'a'", `"\q"`, `"é"`, "``", `"u"`, "`t`"}
 	// shapedNames are struct and function types where a type has no

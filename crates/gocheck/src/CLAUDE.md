@@ -37,6 +37,8 @@ takes the `Checker`, because a type has one `impl` block here.
 - `expr.rs` is `raw_expr`, `expr`, `expr_or_type`, literals and `*x`.
 - `ident.rs` is a name as an operand or as a type: Go's `ident`, and
   `use`.
+- `selector.rs` is a selector expression `x.f`: Go's `selector`, its
+  use of `lookupError` and `recordSelection`.
 - `typexpr.rs` is a type as written: Go's `typ`, `declaredType`
   (`defined_type`, for the right-hand side of a type declaration),
   `varType`, `typInternal` and `arrayLength`, and `non_generic`, the
@@ -82,8 +84,10 @@ takes the `Checker`, because a type has one `impl` block here.
 package in the store, the errors in Go's order and a `FileInfo` for
 each file, in the order of the files. A `FileInfo` answers `type_of`
 (Go's `Info.Types`), `def`, `use_of`, `scope`, `version`, `implicit`
-(the variable of a parameter without a name, Go's `Info.Implicits`)
-and `func_scope` (the scope of a function type, Go's `Info.Scopes`).
+(the variable of a parameter without a name, Go's `Info.Implicits`),
+`func_scope` (the scope of a function type, Go's `Info.Scopes`) and
+`selection` (what a selector expression selects, Go's
+`Info.Selections`).
 It reads
 the tree of its file, which the caller keeps. A constant has its value
 in the store (`Objects::value`). `Checked::init_order` is Go's
@@ -97,13 +101,13 @@ get a value, the file of the value and the value as written.
 `built` allows files whose declarations are `const`, `var` and `type`
 declarations without type parameters and whose expressions are names,
 literals, parentheses, operators with one or two operands, `*x`,
-calls, and the types `[N]T`, `[]T`, `map[K]V`, channels, struct
+selectors, calls, and the types `[N]T`, `[]T`, `map[K]V`, channels, struct
 types, function types and interface types. A call must convert: a
 call of a built-in function or of a value of a function type is
 declined while it is checked, and so is a struct type with a tag that
 is no UTF-8. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
-else (a selector, a composite literal, a type parameter) is
+else (a composite literal, an index, a type parameter) is
 `Unchecked`, so no answer is ever half right. The
 recorder applies the same rule (`tools/gofixtures/built.go`), and a
 record is Go's whole answer or the word `unbuilt`.
@@ -215,7 +219,7 @@ files of the module cache) and compare who asks first.
 
 ### Where Go does not come back
 
-`go/types` of Go 1.27 does not answer three kinds of package in this
+`go/types` of Go 1.27 does not answer five kinds of package in this
 slice:
 
 - It never ends on a used type whose ring of names goes through
@@ -227,11 +231,24 @@ slice:
 - An assertion in `recordTypeAndValue` fails for a constant without a
   value (after `constant shift overflow`) that goes to a defined type
   with the invalid type under it (`var d U = 017 << 1074; type U A`).
+- An assertion in `Named.Underlying` fails when the lookup of a
+  selector goes through an embedded field whose type is still being
+  declared (`type S struct { f int; g [T.f]int }; type T struct{ S }`:
+  `T` is asked for `f` in the middle of `S`). `selector` tests that
+  the type of its operand is complete, and not the types embedded in
+  it.
+- Its stack overflows in `validType` for two aliases, an interface
+  and a struct, that hold each other with no defined type between
+  them (`type T = interface{ U }; type U = struct{ y V; T }; type W
+  struct{ U }; type V struct{ x *T }`). No cycle is reported for
+  them, and `validType` knows only the defined types it has met.
 
 The checker here goes on and answers, and says `stuck` in `Checked`
 where Go panics: `gotypes` notes a question that Go's checker has no
 answer for, and `update_expr_type` notes Go's assertion. On every
-recorded package `stuck` is true exactly where Go panicked.
+recorded package `stuck` is true exactly where Go panicked. Where
+Go's stack overflows, `valid_type` goes down as Go does, through
+`nested`, and the package is declined with `Unchecked::Deep`.
 
 ## Struct and function types
 
@@ -276,6 +293,43 @@ Go facts that the two keep:
   a T; f func() }` compared with itself names `func()` as the cause
   (`incomparable_field` of `gotypes`).
 
+## Selectors
+
+`selector` checks `x.f` in Go's order: the operand, which may be a
+type; a built-in function is refused; the type must be complete
+(`is_complete`, which reports the cycle); where a type is wanted the
+selector is refused, because only `p.T` of an imported package is
+one; what a pointer points to must be complete too; and then
+`lookup_field_or_method` of `gotypes` finds the field or the method.
+
+- A field of a variable, or one found through a pointer, is a
+  variable, and any other field a value. A field of a type is an
+  error at the type (`operand for field selector`).
+- A method of a value is the function without its receiver, and a
+  method of a type (a method expression) a new function type whose
+  first parameter is the receiver: at the place and of the package
+  of the method's receiver, with the type that was written, and
+  named `_` if the next parameter has a name. Only interfaces have
+  methods so far.
+- A name that is not found is reported with what the type has under
+  the name in other letters (`lookup_any_case`): always for a field
+  or method of this package, and for the `Error` of the universe
+  only if the name asked is exported or differs in its first letter
+  alone. A pointer to an interface has its own words. Nothing is
+  reported for a type with the invalid type under it, and a name
+  found twice at one depth is `ambiguous selector`.
+- `FileInfo` notes the selection (the kind, the type of `x`, the
+  object, the way to it and whether a pointer was followed) and the
+  name as a use of the object. An expression that is checked again
+  (a constant that inherits its value) keeps the last selection.
+- `p.T` of an embedded field takes its name from `T`
+  (`embedded_field_ident`), and the selector is then refused as a
+  type.
+
+Go also makes the type of an operand that ends invalid the invalid
+type. Nothing reads the type of an invalid operand here, so that is
+not written.
+
 ## Deep nesting
 
 The checker calls itself for each level of an expression and for each
@@ -284,7 +338,9 @@ the levels: the first 128 run on the caller's stack and then a new
 thread with 8 MiB of stack takes over every 2,000 levels. At 250,128
 levels, or when the system gives no thread, the package is declined
 with `Unchecked::Deep`. The parser stops at 100,000 levels of one
-expression, so only a chain of constants gets that deep.
+expression, so only a chain of constants gets that deep, and the two
+aliases that hold each other without end ("Where Go does not come
+back").
 
 A level takes 480 to 1,280 bytes of stack with optimisation and up to
 1,960 without. The steps that lead to themselves and so go through
@@ -397,7 +453,8 @@ is an error, as in Go.
 
 - A package outside the slice is declined instead of checked.
 - A package on which Go panics or never ends gets an answer, with
-  `Checked::stuck` for the first.
+  `Checked::stuck` for the first. One on which Go's stack overflows
+  is declined.
 - A struct type with a tag that is no UTF-8 is declined: the names
   of the store are texts. Go keeps the bytes.
 - An interface type with more than 12 methods of which two have one
@@ -447,9 +504,19 @@ was a deliberate break that no recorded package noticed.
 - `validType`: the instances of generic types with their second
   list.
 - `structType` and `embeddedFieldIdent`: `embedded field type has no
-  name`. The parser gives an embedded field an identifier or a
-  pointer to one, and the blank name where neither is written. Such
-  a tree is declined.
+  name`. The parser gives an embedded field an identifier, a
+  selector or a pointer to one of them, and the blank name where
+  none is written. Such a tree is declined.
+- `selector`: the branch for the name of an imported package, the
+  words `cannot call pointer method` and `invalid method
+  expression`, which need a method with a pointer for its receiver,
+  and the name of the receiver for the first parameter of a method
+  expression, which no method of an interface has. `look_up` still
+  tells the lookup whether the operand is a variable, though no
+  answer depends on it yet.
+- `lookupError`: the words for a name that another package does not
+  export. The only method of another package is the `Error` of the
+  universe.
 - `structType`: `embedded field type cannot be unsafe.Pointer`. No
   import is built.
 - `tag`: a tag that is no string. The parser reads only a string
@@ -534,7 +601,7 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Local variables, selectors and composite literals,
+Local variables, composite literals and index expressions,
 type parameters, functions and statements, calls of functions and
-built-in functions, imports, and with them most of Go's `Info`:
-selections, instances, and the implicits other than parameters.
+built-in functions, imports, and with them the rest of Go's `Info`:
+instances, and the implicits other than parameters.

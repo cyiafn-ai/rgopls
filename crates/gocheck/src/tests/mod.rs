@@ -6,6 +6,7 @@ mod order;
 mod recorded;
 mod render;
 mod ring;
+mod selects;
 mod sets;
 mod shapes;
 mod stuck;

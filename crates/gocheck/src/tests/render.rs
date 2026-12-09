@@ -4,13 +4,13 @@
 use goconstant::{Kind, Value};
 use gosyntax::ast::{Expr, ExprId, Node, Pos, Tree, children};
 use gosyntax::parser::{Mode, Parsed, parse_file};
-use gotypes::{ObjId, ObjKind, Qualifier, Scope, ScopeId, Store, VarKind};
-use gotypes::{expr_string, name, names, object_string, type_string};
+use gotypes::{ObjId, ObjKind, Qualifier, Scope, ScopeId, Selection, Store, VarKind};
+use gotypes::{expr_string, name, names, object_string, selection_string, type_string};
 
 use super::ring::names_ring;
 use super::sets::type_sets;
 use crate::source::Files;
-use crate::{Checked, Config, Declared, Error, FileInfo, Source, check};
+use crate::{Checked, Config, Declared, Error, FileInfo, Source, Unchecked, check};
 
 /// The files of a package after the parser, named as the recorder
 /// names them.
@@ -75,6 +75,15 @@ fn declared(info: &FileInfo, x: ExprId, uses: bool) -> Option<Declared> {
     } else {
         info.def(id)
     }
+}
+
+/// What the expression `x` selects, if it is a selector that was
+/// checked.
+fn selection(info: &FileInfo, x: ExprId) -> Option<&Selection> {
+    let Expr::Selector(id) = x.kind() else {
+        return None;
+    };
+    info.selection(id)
 }
 
 /// What is needed to write an answer.
@@ -193,6 +202,30 @@ impl Writer<'_> {
             return None;
         };
         info.func_scope(func).map(|scope| self.scope(Some(scope)))
+    }
+
+    /// What each selector expression selects: Go's text of the
+    /// selection, the object, the way to it and whether a pointer
+    /// was followed.
+    fn selections(&self) -> String {
+        let mut lines = Vec::new();
+        for (file, info, tree) in self.each_file() {
+            let selected = |x| Some((x, selection(info, x)?));
+            lines.extend(self.exprs(file).filter_map(selected).map(|(x, found)| {
+                let text = selection_string(self.store, found, Qualifier::Path);
+                let index = found.index.as_slice().iter().map(ToString::to_string);
+                format!(
+                    "{}:{} {} -> {} index=[{}] indirect={}",
+                    self.in_file(file, tree.pos(x)),
+                    self.in_file(file, tree.end(x)),
+                    text.unwrap_or_default(),
+                    self.object(Some(found.obj)),
+                    index.collect::<Vec<String>>().join(" "),
+                    found.indirect
+                )
+            }));
+        }
+        lines.join("\n")
     }
 
     /// An object: its text, where it is declared, the scope that holds
@@ -366,9 +399,10 @@ impl Writer<'_> {
 
 /// The parts of the answer for the package of `texts` at the Go
 /// version `version`, or `unbuilt`, or `endless` for a package that
-/// the recorder does not show Go: what the recorder calls a record
-/// `check`.
-pub(super) fn answer(version: &str, texts: Vec<Vec<u8>>) -> Result<[String; 7], String> {
+/// the recorder does not show Go, or `overflow` for one that is
+/// declined for its depth, where Go's stack overflows: what the
+/// recorder calls a record `check`.
+pub(super) fn answer(version: &str, texts: Vec<Vec<u8>>) -> Result<[String; 8], String> {
     let parsing = Parsing::of(texts);
     let sources = parsing.sources();
     let mut store = Store::new();
@@ -380,7 +414,12 @@ pub(super) fn answer(version: &str, texts: Vec<Vec<u8>>) -> Result<[String; 7], 
     if names_ring(&sources) {
         return Err("endless".to_owned());
     }
-    let checked = checked.map_err(|_why| "unbuilt".to_owned())?;
+    let checked = checked.map_err(|why| match why {
+        Unchecked::Deep => "overflow".to_owned(),
+        Unchecked::Syntax | Unchecked::BuiltinCall | Unchecked::FuncCall | Unchecked::Full => {
+            "unbuilt".to_owned()
+        }
+    })?;
     if checked.stuck {
         return Err("panic".to_owned());
     }
@@ -399,5 +438,6 @@ pub(super) fn answer(version: &str, texts: Vec<Vec<u8>>) -> Result<[String; 7], 
         scopes,
         writer.implicits(),
         type_sets(&writer),
+        writer.selections(),
     ])
 }

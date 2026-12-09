@@ -363,3 +363,14 @@ pub fn lookup_field_or_method(
     let wanted = Wanted::new(store, pkg, name, false);
     member(&mut Compare::new(store), typ, addressable, &wanted)
 }
+
+/// The field or method of `typ` named `name` in any letter case.
+///
+/// The package of the field or method does not count either: Go's
+/// `lookupFieldOrMethod` with `foldCase`, which a checker asks to
+/// say what a selector may have meant.
+#[must_use]
+pub fn lookup_any_case(store: &Store, typ: TypeId, addressable: bool, name: &str) -> Lookup {
+    let wanted = Wanted::new(store, None, name, true);
+    member(&mut Compare::new(store), typ, addressable, &wanted)
+}

@@ -30,8 +30,11 @@
   pointer to it) and of a type and an interface for `missing`.
 - `selects.rs` tests the lookup where the records do not reach: a
   method that has no type yet and only remembers whether its receiver
-  is a pointer, which a checker makes and Go's API cannot, and
-  `missing_method` asked with what is no interface.
+  is a pointer, which a checker makes and Go's API cannot,
+  `missing_method` asked with what is no interface, a name found in
+  other letters by `lookup_any_case` alone, and the text of a method
+  expression, whose first parameter is the receiver with its name,
+  as Go 1.27 writes it.
 - `generic.rs` is the words that make instances (`keep`, `load`,
   `inst`, `method`) and says what is observed of a type for `inst`
   and for `meth`.

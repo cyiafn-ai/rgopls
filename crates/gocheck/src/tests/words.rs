@@ -38,7 +38,7 @@ fn the_reasons_are_the_ones_of_the_syntax_and_of_the_call() {
     let syntax = [
         "type a interface{ m0(); m1(); m2(); m3(); m4(); m5(); m6(); m7(); m8(); m9(); m10(); m11(); m0() }",
         "type a[P any] int",
-        "var a [1]func(x.y)",
+        "var a [1]func(x[0])",
         "const a = []int{}",
         "var a struct{ x int \"\\xff\" }",
     ];
@@ -59,6 +59,8 @@ fn a_package_inside_the_slice_is_not_declined() {
         "type a int",
         "var a [1]map[int]chan int",
         "var f func(x int) struct{ y int }",
+        "var a [1]func(x.y)",
+        "var s struct{ f int }\nvar a = s.f",
         "var a struct{ x int \"\\u00e9\" }",
     ];
     for body in checked {
