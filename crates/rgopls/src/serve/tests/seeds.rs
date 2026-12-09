@@ -132,3 +132,13 @@ fn the_seeds_with_stale_packages_get_the_answers_of_gopls() {
     let recorded = include_bytes!("reloaded.tsv");
     assert_eq!(recorded::compare_on(8, recorded, answer), Ok(25));
 }
+
+/// And every seed in which an editor asks for the folding ranges of
+/// files: with and without a view, of open files and files on disk,
+/// and of files that are no Go files or cannot be read.
+#[cfg(unix)]
+#[test]
+fn the_seeds_with_folding_ranges_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("folded.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(20));
+}

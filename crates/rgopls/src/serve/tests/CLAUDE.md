@@ -11,8 +11,8 @@
 - `seeds.rs` does the same in the gate with the seed sessions:
   `sessions.tsv`, `settings.tsv`, `progress.tsv`, `documents.tsv`,
   `folders.tsv`, `goenv.tsv`, `loads.tsv`, `kept.tsv`, `files.tsv`,
-  `asked.tsv`, `taken.tsv`, `retuned.tsv`, `landed.tsv` and
-  `reloaded.tsv`, eight sessions at a time.
+  `asked.tsv`, `taken.tsv`, `retuned.tsv`, `landed.tsv`,
+  `reloaded.tsv` and `folded.tsv`, eight sessions at a time.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths.
@@ -87,7 +87,15 @@
   error, one that lacks an import, those that import a package, test
   packages, files beside a package's, the sums of a module that are
   saved, closed or opened as the disk holds them, a file that comes
-  back, a file outside the folder, a folder without a module. All fourteen are written by
+  back, a file outside the folder, a folder without a module.
+  `folded.tsv` is for `textDocument/foldingRange`: without a view,
+  of files on disk and open files, of files that are no Go files or
+  cannot be read, for an editor that folds whole lines, and for a
+  file outside the folders, which the first view that loaded a
+  package of it answers for, under a URI that is no clean path, of a
+  file below a folder of one directory, of a file whose only package
+  the `go` command made up, and of a file that is opened after it
+  was asked about. All twenty are written by
   `../../../tools/gofixtures/record.sh seeds`, never by hand. They are
   separate files because a test may include at most a megabyte, so a
   new subject gets a group in the recorder's `seedGroups` and a file

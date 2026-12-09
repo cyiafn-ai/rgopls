@@ -63,6 +63,14 @@ func furnish(ws string) {
 		"wfile/f":           "x\n",
 		"wempty/go.work":    "go 1.27\n",
 		"wout/other/go.mod": "module example.com/other\n",
+		// A module with files to fold: one that folds, one with a
+		// syntax error, a text file and a directory with the name of
+		// a Go file.
+		"fold/go.mod":  "module example.com/fold\n\ngo 1.27\n",
+		"fold/f.go":    foldedOnDisk,
+		"fold/bad.go":  foldedBroken,
+		"fold/f.txt":   foldedOnDisk,
+		"fold/dir.go/": "",
 	}
 	for name, text := range files {
 		path := filepath.Join(ws, filepath.FromSlash(name))

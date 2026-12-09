@@ -10,8 +10,8 @@
 #                              settings.tsv, progress.tsv, documents.tsv,
 #                              folders.tsv, goenv.tsv, loads.tsv and
 #                              kept.tsv, files.tsv, asked.tsv,
-#                              taken.tsv, retuned.tsv, landed.tsv and
-#                              reloaded.tsv there,
+#                              taken.tsv, retuned.tsv, landed.tsv,
+#                              reloaded.tsv and folded.tsv there,
 #                              src/settings/tests/seeds.tsv, the seeds
 #                              alone, src/settings/tests/defaults.tsv
 #                              and src/settings/tests/changes.tsv,
@@ -23,6 +23,8 @@
 #   record.sh sessions > FILE  records 12,000 sessions for RGOPLS_SESSIONS
 #   record.sh landed > FILE    records 5,000 sessions with a go command
 #                              that lists packages, for RGOPLS_SESSIONS
+#   record.sh folded > FILE    records 5,000 sessions with requests
+#                              for folding ranges, for RGOPLS_SESSIONS
 #   record.sh settings > FILE  records 100,000 inputs of Options.Set for
 #                              RGOPLS_SETTINGS
 #   record.sh changes > FILE   records whether the options of a folder
@@ -84,7 +86,7 @@ table)
     ;;
 seeds)
     "$work/dump" -gopls "$work/gopls" -seeds > "$crate/src/cli/tests/lines.tsv"
-    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded; do
+    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded; do
         "$work/dump" -gopls "$work/gopls" -sessions=0 -about="$about" > "$crate/src/serve/tests/$about.tsv"
     done
     "$work/dump" -src "$work/src" -settings=0 > "$crate/src/settings/tests/seeds.tsv"
@@ -101,6 +103,7 @@ bench) "$work/dump" -bench ;;
 all) "$work/dump" -gopls "$work/gopls" ;;
 sessions) "$work/dump" -gopls "$work/gopls" -sessions=12000 ;;
 landed) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=landed ;;
+folded) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=folded ;;
 settings) "$work/dump" -src "$work/src" -settings=100000 ;;
 changes) "$work/dump" -src "$work/src" -changes=60000 ;;
 views) "$work/dump" -views=200000 ;;
@@ -110,7 +113,7 @@ graphs) "$work/dump" -graphs=20000 ;;
 filters) "$work/dump" -filters=100000 ;;
 folding) "$work/dump" -src "$work/src" -folding=30000 ;;
 *)
-    echo "usage: record.sh table|seeds|all|sessions|landed|settings|changes|views|constraints|listed|graphs|filters|folding|bench" >&2
+    echo "usage: record.sh table|seeds|all|sessions|landed|folded|settings|changes|views|constraints|listed|graphs|filters|folding|bench" >&2
     exit 2
     ;;
 esac

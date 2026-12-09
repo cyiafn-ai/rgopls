@@ -4,8 +4,9 @@
 gopls's `internal/cmd/serve.go`, `internal/lsprpc`, and of
 `internal/server` the lifecycle, what an editor tells of its files, the
 views of its folders with the packages their loads list, up to where
-gopls checks the types of a package or asks for packages again, and
-the diagnosis of those views after each change to the files.
+gopls checks the types of a package or asks for packages again,
+the diagnosis of those views after each change to the files, and the
+folding ranges of a file.
 
 - `mod.rs` is `run`: it starts the thread that reads and the thread that
   answers, and returns the exit of the program. `refusal` says why a
@@ -47,6 +48,11 @@ the diagnosis of those views after each change to the files.
   then the files without a package. It is done in steps between
   requests. `After` says what it follows: after views made anew, the
   packages of each are asked for first.
+- `lookup.rs` is the view that answers for a file: `view_of`,
+  gopls's `SnapshotOf`, `file_of`, its `FileOf`, and `asked`, which
+  a request about a file starts with.
+- `folding.rs` holds `textDocument/foldingRange`: it finds the file
+  and writes what `crate::golang::folding` folds in it.
 - `orphans.rs` is the look for the package of an open file (`seek`,
   gopls's `MetadataForFile`) and `diagnose`, which finds the open
   files that have none: gopls's `OrphanedFileDiagnostics`.
@@ -591,6 +597,58 @@ as without views, and then gopls's `DidChangeConfiguration` goes on
 - With `verboseWorkDoneProgress`, the work `diagnosing unknown file
   modification` ends when the request and the diagnosis are over.
 
+## Questions about a file
+
+`textDocument/foldingRange` is the first. What follows up to the kind
+of the file holds for every question gopls answers with `FileOf`.
+
+- gopls finds the view of the file first (`lookup::view_of`): the
+  view it remembers for the URI, or else the first of the views that
+  may hold the file that also builds it, or else the first that may
+  hold it. For a file that no view may hold it waits for each view
+  to load, in order, and takes the first that loaded a package of the
+  file which the `go` command did not make for the file alone, or
+  whose `builtin` file it is. The views after that one are not asked
+  to load. When none has it, the first view answers.
+- Without a view the answer is code 0, `no views`, and after
+  `shutdown` it is `session is shut down`.
+- The view is found for the cleaned URI, so `a/../b/x.go` is asked
+  of the view of `b`.
+- The view reads the file under the URI as it is written and knows
+  it from then on, whether it is there or not: an editor that
+  watches directories one by one is told of its directory at the
+  next change, if the directory is in the folder. A file that is
+  then opened under the same URI is not new to the view, and what
+  it says of its package is compared with what the disk held
+  (`changed::known`). Under another URI of the same file it is new.
+- Only a Go file has folding ranges: one the editor opened as `go`,
+  or one that is not open, or was opened in a language gopls has no
+  name for, and ends in `.go`. For any other file the answer is
+  `null`. The setting `templateExtensions` changes nothing here.
+- An open file is folded as the editor has it. Any other is read from
+  disk, and Go's error for a file that cannot be read is the answer,
+  with code 0: `stat <path>: no such file or directory`, `read
+  <path>: is a directory`.
+- The ranges are those of `crate::golang::folding`, for whole lines
+  when the editor's `initialize` announced
+  `textDocument.foldingRange.lineFoldingOnly`. No range is `null`,
+  never an empty list. Each is written with `startLine`,
+  `startCharacter`, `endLine`, `endCharacter` and, for comments and
+  imports, `kind`.
+- An open file is parsed with the line table its overlay keeps, so
+  the text is read once. A keystroke in a file of 2,000 functions and
+  the 24,001 ranges after it take 14.4 milliseconds here against 60.5
+  for gopls, and 0.77 against 2.98 for 100 functions, with a peak of
+  13 MB against 225 MB (median of five runs of 200 changes, each
+  timed from the change to the answer over a pipe). The parse is not
+  kept between two requests.
+- gopls diagnoses beside its requests from the moment a change is
+  taken in. So a request about a file first makes the steps of the
+  diagnosis that are due by now (`lookup::asked`): the look at the
+  changed files has happened when a request comes that the editor
+  sent after the answer to the change. That shows in the numbers of
+  the loads.
+
 ## Files in a session with views
 
 Once a folder has a view, a change to the files is gopls's
@@ -688,7 +746,8 @@ it is `diagnoseChangedViews` (`round.rs`).
 
 - Only what is listed above is built. A method that gopls has and this
   does not is answered with code 0 and `rgopls: the method "<Function>"
-  is not built yet`.
+  is not built yet`. Of the questions about Go code only
+  `textDocument/foldingRange` is answered.
 - `initialize` reads the capabilities named above, the settings and
   the folders from its parameters and nothing else.
 - A view is built up to the graph of its packages. Where
@@ -755,7 +814,8 @@ it is `diagnoseChangedViews` (`round.rs`).
   Here the diagnosis is one `Round`, done in steps on the thread that
   answers: a step when nothing else is due, between two requests, and
   while a request waits for the editor. A request that is there goes
-  first.
+  first, but a request about a file waits for the steps that are due
+  by then, which gopls has had the time to make.
 - gopls waits for the token of the work `Error loading workspace` on
   the goroutine of the view, and begins the work when the token
   comes, also when the diagnosis was given up meanwhile. Here the
@@ -769,6 +829,11 @@ it is `diagnoseChangedViews` (`round.rs`).
   changed file to look at first. Here the views take turns in the
   order they were made. The random sessions of the recorder keep
   clear of the other cases.
+- A view of gopls keeps the text of a file it has read from disk
+  until it is told that the file changed, and answers a question
+  about the file from that text. Here a file that is not open is
+  read from disk for every question, so the answer is of the file as
+  it is. That shows when a file changes on disk and nobody says so.
 - gopls tells one state of a file on disk from another by its text.
   Here a `go.mod` or `go.sum` that is not open and
   changes on disk always counts as changed, which shows only with
