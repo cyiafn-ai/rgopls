@@ -3,8 +3,10 @@
 Which views a session has: gopls's zero-config algorithm, from
 `internal/cache` (`view.go`, `session.go`, `workspace.go`, `port.go`).
 A view is one build of a part of the workspace. Nothing here runs the
-`go` command or loads a package, and the server does not call this
-module yet. `crate::gocommand::fetch` makes the `GoEnv` of a folder.
+`go` command or loads a package. `crate::gocommand::fetch` makes the
+`GoEnv` of a folder, and `crate::serve` keeps one view for each folder
+(`Workspace::select` without open files) and asks `relevant` whose
+diagnostics a file gets.
 
 - `mod.rs` has the types (`GoEnv`, `Folder`, `ViewType`, `Definition`),
   `Source`, where the text of a file comes from, `Workspace`, which
@@ -15,7 +17,10 @@ module yet. `crate::gocommand::fetch` makes the `GoEnv` of a folder.
 - `modules.rs` is `goWorkModules` and `goModModules`: the `go.mod` files
   a view works on.
 - `relevant.rs` is `RelevantViews` and `matchingView`: the views a file
-  may be in, and the first of them that builds it.
+  may be in, and the first of them that builds it. It takes the
+  views as anything that lends a `Definition`, so the server can ask
+  about views it keeps apart from their folders (`relevant` in
+  `mod.rs`). `in_dir` there is Go's `InDir`.
 - `port.rs` is `Build`, the build that constraints are judged with
   whatever the port, `Judge`, one file asked about port after port, and
   `constraint_file`, gopls's `buildConstraintFile`.

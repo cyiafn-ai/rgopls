@@ -1,19 +1,20 @@
 //! The folders of a workspace, each of which gopls makes a view of:
-//! its `addFolders`, `addView` and `updateWatchedDirectories`. No view
-//! is built here yet, so every try at one fails, as it does in gopls
-//! when the `go` command is missing or does not answer.
+//! its `addFolders` and `addView`. A folder gets a view when the `go`
+//! command tells the Go environment of the folder.
 
+use std::borrow::Cow;
 use std::io::Write;
 
 use gosyntax::literal::quote;
 use jsonrpc::{Job, Reply, ResponseError};
 use lsptypes::Value;
 
-use super::client::{Level, Refusal};
+use super::client::Level;
 use super::options::Ability;
 use super::progress::{DONE, Work};
 use super::server::{self, Server, State};
-use super::workspace;
+use super::view::{self, Refused};
+use super::{diagnose, diagnostics, watch, workspace};
 use crate::gocommand;
 
 /// A folder an editor has open: the protocol's `WorkspaceFolder`.
@@ -39,14 +40,6 @@ pub fn listed(list: Option<Value<'_, '_>>) -> Vec<Folder> {
         .collect()
 }
 
-/// The registration for changes to the files that every workspace
-/// watches, also one without a folder.
-const WATCH: &str = concat!(
-    r#"{"registrations":[{"id":"workspace/didChangeWatchedFiles-0","#,
-    r#""method":"workspace/didChangeWatchedFiles","#,
-    r#""registerOptions":{"watchers":[{"globPattern":"**/*.{mod,work}","kind":7}]}}]}"#,
-);
-
 /// The title and the first news of the work around the folders: gopls
 /// loads them and diagnoses what it loaded.
 const LOAD: (&str, &str) = (
@@ -57,14 +50,21 @@ const LOAD: (&str, &str) = (
 /// The same for the work on one folder.
 const SETUP: (&str, &str) = ("Setting up workspace", "Loading packages...");
 
-/// Tries to make a view of the folder at `uri` on behalf of the
-/// request `job`, and returns why there is none: gopls's `addView`. It
-/// asks an editor that answers such questions for the settings of the
-/// folder first, and shows the user what it refuses of them. It
-/// returns nothing if the connection ended meanwhile.
-fn add_view<W: Write>(server: &mut Server<W>, job: &Job, uri: &str) -> Option<String> {
+/// Makes a view of the folder at `uri` on behalf of the request `job`
+/// and returns its place among the views, or why there is none:
+/// gopls's `addView`. It asks an editor that answers such questions
+/// for the settings of the folder first, and shows the user what it
+/// refuses of them, and then the `go` command for the Go environment
+/// of the folder. It returns nothing if the connection ended
+/// meanwhile.
+fn add_view<W: Write>(
+    server: &mut Server<W>,
+    job: &Job,
+    uri: &str,
+) -> Option<Result<usize, Refused>> {
+    let because = |why: String| Some(Err(Refused::Because(why)));
     if server.state < State::Initialized {
-        return Some("addView called before server initialized".into());
+        return because("addView called before server initialized".into());
     }
     // The settings of a folder start as those of the session, and
     // belong to its view alone.
@@ -75,56 +75,54 @@ fn add_view<W: Write>(server: &mut Server<W>, job: &Job, uri: &str) -> Option<St
         }
     })?;
     if let Err(error) = asked {
-        return Some(error.message.into_owned());
+        return because(error.message.into_owned());
     }
     // gopls runs `go env` in the folder, and gives up before it starts
     // the command when the request was cancelled meanwhile.
     if job.is_cancelled() {
-        return Some("err: context canceled: stderr: ".into());
+        return because("err: context canceled: stderr: ".into());
     }
     let dir = protocol::path_of(uri).unwrap_or_default();
-    if let Err(error) = gocommand::fetch(&server.host, &dir, &own, &|| job.is_cancelled()) {
-        return Some(error);
-    }
     // gopls asks the command also after `shutdown`, and only then
     // finds that its session takes no view any more.
-    if server.state == State::ShutDown {
-        return Some("session is shut down".into());
-    }
-    // The view itself, which gopls makes of the folder and its Go
-    // environment and then loads, is not built.
-    Some("rgopls: views of folders are not built yet".into())
-}
-
-/// Registers for changes to the files every workspace watches, once,
-/// with an editor that lets the server register, on behalf of the
-/// request `job`: gopls's `updateWatchedDirectories` for a workspace
-/// without views, whose files to watch never change. It returns the
-/// editor's refusal, and nothing if the connection ended meanwhile.
-pub fn watch<W: Write>(
-    server: &mut Server<W>,
-    job: &Job,
-) -> Option<Result<(), ResponseError<'static>>> {
-    if server.watching || !server.options.can(Ability::DynamicWatchedFiles) {
-        return Some(Ok(()));
-    }
-    // gopls takes the files for watched before the editor answers.
-    server.watching = true;
-    match server.link.ask(job, "client/registerCapability", WATCH) {
-        Ok(_) => Some(Ok(())),
-        Err(Refusal::Gone) => None,
-        Err(refusal) => Some(Err(refusal.into_error())),
+    match gocommand::fetch(&server.host, &dir, &own, &|| job.is_cancelled()) {
+        Ok(env) => Some(view::create(server, uri, own, env)),
+        Err(error) => because(error),
     }
 }
 
-/// Tries to make a view of each folder of `folders` on behalf of the
-/// request `job`, and tells the user of those it has none of: gopls's
-/// `addFolders`. It skips a folder whose URI is none of a file, and one
-/// gopls takes for a folder it has a view of. The work on each folder
-/// is told to the editor, and with the setting
-/// `verboseWorkDoneProgress` the work around them all. It returns
-/// nothing if the connection ended meanwhile.
-pub fn add<W: Write>(server: &mut Server<W>, job: &Job, folders: &[Folder]) -> Option<()> {
+/// Loads the packages of the view at `place`, which was just made,
+/// and tells the editor what the view says of its files after that:
+/// gopls's first load of a view and the diagnosis that goes with it.
+fn load_view<W: Write + Send>(server: &mut Server<W>, place: usize) {
+    // gopls counts every load of its process to name it in the log.
+    server.loads += 1;
+    let Some(view) = server.views.get(place) else {
+        return;
+    };
+    let diagnose::Diagnosis { report, mut read } = diagnose::first(server, view, server.loads);
+    let id = view.id;
+    diagnostics::update(server, id, report);
+    // gopls then reads every file it has said something of.
+    read.extend(server.told.keys().cloned());
+    if let Some(view) = server.views.get_mut(place) {
+        view.read = read;
+    }
+}
+
+/// Whether gopls takes the folder `uri` for one it has added.
+fn is_added<W: Write>(server: &Server<W>, uri: &str) -> bool {
+    view::place(server, uri).is_some_and(|place| server.session.has_view(&place))
+}
+
+/// A folder as it is written and as the URI of a file.
+type Wanted<'a> = (&'a str, Cow<'a, str>);
+
+/// The folders of `folders` that gopls makes a view of, each as it is
+/// written and as the URI of a file. The others are logged: a folder
+/// whose URI is none of a file, and one gopls takes for a folder it has
+/// a view of.
+fn wanted<'a, W: Write>(server: &Server<W>, folders: &'a [Folder]) -> Vec<Wanted<'a>> {
     let mut tried = Vec::new();
     for folder in folders {
         let name = quote(&folder.name);
@@ -132,7 +130,7 @@ pub fn add<W: Write>(server: &mut Server<W>, job: &Job, folders: &[Folder]) -> O
             Err(error) => {
                 format!("skip adding virtual folder {name} - invalid folder URI: {error}")
             }
-            Ok(uri) if server.session.has_view(&uri) => format!(
+            Ok(uri) if is_added(server, &uri) => format!(
                 "skip adding the already added folder {name} - its view has been created before"
             ),
             Ok(uri) => {
@@ -144,21 +142,44 @@ pub fn add<W: Write>(server: &mut Server<W>, job: &Job, folders: &[Folder]) -> O
             .link
             .log(Level::Warning, &format!("{skipped}\n\tlevel=2"));
     }
+    tried
+}
+
+/// Makes a view of each folder of `folders` on behalf of the request
+/// `job`, loads its packages, and tells the user of the folders it has
+/// no view of: gopls's `addFolders`. It skips a folder whose URI is
+/// none of a file, and one gopls takes for a folder it has a view of.
+/// The work on each folder is told to the editor, and with the setting
+/// `verboseWorkDoneProgress` the work around them all. It returns
+/// nothing if the connection ended meanwhile.
+pub fn add<W: Write + Send>(server: &mut Server<W>, job: &Job, folders: &[Folder]) -> Option<()> {
+    let tried = wanted(server, folders);
     let load = server.start(LOAD.0, LOAD.1)?;
     let reports = server.options.can(Ability::WorkDoneProgress);
     // The folders that have no view, each with why, in the order they
     // were first tried. gopls lists them in the order of a Go map.
     let mut failed: Vec<(&str, String)> = Vec::new();
+    let before = server.views.len();
     for (written, uri) in &tried {
         let work = Work::start(&server.link, reports, SETUP.0, SETUP.1)?;
-        let error = add_view(server, job, uri)?;
+        let error = match add_view(server, job, uri)? {
+            Ok(place) => {
+                load_view(server, place);
+                work.end(&server.link, "Finished loading packages.");
+                continue;
+            }
+            // gopls leaves the work on a folder whose directory has a
+            // view unended, and takes the folder for no failure.
+            Err(Refused::Exists) => continue,
+            Err(Refused::Because(error)) => error,
+        };
         work.end(&server.link, &format!("Error loading packages: {error}"));
         match failed.iter_mut().find(|(known, _)| known == written) {
             Some((_, why)) => *why = error,
             None => failed.push((written, error)),
         }
     }
-    if let Err(error) = watch(server, job)? {
+    if let Err(error) = watch::update(server, job)? {
         // gopls does not log that a request was cancelled.
         if !job.is_cancelled() {
             let message = &error.message;
@@ -170,8 +191,9 @@ pub fn add<W: Write>(server: &mut Server<W>, job: &Job, folders: &[Folder]) -> O
     // cancelled, but for those that tell of work.
     if !failed.is_empty() && !job.is_cancelled() {
         let mut text = format!(
-            "Error loading workspace folders (expected {}, got 0)\n",
-            tried.len()
+            "Error loading workspace folders (expected {}, got {})\n",
+            tried.len(),
+            server.views.len() - before,
         );
         for (uri, error) in failed {
             text.extend(["failed to load view for ", uri, ": ", &error, "\n"]);
@@ -186,9 +208,10 @@ pub fn add<W: Write>(server: &mut Server<W>, job: &Job, folders: &[Folder]) -> O
 /// folders and opened others. gopls's `DidChangeWorkspaceFolders`. It
 /// returns nothing if the connection ended meanwhile.
 ///
-/// No folder has a view yet, so the first folder that goes and is a
-/// file is an error, and the folders that came with it are not tried.
-pub fn did_change<W: Write>(
+/// Taking a view away is not built, so the first folder that goes and
+/// is a file is an error as if no folder had a view, and the folders
+/// that came with it are not tried.
+pub fn did_change<W: Write + Send>(
     server: &mut Server<W>,
     job: &Job,
     params: Option<Value<'_, '_>>,
@@ -201,6 +224,10 @@ pub fn did_change<W: Write>(
         if let Err(error) = protocol::parse_document_uri(uri) {
             let message = format!("invalid folder {}: {error}", quote(uri));
             return Some(Err(ResponseError::new(0, message)));
+        }
+        if !server.views.is_empty() {
+            let text = "rgopls: taking away a folder in a session with views is not built yet";
+            server.link.log(Level::Error, text);
         }
         // gopls looks through its views for the one of the folder,
         // which makes it forget where it looked for views before.

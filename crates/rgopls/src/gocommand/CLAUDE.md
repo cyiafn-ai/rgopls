@@ -5,12 +5,17 @@ The `go` command as gopls runs it: `internal/gocommand` of
 about a folder before gopls makes a view of it.
 
 - `mod.rs` is `Surroundings`, the variables of the server's
-  environment, and its `go`, which runs one `Invocation` and returns
-  the standard output or gopls's error text.
+  environment. Its `run` runs one `Invocation` and returns a `Ran`:
+  both streams and the `Failure`, if any, which `crate::load` reads
+  as `go/packages` reads a failed `go list`. Its `go` returns the
+  standard output or gopls's error text, and `seen` is the value of a
+  variable as a command would see it.
 - `look.rs` is `look`, Go's `exec.LookPath`, and the names Go has for
   signals.
 - `env.rs` is `fetch`: the three commands that tell the Go environment
   of a folder, and how gopls reads each answer into a `views::GoEnv`.
+  `RELEASE_TAGS` and `version` are the second of them, which a load
+  asks again.
 - `tests.rs` runs both against shell scripts that stand in for the
   `go` command. It is for Unix.
 
@@ -63,6 +68,8 @@ about a folder before gopls makes a view of it.
   for the commands that run there. The binary names none, which is
   the directory of the process. A test names the directory of its
   session, because many sessions share the test process.
+  `Surroundings::here` is that directory either way: gopls takes a
+  folder without a path for it.
 - Go's names for signals are those of Linux. Another system has
   other numbers for some.
 

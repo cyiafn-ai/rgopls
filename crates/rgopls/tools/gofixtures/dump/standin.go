@@ -20,22 +20,37 @@ type reply struct {
 
 // A standIn is a go command that a session finds in its PATH. It
 // answers the three questions gopls asks of a folder before it makes a
-// view of it, each as told, and writes down every start: the working
+// view of it, and the two more it asks when it loads the packages of
+// the view, each as told, and writes down every start: the working
 // directory, the arguments and a few variables, with tabs between.
 // Anything else it is asked fails.
-type standIn struct{ env, tags, version reply }
+type standIn struct {
+	env, tags, version reply
+	// What it says of the sizes of types, and of the packages.
+	sizes, packages reply
+	// The end of the path of a directory in which it tells another
+	// Go environment and other release tags, and those two. Without
+	// it, every folder of a session has the same Go.
+	where               string
+	envThere, tagsThere reply
+}
 
 // The answers of a Go 1.27 on Linux.
 var (
 	goodEnv     = reply{out: `{"GO111MODULE":"","GOARCH":"amd64","GOCACHE":"/c","GOFLAGS":"","GOMODCACHE":"/m","GOOS":"linux","GOPATH":"/gp","GOPRIVATE":"","GOROOT":"/goroot","GOTOOLCHAIN":"local"}` + "\n"}
 	goodTags    = reply{out: "[go1.1 go1.2 go1.26 go1.27]\n"}
 	goodVersion = reply{out: "go version go1.27.0 linux/amd64\n"}
+	goodSizes   = reply{out: "amd64 gc\n"}
 )
 
 // shell is text as one word of a shell script.
 func shell(text string) string {
 	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }
+
+// workspace stands, in what a reply prints, for the directory of the
+// session as the stand-in finds it from its own place.
+const workspace = "$WS"
 
 // act is the commands of a script that give r. They are builtins of
 // the shell, because the PATH has nothing but the stand-in.
@@ -44,22 +59,45 @@ func (r reply) act() string {
 	if r.kill != 0 {
 		end = fmt.Sprintf("kill -%d $$", r.kill)
 	}
-	return fmt.Sprintf("printf '%%s' %s; printf '%%s' %s >&2; %s", shell(r.out), shell(r.err), end)
+	out := strings.ReplaceAll(shell(r.out), workspace, `'"${0%/*}/../ws"'`)
+	return fmt.Sprintf("printf '%%s' %s; printf '%%s' %s >&2; %s", out, shell(r.err), end)
+}
+
+// there is the commands that give r in the directory s.where, ahead of
+// what the stand-in does in every other one, and nothing for a
+// stand-in that knows one Go.
+func (s standIn) there(r reply) string {
+	if s.where == "" {
+		return ""
+	}
+	return `case "$PWD" in *` + shell(s.where) + `) ` + r.act() + ` ;; esac; `
 }
 
 // script is the stand-in as a shell script. It keeps its notes in the
-// file golog beside the directory it is in.
+// file golog beside the directory it is in, and writes each with one
+// call, because gopls starts two commands at a time when it loads.
+// What it is asked shows in an argument, wherever the flags of a
+// setting put it.
 func (s standIn) script() string {
 	return `#!/bin/sh
-{
-printf '%s' "$PWD"
-for arg in "$@"; do printf '\t%s' "$arg"; done
-printf '\t|\tGO111MODULE=%s\tGOFLAGS=%s\tGOWORK=%s\tEXTRA=%s\n' "${GO111MODULE-unset}" "${GOFLAGS-unset}" "${GOWORK-unset}" "${EXTRA-unset}"
-} >> "${0%/*}/../golog"
-case "$1 $4" in
-"env "*) ` + s.env.act() + ` ;;
-"version "*) ` + s.version.act() + ` ;;
-"list {{context.ReleaseTags}}") ` + s.tags.act() + ` ;;
+tab=$(printf '\t')
+line=$PWD
+asked=$1
+for arg in "$@"; do
+line="$line$tab$arg"
+case "$1 $arg" in
+"list {{context.ReleaseTags}}") asked=tags ;;
+"list {{context.GOARCH}} {{context.Compiler}}") asked=sizes ;;
+"list -json"*) asked=packages ;;
+esac
+done
+printf '%s\t|\tGO111MODULE=%s\tGOFLAGS=%s\tGOWORK=%s\tEXTRA=%s\n' "$line" "${GO111MODULE-unset}" "${GOFLAGS-unset}" "${GOWORK-unset}" "${EXTRA-unset}" >> "${0%/*}/../golog"
+case "$asked" in
+env) ` + s.there(s.envThere) + s.env.act() + ` ;;
+version) ` + s.version.act() + ` ;;
+tags) ` + s.there(s.tagsThere) + s.tags.act() + ` ;;
+sizes) ` + s.sizes.act() + ` ;;
+packages) ` + s.packages.act() + ` ;;
 *) printf 'go: the stand-in has no %s\n' "$1" >&2; exit 2 ;;
 esac
 `
@@ -81,9 +119,16 @@ func install(bin string, steps []step) {
 	}
 }
 
+// loads says whether the notes of a stand-in hold a command that only
+// a load of packages starts.
+func loads(notes string) bool { return strings.Contains(notes, "{{context.GOARCH}}") }
+
 // notes is what the stand-in of a session wrote down, with $DIR for
 // the directory ws of the session. gopls asks go env for its variables
-// in the order of a Go map, so they are sorted here.
+// in the order of a Go map, so they are sorted here. When it loads
+// packages it starts two commands at a time, and goes on to the next
+// folder meanwhile, so the notes of a session with a load are sorted
+// too.
 func notes(home, ws string) string {
 	text, err := os.ReadFile(filepath.Join(home, "golog"))
 	if err != nil {
@@ -100,6 +145,9 @@ func notes(home, ws string) string {
 			sort.Strings(words[3:end])
 			lines[i] = strings.Join(words, "\t")
 		}
+	}
+	if loads(string(text)) {
+		sort.Strings(lines)
 	}
 	return strings.Join(lines, "")
 }

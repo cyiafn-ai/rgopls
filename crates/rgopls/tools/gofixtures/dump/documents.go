@@ -18,14 +18,65 @@ const place = "$DIR"
 const above = "$HOME"
 
 // furnish makes the directory ws with the files every session finds
-// there: b.txt and the directory sub. The test in
+// there: b.txt, the empty directory sub, a module in mod and a
+// workspace of one module in work. The test in
 // src/serve/tests/sessions.rs makes the same.
 func furnish(ws string) {
-	if err := os.MkdirAll(filepath.Join(ws, "sub"), 0o755); err != nil {
-		panic(err)
+	files := map[string]string{
+		"b.txt":         "one\ntwo\n",
+		"sub/":          "",
+		"mod/go.mod":    "module example.com/mod\n\ngo 1.27\n",
+		"mod/a.go":      "package mod\n",
+		"work/go.work":  "go 1.27\n\nuse ./m\n",
+		"work/m/go.mod": "module example.com/m\n\ngo 1.27\n",
+		"work/m/m.go":   "package m\n",
+		// A go.mod that is no go.mod, one without a module, and one
+		// below another.
+		"bad/go.mod":     "module example.com/bad\n\nrequire (\n",
+		"nomod/go.mod":   "go 1.27\n",
+		"two/go.mod":     "module example.com/two\n",
+		"two/in/go.mod":  "module example.com/two/in\n",
+		"wbad/go.work":   "use (\n",
+		"wmiss/go.work":  "go 1.27\n\nuse (\n\t./gone\n\t./m\n)\n",
+		"wmiss/m/go.mod": "module example.com/wm\n",
+		"wout/in/go.mod": "module example.com/wout\n",
+		"wout/in/a/a.go": "package a\n",
+		"wout/go.work":   "use ./in\n",
+		// A workspace of two modules, one of them without a name.
+		"w2/go.work":  "use (\n\t./a\n\t./b\n)\n",
+		"w2/a/go.mod": "module example.com/w2a\n",
+		"w2/b/go.mod": "go 1.27\n",
+		// A package under the src of a GOPATH.
+		"src/g/g.go": "package g\n",
+		// A directory with the name of a module file.
+		"dirmod/go.mod/": "",
+		// Workspaces: one that uses two directories that are not
+		// there, one whose first module file is a directory and whose
+		// second does not parse, one that uses a file, one that uses
+		// nothing, and a module beside the one a workspace uses.
+		"wtwo/go.work":      "use (\n\t./one\n\t./two\n)\n",
+		"wdir/go.work":      "use (\n\t./d\n\t./p\n)\n",
+		"wdir/d/go.mod/":    "",
+		"wdir/p/go.mod":     "module example.com/p\n\nrequire (\n",
+		"wfile/go.work":     "use ./f\n",
+		"wfile/f":           "x\n",
+		"wempty/go.work":    "go 1.27\n",
+		"wout/other/go.mod": "module example.com/other\n",
 	}
-	if err := os.WriteFile(filepath.Join(ws, "b.txt"), []byte("one\ntwo\n"), 0o644); err != nil {
-		panic(err)
+	for name, text := range files {
+		path := filepath.Join(ws, filepath.FromSlash(name))
+		if strings.HasSuffix(name, "/") {
+			if err := os.MkdirAll(path, 0o755); err != nil {
+				panic(err)
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			panic(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			panic(err)
+		}
 	}
 }
 

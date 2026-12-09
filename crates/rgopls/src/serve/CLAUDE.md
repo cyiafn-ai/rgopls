@@ -2,8 +2,9 @@
 
 `gopls serve` over the standard streams: one editor, one session. This is
 gopls's `internal/cmd/serve.go`, `internal/lsprpc`, and of
-`internal/server` the lifecycle and what an editor tells of its files,
-in a world where no folder gets a view.
+`internal/server` the lifecycle, what an editor tells of its files, and
+the views of its folders up to a first load of packages that fails or
+lists nothing.
 
 - `mod.rs` is `run`: it starts the thread that reads and the thread that
   answers, and returns the exit of the program. `refusal` says why a
@@ -22,13 +23,30 @@ in a world where no folder gets a view.
   of `Modification` and hands it to `settle`, gopls's `didModifyFiles`.
 - `session.rs` is `Session`: the text of every open file, an `Overlay`,
   and the URIs gopls remembers having looked for a view of. `Splice` is
-  one edit of a range, which an overlay makes in place.
-- `folders.rs` is `add`, which tries to make a view of each folder and
-  tells the user why there is none, `watch`, the one registration
-  for watched files, and `did_change`, the method
-  `workspace/didChangeWorkspaceFolders`.
-- `diagnostics.rs` sends `textDocument/publishDiagnostics` for the
-  files that are owed one.
+  one edit of a range, which an overlay makes in place. A session is
+  a `views::Source`: where the choice of views reads files from.
+- `folders.rs` is `add`, which makes a view of each folder, loads it
+  and tells the user of the folders that have none, and `did_change`,
+  the method `workspace/didChangeWorkspaceFolders`.
+- `view.rs` is `View` and `create`, gopls's `NewView`: the view of a
+  folder with its number, its `Created View` log, and the check for a
+  second view of one directory. `place` is the URI gopls remembers a
+  folder by. `check_go_versions` is what the user is told about an old
+  Go.
+- `loading.rs` is `first`, the first load of a view: what the `go`
+  command is asked to list, with which variables, and what gopls logs
+  of a load that fails or lists nothing.
+- `diagnose.rs` is `first`, the diagnosis of a new view: what is wrong
+  with its `go.work` and `go.mod` files, and the error of the load at
+  the module line of each `go.mod`. Its `Diagnosis` also names the
+  files it read that the view does not have by its definition.
+- `diagnostics.rs` keeps what each view says of each file and sends
+  `textDocument/publishDiagnostics` when that changes (`update`), and
+  for a session without views for the files that are owed one
+  (`publish`).
+- `watch.rs` is `update`, gopls's `updateWatchedDirectories`: the
+  patterns the session and its views want watched, the registration
+  for them and the unregistration of the one before.
 - `progress.rs` is `Work`, a piece of work the editor is told about
   from its start to its end, and the answer to
   `window/workDoneProgress/cancel`. gopls's `internal/progress`.
@@ -37,7 +55,9 @@ in a world where no folder gets a view.
 - `options.rs` is `Options`, what the editor said it can do, read from
   the capabilities of its `initialize`: a set of `Ability`, each with
   the place where an editor announces it. Before `initialize` it holds
-  every ability but `WorkDoneProgress`.
+  the three of gopls's defaults: the editor answers
+  `workspace/configuration` and lets the server register for settings
+  and for watched files.
 - `capabilities.rs` writes the result of `initialize` for an editor.
 - `stamp.rs` writes the time at the start of a log message.
 - `table/` holds what is written from gopls itself: its methods.
@@ -86,13 +106,15 @@ in a world where no folder gets a view.
   `workspace.didChangeConfiguration.dynamicRegistration` both are. A
   refusal of the first is logged, and a refusal of the second is the
   answer to `initialized`.
-- The registration for watched files is made once in a session, by
-  whatever comes first: `initialized`, a `didOpen`, or any other change
-  to the files. gopls takes the files for watched before the editor
-  answers, so a refusal is not tried again. After a change to the files
-  the refusal is the answer to the request.
-- Before `initialize`, gopls takes the editor for one that can do
-  everything, so `initialized` then registers for both. An `initialize`
+- The registration for watched files is made by whatever comes first:
+  `initialized`, a `didOpen`, or any other change to the files, and
+  again whenever the patterns to watch are others than those last
+  registered, which only a new view makes them. gopls takes the files
+  for watched before the editor answers, so a refusal is not tried
+  again. After a change to the files the refusal is the answer to the
+  request.
+- Before `initialize`, gopls takes the editor for one that lets it
+  register, so `initialized` then registers for both. An `initialize`
   after it is refused.
 - With the setting `verboseWorkDoneProgress` gopls tells the editor of
   three pieces of work. `initialized` starts `diagnosing initial
@@ -153,7 +175,8 @@ three commands that tell the Go environment of the folder
 one that fails at one of the three, no folder gets a view, and what
 gopls then does is copied here, but for what "Differences from gopls"
 lists. The server starts the command from `Server::host`, the
-variables it was started with.
+variables it was started with. "Folders with a view" below says what
+follows when the command answers.
 
 - `initialize` keeps the editor's `workspaceFolders`, or else its
   `rootUri` under the last part of its path as name, and `initialized`
@@ -189,10 +212,11 @@ variables it was started with.
   directory: stderr: `. After `shutdown` gopls still asks the
   command, and only when all three answered does it find that its
   session takes no view: `session is shut down`.
-- After the folders, the registration for watched files, and then one
-  `window/showMessage` of type 1: `Error loading workspace folders
-  (expected <tried>, got 0)` and a line `failed to load view for <uri>:
-  <why>` for each distinct URI as written. It is not written on behalf
+- After the folders, the registration for watched files, and then, if
+  a folder has no view, one `window/showMessage` of type 1: `Error
+  loading workspace folders (expected <tried>, got <views made>)` and
+  a line `failed to load view for <uri>: <why>` for each distinct URI
+  as written. It is not written on behalf
   of a request that was cancelled, as no message of gopls's is but
   those about work, log messages and diagnostics.
 - `workspace/didChangeWorkspaceFolders` first looks at the folders
@@ -251,6 +275,100 @@ variables it was started with.
   for a `didOpen`.
 - After `shutdown` every change is answered `server is shut down`.
 
+## Folders with a view
+
+When the `go` command has told the Go environment of a folder, the
+folder gets a view (`view.rs`), unless the session was shut down
+(`session is shut down`) or a view is there for the same directory on
+disk, however its path is written. In that case gopls leaves the work
+on the folder unended and counts no failure.
+
+- The view is chosen by `crate::views` from the folder alone, and
+  logged with type 3: `Created View (#<n>)` with the directory as
+  written, the type, the root, the output of `go version`, the build
+  flags, the Go environment as Go's `%+v` prints the struct, and what
+  the view adds to the environment. gopls numbers the views of its
+  process, so the number never starts anew. From then on gopls
+  remembers the cleaned URI of the folder as one with a view
+  (`view::place`), and skips a folder with that URI. A folder without
+  a path is remembered as the directory the server runs in, so it is
+  skipped once that directory has a view, and the other way round.
+- With the setting `templateExtensions` gopls walks the folder for
+  template files. A walk that fails is logged with type 1:
+  `searching for template files failed: <why>`, which for a folder
+  without a path is `lstat : no such file or directory`.
+- The diagnosis of the new view comes first (`diagnose.rs`). A
+  `go.work` file that the view has, also one that `GOWORK=off` turns
+  off, is read: its parse errors are diagnostics of source `syntax`,
+  else each `use` whose directory has no `go.mod` is one of source
+  `go.work file`, `directory <as written> does not contain a module`,
+  at its line. Each `go.mod` of the view gets its parse errors the
+  same way. A file that cannot be read is logged instead, with type 1
+  and the labels of the view: `warning: while diagnosing go.work
+  file: <why>`, and for a `go.mod` three lines, because the looks for
+  upgrades and for vulnerabilities read the same files.
+- Then the load (`loading.rs`). The query is `<dir>/...` for each
+  `go.mod` of the view that parses and names a module, or without any
+  `go.mod` `./` for an ad-hoc view and `./...` otherwise, and
+  `builtin` with any of them, sorted. A view whose `go.mod` files all
+  fail that has nothing to ask and logs nothing. The commands run in
+  the root of the view with the setting `env`, `GO111MODULE` as `go
+  env` told it or else `auto`, and what the view adds
+  (`crate::load`). A failure is logged with type 1: `go/packages.Load
+  #<n>: <error>`, the labels of the view (`view_id`, `snapshot=0`,
+  `directory`), `query=[...]`, `packages=0` and `duration`. A list of
+  nothing is logged with type 3 and is the error `no packages
+  returned`. Then, type 1, `initial workspace load failed:
+  packages.Load error: <error>`. Loads are numbered like views.
+- That error is a diagnostic of source `go list` at the module line
+  of every `go.mod` of the view, or at the start of one that names no
+  module, unless one of them cannot be read or parsed or the command
+  says `errors parsing go.mod` itself.
+- What a view says of a file is kept by view (`diagnostics.rs`).
+  After its diagnosis the view says something of every file the store
+  knows, if only nothing. A file is sent the diagnostics of the views
+  that may hold it (`views::relevant`), or of all views if none may,
+  each thing once, sorted by range, source and message. A view for
+  another system or processor than the server's marks its messages
+  ` [<goos>,<goarch>]` with the words that differ, after the message
+  as it is, and the message is trimmed afterwards. A file is sent
+  only when its diagnostics change.
+- The work on the folder ends with `Finished loading packages.`.
+  After all folders the files to watch are registered (`watch.rs`):
+  always `**/*.{mod,work}`, and for each view a `go.work` outside its
+  folder, the globs of the setting `workspaceFiles`, and
+  `**/*.{go,mod,sum,work}` with the setting `templateExtensions`
+  added, under the directory of each `go.mod` of a view with modules,
+  under `vendor` beside the `go.work` of a workspace view, and
+  nowhere in particular for the other views. With the setting
+  `subdirWatchPatterns` on, or left alone by an editor that calls
+  itself `Visual Studio Code` or `Visual Studio Code - Insiders`,
+  each directory gopls knows in a directory the view works on is a
+  pattern too: gopls knows the directories, and all above them, of
+  the files a view read, which are its `go.mod` files, the `go.mod`
+  of every directory its `go.work` uses, also when the view is none
+  of a workspace, and every file the store of diagnostics held when
+  the view was diagnosed (`View::read`), its own `go.work` among
+  them. An editor with `relativePatternSupport` gets a pattern
+  with a directory as `baseUri` and `pattern`, another one the two
+  joined as a path. When a registration follows another, the editor
+  is then asked to drop the one before
+  (`client/unregisterCapability`, `unregisterations`).
+- `initialized` then looks at the oldest Go among the views and shows
+  the user gopls's words for a release it has dropped (type 1) or
+  will drop (type 2).
+- Four things here follow gopls and show in no recording yet, because
+  only a view made for an open file has them: a view for another
+  system than its folder's (`View::port`, and the two variables that
+  go with it in `env_overlay`), a view that turns `GOWORK` off, a
+  view that says something of a file it is not for (the choice of
+  `views::relevant` in `diagnostics.rs`), and two things wrong at one
+  place of a file from two sources. Prove them when views are made
+  for files.
+- A `didOpen` adds the directory of its file as a folder only while
+  the session has no view.
+- `shutdown` drops the views.
+
 ## Differences from gopls
 
 - Only what is listed above is built. A method that gopls has and this
@@ -258,10 +376,37 @@ variables it was started with.
   is not built yet`.
 - `initialize` reads the capabilities named above, the settings and
   the folders from its parameters and nothing else.
-- No view is built. When the `go` command has told the Go environment
-  of a folder, the reason the folder has no view is `rgopls: views of
-  folders are not built yet`, where gopls would log `Created View`
-  and load its packages.
+- A view is built up to a load that fails or lists nothing. Where
+  gopls goes further, the server logs with type 1 that it does not,
+  and carries on as if nothing were there:
+  `rgopls: packages that the go command lists are not built yet` for
+  a list that holds anything, `rgopls: changes to files in a session
+  with views are not built yet` for every change to files once a view
+  is there, `rgopls: a view of a session whose files were opened is
+  not built yet` for a view made after a file was opened or changed,
+  `rgopls: taking away a folder in a session with views is not built
+  yet`, `rgopls: changes to the settings of a session with views are
+  not built yet`, `rgopls: errors of the go command about a module
+  are not built yet` for an error that names a module with its
+  version or is one of the three gopls has fixes for, `rgopls: the
+  setting vulncheck is not built yet` for `Imports`, `rgopls:
+  template files in a folder are not built yet` when the setting
+  `templateExtensions` finds a file, `rgopls: a driver that lists
+  packages is not built yet`, and `rgopls: the setting fileWatcher is
+  not built yet` for a session with views.
+- gopls loads and diagnoses each new view from goroutines of its own
+  while it goes on to the next folder. Here one view is made, diagnosed
+  and loaded before the next. The messages are the same, and their
+  order within a request differs, as it does in gopls from run to run.
+  gopls registers what to watch as soon as the last view of a request
+  has tried to load, while that view may still be diagnosed, so
+  whether the directories of the files that the diagnosis reads from
+  the store are watched one by one at once, or only with the next
+  registration, differs from run to run. Here every view is diagnosed
+  before the registration, so they are watched at once. The random
+  sessions of the recorder keep clear of that case, and a seed has
+  the view before the last, which gopls has diagnosed by then.
+- A load is neither cancelled nor given up after ten minutes.
 - gopls lists the folders it has no view of, and sends the diagnostics
   of several files, in the order of a Go map, which changes from run
   to run. Here folders come in the order they were first tried and

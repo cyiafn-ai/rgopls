@@ -2,7 +2,7 @@
 //! which method. gopls's `server.server` behind `protocol.ServerHandler`
 //! and the handshaker of `lsprpc`.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::io::Write;
 use std::sync::Arc;
@@ -13,11 +13,14 @@ use lsptypes::Failure;
 
 use super::Setup;
 use super::client::{Level, Link};
+use super::diagnostics::Told;
 use super::folders::{self, Folder};
 use super::options::{Ability, Options};
 use super::progress::Work;
 use super::session::Session;
 use super::table;
+use super::view::View;
+use super::watch::Watched;
 use super::{handshake, lifecycle, progress, sync, workspace};
 use crate::gocommand::Surroundings;
 use crate::settings::{Flag, Settings};
@@ -95,9 +98,22 @@ pub struct Server<W> {
     pub owed: BTreeSet<Box<str>>,
     /// The files the editor has changed. gopls's `changedFiles`.
     pub edited: HashSet<Box<str>>,
-    /// Whether the server has asked the editor to watch the files of
-    /// the workspace.
-    pub watching: bool,
+    /// Whether a file was ever opened, changed or told of. gopls
+    /// keeps such files for the views it makes later.
+    pub touched: bool,
+    /// The views, in the order they were made.
+    pub views: Vec<View>,
+    /// How many views were ever made. gopls counts them to name them.
+    pub made: u32,
+    /// How many loads of packages were started, which gopls counts to
+    /// name them in its log.
+    pub loads: u32,
+    /// What the views say of the files, by the URIs of the files.
+    pub told: BTreeMap<Box<str>, Told>,
+    /// What the editor was asked to watch.
+    pub watched: Watched,
+    /// What the editor calls itself.
+    pub client: Box<str>,
     /// What the editor's side said about itself.
     pub peer: Peer,
     /// The exit code, once `exit` was called.
@@ -120,7 +136,13 @@ impl<W: Write> Server<W> {
             session: Session::default(),
             owed: BTreeSet::new(),
             edited: HashSet::new(),
-            watching: false,
+            touched: false,
+            views: Vec::new(),
+            made: 0,
+            loads: 0,
+            told: BTreeMap::new(),
+            watched: Watched::default(),
+            client: Box::default(),
             peer: Peer::default(),
             left: None,
         }

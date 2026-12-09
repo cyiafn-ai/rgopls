@@ -182,7 +182,7 @@ fn an_edit_past_the_end_of_a_text_ends_there() {
     for (start, end, want) in [(5, 99, "one\nt+\n\nX"), (99, 7, "one\ntwo+\n\nX\n")] {
         let mut session = files::Session::default();
         let mut made = |action| session.modify(&mut [Modification { uri, action }]);
-        assert_eq!(made(Action::Open(1, b"one\ntwo\n".to_vec())), Ok(()));
+        assert_eq!(made(Action::Open(1, b"one\ntwo\n".to_vec(), None)), Ok(()));
         // A look for a range makes the files keep the lines of the text.
         assert!(matches!(session.splice(uri, last_line, ""), Some(Err(_))));
         let mut made = |action| session.modify(&mut [Modification { uri, action }]);

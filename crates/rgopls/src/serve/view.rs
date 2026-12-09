@@ -1,0 +1,254 @@
+//! The views of a session: one for each folder of the workspace that
+//! the `go` command told the Go environment of. gopls's
+//! `Session.NewView` and `createView`, and what its server says about
+//! the Go releases its views run.
+
+use std::borrow::Cow;
+use std::env::consts::{ARCH, OS};
+use std::io::Write;
+use std::{fs, slice};
+
+use gosyntax::literal::quote;
+
+use super::client::Level;
+use super::server::{Server, State};
+use crate::platform;
+use crate::settings::{List, Settings};
+use crate::views::{Build, Definition, Folder, GoEnv, Workspace};
+
+/// A view: gopls's `View`, before anything is loaded.
+#[derive(Debug)]
+pub struct View {
+    /// Its number among the views the server ever made, from 1. gopls
+    /// counts the views of its process.
+    pub id: u32,
+    /// The folder it is the view of.
+    pub folder: Folder,
+    /// What it builds.
+    pub definition: Definition,
+    /// The URIs of the files gopls read for the view when it was
+    /// diagnosed, besides those of its definition: the `go.mod` files
+    /// its `go.work` file names and every file something was said of
+    /// by then. From then on gopls knows their directories.
+    pub read: Vec<Box<str>>,
+}
+
+impl View {
+    /// The path of the folder, as the editor wrote it.
+    pub fn dir(&self) -> Cow<'_, str> {
+        protocol::path_of(&self.folder.dir).unwrap_or_default()
+    }
+
+    /// What every log message about the view ends with: gopls's
+    /// `Snapshot.Labels`. Nothing here makes a second snapshot.
+    pub fn labels(&self) -> String {
+        let id = quote(&self.id.to_string());
+        format!("\n\tview_id={id}\n\tsnapshot=0\n\tdirectory={}", self.dir())
+    }
+
+    /// The system and the processor the view builds for.
+    pub fn port(&self) -> (&str, &str) {
+        let env = &self.folder.env;
+        self.definition.port.unwrap_or((&env.goos, &env.goarch))
+    }
+
+    /// The URIs of the `go.mod` files of the modules the view works
+    /// on, in order. A view whose `go.work` file does not say has
+    /// none.
+    pub fn mod_files(&self) -> impl Iterator<Item = &str> {
+        let modules = self.definition.modules.as_ref().ok();
+        modules.into_iter().flatten().map(String::as_str)
+    }
+
+    /// What gopls logs of a new view: where it is, what it builds and
+    /// the Go environment of its folder, as Go's `%+v` prints that.
+    fn created(&self) -> String {
+        let env = &self.folder.env;
+        let flags = self.folder.settings.list(List::BUILD_FLAGS).join(" ");
+        format!(
+            concat!(
+                "Created View (#{})\n\tdirectory={}\n\tview_type={}\n\troot_dir={}",
+                "\n\tgo_version={}\n\tbuild_flags=[{}]\n\tenv={{GOOS:{} GOARCH:{}",
+                " GOCACHE:{} GOMODCACHE:{} GOPATH:{} GOPRIVATE:{} GOFLAGS:{}",
+                " GO111MODULE:{} GOTOOLCHAIN:{} GOROOT:{} GoVersion:{}",
+                " GoVersionOutput:{} ExplicitGOWORK:{} EffectiveGOPACKAGESDRIVER:{}}}",
+                "\n\tenv_overlay=[{}]",
+            ),
+            self.id,
+            self.dir(),
+            quote(self.definition.kind.name()),
+            quote(&self.definition.root),
+            quote(env.go_version_output.trim_end_matches('\n')),
+            flags,
+            env.goos,
+            env.goarch,
+            env.gocache,
+            env.gomodcache,
+            env.gopath,
+            env.goprivate,
+            env.goflags,
+            env.go111module,
+            env.gotoolchain,
+            env.goroot,
+            env.go_version,
+            env.go_version_output,
+            env.gowork,
+            env.driver,
+            self.definition.env_overlay().join(" "),
+        )
+    }
+}
+
+/// Why a folder gets no view.
+#[derive(Debug)]
+pub enum Refused {
+    /// A view of the same directory is there: gopls's `ErrViewExists`.
+    Exists,
+    /// Anything else, in the words of gopls.
+    Because(String),
+}
+
+/// What tells one directory on disk from another, for the directory
+/// at `path` if there is one: what Go's `os.SameFile` compares.
+#[cfg(unix)]
+fn identity(path: &str) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt as _;
+    let found = fs::metadata(path).ok()?;
+    Some((found.dev(), found.ino()))
+}
+
+/// What tells one directory on disk from another, for the directory
+/// at `path` if there is one: its path with every link followed.
+#[cfg(not(unix))]
+fn identity(path: &str) -> Option<std::path::PathBuf> {
+    fs::canonicalize(path).ok()
+}
+
+/// The URI under which gopls remembers the folder `uri`: the clean
+/// one, and for a folder without a path that of the directory the
+/// server runs in. `None` for a URI without a place.
+pub fn place<W: Write>(server: &Server<W>, uri: &str) -> Option<String> {
+    if protocol::path_of(uri).ok()?.is_empty() {
+        let here = server.host.here()?;
+        return Some(protocol::uri_from_path(&here.to_string_lossy()));
+    }
+    protocol::cleaned(uri).ok()
+}
+
+/// Makes the view of the folder at `uri`, whose settings are
+/// `settings` and whose Go environment is `env`, and returns its place
+/// among the views: gopls's `NewView`. The packages of the view are
+/// not loaded here.
+///
+/// # Errors
+///
+/// A session that was shut down takes no view, and a directory has one
+/// view however its folders are written.
+pub fn create<W: Write>(
+    server: &mut Server<W>,
+    uri: &str,
+    settings: Settings,
+    env: GoEnv,
+) -> Result<usize, Refused> {
+    if server.state == State::ShutDown {
+        return Err(Refused::Because("session is shut down".into()));
+    }
+    let dir = protocol::path_of(uri).unwrap_or_default();
+    if let Some(mine) = identity(&dir) {
+        let same = |view: &View| identity(&view.dir()).as_ref() == Some(&mine);
+        if server.views.iter().any(same) {
+            return Err(Refused::Exists);
+        }
+    }
+    let folder = Folder {
+        dir: uri.to_owned(),
+        settings,
+        env,
+    };
+    let host = (platform::goos(OS), platform::goarch(ARCH));
+    let variable = |name: &str| {
+        let value = server.host.variable(name)?;
+        Some(value.to_string_lossy().into_owned())
+    };
+    let build = Build::of(host, variable);
+    let workspace = Workspace {
+        source: &server.session,
+        build: &build,
+        folders: slice::from_ref(&folder),
+    };
+    // With no file to look at, the views of one folder are one view.
+    let Some(definition) = workspace.select(&[]).pop() else {
+        return Err(Refused::Because("rgopls: the folder has no view".into()));
+    };
+    server.made += 1;
+    let view = View {
+        id: server.made,
+        folder,
+        definition,
+        read: Vec::new(),
+    };
+    server.link.log(Level::Info, &view.created());
+    if server.touched || !server.session.is_closed() {
+        // gopls hands every open file to the new view, which changes
+        // how it loads packages and what it says of those files.
+        let text = "rgopls: a view of a session whose files were opened is not built yet";
+        server.link.log(Level::Error, text);
+    }
+    // gopls takes the folder for one with a view from now on.
+    if let Some(place) = place(server, uri) {
+        server.session.seek(&place);
+    }
+    server.views.push(view);
+    Ok(server.views.len() - 1)
+}
+
+/// A release of Go that gopls warns about: its number after `1.`, the
+/// release of gopls that drops it, and the last one that takes it.
+type Aged = (i64, &'static str, &'static str);
+
+/// The releases of Go that gopls warns about, in order: each with the
+/// release of gopls that drops it, if one will, and the last release
+/// of gopls that takes it without a warning. gopls's
+/// `goversion.Supported`.
+const AGEING: [Aged; 7] = [
+    (12, "", "v0.7.5"),
+    (15, "", "v0.9.5"),
+    (16, "", "v0.11.0"),
+    (17, "", "v0.11.0"),
+    (18, "", "v0.14.2"),
+    (19, "v0.17.0", "v0.15.3"),
+    (20, "v0.17.0", "v0.15.3"),
+];
+
+/// Shows the user what gopls thinks of the oldest release of Go among
+/// the views, if it is one that gopls drops or has dropped: gopls's
+/// `checkViewGoVersions` after `initialized`.
+pub fn check_go_versions<W: Write>(server: &Server<W>) {
+    let versions = server.views.iter().map(|view| view.folder.env.go_version);
+    // gopls starts from the release it is built with, which is newer
+    // than every release it has words for.
+    let Some(oldest) = versions.min() else {
+        return;
+    };
+    let aged = AGEING.iter().find(|&&(release, ..)| oldest <= release);
+    let Some(&(_, drops, last)) = aged.filter(|_| oldest >= 0) else {
+        return;
+    };
+    let (level, fate) = if drops.is_empty() {
+        let fate = "which is not supported by this version of gopls".to_owned();
+        (Level::Error, fate)
+    } else {
+        let fate = format!("which will be unsupported by gopls {drops}");
+        (Level::Warning, fate)
+    };
+    let newest = AGEING.last().map_or(0, |&(release, ..)| release + 1);
+    let text = format!(
+        concat!(
+            "Found Go version 1.{}, {}. Please upgrade to Go 1.{} or later and reinstall ",
+            "gopls. If you can't upgrade and want this message to go away, please install ",
+            "gopls {}. See https://go.dev/s/gopls-support-policy for more details.",
+        ),
+        oldest, fate, newest, last,
+    );
+    server.link.show(level, &text);
+}
