@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -13,11 +14,66 @@ import (
 // over go.work or over the go.mod file of a module that go.work names.
 const workStops = "go.work or a go.mod file it names stops the go command"
 
-// workRequires is why rgopls does not answer for a workspace with a
-// module that requires another: the go command then reads the go.mod
-// file of every required module, from the module cache or a proxy,
-// whether a package is imported from it or not.
-const workRequires = "requirements in a module of a go.work file"
+// noSum is why rgopls does not answer for a workspace where a file
+// that the go command reads from the module cache has no hash in
+// go.work.sum or in the go.sum file of a module: the go command then
+// asks the checksum database, or takes the file as it is where there
+// is none, and writes go.work.sum.
+const noSum = "a module that go.sum has no line for"
+
+// workModuleStops has the words of the go command where it stops over
+// what a module of a workspace requires.
+var workModuleStops = []string{"checksum mismatch", "malformed go.sum", "verifying "}
+
+// newerDependency finds the words of the go command for a required
+// module that is written for a newer Go. Its words for a module of the
+// workspace or for go.work name no version of a module.
+var newerDependency = regexp.MustCompile(`@\S+ requires go >= `)
+
+// lacksSum says whether a module of the module cache has a file, its
+// go.mod file or the list of all its files, whose hash is in no file
+// with hashes of the input. Where the go command reads such a file in
+// a workspace it goes on without a word, as the recorder runs it, and
+// may stop over what comes next. rgopls leaves the input to it at the
+// missing hash.
+func lacksSum(files []file) bool {
+	sums := ""
+	for _, f := range files {
+		if base := filepath.Base(f.path); (base == "go.sum" || base == "go.work.sum") && !strings.HasPrefix(f.path, "mc/") {
+			sums += "\n" + f.content
+		}
+	}
+	for _, c := range cachedModules(files) {
+		keys, _ := c.sums()
+		for _, key := range keys {
+			if !strings.Contains(sums, "\n"+key+" h1:") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A seen is what the recorder saw of a go command that ran in a
+// workspace, beside its answer.
+type seen struct {
+	// wentOut says that it asked the proxy.
+	wentOut bool
+	// wroteSums says that it wrote go.work.sum or changed it.
+	wroteSums bool
+	// lacksSum says that a file of the module cache has no hash.
+	lacksSum bool
+}
+
+// workSum is the content of the go.work.sum file beside the go.work
+// file work, with a mark in front where there is such a file.
+func workSum(work string) string {
+	data, err := os.ReadFile(work + ".sum")
+	if err != nil {
+		return ""
+	}
+	return "+" + string(data)
+}
 
 // workFatal has the words of the go command where it stops over a
 // workspace.
@@ -80,8 +136,8 @@ func arguments(text, verb string) []string {
 
 // workDeclines returns why rgopls leaves the workspace of the file work
 // to the go command although the command may answer: a directive of
-// go.work that is not done, a vendor directory beside it, no module,
-// and a module that requires another.
+// go.work that is not done, a vendor directory beside it and no
+// module.
 func workDeclines(work string) []string {
 	data, err := os.ReadFile(work)
 	if err != nil {
@@ -108,17 +164,10 @@ func workDeclines(work string) []string {
 	}
 	for _, use := range uses {
 		use = strings.Trim(use, "\"`")
-		if !filepath.IsAbs(use) {
-			use = filepath.Join(dir, use)
-		} else if filepath.Clean(use) != use {
+		if filepath.IsAbs(use) && filepath.Clean(use) != use {
 			// The go command keeps such a path as it is written, and
 			// so has two names for one directory.
 			reasons = append(reasons, "the directive use in go.work")
-		}
-		mod, err := os.ReadFile(filepath.Join(use, "go.mod"))
-		if err == nil && len(arguments(string(mod), "require")) > 0 {
-			reasons = append(reasons, workRequires)
-			break
 		}
 	}
 	return reasons
@@ -126,21 +175,43 @@ func workDeclines(work string) []string {
 
 // workAnswer is the answer for an input with a go.work file, for which
 // the go command gave answer or, with failed, stopped with the complaint
-// stderr. rgopls gives the reason it meets first, so an edited input
-// has every reason that holds. A seed has one.
-func workAnswer(work, answer, stderr string, failed, isSeed bool) string {
+// stderr, and of which the recorder saw what saw says. rgopls gives the
+// reason it meets first, so an edited input has every reason that
+// holds. A seed has one.
+func workAnswer(work, answer, stderr string, failed bool, saw seen, isSeed bool) string {
 	reasons := workDeclines(work)
 	if failed {
 		stop := "? " + stderr
+		for _, words := range workModuleStops {
+			if strings.Contains(stderr, words) {
+				stop = stops
+			}
+		}
 		for _, words := range workFatal {
 			if strings.Contains(stderr, words) {
 				stop = workStops
 			}
 		}
+		if newerDependency.MatchString(stderr) {
+			stop = stops
+		}
 		if stopsOverScan(stderr) {
 			stop = filesStop
 		}
+		// rgopls leaves the input to the go command at a missing hash,
+		// which the go command of the recorder passes over before it
+		// stops.
+		saw.wroteSums = saw.wroteSums || stop == stops && saw.lacksSum
 		reasons = append([]string{stop}, reasons...)
+		if saw.wentOut {
+			reasons = append(reasons, strings.TrimPrefix(downloads, "needs go: "))
+		}
+	}
+	if saw.wroteSums {
+		reasons = append(reasons, noSum)
+	}
+	if why, isReason := strings.CutPrefix(answer, "needs go: "); isReason && !slices.Contains(reasons, why) {
+		reasons = append(reasons, why)
 	}
 	if len(reasons) == 0 {
 		return answer

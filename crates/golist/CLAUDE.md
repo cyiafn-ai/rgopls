@@ -59,8 +59,8 @@ There is no third outcome: no listing is a guess.
 
 ## What is done here
 
-One main module with the modules it requires, or the modules of a
-workspace that require nothing, and the standard library. The
+One main module or the modules of a workspace, with the modules they
+require, and the standard library. The
 patterns are directories and import paths, with or without `...`
 below a directory. A directory of the module cache is a pattern too:
 gopls asks that way for the package of a file of a dependency. Go
@@ -102,9 +102,8 @@ or one file. gopls sets `GOWORK=off` for some loads. `Listing::modules`
 has the modules in the order of the file, and `Owner::Main` holds the
 place of a package's module among them. Done here: a `go.work` file
 with a `go` line and `use` lines, written one by one or in a block,
-with relative or absolute directories, whose modules have no `require`
-line. A package of one module may import a package of another without
-a line that says so. A directory resolves to a package of the first
+with relative or absolute directories. A package of one module may
+import a package of another without a line that says so. A directory resolves to a package of the first
 module that has it, a pattern with `...` has to start in one of the
 modules and passes over a module nested in the one it walks, and the
 errors are the ones only a workspace has: a directory in a module
@@ -113,6 +112,17 @@ package that no module has, for which the `go` command says in which
 module's directory to run `go get`. The `toolchain` line of a module
 is passed over in a workspace, and a module without a go line is
 printed without a Go version.
+
+The modules of a workspace may require modules. The rules are not
+those of one main module, see "A workspace with requirements". In
+short: an import is looked for in the main modules alone before the
+graph is read, a hash may stand in `go.work.sum` or in the `go.sum`
+file of any module of the workspace, no `go.mod` file is ever said to
+need a change, and the `go` command reads the `go.mod` file of every
+module of the graph for each listing with a package outside the
+standard library. So a workspace is answered where every such file
+is in the module cache with a hash, and declined as a download or a
+missing hash where one is not.
 
 Go files as the arguments, `go list a.go b.go`, make one package
 named `command-line-arguments` (`COMMAND_LINE`) out of exactly those
@@ -173,12 +183,16 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   reason and it comes before the others, see the recorder's rules,
 - a `go.work` file with a `replace` or `toolchain` line, or
   with a directory written as an absolute path that is not clean
-  (`NeedsGo::WorkDirective`), one that names no module, and a
-  workspace in which a module has a `require` line
-  (`NeedsGo::WorkRequires`). With a requirement the `go` command
-  reads the `go.mod` file of every required module, from the module
-  cache or a server, whether a package is imported from it or not,
-  and writes `go.work.sum`. That is the next slice,
+  (`NeedsGo::WorkDirective`), and one that names no module,
+- a workspace with a requirement whose `go.mod` file, or one below it
+  in the graph, is not in the module cache (`NeedsGo::Download`) or
+  has a hash in no file (`NeedsGo::Sums`). The `go` command asks a
+  server for the first, and for the second it asks the checksum
+  database or takes the file as it is, and writes `go.work.sum`.
+  The marker tests of gopls require a module at a made-up version in
+  a workspace, with GOPROXY off or a directory without it. To answer
+  those the request would have to say that no server can be asked,
+  which is the slice after `replace`,
 - without modules: a package that a directory of GOPATH has, and a
   directory inside GOROOT or GOPATH as a pattern or an import
   (`NeedsGo::InGopath`), an entry of GOPATH that is relative or is
@@ -255,9 +269,54 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   else that is no file and no directory,
 - a file or directory that cannot be read.
 
+### A workspace with requirements
+
+What Go 1.27 does where a module of a workspace has a `require` line,
+found in its source and by hand, and held by the seeds of `work.txt`:
+
+- An import is looked for in the main modules first, and in nothing
+  else. Only an import that none of them has makes the `go` command
+  read the graph and ask the versions it selects (`src/locate.rs`). A
+  package found in a main module is never ambiguous with one of a
+  required module. A main module wins over a required version of its
+  own path, whose `go.mod` file still counts in the graph.
+- The graph starts at every main module. What a main module requires
+  is read as far as its own go line says: its file alone from go
+  1.17, every file below before that or without a go line. Then comes
+  a second reading that only a workspace has: where the build takes a
+  higher version of a module than a main module requires, that
+  version is read with the modules it names, and the same below it,
+  until nothing new is taken (`Reading::reload` in `src/modgraph.rs`).
+- Once the packages are found, the `go` command reads the whole graph
+  for the hashes it keeps, for every listing that has a package in a
+  module or a package with an error outside the standard library
+  (`check_workspace` in `src/tidy.rs`). A listing of packages of the
+  standard library alone does not read it.
+- A file of the module cache is looked for first and its hash second.
+  In `go.work.sum` the first `h1:` line of a module decides. Where
+  `go.work.sum` has none, every `h1:` line of the `go.sum` files of
+  the modules must be the hash, and one other line stops the `go`
+  command. A listing shows a hash only where all files agree
+  (`src/sums.rs`). All the files are read when a hash is first asked
+  for, and a line that is no line in any of them stops.
+- A module is direct where a line of any main module requires it
+  without `// indirect`, or a package of a main module imports from
+  it, in a test file too. With one main module an `// indirect` line
+  keeps the module indirect whatever imports it.
+- A package of a main module that imports, in a file that is no test
+  file, from a module whose `go.mod` file the graph did not read gets
+  the error `imports <path> from implicitly required module; to add
+  missing requirements, run: go get <module>@<version>`. That is a
+  module which only a required module names. The last such import in
+  sorted order is the one named. The package keeps its directory, so
+  an error of its own files wins.
+- A `go.mod` file of a dependency for a newer Go stops the `go`
+  command only where an import makes it read the graph.
+
 Still to come, by the number of loads of gopls's marker tests that
-each would answer (see "The loads of gopls"): workspaces whose
-modules require modules, `replace`.
+each would answer (see "The loads of gopls"): `replace`, and the
+made-up versions of a workspace, for which the request has to say
+that no server can be asked.
 Then patterns with `...` without modules, packages of GOPATH, main
 modules older than go 1.17, the lax parser for the `go.mod` file of a
 dependency, the errors for a missing `go.sum` line in Go's words,
@@ -280,15 +339,17 @@ one runs with GO111MODULE `auto`. The patterns are a directory with
 `/...` and `builtin` in 294 loads, which is a module or a workspace,
 `./` and `builtin` in 147, which is a folder without `go.mod`, a
 directory in 13, import paths in 12 and a Go file in 5. The counts
-move by a few from run to run: the run after `godebug` lines had 473
-loads. This crate answers 463 of those as the `go` command does,
-where it answered 456 of 471 before `godebug` lines, 451 before Go
-files as arguments, 439 before workspaces and 291 before listings
-without modules. It leaves 9 to the `go` command: 4 for a workspace
-whose modules have requirements, 4 for `replace`, three of them in a
-module of a workspace, and 1 for requirements under an old go line.
-One load differs: a cgo file that the `cgo` tool refuses, see
-"Differences from Go".
+move by a few from run to run: the run after workspaces with
+requirements had 470 loads. This crate answers 461 of those as the
+`go` command does, where it answered 463 of 473 before them, 456 of
+471 before `godebug` lines, 451 before Go files as arguments, 439
+before workspaces and 291 before listings without modules. It leaves
+8 to the `go` command: 4 for `replace`, three of them in a module of
+a workspace, 3 for a workspace that requires a module at a made-up
+version, which the `go` command looks for and does not find, since
+GOPROXY is off or a directory without it, and 1 for requirements
+under an old go line. One load differs: a cgo file that the `cgo`
+tool refuses, see "Differences from Go".
 
 ## Checking against Go
 
@@ -313,12 +374,12 @@ A seed that this crate leaves to the `go` command says so in
 `seeds.txt` with the reason, and the recorder checks that the `go`
 command agrees where it refuses the same input.
 
-On 2026-12-09 all 449 seeds agreed, 231 of `seeds.txt`, 32 of
-`outside.txt`, 68 of `work.txt`, 77 of `files.txt` and 41 of
+On 2026-12-09 all 515 seeds agreed, 234 of `seeds.txt`, 32 of
+`outside.txt`, 131 of `work.txt`, 77 of `files.txt` and 41 of
 `godebug.txt`, and 39,999 edited seeds of each of the first two
 random seeds, byte for byte. The counts that follow are from before
-Go files as arguments and `godebug` lines, see the end of this
-paragraph for those. 46,198 of those 79,998 ask
+Go files as arguments, `godebug` lines and workspaces with
+requirements, see the end of this paragraph for those. 46,198 of those 79,998 ask
 for tests and 15,824 have a workspace. This crate and the `go` command
 both answer 60,065, and 6,229 of them in a workspace: 1,784 list
 packages of two or more main modules, and 711 name the module to `cd`
@@ -343,7 +404,18 @@ seeds of `godebug.txt` (502) and 10,000 from those of `work.txt`
 (504). 15,066 of them have a `//go:debug` line and 13,041 a `godebug`
 line in `go.mod` or `go.work`. 6,026 carry Go's error for a
 `//go:debug` line, 1,805 of them for a package that is built for a
-test, and both answer 46,915.
+test, and both answer 46,915. With requirements in a workspace
+119,990 edited seeds agreed in four recordings: 39,995 twice from all
+seeds (random seeds 603 and 605) and 20,000 twice from the seeds of
+`work.txt` (604 and 606). 57,745 of them have a workspace, and both
+answer 25,551 of those: 7,134 list a package of a required module,
+1,683 of them modules at two or more versions, 854 a module that is
+indirect, and 802 carry the error for an import from a module that
+only a required module names. 4,822 workspaces are left to the `go`
+command for a download, 839 for a missing hash and 1,760 for a stop
+after `go.mod` is read. The recording with seed 605 found a fault
+older than workspaces: a module that requires its own path and names
+that path's directory of the module cache.
 `tools/std.sh` lists a module that imports the whole standard library
 of Go 1.27, and every package of that library with its tests, on the
 real GOROOT: 2,659 packages, 3,515,446 bytes of JSON, equal.
@@ -353,14 +425,19 @@ of this machine with the real module cache: a module that requires
 for two sets of patterns, and one with two package names in its
 directory 266 and 286, equal. With `GOWORK=auto` in front it lists a
 workspace: the one of the benchmark gave 227 packages from its own
-directory and from the directory of its second module, equal.
+directory and from the directory of its second module, equal, and
+one whose two modules require `golang.org/x/mod`, `x/text` and
+`x/tools` gave 183 packages for both modules and 47 for the second,
+equal. For that one put the `go` binary of Go 1.27 first on the
+`PATH` and set `GOPROXY=off GOSUMDB=off`, so that nothing is asked
+of a server.
 
 After adding a seed, record the gate's files again, and never edit
 them. There are five, because the gate takes no file over a megabyte
 into a test: the seeds of `seeds.txt`, the ones without modules of
 `outside.txt`, the ones with a `go.work` file of `work.txt`, the
 ones that name Go files of `files.txt` and the ones with `godebug`
-and `//go:debug` lines of `godebug.txt`. `seeds.tsv` is at 923,000
+and `//go:debug` lines of `godebug.txt`. `seeds.tsv` is at 930,000
 bytes, so a new seed goes into one of the others. A seed is the
 start of random edits whichever file it is in, and `-base work`,
 `-base files` or `-base godebug` makes every edited input start from
@@ -472,8 +549,8 @@ are those of a workspace (`workFatal`), the answer is the one reason
 `NeedsGo::WorkStops`. Where this crate leaves a workspace to the `go`
 command although the command answers, `workDeclines` finds why in the
 files: a directive of `go.work`, a `vendor` directory beside it that
-the `go` command builds from, no module, a module with a `require`
-line. An input can have several of these, and a stop as well, so the
+the `go` command builds from, no module. An input can have several of
+these, and a stop as well, so the
 recorder writes them all with `or` between them and the test takes
 any. That is why `src/work.rs` looks for a stop in `go.work` and in
 every module before it gives one of its own reasons: for an input
@@ -482,9 +559,26 @@ among them. A directive of a module's `go.mod` file that is not done
 here has no rule, as with one module, so the random edits do not
 write one and a seed with `declined=` covers it.
 
+With requirements the recorder watches what the `go` command does
+beside its answer. Its GOPROXY is a server of the recorder that has
+nothing and counts what it is asked, and GOSUMDB is off, so the `go`
+command takes a file without a hash as it is. A run that asked the
+server is a download, whatever it then printed. A run that wrote
+`go.work.sum` or changed it met a file without a hash. Where the
+`go` command stops over a wrong hash, a line that is no line or a
+dependency for a newer Go (`workModuleStops`, `newerDependency`), the
+reason is `NeedsGo::Stops`, and a missing hash that it passed over
+before the stop counts too (`lacksSum`), because this crate leaves
+the input to the `go` command at the first missing hash. A hash file
+that is a directory has no rule. The `go` command answers some such
+inputs by an accident of its code, this crate declines them all, and
+a seed with `declined=` says so.
+
 `mutatework.go` edits a workspace at random: the lines of `go.work`,
-the `go.mod` file of a module, a new module with or without its `use`
-line, a file in any module, GOWORK, the working directory, patterns
+the `go.mod` file of a module, with `require` lines among the edits,
+a new module with or without its `use` line, a file in any module,
+the files of the module cache and every file with hashes
+(`mutatemod.go`, which also makes a `go.work.sum` out of a `go.sum`), GOWORK, the working directory, patterns
 that name a module by its directory or path, and a `vendor` directory
 beside `go.work`. An import of an edited file names a package of
 another module of the workspace one time in three.
@@ -724,6 +818,38 @@ shorter from the working directory, and the choice between the error
 of a `//go:debug` line and the one for a package without Go files,
 which never meet because a line is in a Go file.
 
+Workspaces with requirements got three rounds on 2026-12-09, 135
+breaks of the code they added. Of the first 93, 84 compiled, and the
+121 seeds of then let 17 pass, 4 of which a recording of 40,000
+caught. Eleven seeds came from the rounds, two of them in
+`seeds.txt`: a module that only the second main module requires
+without `// indirect`, three shapes of the second reading (a module
+read before whose version rose, a module of an earlier round that
+names one whose version rose later, and a module read at one version
+while the build takes another), a `go.mod` file of the graph without
+a hash where no import needs the graph, a directory outside the
+modules and a main module named like a package of the standard
+library, each beside a missing module, a `go.sum`
+file that is a directory, a `replace` line beside a requirement
+written in another way, a directory of the module cache for the path
+of the main module, and a missing hash that nothing asks for. A
+twelfth came from a recording, a missing module beside one for a
+newer Go, and a thirteenth from the last recording, a module that
+requires its own path with that path's directory of the module cache
+as a pattern, which two more breaks then held. The breaks also showed code that changed nothing, which
+went: two tests in the second reading that the selection already
+makes, one for a version of Go there, and two shortcuts for a
+workspace without requirements, whose graph is empty and costs 0.007%
+of a listing to ask. The second round took 33 breaks, the survivors,
+the ones that had not compiled and the code written since, and 8
+passed, 2 of them caught by the recording. The third took 9 and none
+passed. What still passes changes no answer: the second reading for
+one main module, whose `go.mod` the `go` command would want changed
+in that case, a package of a required module counted or not where a
+main one is there too, the order of two reasons of a module of the
+workspace, and a missing module as the trouble of the graph of one
+main module, where the stop it replaces is a reason as well.
+
 ## Benchmark
 
 ```sh
@@ -744,7 +870,10 @@ the first case with one more import and the module it names, listed as
 gopls lists a workspace, with `GOWORK=auto` and the patterns
 `<module>/...` for each module and `builtin`: 227 packages. The fifth
 is one file of the first case named by its whole path, as gopls asks
-for a file that no package has: 190 packages. On 2026-12-09, lowest
+for a file that no package has: 190 packages. The sixth is a
+workspace of two modules that require modules: the second case with
+one more import, and a module that requires `golang.org/x/mod` too,
+listed as the fourth is: 183 packages. On 2026-12-09, lowest
 median of five or six runs of each, ten for the fourth, seven for the
 fifth:
 
@@ -755,11 +884,13 @@ fifth:
 | time, no module | 45.3 ms | 114.6 ms |
 | time, workspace | 44.3 ms | 68.2 ms |
 | time, a Go file | 40.6 ms | 74.6 ms |
+| time, workspace with requirements | 46.8 ms | 74.3 ms |
 | peak memory, no requirements | 7.5 MB | 31.1 MB |
 | peak memory, with requirements | 6.8 MB | 28.9 MB |
 | peak memory, no module | 7.4 MB | 28.8 MB |
 | peak memory, workspace | 7.7 MB | 31.9 MB |
 | peak memory, a Go file | 6.9 MB | 28.9 MB |
+| peak memory, workspace with requirements | 7.0 MB | 28.2 MB |
 
 The machine was slower that day than the day before, when the first
 case took 38.8 ms: the code of the day before, built again and timed
@@ -819,6 +950,18 @@ every comment above a package clause in full and cost 0.3%: a
 listing reads some 1,500 files, and a doc comment is a comment for
 each of its lines. `gobuild` now looks at the third byte first.
 
+The sixth row was timed after workspaces with requirements were
+built, in turns with the first case, which took 51.8 ms here, 54.5 ms
+with the code before and 82.1 ms with the `go` command on a noisy
+machine. For the `go` command GOPROXY and GOSUMDB were off, and it
+wrote no `go.work.sum`: the `go.sum` files of the two modules have
+every hash. The sixth case is 173.0 million instructions. The other
+five cost what they did. Three counts of each, lowest first for the
+code before and then for this one, in millions: 211.89 and 212.14,
+179.85 and 179.98, 250.72 and 250.85, 205.24 and 205.25, 178.79 and
+178.77. Two counts of one binary differ by up to 0.18%, since the
+hash maps start from a random state, so these are the same.
+
 This crate starts from nothing each time: it lists every directory and
 reads every file whole, and the test files a second time for their
 test functions. The `go` command reads its index of GOROOT and its
@@ -851,7 +994,13 @@ between two listings, are the next steps.
   to run the `go` command. A GOWORK that is no absolute path stops
   the `go` command, and a caller must not pass one on. GOPROXY and
   GOSUMDB do not matter, because whatever would be downloaded is left
-  to the `go` command.
+  to the `go` command, and so is a workspace with a file of the module
+  cache whose hash no file has.
+- A file with hashes that is a directory is left to the `go` command.
+  In a workspace the `go` command fails at the first question about a
+  hash and then goes on with the files it had read by then
+  (`initGoSum` in `cmd/go/internal/modfetch`), so it answers some
+  such inputs.
 - The `go` command passes over a `go.mod` file directly in its
   directory for temporary files. That directory is taken to be `/tmp`
   here (`TEMP_DIR`), and a module there is left to the `go` command.

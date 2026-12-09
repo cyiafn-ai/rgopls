@@ -27,7 +27,13 @@ var (
 		"example.com/b.", "go", "example.com/.b", "example.com/bbbbbbbb", "example.com/c", "example.com/d",
 		"example.com/b/lib", "example.com/x/y", "example.com/e", "x",
 	}
-	workGoMods  = []string{"", "go 1.16\n", "go 1.20\n", "go 1.20\n", "go 1.21\n", "go 1.22\n", "go 1.27\n", "go 1.27\n", "go 1.99\n", "go 1.27\n\ngodebug nosuch=1\n"}
+	workGoMods = []string{
+		"", "go 1.16\n", "go 1.20\n", "go 1.20\n", "go 1.21\n", "go 1.22\n", "go 1.27\n", "go 1.27\n", "go 1.99\n",
+		"go 1.27\n\ngodebug nosuch=1\n", "go 1.27\n\nrequire example.com/x v1.0.0\n",
+		"go 1.27\n\nrequire example.com/y v1.1.0 // indirect\n", "go 1.16\n\nrequire example.com/x v1.0.0\n",
+		"go 1.27\n\nrequire example.com/b v0.0.1\n", "require example.com/y v1.1.0\n",
+		"go 1.21\n\nrequire (\n\texample.com/x v1.0.0\n\texample.com/y v1.0.0\n)\n",
+	}
 	moduleDirs  = []string{"b", "b", "x", "m/sub", "m/x", "c", ""}
 	goworkPaths = []string{"", "", "off", "$K/go.work", "$K/none.work", "$K/m", "$K/x/other.work"}
 	workImports = []string{"", "", "/sub", "/lib", "/nosuch", "/internal/x", "/x"}

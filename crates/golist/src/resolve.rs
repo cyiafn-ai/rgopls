@@ -22,7 +22,7 @@ use super::needs::Step;
 use super::package::{Loading, Owner};
 use super::paths::{has_path_prefix, in_dir, is_standard_import_path};
 use super::session::Session;
-use super::tidy::check_requirements;
+use super::tidy::{check_requirements, check_workspace};
 
 /// Why the module loader has no package for an import path.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -214,9 +214,9 @@ pub fn resolve<F: Files>(
         graph.edges.insert(path, edges);
     }
     graph.refuse_missing(session, roots, &missing);
-    if !session.mains.is_workspace() {
-        // The `go` command changes no `go.mod` file of a workspace, so
-        // it does not look whether one would have to change.
+    if session.mains.is_workspace() {
+        check_workspace(session, &mut graph)?;
+    } else {
         check_requirements(session, &graph, roots)?;
     }
     Ok(graph)
@@ -327,6 +327,20 @@ impl Graph {
         self.found.iter().any(|(path, found)| {
             found.owner == Owner::None && found.refusal.is_some() && check_import_path(path).is_ok()
         })
+    }
+
+    /// Gives the package `path` the error `text` of the module loader.
+    /// Its directory stays, so the second walk reads the package and
+    /// shows this error where the directory has none of its own.
+    pub(crate) fn refuse(&mut self, path: &str, text: String) {
+        if let Some(found) = self.found.get_mut(path) {
+            found.refusal = Some(Refusal::Text(text.into()));
+        }
+    }
+
+    /// Whether the walk found a package in a module.
+    pub(crate) fn has_owned(&self) -> bool {
+        self.found.values().any(|found| found.owner != Owner::None)
     }
 
     /// The module that the module loader found the package `path` in.

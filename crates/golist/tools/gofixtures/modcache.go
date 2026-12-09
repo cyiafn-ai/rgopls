@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"path"
 	"sort"
 	"strings"
 )
@@ -105,9 +106,9 @@ func cachedModules(files []file) []*cached {
 // withModuleCache adds to the files of a seed what the go command keeps
 // beside the files of each module in its cache, and the go.sum file of
 // the main module, so that a seed spells no hash. A file that the seed
-// has is left as it is, but for the hashes of its go.sum that are
-// written h1:?, which become the true ones. A seed that names one of
-// the files as a directory goes without the file.
+// has is left as it is, but for the hashes of a go.sum or go.work.sum
+// file that are written h1:?, which become the true ones. A seed that
+// names one of the files as a directory goes without the file.
 func withModuleCache(files []file) []file {
 	at := map[string]int{}
 	for i, f := range files {
@@ -131,8 +132,10 @@ func withModuleCache(files []file) []file {
 		add(download+".ziphash", hashes[0]+"\n")
 		for i, key := range keys {
 			lines = append(lines, key+" "+hashes[i]+"\n")
-			if sum, has := at["m/go.sum"]; has {
-				files[sum].content = strings.ReplaceAll(files[sum].content, key+" h1:?\n", key+" "+hashes[i]+"\n")
+			for sum, f := range files {
+				if base := path.Base(f.path); base == "go.sum" || base == "go.work.sum" {
+					files[sum].content = strings.ReplaceAll(f.content, key+" h1:?\n", key+" "+hashes[i]+"\n")
+				}
 			}
 		}
 	}

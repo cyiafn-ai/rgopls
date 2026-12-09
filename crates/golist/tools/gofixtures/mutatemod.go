@@ -277,16 +277,52 @@ func copyVersion(random *rand.Rand, in *input, modules []*cached) {
 	}
 }
 
+// sumFiles returns the files with hashes that an edit may change: the
+// go.sum file of m, and in a workspace also go.work.sum and the go.sum
+// file of every other module. One time in six a workspace gets a
+// go.work.sum file with the lines of m's go.sum, which then keeps them
+// or loses them.
+func sumFiles(random *rand.Rand, in *input) []string {
+	found := []string{"m/go.sum"}
+	if !isWorkspace(*in) {
+		return found
+	}
+	hasWorkSum := false
+	for _, f := range in.files {
+		isSum := path.Base(f.path) == "go.sum" || f.path == "go.work.sum"
+		if isSum && f.path != "m/go.sum" && !strings.HasPrefix(f.path, "mc/") {
+			found = append(found, f.path)
+		}
+		hasWorkSum = hasWorkSum || f.path == "go.work.sum"
+	}
+	if !hasWorkSum && random.Intn(6) == 0 {
+		lines := ""
+		edit(in, "m/go.sum", func(text string) string {
+			lines = text
+			return pick(random, []string{text, ""})
+		})
+		in.files = append(in.files, file{"go.work.sum", lines})
+		found = append(found, "go.work.sum")
+	}
+	return found
+}
+
 // editModules changes what an input says about the modules that the
 // main module requires: its go.mod file, go.sum, and the module cache.
+// In a workspace the go.mod file is that of any module, and the file
+// with hashes any of the workspace.
 func editModules(random *rand.Rand, in *input, n names) {
 	modules := cachedModules(in.files)
+	goMod := "m/go.mod"
+	if roots, _ := moduleRoots(*in); isWorkspace(*in) && len(roots) > 0 {
+		goMod = path.Join(pick(random, roots), "go.mod")
+	}
 	choice := random.Intn(8)
 	switch {
 	case choice < 3 || len(modules) == 0 && choice < 6:
-		edit(in, "m/go.mod", func(text string) string { return editGoMod(random, text, modules, goLines) })
+		edit(in, goMod, func(text string) string { return editGoMod(random, text, modules, goLines) })
 	case choice == 3 || len(modules) == 0:
-		edit(in, "m/go.sum", func(text string) string { return editSums(random, text) })
+		edit(in, pick(random, sumFiles(random, in)), func(text string) string { return editSums(random, text) })
 	case choice == 4:
 		editDependency(random, in, modules)
 	case choice == 5:

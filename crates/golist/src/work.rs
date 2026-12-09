@@ -15,7 +15,9 @@ use gopath::{clean, is_abs, join};
 
 use super::files::Files;
 use super::godebug::{is_known_to, stops_over};
-use super::gomod::{DEFAULT_GO, FIRST_STRICT_GO, Module, above, unhandled, vendor_unused};
+use super::gomod::{
+    DEFAULT_GO, FIRST_STRICT_GO, Module, above, roots as required, unhandled, vendor_unused,
+};
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
 use super::paths::{in_dir, parent};
@@ -75,7 +77,8 @@ fn member<F: Files>(
     if !tree.is_file(&name)? {
         return Err(NeedsGo::WorkStops);
     }
-    let file = File::parse(&name, &tree.read(&name)?).or(Err(NeedsGo::WorkStops))?;
+    let data = tree.read(&name)?;
+    let file = File::parse(&name, &data).or(Err(NeedsGo::WorkStops))?;
     let text = |text| str::from_utf8(file.syntax.text(text)).or(Err(NeedsGo::WorkStops));
     let written = file.go.map(|go| text(go.value)).transpose()?;
     let go = written.unwrap_or(DEFAULT_GO);
@@ -89,7 +92,12 @@ fn member<F: Files>(
         return Err(NeedsGo::WorkStops);
     }
     let directive = unhandled(&file).map(NeedsGo::Directive);
-    let requires = || (!file.requires.is_empty()).then_some(NeedsGo::WorkRequires);
+    // A requirement that is not written as the `go` command writes it
+    // is left to it, as for a module that is alone.
+    let (roots, odd) = match required(&file, &data) {
+        Ok(roots) => (roots, None),
+        Err(reason) => (Vec::new(), Some(reason)),
+    };
     let place = || {
         let within = |dir: &str, reason| in_dir(root, dir).map(|_| reason);
         let in_goroot = within(request.toolchain.goroot, NeedsGo::InGoroot);
@@ -100,10 +108,10 @@ fn member<F: Files>(
             path: path.into(),
             root: root.into(),
             go_version: written.unwrap_or_default().into(),
-            roots: Vec::new(),
+            roots,
             toolchain: None,
         },
-        left: directive.or_else(requires).or_else(place),
+        left: directive.or(odd).or_else(place),
     })
 }
 
