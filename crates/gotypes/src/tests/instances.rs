@@ -3,7 +3,7 @@
 //! instance again, how deep an expansion goes, and the order in which
 //! two contexts are asked.
 
-use super::machine::{Item, Machine};
+use super::machine::Machine;
 use crate::compare::Compare;
 use crate::instantiate::instance;
 use crate::typehash::instance_hash;
@@ -16,10 +16,7 @@ const GENERIC: &str =
 /// The type that `program` leaves on an empty stack.
 fn made(machine: &mut Machine, program: &str) -> TypeId {
     machine.stack.clear();
-    let Some(Item::Type(Some(typ))) = machine.run(program) else {
-        panic!("no type from {program}");
-    };
-    typ
+    machine.made(program)
 }
 
 /// A machine with `G[P any]` over `under`, and `G`.

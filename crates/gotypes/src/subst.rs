@@ -23,6 +23,13 @@ pub struct Subst<'a> {
     ctxt: CtxId,
     /// Whether Go panics: something has no type.
     broken: bool,
+    /// Type parameters that stand for themselves, as those do that
+    /// Go's map gives for themselves: a type is walked for them, and
+    /// a function type whose own they are keeps them.
+    same: &'a [TypeId],
+    /// Whether an interface that this makes gets its type set only
+    /// when that is asked for, as Go leaves it to a checker.
+    lazy: bool,
 }
 
 /// What a list becomes: none when no item changed, as Go's `substList`.
@@ -48,13 +55,40 @@ impl<'a> Subst<'a> {
         expanding: Option<TypeId>,
         ctxt: CtxId,
     ) -> Self {
+        let map = tparams.iter().copied().zip(targs.iter().copied());
+        Self::of(store, map.collect(), expanding, ctxt)
+    }
+
+    /// A substitution of the second of each pair of `map` for the
+    /// first. Of two pairs for one type parameter the earlier counts.
+    pub const fn of(
+        store: &'a mut Store,
+        map: Vec<(TypeId, TypeId)>,
+        expanding: Option<TypeId>,
+        ctxt: CtxId,
+    ) -> Self {
         Self {
             store,
-            map: tparams.iter().copied().zip(targs.iter().copied()).collect(),
+            map,
             expanding,
             ctxt,
             broken: false,
+            same: &[],
+            lazy: false,
         }
+    }
+
+    /// The same substitution as a checker makes it for a call with the
+    /// type parameters `same`. They are in its map, each for itself,
+    /// so a type is walked also where no other pair is: the walk
+    /// finds what has no type and makes the invalid type of a generic
+    /// type without type arguments. And an interface that it makes
+    /// has no type set until one is asked for, so one that Go cannot
+    /// compute is no failure here.
+    pub const fn for_call(mut self, same: &'a [TypeId]) -> Self {
+        self.same = same;
+        self.lazy = true;
+        self
     }
 
     /// Whether Go panics in what was substituted so far.
@@ -72,7 +106,7 @@ impl<'a> Subst<'a> {
     /// `typ` with the type arguments in place, as Go's `subst`: `typ`
     /// itself when nothing changes.
     pub fn typ(&mut self, typ: TypeId) -> TypeId {
-        if self.map.is_empty() {
+        if self.map.is_empty() && self.same.is_empty() {
             return typ;
         }
         let new = match self.store.types.get(typ) {
@@ -178,7 +212,8 @@ impl<'a> Subst<'a> {
         let mark = self.map.len();
         let pool = &self.store.types.pools().types;
         let old = signature.tparams.of(pool).to_vec();
-        let bound = |first| self.map.iter().any(|(from, _)| from == first);
+        let mapped = |first| self.map.iter().any(|(from, _)| from == first);
+        let bound = |first| self.same.contains(first) || mapped(first);
         let tparams = if old.first().is_some_and(|first| !bound(first)) {
             self.fresh(&old)
         } else {
@@ -253,7 +288,7 @@ impl<'a> Subst<'a> {
         let methods = append(&mut self.store.types.pools_mut().objs, &methods);
         set_methods(self.store, new, methods);
         // Without a checker Go computes the type set at once.
-        self.broken |= !complete(self.store, new);
+        self.broken |= !self.lazy && !complete(self.store, new);
         Some(new)
     }
 }

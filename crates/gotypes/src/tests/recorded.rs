@@ -7,7 +7,7 @@ use gosyntax::literal::quote;
 use gosyntax::token::is_exported;
 
 use super::machine::{Item, Machine};
-use super::{generic, implementing, members, scopes, sets, sizes, unifying};
+use super::{generic, implementing, inferring, members, scopes, sets, sizes, unifying};
 use crate::{
     Basic, ObjId, ObjKind, Qualifier, Type, TypeId, TypeParam, fulfil, full_name, id, instance_of,
     is_alias, name, object_string, path, type_string, unalias, under,
@@ -202,6 +202,9 @@ fn answer(input: &[u8]) -> String {
     if what == "unify" {
         return ending(program, unifying::of_unify);
     }
+    if what == "infer" {
+        return ending(program, inferring::of_infer);
+    }
     let mut machine = Machine::new();
     let top = machine.run(program);
     let below = machine.stack.last().copied();
@@ -221,6 +224,9 @@ fn answer(input: &[u8]) -> String {
 
 /// Go's answers for the programs of the gate that unify types.
 const UNIFY: &[u8] = include_bytes!("unify.tsv");
+
+/// Go's answers for the programs of the gate that infer type arguments.
+const INFER: &[u8] = include_bytes!("infer.tsv");
 
 /// How long the comparison of the gate may take. It takes a second, and
 /// a wrong loop may never end.
@@ -259,6 +265,12 @@ fn the_recorded_implements_of_the_gate_agree() {
 #[test]
 fn the_recorded_unifications_of_the_gate_agree() {
     let count = recorded::compare_within(LIMIT, UNIFY, answer).unwrap();
+    assert!(count > 1500, "only {count} records");
+}
+
+#[test]
+fn the_recorded_inferences_of_the_gate_agree() {
+    let count = recorded::compare_within(LIMIT, INFER, answer).unwrap();
     assert!(count > 1500, "only {count} records");
 }
 

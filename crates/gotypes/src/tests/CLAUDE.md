@@ -55,6 +55,17 @@
   what the type parameters stand for. It also tests what the records
   cannot ask: a type parameter that the unifier does not bind, and
   more types than type parameters.
+- `inferring.rs` says what is observed for `infer`: it reads the last
+  word of the program, takes the call from the stack and writes the
+  type arguments or Go's error, and then each argument whose type
+  the inference changed.
+- `inferred.rs` tests inference where the records do not reach: two
+  type parameters that share a type and get untyped arguments of two
+  kinds, the context that finds an instance again, the package in
+  the text of an error, an invalid argument, arguments that are not
+  as many as the parameters, more type arguments than type
+  parameters, a method without a type, and the room of a walk for
+  type parameters that a second walk uses.
 - `recorded.rs` says what is observed of a result and compares it with
   Go's answers.
 - `recorded.tsv` is what the recorder wrote with `-gate types`, and
@@ -66,8 +77,9 @@
   `implements.tsv` is what it wrote with `-gate implements`: the
   records of `impl`, `sat`, `assert`, `core` and `valid`.
   `unify.tsv` is what it wrote with `-gate unify`: the records of
-  `unify`. They are six files because one would be over the megabyte
-  that a file read into a test may have.
+  `unify`. `infer.tsv` is what it wrote with `-gate infer`: the
+  records of `infer`. They are seven files because one would be over
+  the megabyte that a file read into a test may have.
 - `text.rs` tests what Go's API cannot make or the records do not
   reach: a type nested 100,000 deep, a type inside itself or inside any
   type around it, an empty union, many names, the places names start
@@ -193,6 +205,24 @@ that shares its type, then `?1` for how many have no type, or
 `panic`. Every pair of a `same`, an `impl` and a `missing` is
 recorded as three of these without type parameters.
 
+`infer` ends in `fer:2:1:1:0:74`: two type parameters lowest on the
+stack, one type argument above them (`niltype` for one that is not
+given), whether interfaces are inferred from, whether the call is the
+other way round, and for each digit after the last colon the type of
+a parameter and the type of its argument. The digit is the mode of
+Go's operand: 0 is invalid, 4 a constant, 5 a variable, 7 a value.
+The answer is `ok` and the type arguments, `none` where Go returns
+none without an error, `err` and Go's message, or `panic`, and then
+` !0=TYPE` for an argument whose type reads differently afterwards.
+The texts are as the checker writes them for package 1, the
+arguments are named `a0`, `a1`, and a type parameter is declared at
+`-`. The recorder makes a checker for package 1 and reaches its
+`infer` by `//go:linkname`, with copies of the checker's `operand`
+and error to hand it. For a call without interface inference it sets
+the checker's Go version to 1.20. It asks 24 times when untyped
+arguments of two kinds are among the arguments and leaves the record
+out when Go's answers differ.
+
 `settype` gives the variable on top the type below it, after what
 the variable is in was made. That is the one way to an interface
 that is inside itself without a defined type between, which Go's
@@ -220,7 +250,7 @@ program in `written`, `fixedScopes`, `writtenSets`, `writtenPairs`, `writtenSize
 `writtenMembers`, `writtenMissing`, `builtMembers`, `writtenGenerics`,
 `writtenGenericPairs`, `writtenMethods`, `writtenEmbedded`,
 `writtenWanting`, `writtenImplements`, `writtenCores`,
-`writtenValid` or `writtenUnify` of the recorder, and the gate's files are recorded
+`writtenValid`, `writtenUnify` or `writtenInfer` of the recorder, and the gate's files are recorded
 again.
 
 A word that keeps what it reads on the stack is easy to get wrong:

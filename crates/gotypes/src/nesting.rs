@@ -93,6 +93,12 @@ impl<T: Copy + Eq + Hash> Nesting<T> {
         new
     }
 
+    /// Leaves every item, and keeps the room.
+    pub fn clear(&mut self) {
+        self.list.clear();
+        self.places.clear();
+    }
+
     /// Leaves the item that was entered last.
     pub fn pop(&mut self) {
         if let Some(item) = self.list.pop()

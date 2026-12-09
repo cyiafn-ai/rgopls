@@ -361,4 +361,5 @@ func main() {
 	selectingMethods()
 	implementing()
 	unifying()
+	inferring()
 }
