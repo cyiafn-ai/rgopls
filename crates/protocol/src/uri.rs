@@ -107,10 +107,7 @@ pub fn cleaned(uri: &str) -> Result<String, UriError> {
 ///
 /// When `uri` has no path: see [`path_of`].
 pub fn dir_path(uri: &str) -> Result<String, UriError> {
-    let path = path_of(uri)?;
-    let slash = path.rfind('/');
-    let dir = slash.and_then(|slash| path.get(..=slash));
-    Ok(gopath::clean(dir.unwrap_or_default()))
+    Ok(gopath::dir(&path_of(uri)?))
 }
 
 /// The last element of `path`, as Go's `filepath.Base`: `.` for no path

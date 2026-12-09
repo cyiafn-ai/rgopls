@@ -71,6 +71,34 @@ enum Piece {
     Text(&'static str),
 }
 
+/// The values a constraint can be worked out in: what its three
+/// operators do to them.
+pub trait Truth: Copy + Default {
+    /// `!self`.
+    #[must_use]
+    fn not(self) -> Self;
+    /// `self && other`.
+    #[must_use]
+    fn and(self, other: Self) -> Self;
+    /// `self || other`.
+    #[must_use]
+    fn or(self, other: Self) -> Self;
+}
+
+impl Truth for bool {
+    fn not(self) -> Self {
+        !self
+    }
+
+    fn and(self, other: Self) -> Self {
+        self && other
+    }
+
+    fn or(self, other: Self) -> Self {
+        self || other
+    }
+}
+
 impl Expr {
     /// `self && other`, as Go's `&AndExpr{X: self, Y: other}`.
     #[must_use]
@@ -85,18 +113,30 @@ impl Expr {
     /// Whether the constraint holds when `ok` says which tags are set:
     /// Go's `Expr.Eval`. `ok` is asked about every tag, from left to
     /// right, whatever the answers are.
-    pub fn eval<F>(&self, mut ok: F) -> bool
+    pub fn eval<F>(&self, ok: F) -> bool
     where
         F: FnMut(&str) -> bool,
     {
-        let mut values: Vec<bool> = Vec::with_capacity(self.nodes.len());
-        let value = |values: &[bool], id: u32| at(values, id).unwrap_or_default();
+        self.eval_as(ok)
+    }
+
+    /// What the constraint comes to when `of` gives each tag a value
+    /// of a logic `T`: the walk a Go program makes over the nodes of
+    /// an expression when two values are not enough for it. `of` is
+    /// asked about every tag, from left to right.
+    pub fn eval_as<T, F>(&self, mut of: F) -> T
+    where
+        T: Truth,
+        F: FnMut(&str) -> T,
+    {
+        let mut values: Vec<T> = Vec::with_capacity(self.nodes.len());
+        let value = |values: &[T], id: u32| at(values, id).unwrap_or_default();
         for &node in &self.nodes {
             let holds = match node {
-                Node::Tag(span) => ok(self.tag(span)),
-                Node::Not(x) => !value(&values, x),
-                Node::And(x, y) => value(&values, x) && value(&values, y),
-                Node::Or(x, y) => value(&values, x) || value(&values, y),
+                Node::Tag(span) => of(self.tag(span)),
+                Node::Not(x) => value(&values, x).not(),
+                Node::And(x, y) => value(&values, x).and(value(&values, y)),
+                Node::Or(x, y) => value(&values, x).or(value(&values, y)),
             };
             values.push(holds);
         }

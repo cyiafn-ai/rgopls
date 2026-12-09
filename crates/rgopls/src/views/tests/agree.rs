@@ -127,7 +127,7 @@ fn views(input: &[u8]) -> String {
     let workspace = Workspace {
         source: &memory,
         build: &build,
-        folders: &folders,
+        folders: &folders.iter().collect::<Vec<&Folder>>(),
     };
     let views = workspace.select(&texts(&case, "open"));
     let mut out: String = views.iter().map(shown).collect();

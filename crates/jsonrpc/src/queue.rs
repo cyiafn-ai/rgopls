@@ -347,6 +347,13 @@ impl Queue {
         Ok(())
     }
 
+    /// Whether the queue was closed: what tells a wait that ran out
+    /// of time from one that has nothing more to wait for.
+    #[must_use]
+    pub fn is_closed(&self) -> bool {
+        locked(&self.state).closed
+    }
+
     /// Makes [`Queue::next`] return nothing, now and for every thread
     /// that waits in it. Requests that have not started stay where they
     /// are.
@@ -375,5 +382,17 @@ mod tests {
         let queue = Queue::new();
         assert!(queue.next_within(Duration::ZERO).is_none());
         assert_eq!(locked(&queue.state).idle, 0);
+    }
+
+    /// A wait that ran out of time left the queue open, and a closed
+    /// queue says so.
+    #[test]
+    fn a_closed_queue_is_told_from_one_without_requests() {
+        let queue = Queue::new();
+        assert!(queue.next_within(Duration::ZERO).is_none());
+        assert!(!queue.is_closed());
+        queue.close();
+        assert!(queue.next_within(Duration::ZERO).is_none());
+        assert!(queue.is_closed());
     }
 }

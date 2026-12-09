@@ -14,4 +14,4 @@ of `std::path`, which keeps `..` and has no `Clean`.
 - Paths are text with `/` between elements, as on every system but
   Windows. `filepath` on Windows also knows `\` and volume names. Nothing
   here does, and rgopls on Windows will have to add it.
-- Only what a caller needed is ported: `clean`, `join` and `is_abs`.
+- Only what a caller needed is ported: `clean`, `join`, `dir` and `is_abs`.

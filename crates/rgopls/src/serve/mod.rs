@@ -2,23 +2,29 @@
 //!
 //! Two threads serve it. One reads what the editor sends, answers a
 //! `$/cancelRequest` itself and queues every other request. The other
-//! takes the requests one by one and answers them. This is gopls's
-//! `lsprpc.StreamServer` with `protocol.Handlers` in front, which
-//! `crates/jsonrpc` holds as its `Queue`.
+//! takes the requests one by one and answers them, and between them
+//! diagnoses what the changes to the files leave to diagnose. This is
+//! gopls's `lsprpc.StreamServer` with `protocol.Handlers` in front,
+//! which `crates/jsonrpc` holds as its `Queue`.
 
 mod capabilities;
+mod changed;
 mod client;
 mod diagnose;
 mod diagnostics;
 mod folders;
 mod handshake;
+mod head;
 mod lifecycle;
 mod loading;
 mod options;
+mod orphans;
 mod progress;
+mod round;
 mod server;
 mod session;
 mod stamp;
+mod status;
 mod sync;
 mod table;
 #[cfg(test)]
@@ -27,11 +33,11 @@ mod view;
 mod watch;
 mod workspace;
 
-use std::io::{BufReader, Read, Write};
+use std::io::{self, BufReader, Read, Write};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use std::thread;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use jsonrpc::{Conn, Queue, ReadError, Reader, Stop};
 
@@ -39,6 +45,7 @@ use crate::cli::{self, Assigned, Exit, Run};
 use crate::gocommand::Surroundings;
 
 use client::Link;
+use round::Round;
 use server::Server;
 
 /// What a server needs to know from the program around it.
@@ -105,16 +112,44 @@ fn read<R: Read, W: Write>(link: &Link<W>, input: R, done: &Sender<Exit>) {
     link.queue.close();
 }
 
+/// Answers the requests in the queue of `link` with `server` until
+/// `exit` is one of them or the queue is closed, and diagnoses between
+/// them what the changes to the files leave to diagnose: a request
+/// that waits goes first.
+fn serve<W>(link: &Link<W>, server: &mut Server<W>) -> io::Result<()>
+where
+    W: Write + Send + 'static,
+{
+    loop {
+        let left = |due: Instant| due.saturating_duration_since(Instant::now());
+        let due = server.round.as_ref().map(Round::due);
+        let job = due.map_or_else(
+            || link.queue.next(),
+            |due| link.queue.next_within(left(due)),
+        );
+        match job {
+            Some(job) => {
+                let Some(reply) = server.handle(&job) else {
+                    return Ok(());
+                };
+                link.queue.finish(&link.conn, job, reply)?;
+            }
+            None if link.queue.is_closed() => return Ok(()),
+            None => round::step(server),
+        }
+    }
+}
+
 /// Answers the requests in the queue of `link`, in the program that
-/// `setup` tells of, until `exit` is one of
-/// them, and reports the exit code that it asks for. When the work ends
-/// because the connection did, the thread that reads reports.
+/// `setup` tells of, until `exit` is one of them, and reports the exit
+/// code that it asks for. When the work ends because the connection
+/// did, the thread that reads reports.
 fn work<W>(link: &Arc<Link<W>>, setup: Setup, done: &Sender<Exit>)
 where
     W: Write + Send + 'static,
 {
     let mut server = Server::new(Arc::clone(link), setup);
-    let worked = link.queue.work(&link.conn, |job| server.handle(job));
+    let worked = serve(link, &mut server);
     let (code, err) = match (worked, server.left) {
         (Ok(()), Some(code)) => (code, String::new()),
         (Ok(()), None) => return,

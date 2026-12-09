@@ -78,12 +78,33 @@ func (s standIn) there(r reply) string {
 // call, because gopls starts two commands at a time when it loads.
 // What it is asked shows in an argument, wherever the flags of a
 // setting put it.
+//
+// gopls hands the text of each open file that is not saved to the go
+// command in files of a directory it makes up, which the flag -overlay
+// names by a file of JSON: the paths of the files, sorted, each with
+// where its text is. The notes have the paths and the texts instead,
+// with \n for the end of a line.
 func (s standIn) script() string {
 	return `#!/bin/sh
 tab=$(printf '\t')
 line=$PWD
 asked=$1
 for arg in "$@"; do
+case "$arg" in
+-overlay=*)
+IFS= read -r rest < "${arg#-overlay=}"
+rest=${rest#'{"replace":{"'}
+arg=-overlay=
+while [ "${rest#*'":"'}" != "$rest" ]; do
+file=${rest%%'":"'*}
+rest=${rest#*'":"'}
+text=
+while IFS= read -r part; do text="$text$part\\n"; done < "${rest%%'"'*}"
+arg="$arg$file=$text$part;"
+rest=${rest#*'"'}
+rest=${rest#',"'}
+done ;;
+esac
 line="$line$tab$arg"
 case "$1 $arg" in
 "list {{context.ReleaseTags}}") asked=tags ;;
@@ -91,7 +112,7 @@ case "$1 $arg" in
 "list -json"*) asked=packages ;;
 esac
 done
-printf '%s\t|\tGO111MODULE=%s\tGOFLAGS=%s\tGOWORK=%s\tEXTRA=%s\n' "$line" "${GO111MODULE-unset}" "${GOFLAGS-unset}" "${GOWORK-unset}" "${EXTRA-unset}" >> "${0%/*}/../golog"
+printf '%s\t|\tGO111MODULE=%s\tGOFLAGS=%s\tGOWORK=%s\tGOPROXY=%s\tEXTRA=%s\n' "$line" "${GO111MODULE-unset}" "${GOFLAGS-unset}" "${GOWORK-unset}" "${GOPROXY-unset}" "${EXTRA-unset}" >> "${0%/*}/../golog"
 case "$asked" in
 env) ` + s.there(s.envThere) + s.env.act() + ` ;;
 version) ` + s.version.act() + ` ;;

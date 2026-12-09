@@ -6,7 +6,9 @@ use std::borrow::Borrow;
 use protocol::uri_from_path;
 
 use super::define::find_root;
-use super::{Definition, Source, ViewType, Workspace, constraint_file, in_dir, path};
+use super::{
+    Build, Definition, Source, ViewType, Workspace, constraint_file, in_dir, kind_of, path,
+};
 use crate::kind::Kind;
 
 /// Adds `view` to `views` if its root is as long as theirs, and puts it
@@ -71,28 +73,52 @@ where
     first.unwrap_or_default()
 }
 
-/// The first of the views `relevant` that builds the file `uri`: see
-/// [`Workspace::matching`].
-pub(super) fn matching<S: Source>(
+/// The first of the views `relevant` that builds the file `uri`, whose
+/// text comes from `source`.
+///
+/// This is [`Workspace::matching`] for views that are kept apart from
+/// their folders. `build` judges the build constraints of the file,
+/// and `port_of` tells the system and the processor of a view by its
+/// place.
+pub fn matching<'p, S, P>(
+    source: &S,
+    build: &Build,
+    uri: &str,
+    relevant: &[usize],
+    port_of: P,
+) -> Option<usize>
+where
+    S: Source,
+    P: Fn(usize) -> (&'p str, &'p str),
+{
+    let first = *relevant.first()?;
+    let Ok(content) = source.read(uri) else {
+        return Some(first);
+    };
+    let Some(kind) = kind_of(source, uri).and_then(Kind::built) else {
+        return Some(first);
+    };
+    let kept = constraint_file(kind, &content);
+    let mut judge = build.judge(&path(uri), &kept);
+    let builds = |&&view: &&usize| {
+        let (goos, goarch) = port_of(view);
+        judge.is_for(goos, goarch)
+    };
+    relevant.iter().find(builds).copied()
+}
+
+/// The first of the views `relevant`, places among `views`, that
+/// builds the file `uri`, with the ports of the views of `workspace`.
+pub(super) fn matching_in<S: Source>(
     workspace: &Workspace<'_, S>,
     uri: &str,
     views: &[Definition],
     relevant: &[usize],
 ) -> Option<usize> {
-    let first = *relevant.first()?;
-    let Ok(content) = workspace.source.read(uri) else {
-        return Some(first);
-    };
-    let Some(kind) = workspace.kind(uri).and_then(Kind::built) else {
-        return Some(first);
-    };
-    let kept = constraint_file(kind, &content);
-    let mut judge = workspace.build.judge(&path(uri), &kept);
-    let builds = |&&view: &&usize| {
-        let (goos, goarch) = views
+    let port_of = |view: usize| {
+        views
             .get(view)
-            .map_or(("", ""), |view| port(workspace, view));
-        judge.is_for(goos, goarch)
+            .map_or(("", ""), |view| port(workspace, view))
     };
-    relevant.iter().find(builds).copied()
+    matching(workspace.source, workspace.build, uri, relevant, port_of)
 }

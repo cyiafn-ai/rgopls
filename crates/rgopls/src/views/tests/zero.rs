@@ -326,7 +326,7 @@ fn the_zero_config_algorithm() {
         let workspace = Workspace {
             source: &memory,
             build: &build,
-            folders: &folders,
+            folders: &folders.iter().collect::<Vec<&Folder>>(),
         };
         let open: Vec<String> = case.open.iter().map(|name| in_tree(name)).collect();
         let open: Vec<&str> = open.iter().map(String::as_str).collect();

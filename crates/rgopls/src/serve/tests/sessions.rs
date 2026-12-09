@@ -3,6 +3,7 @@
 //! each with the number of messages that come back after it, and those
 //! messages with the exit code and the standard error.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read};
@@ -107,6 +108,24 @@ const COMMAND: &str = " for GOROOT=";
 /// What marks the log message of a new view.
 const VIEW: &str = " Created View (#";
 
+/// What stands before the number of a view in a log message.
+const OF_VIEW: &str = "view_id=\\\"";
+
+/// The number of the view that the log message `log` is about, if it
+/// names one.
+fn view_of(log: &str) -> Option<&str> {
+    let (_, rest) = log.split_once(OF_VIEW)?;
+    rest.split('\\').next()
+}
+
+/// The URI of the file that the message `body` tells the diagnostics
+/// of.
+fn file_of(body: &str) -> String {
+    let message = json::parse(body.as_bytes()).unwrap_or_default();
+    let uri = member(&message, "params").and_then(|params| member(params, "uri"));
+    uri.and_then(Value::as_str).unwrap_or_default().to_owned()
+}
+
 /// What the server sent after the step `sent`, in the order of the
 /// recorder: the answer to the step if it is a cancellation, then the
 /// other answers, then everything that neither tells of a file, ends
@@ -130,37 +149,64 @@ fn ordered(sent: &str, got: Vec<String>) -> Vec<String> {
         };
         place.push(body);
     }
-    told.sort();
+    // What the server tells of one file it tells in an order that
+    // counts: the last is what the editor shows.
+    told.sort_by_cached_key(|body| file_of(body));
     over.sort();
-    // gopls loads the packages of each view on its own, and runs the
+    // gopls loads and diagnoses each view on its own, and runs the
     // commands of a load side by side, so the recorder sorts the log
-    // messages of a step with two loads or with a command of a load.
+    // messages of a step with two loads, with messages about two
+    // views or with a command of a load.
     let count = |mark| logs.iter().filter(|log| log.contains(mark)).count();
-    if count(LOAD) > 1 || count(VIEW) > 1 || count(COMMAND) > 0 {
+    let about: BTreeSet<&str> = logs.iter().filter_map(|log| view_of(log)).collect();
+    if count(LOAD) > 1 || count(VIEW) > 1 || count(COMMAND) > 0 || about.len() > 1 {
         logs.sort();
     }
     places.concat().iter().map(|body| quote(body)).collect()
 }
 
+/// What stands before a token of work-done progress in a message.
+const TOKEN: &str = "\"token\":\"";
+
 /// `body` with the place of its token instead of the token, if it has
 /// one that the server made up: `$1` for the first of `tokens`, which
-/// are those of the session so far, and a new one joins them.
+/// are those of the session so far, and a new one joins them. An
+/// error of the server names a token in quotes inside its text.
 fn named(body: String, tokens: &mut Vec<String>) -> String {
-    const OPENS: &str = "\"token\":\"";
-    let token = body.split_once(OPENS).and_then(|(before, rest)| {
+    let token = body.split_once(TOKEN).and_then(|(before, rest)| {
         let (token, after) = rest.split_once('"')?;
         let made_up = !token.is_empty() && token.bytes().all(|byte| byte.is_ascii_digit());
         made_up.then_some((before, token, after))
     });
-    let Some((before, token, after)) = token else {
-        return body;
+    let mut body = match token {
+        None => body,
+        Some((before, token, after)) => {
+            let known = tokens.iter().position(|known| known == token);
+            let place = known.unwrap_or_else(|| {
+                tokens.push(token.to_owned());
+                tokens.len() - 1
+            });
+            format!("{before}{TOKEN}${}\"{after}", place + 1)
+        }
     };
-    let known = tokens.iter().position(|known| known == token);
-    let place = known.unwrap_or_else(|| {
-        tokens.push(token.to_owned());
-        tokens.len() - 1
+    for (place, token) in tokens.iter().enumerate() {
+        let quoted = format!("\\\"{token}\\\"");
+        if body.contains(&quoted) {
+            body = body.replace(&quoted, &format!("\\\"${}\\\"", place + 1));
+        }
+    }
+    body
+}
+
+/// The step `body` with the token the server made up where the step
+/// names one by its place among `tokens`, as the recorder sent it.
+fn unnamed(body: String, tokens: &[String]) -> String {
+    let named = body.split_once(TOKEN).and_then(|(before, rest)| {
+        let (place, after) = rest.strip_prefix('$')?.split_once('"')?;
+        let token = tokens.get(place.parse::<usize>().ok()?.checked_sub(1)?)?;
+        Some(format!("{before}{TOKEN}{token}\"{after}"))
     });
-    format!("{before}{OPENS}${}\"{after}", place + 1)
+    named.unwrap_or(body)
 }
 
 /// The next `count` messages of the server, without their headers.
@@ -318,7 +364,7 @@ fn noted(went: &str) -> String {
 /// the form the recorder writes for gopls. A session that starts with
 /// a `go` command gets it as the only program of its `PATH`, and what
 /// the command wrote down is the last line of the answer.
-fn answer(input: &[u8]) -> String {
+pub(super) fn answer(input: &[u8]) -> String {
     let input = str::from_utf8(input).unwrap();
     let tool = input
         .strip_prefix(TOOL)
@@ -368,6 +414,7 @@ fn play(input: &str, places: &Places, host: Surroundings) -> String {
             break;
         };
         let body = unquote(body).unwrap().replace(PLACE, &places.dir);
+        let body = unnamed(body, &tokens);
         let bytes = if kind == Some("raw") {
             // What follows may be the rest of a message to the server.
             waits = false;
@@ -401,77 +448,6 @@ fn play(input: &str, places: &Places, host: Surroundings) -> String {
     lines.extend(more.collect::<Vec<String>>());
     lines.push(format!("exit {}\nerr {}", exit.code, quote(&exit.err)));
     lines.join("\n")
-}
-
-/// Every seed of the recorder about the session itself gets the answer
-/// of gopls. `record.sh seeds` writes the file.
-#[test]
-fn the_seeds_get_the_answers_of_gopls() {
-    let recorded = include_bytes!("sessions.tsv");
-    // A session that goes wrong is waited for, so they run side by side.
-    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(103));
-}
-
-/// So does every seed about the settings: those an editor sends with
-/// `initialize`, and those the server asks for when they change.
-#[test]
-fn the_seeds_with_settings_get_the_answers_of_gopls() {
-    let recorded = include_bytes!("settings.tsv");
-    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(55));
-}
-
-/// And every seed about the work gopls tells an editor of, which is
-/// under a token that the editor makes or by messages for its user.
-#[test]
-fn the_seeds_with_progress_get_the_answers_of_gopls() {
-    let recorded = include_bytes!("progress.tsv");
-    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(22));
-}
-
-/// And every seed about the files an editor opens, changes, saves
-/// and closes, and those that change on disk, in a world without a
-/// `go` command.
-#[test]
-fn the_seeds_with_documents_get_the_answers_of_gopls() {
-    let recorded = include_bytes!("documents.tsv");
-    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(48));
-}
-
-/// And every seed about the folders an editor names.
-#[test]
-fn the_seeds_with_folders_get_the_answers_of_gopls() {
-    let recorded = include_bytes!("folders.tsv");
-    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(33));
-}
-
-/// And every seed with a `go` command that does not tell the Go
-/// environment of a folder: it is asked what gopls asks, where and
-/// with the variables gopls gives it, and no further once an answer
-/// is none.
-#[cfg(unix)]
-#[test]
-fn the_seeds_with_a_go_command_get_the_answers_of_gopls() {
-    let recorded = include_bytes!("goenv.tsv");
-    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(30));
-}
-
-/// And every seed with a `go` command that tells the Go environment
-/// of a folder: the server makes a view of the folder, asks the
-/// command for its packages as gopls does, and says what gopls says
-/// when the command lists none.
-#[cfg(unix)]
-#[test]
-fn the_seeds_with_loads_get_the_answers_of_gopls() {
-    let recorded = include_bytes!("loads.tsv");
-    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(58));
-}
-
-/// So does every seed with more of what views do: old releases of Go,
-/// workspace files, folders taken for added and registrations.
-#[test]
-fn the_seeds_with_views_get_the_answers_of_gopls() {
-    let recorded = include_bytes!("kept.tsv");
-    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(26));
 }
 
 /// With `RGOPLS_SESSIONS` naming the file that `record.sh sessions`

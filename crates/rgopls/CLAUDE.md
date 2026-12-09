@@ -8,7 +8,9 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   parameters of a request as gopls does and `protocol` has gopls's
   URIs and positions. `gobuild` judges the build constraints of a file,
   `gomodfile` reads `go.mod` and `go.work` files and `gopath` cleans
-  and joins paths, all three for choosing views. `gounicode` splits
+  and joins paths, all three for choosing views. `buildconstraint`
+  works out the build constraint of a file while only some tags are
+  known, which tells a program of one file. `gounicode` splits
   what the `go` command prints at white space as Go does, and
   `gotypes` knows which compilers and processors have sizes of types,
   which a load of packages asks the command for. For tests only, `recorded`
@@ -33,9 +35,10 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   with, `record.sh all > FILE` the answers for 30,000 more argument
   lists, for `RGOPLS_LINES=FILE cargo test -p rgopls lines_agree`,
   `record.sh sessions > FILE` 12,000 sessions of the gopls binary as a
-  server, every fourth with a shell script in place of the `go`
-  command (`dump/standin.go`) and half of those with folders that get
-  views (`dump/loads.go`), for
+  server, three in eight with a shell script in place of the `go`
+  command (`dump/standin.go`): one with folders that get views
+  (`dump/loads.go`) and one with files in such folders
+  (`dump/files.go`, with more seeds in `dump/asked.go`), for
   `RGOPLS_SESSIONS=FILE cargo test -p rgopls sessions_agree`,
   and `record.sh settings > FILE` what gopls's `Options.Set` does with
   100,000 sets of settings, for

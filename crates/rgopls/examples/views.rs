@@ -60,7 +60,7 @@ impl Tree {
         let workspace = Workspace {
             source: self,
             build: &build,
-            folders: &folders,
+            folders: &folders.iter().collect::<Vec<&Folder>>(),
         };
         let open: Vec<&str> = self.open.iter().map(String::as_str).collect();
         stopwatch::report(name, || workspace.select(&open).len())

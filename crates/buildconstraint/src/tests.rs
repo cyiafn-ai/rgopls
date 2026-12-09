@@ -6,7 +6,7 @@ use std::thread;
 
 use gosyntax::literal::quote;
 
-use super::{Expr, ParseError, is_go_build, is_plus_build, parse, parse_start};
+use super::{Expr, ParseError, Truth, is_go_build, is_plus_build, parse, parse_start};
 
 /// Go's answers for the string literals of its tests, each alone and as
 /// the expression of a `//go:build` and of a `// +build` line, and for
@@ -132,4 +132,55 @@ fn many_plus_build_lines_join_without_deep_recursion() {
     assert!(!all.eval(|tag| tag == "b"), "b is set");
     assert!(all.eval(|tag| tag == "a"), "only a is set");
     assert_eq!(all.go_version(), "", "version");
+}
+
+/// A logic of three values, as a Go program has one that asks what a
+/// constraint comes to while some tags are not known: the least of
+/// two for `&&`, the greatest for `||`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Known {
+    No,
+    #[default]
+    Maybe,
+    Yes,
+}
+
+impl Truth for Known {
+    fn not(self) -> Self {
+        match self {
+            Self::No => Self::Yes,
+            Self::Maybe => Self::Maybe,
+            Self::Yes => Self::No,
+        }
+    }
+
+    fn and(self, other: Self) -> Self {
+        self.min(other)
+    }
+
+    fn or(self, other: Self) -> Self {
+        self.max(other)
+    }
+}
+
+/// A constraint is worked out in any logic, node by node.
+#[test]
+fn a_constraint_is_worked_out_in_three_values() {
+    let cases = [
+        ("//go:build a", Known::Yes),
+        ("//go:build !a", Known::No),
+        ("//go:build x", Known::Maybe),
+        ("//go:build !x", Known::Maybe),
+        ("//go:build a && x", Known::Maybe),
+        ("//go:build !a && x", Known::No),
+        ("//go:build a || x", Known::Yes),
+        ("//go:build !a || x", Known::Maybe),
+        ("//go:build !(a && x) || !a", Known::Maybe),
+        ("// +build a,x !a", Known::Maybe),
+    ];
+    for (line, value) in cases {
+        let expr = parse(line.as_bytes()).unwrap();
+        let of = |tag: &str| if tag == "a" { Known::Yes } else { Known::Maybe };
+        assert_eq!(expr.eval_as(of), value, "{line}");
+    }
 }

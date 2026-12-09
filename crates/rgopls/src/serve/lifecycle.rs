@@ -13,7 +13,7 @@ use super::folders::Folder;
 use super::options::{Ability, Options};
 use super::progress::{DONE, Work};
 use super::server::{Server, State};
-use super::{capabilities, folders, view};
+use super::{capabilities, folders, status, view};
 
 /// The id of the one session a server over the standard streams has.
 pub const SESSION: &str = "1";
@@ -152,11 +152,18 @@ pub fn shutdown<W: Write>(server: &mut Server<W>) -> String {
         server.link.log(Level::Info, text);
     }
     if server.state != State::ShutDown {
+        // gopls waits for a diagnosis that waits for the editor.
+        status::settle(server);
         let text = format!("Shutdown session\n\tshutdown_session={SESSION}");
         server.link.log(Level::Info, &text);
         server.state = State::ShutDown;
         server.session.forget();
         server.views.clear();
+        // The diagnosis of views that are gone is given up.
+        if let Some(round) = server.round.take() {
+            round.end(&server.link);
+        }
+        server.undiagnosed.clear();
     }
     String::new()
 }

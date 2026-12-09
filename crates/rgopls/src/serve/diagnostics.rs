@@ -1,9 +1,9 @@
 //! What is wrong with the files, as the editor is told with
-//! `textDocument/publishDiagnostics`. gopls's
-//! `internal/server/diagnostics.go`: what each view says of a file is
-//! kept, and a file is told of when what the views say of it changes.
-//! The files that no view holds go their own way, as long as the
-//! session has no view.
+//! `textDocument/publishDiagnostics`. gopls's `fileDiagnostics` and
+//! the functions of `internal/server/diagnostics.go` that keep them:
+//! what each view says of a file and what is said of a file no view
+//! has a package for are kept apart, and a file is told of when what
+//! they say together changes, or when the file itself changed.
 
 use std::collections::BTreeMap;
 use std::env::consts::{ARCH, OS};
@@ -21,13 +21,26 @@ use crate::views;
 /// The method that tells an editor what is wrong with a file.
 const PUBLISH: &str = "textDocument/publishDiagnostics";
 
+/// The severity of an error and of a warning.
+pub const ERROR: u8 = 1;
+pub const WARNING: u8 = 2;
+
+/// Who finds what the `go` command says is wrong: gopls's `ListError`.
+pub const LIST: &str = "go list";
+
 /// Marks the file `uri` as one whose diagnostics the editor is to get
 /// with the next diagnosis, changed or not. gopls's
 /// `mustPublishDiagnostics`.
 pub fn owe<W>(server: &mut Server<W>, uri: &str) {
-    if !server.owed.contains(uri) {
-        server.owed.insert(uri.into());
+    if let Some(told) = server.told.get_mut(uri) {
+        told.must = true;
+        return;
     }
+    let told = Told {
+        must: true,
+        ..Told::default()
+    };
+    server.told.insert(uri.into(), told);
 }
 
 /// Appends `position` to `out` as JSON.
@@ -39,13 +52,14 @@ fn write_position(out: &mut String, position: Position) {
     out.push('}');
 }
 
-/// One thing that is wrong with a file, an error: gopls's
-/// `cache.Diagnostic`, of which this keeps what the views say before
-/// any package is loaded.
+/// One thing that is wrong with a file: gopls's `cache.Diagnostic`,
+/// of which this keeps what is said before any package is loaded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diagnostic {
     /// Where in the file.
     pub range: Range,
+    /// How bad it is: [`ERROR`] or [`WARNING`].
+    pub severity: u8,
     /// Who found it: `go list`, `syntax` or `go.work file`.
     pub source: &'static str,
     /// What is wrong.
@@ -59,57 +73,61 @@ impl Diagnostic {
         let range = [start.line, start.character, end.line, end.character];
         (range, self.source, &self.message)
     }
+
+    /// Appends the diagnostic to `out` as JSON, with its message
+    /// trimmed as gopls trims it.
+    fn write(&self, out: &mut String) {
+        out.push_str("{\"range\":{\"start\":");
+        write_position(out, self.range.start);
+        out.push_str(",\"end\":");
+        write_position(out, self.range.end);
+        out.push_str("},\"severity\":");
+        json::write_int(out, i64::from(self.severity));
+        out.push_str(",\"source\":");
+        json::write_str(out, self.source);
+        out.push_str(",\"message\":");
+        let trimmed = gounicode::trim_space(self.message.as_bytes());
+        json::write_str(out, str::from_utf8(trimmed).unwrap_or(&self.message));
+        out.push('}');
+    }
 }
 
-/// What the views say of the files, by the URIs of the files: what one
-/// diagnosis of a view found.
+/// What is said of the files, by the URIs of the files: what one
+/// diagnosis found.
 pub type Report = BTreeMap<String, Vec<Diagnostic>>;
 
-/// The number of a view and what it said last of one file.
-type Said = (u32, Vec<Diagnostic>);
+/// What a view said last of one file: gopls's `viewDiagnostics`.
+#[derive(Debug)]
+struct Said {
+    /// The number of the view.
+    view: u32,
+    /// The number the state of the view had when it said so.
+    snapshot: u64,
+    /// The version the file had then. What a view says holds for one
+    /// version of a file.
+    version: i32,
+    /// What it said.
+    diagnostics: Vec<Diagnostic>,
+}
 
 /// A view that is still there and what it said of one file.
 type Live<'a> = (&'a View, &'a [Diagnostic]);
 
-/// What the views say of one file: gopls's `fileDiagnostics`.
+/// What is said of one file: gopls's `fileDiagnostics`.
 #[derive(Debug, Default)]
 pub struct Told {
     /// The diagnostics the editor has of the file, as the JSON text
     /// they were sent as. A file starts with none.
     published: String,
-    /// What each view said last, by the number of the view.
+    /// Whether the editor is to get the diagnostics again although
+    /// they are the same: the file changed since they were sent.
+    must: bool,
+    /// What each view said last.
     by_view: Vec<Said>,
-}
-
-/// The severity of an error and of a warning.
-const ERROR: u8 = 1;
-const WARNING: u8 = 2;
-
-/// Appends to `out` a diagnostic of `severity` at `range`, found by
-/// `source`, with `message`, which gopls trims.
-fn write_diagnostic(out: &mut String, range: Range, severity: u8, source: &str, message: &str) {
-    out.push_str("{\"range\":{\"start\":");
-    write_position(out, range.start);
-    out.push_str(",\"end\":");
-    write_position(out, range.end);
-    out.push_str("},\"severity\":");
-    json::write_int(out, i64::from(severity));
-    out.push_str(",\"source\":");
-    json::write_str(out, source);
-    out.push_str(",\"message\":");
-    let trimmed = gounicode::trim_space(message.as_bytes());
-    json::write_str(out, str::from_utf8(trimmed).unwrap_or(message));
-    out.push('}');
-}
-
-/// Appends to `out` the one thing that is wrong with the Go file at
-/// `path` that no view holds, said at `range`: gopls's
-/// `OrphanedFileDiagnostics`.
-fn write_orphan(out: &mut String, path: &str, range: Range) {
-    let message = format!(
-        "No active builds contain {path}: consider opening a new workspace folder containing it"
-    );
-    write_diagnostic(out, range, WARNING, "go list", &message);
+    /// The number of the change after which `orphaned` was said.
+    orphaned_at: u64,
+    /// What is said of the file because no view has a package for it.
+    orphaned: Vec<Diagnostic>,
 }
 
 /// What sets the diagnostics of `view` apart when it builds for
@@ -131,36 +149,47 @@ fn suffix(view: &View) -> String {
     }
 }
 
-/// The diagnostics of the file `uri` as the editor is to have them,
-/// JSON text without the brackets around the list: what the views
-/// that may hold the file say of it, each thing once, in order.
-/// gopls's `publishFileDiagnosticsLocked` up to the sending.
-fn rendered<W>(server: &Server<W>, uri: &str, told: &Told) -> String {
+/// What the views that are still there say of the file `uri` in its
+/// version `version`, by those of them that may hold the file, or by
+/// all of them if none may.
+fn chosen<'a, W>(server: &'a Server<W>, uri: &str, version: i32, told: &'a Told) -> Vec<Live<'a>> {
     let find = |id: u32| server.views.iter().find(|view| view.id == id);
-    let said = told.by_view.iter();
+    // What a view said holds for the version it was said of.
+    let said = told.by_view.iter().filter(|said| said.version == version);
     let live: Vec<Live<'_>> = said
-        .filter_map(|(id, diagnostics)| Some((find(*id)?, diagnostics.as_slice())))
+        .filter_map(|said| Some((find(said.view)?, said.diagnostics.as_slice())))
         .collect();
     let definitions: Vec<&views::Definition> =
         live.iter().map(|(view, _)| &view.definition).collect();
     let relevant = views::relevant(&server.session, uri, &definitions);
-    // A file that no view is for is told what every view says.
-    let chosen: Vec<usize> = if relevant.is_empty() {
-        (0..live.len()).collect()
-    } else {
-        relevant
-    };
+    if relevant.is_empty() {
+        return live;
+    }
+    let pick = |place: usize| live.get(place).copied();
+    relevant.into_iter().filter_map(pick).collect()
+}
+
+/// The diagnostics of the file `uri` in its version `version` as the
+/// editor is to have them, JSON text without the brackets around the
+/// list: what is said of the file without a view, and what the views
+/// that may hold it say, each thing once, in order. gopls's
+/// `publishFileDiagnosticsLocked` up to the sending.
+fn rendered<W>(server: &Server<W>, uri: &str, version: i32, told: &Told) -> String {
     // Each diagnostic once, under the first of the suffixes of its
-    // views in order: none, if a view for this machine has it.
+    // views in order: none, if a view for this machine has it or it is
+    // said without a view.
     let mut unique: Vec<(&Diagnostic, String)> = Vec::new();
-    for &(view, diagnostics) in chosen.iter().filter_map(|&place| live.get(place)) {
+    let orphaned = told.orphaned.iter().map(|orphan| (orphan, String::new()));
+    let chosen = chosen(server, uri, version, told);
+    let by_views = chosen.into_iter().flat_map(|(view, diagnostics)| {
         let suffix = suffix(view);
-        for diagnostic in diagnostics {
-            match unique.iter_mut().find(|(known, _)| *known == diagnostic) {
-                Some((_, known)) if suffix < *known => known.clone_from(&suffix),
-                Some(_) => {}
-                None => unique.push((diagnostic, suffix.clone())),
-            }
+        diagnostics.iter().map(move |said| (said, suffix.clone()))
+    });
+    for (diagnostic, suffix) in orphaned.chain(by_views) {
+        match unique.iter_mut().find(|(known, _)| *known == diagnostic) {
+            Some((_, known)) if suffix < *known => *known = suffix,
+            Some(_) => {}
+            None => unique.push((diagnostic, suffix)),
         }
     }
     let mut ready: Vec<Diagnostic> = unique
@@ -176,12 +205,7 @@ fn rendered<W>(server: &Server<W>, uri: &str, told: &Told) -> String {
         if place > 0 {
             text.push(',');
         }
-        let Diagnostic {
-            range,
-            source,
-            message,
-        } = diagnostic;
-        write_diagnostic(&mut text, *range, ERROR, source, message);
+        diagnostic.write(&mut text);
     }
     text
 }
@@ -208,64 +232,110 @@ fn send<W: Write>(server: &Server<W>, uri: &str, version: i32, list: &str) {
     drop(sent);
 }
 
-/// Takes in what the view with the number `view` says of the files
-/// after a diagnosis of it, `report`, and tells the editor of every
-/// file whose diagnostics that changes: gopls's `updateDiagnostics`
-/// for a diagnosis that is final. Of a file the view was not asked
-/// about it now says nothing.
-pub fn update<W: Write>(server: &mut Server<W>, view: u32, mut report: Report) {
+/// Sends the editor what is said of the file `uri` in its version
+/// `version`, if that is not what the editor has or the file is owed
+/// its diagnostics.
+fn publish<W: Write>(server: &Server<W>, uri: &str, version: i32, told: &mut Told) {
+    let list = rendered(server, uri, version, told);
+    if list == told.published && !told.must {
+        return;
+    }
+    send(server, uri, version, &list);
+    told.published = list;
+    told.must = false;
+}
+
+/// The version the editor has of the file `uri`, which is 0 for a
+/// file that is not open.
+fn version<W>(server: &Server<W>, uri: &str) -> i32 {
+    server.session.overlay(uri).map_or(0, Overlay::version)
+}
+
+/// Looks at every file something was ever said of, and at every file
+/// of `report`, with what the report says of the file if it says
+/// anything: `on` takes that in and tells the editor.
+fn revise<W, F>(server: &mut Server<W>, mut report: Report, mut on: F)
+where
+    F: FnMut(&Server<W>, &str, &mut Told, Option<Vec<Diagnostic>>),
+{
+    // The files are taken out while the server is read for each.
+    let mut store = mem::take(&mut server.told);
     for uri in report.keys() {
-        if !server.told.contains_key(uri.as_str()) {
-            server.told.insert(uri.as_str().into(), Told::default());
+        if !store.contains_key(uri.as_str()) {
+            store.insert(uri.as_str().into(), Told::default());
         }
     }
-    let files: Vec<Box<str>> = server.told.keys().cloned().collect();
-    for uri in files {
-        let says = report.remove(&*uri).unwrap_or_default();
-        let Some(told) = server.told.get_mut(&*uri) else {
-            continue;
+    for (uri, told) in &mut store {
+        on(server, uri, told, report.remove(&**uri));
+    }
+    server.told = store;
+}
+
+/// Takes in what the view at `place` says of the files after a
+/// diagnosis of it, `report`, and tells the editor of every file that
+/// this changes or that is owed its diagnostics: gopls's
+/// `updateDiagnostics`. After a diagnosis that is `last`, the whole
+/// one, the view says nothing of a file the report leaves out, and
+/// has read every file something is said of.
+pub fn update<W: Write>(server: &mut Server<W>, place: usize, report: Report, last: bool) {
+    let Some((view, snapshot)) = server.views.get(place).map(|view| (view.id, view.snapshot))
+    else {
+        return;
+    };
+    revise(server, report, |server, uri, told, says| {
+        let Some(says) = says.or_else(|| last.then(Vec::new)) else {
+            return;
         };
-        match told.by_view.iter_mut().find(|(known, _)| *known == view) {
-            Some((_, said)) => *said = says,
-            None => told.by_view.push((view, says)),
+        let known = told.by_view.iter().position(|said| said.view == view);
+        let before = known.and_then(|known| told.by_view.get(known));
+        let mut version = before.map_or(0, |said| said.version);
+        // What a view said of a newer state of itself stands.
+        let stale = |said: &Said| said.snapshot < snapshot || (said.snapshot == snapshot && last);
+        if before.is_none_or(stale) {
+            version = self::version(server, uri);
+            let said = Said {
+                view,
+                snapshot,
+                version,
+                diagnostics: says,
+            };
+            match known.and_then(|known| told.by_view.get_mut(known)) {
+                Some(old) => *old = said,
+                None => told.by_view.push(said),
+            }
         }
-        let Some(told) = server.told.get(&*uri) else {
-            continue;
-        };
-        let list = rendered(server, &uri, told);
-        if list == told.published {
-            continue;
-        }
-        send(server, &uri, 0, &list);
-        if let Some(told) = server.told.get_mut(&*uri) {
-            told.published = list;
+        publish(server, uri, version, told);
+    });
+    if last {
+        let files: Vec<Box<str>> = files(server).map(Into::into).collect();
+        if let Some(view) = server.views.get_mut(place) {
+            view.read.extend(files);
         }
     }
 }
 
-/// Tells the editor what is wrong with each file it is owed the
-/// diagnostics of, in the order of their URIs: gopls's
-/// `diagnoseChangedViews` for a session without views.
-///
-/// Without a view, nothing is wrong with a file but that no view holds
-/// it, which gopls says of an open file whose name ends in `.go` and
-/// whose package clause has a name. So the diagnostics of a file
-/// change only with the file, and every change to a file marks it:
-/// the files that are owed are all there is to send.
-pub fn publish<W: Write>(server: &mut Server<W>) {
-    server.session.seek_open();
-    for uri in mem::take(&mut server.owed) {
-        let open = server.session.overlay(&uri);
-        let version = open.map_or(0, Overlay::version);
-        let named = open
-            .filter(|_| uri.ends_with(".go"))
-            .and_then(Overlay::package_name);
-        let mut list = String::new();
-        if let Some(range) = named {
-            // The decoder has read the URI as that of a file.
-            let path = protocol::path_of(&uri).unwrap_or_default();
-            write_orphan(&mut list, &path, range);
+/// Takes in what is said of the open files that no view has a package
+/// for, `report`, after the change with the number `change`, and
+/// tells the editor of every file that this changes or that is owed
+/// its diagnostics: gopls's `updateOrphanedFileDiagnostics`. What was
+/// said of a file after an earlier change and not now is said no
+/// more.
+pub fn update_orphans<W: Write>(server: &mut Server<W>, change: u64, report: Report) {
+    revise(server, report, |server, uri, told, says| {
+        match says {
+            Some(says) if told.orphaned_at <= change => {
+                told.orphaned_at = change;
+                told.orphaned = says;
+            }
+            None if told.orphaned_at < change => told.orphaned.clear(),
+            Some(_) | None => {}
         }
-        send(server, &uri, version, &list);
-    }
+        publish(server, uri, version(server, uri), told);
+    });
+}
+
+/// The URIs of the files something was ever said of, or that are owed
+/// their diagnostics.
+pub fn files<W>(server: &Server<W>) -> impl Iterator<Item = &str> {
+    server.told.keys().map(|uri| &**uri)
 }

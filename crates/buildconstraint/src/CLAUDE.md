@@ -1,7 +1,9 @@
 # crates/buildconstraint/src
 
 - `lib.rs` is `Expr` with `and`, `eval`, `go_version`, `plus_build_lines`
-  and its printed form, and the errors.
+  and its printed form, the errors, and `eval_as` with `Truth`: the
+  constraint worked out in another logic than true and false, as
+  gopls does with three values to tell a program of one file.
 - `build.rs` is `Builder`, which the parsers add nodes to.
 - `parse.rs` is `parse`, `is_go_build`, `is_plus_build` and the parser of
   a `//go:build` expression. `parse_start` is what Go's `Parse` returns

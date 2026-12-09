@@ -4,11 +4,13 @@
 
 use std::collections::BTreeSet;
 use std::io::Write;
+use std::sync::Arc;
 
 use jsonrpc::{Job, ResponseError};
 
 use super::client::{Level, Refusal};
 use super::options::Ability;
+use super::round;
 use super::server::Server;
 use super::view::View;
 use crate::settings::{Choice, List};
@@ -165,7 +167,7 @@ fn registration(patterns: &BTreeSet<Pattern>, count: u32, relative: bool) -> Str
 /// `updateWatchedDirectories`. An editor that does not let the server
 /// register is asked nothing. It returns the editor's refusal, and
 /// nothing if the connection ended meanwhile.
-pub fn update<W: Write>(
+pub fn update<W: Write + Send>(
     server: &mut Server<W>,
     job: &Job,
 ) -> Option<Result<(), ResponseError<'static>>> {
@@ -185,12 +187,18 @@ pub fn update<W: Write>(
     let params = registration(&patterns, count, relative);
     // gopls takes the files for watched before the editor answers.
     server.watched.patterns = Some(patterns);
-    let call = |params: &str, method| match server.link.ask(job, method, params) {
-        Ok(_) => Some(Ok(())),
-        Err(Refusal::Gone) => None,
-        Err(refusal) => Some(Err(refusal.into_error())),
+    // gopls diagnoses beside the request, also while the editor has
+    // not answered.
+    let link = Arc::clone(&server.link);
+    let call = |server: &mut Server<W>, params: &str, method| {
+        let asked = link.ask_while(job, method, params, || round::step_due(server));
+        match asked {
+            Ok(_) => Some(Ok(())),
+            Err(Refusal::Gone) => None,
+            Err(refusal) => Some(Err(refusal.into_error())),
+        }
     };
-    if let Err(error) = call(&params, "client/registerCapability")? {
+    if let Err(error) = call(server, &params, "client/registerCapability")? {
         return Some(Err(error));
     }
     server.watched.count = count + 1;
@@ -200,5 +208,5 @@ pub fn update<W: Write>(
     let mut params = String::from("{\"unregisterations\":[{\"id\":");
     json::write_str(&mut params, &id(previous));
     params.extend([",\"method\":\"", METHOD, "\"}]}"]);
-    call(&params, "client/unregisterCapability")
+    call(server, &params, "client/unregisterCapability")
 }

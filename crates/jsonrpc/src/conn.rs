@@ -4,7 +4,7 @@
 
 use std::io::{self, BufRead, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use crate::decode::decode;
@@ -27,8 +27,9 @@ pub type Outcome = Result<Vec<u8>, CallError>;
 pub struct Conn<W> {
     /// Where messages go. The lock keeps the bytes of two messages apart.
     out: Mutex<Out<W>>,
-    /// The calls this end has made.
-    calls: Mutex<Calls>,
+    /// The calls this end has made. A call that waits for its answer
+    /// shares them, to take itself off the list when it is given up.
+    calls: Arc<Mutex<Calls>>,
 }
 
 /// The writer and the frame every message is written into.
@@ -62,8 +63,8 @@ struct Waiting {
 /// Dropping it gives up on the answer: a response that comes later is
 /// dropped, as one with an unknown id is.
 #[derive(Debug)]
-pub struct Pending<'c> {
-    calls: &'c Mutex<Calls>,
+pub struct Pending {
+    calls: Arc<Mutex<Calls>>,
     id: i64,
     answer: Receiver<Outcome>,
 }
@@ -77,7 +78,7 @@ pub fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl<W: Write> Conn<W> {
     /// An end that writes to `to` and has made no call.
-    pub const fn new(to: W) -> Self {
+    pub fn new(to: W) -> Self {
         let frame = Frame::new();
         let calls = Calls {
             last: 0,
@@ -86,7 +87,7 @@ impl<W: Write> Conn<W> {
         };
         Self {
             out: Mutex::new(Out { to, frame }),
-            calls: Mutex::new(calls),
+            calls: Arc::new(Mutex::new(calls)),
         }
     }
 
@@ -111,7 +112,7 @@ impl<W: Write> Conn<W> {
     ///
     /// Returns [`CallError::Closed`] if this end has stopped reading, and
     /// [`CallError::Send`] with the error of the writer.
-    pub fn begin<F>(&self, method: &str, params: F) -> Result<Pending<'_>, CallError>
+    pub fn begin<F>(&self, method: &str, params: F) -> Result<Pending, CallError>
     where
         F: FnOnce(&mut String),
     {
@@ -127,7 +128,7 @@ impl<W: Write> Conn<W> {
             id
         };
         let pending = Pending {
-            calls: &self.calls,
+            calls: Arc::clone(&self.calls),
             id,
             answer: receiver,
         };
@@ -277,7 +278,7 @@ impl<W: Write> Conn<W> {
     }
 }
 
-impl Pending<'_> {
+impl Pending {
     /// The id the call was sent with, which a `$/cancelRequest` names.
     #[must_use]
     pub const fn id(&self) -> i64 {
@@ -307,9 +308,11 @@ impl Pending<'_> {
     }
 }
 
-impl Drop for Pending<'_> {
+impl Drop for Pending {
     fn drop(&mut self) {
-        locked(self.calls).waiting.retain(|call| call.id != self.id);
+        locked(&self.calls)
+            .waiting
+            .retain(|call| call.id != self.id);
     }
 }
 

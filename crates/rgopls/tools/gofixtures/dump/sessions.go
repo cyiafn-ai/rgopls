@@ -25,6 +25,11 @@ type step struct {
 	raw  bool
 	tool bool
 	body string
+	// reply makes the step an answer to the call gopls waits for, if
+	// it waits for one: the member of the answer that says how the
+	// call went. A session that cannot know the id of the call has
+	// such steps.
+	reply string
 }
 
 // A session is what was sent, how much came back after each step, and
@@ -79,6 +84,10 @@ func refusal(id any, code int, message string) step {
 }
 
 func raw(bytes string) step { return step{raw: true, body: bytes} }
+
+// answering is the step that answers the call gopls waits for with
+// member, a result or an error, and no step when it waits for none.
+func answering(member string) step { return step{reply: member} }
 
 var (
 	initialize  = call(1, "initialize", "{}")
@@ -364,6 +373,39 @@ type client struct {
 	// tokens are the tokens of work-done progress that gopls has made
 	// up, in the order it first named them.
 	tokens []string
+	// viewed says that gopls has made a view, and delay is how long
+	// its views wait before they diagnose a change in full. quiet is
+	// how long gopls must say nothing before a step of a loud session
+	// counts as over.
+	viewed bool
+	delay  time.Duration
+	quiet  time.Duration
+}
+
+// lull is how long a loud session waits for more after a step that
+// starts no diagnosis of a view.
+const lull = 200 * time.Millisecond
+
+// wait is the setting that says how long a view waits before it
+// diagnoses a change in full, as an initialize names it.
+var wait = regexp.MustCompile(`"diagnosticsDelay":"([^"]*)"`)
+
+// heard sets how long the answers to the step body are waited for. A
+// change to a file is diagnosed by each view on a goroutine, at once
+// and again after the delay of the session.
+func (c *client) heard(m message, body string) {
+	if m.Method == "initialize" {
+		c.delay = time.Second
+		if named := wait.FindStringSubmatch(body); named != nil {
+			c.delay, _ = time.ParseDuration(named[1])
+		}
+	}
+	c.quiet = lull
+	// A delay of a minute or more is one that a session does not wait
+	// for: the diagnosis in full never comes.
+	if c.viewed && c.delay < time.Minute && strings.HasPrefix(m.Method, "textDocument/did") {
+		c.quiet += c.delay
+	}
 }
 
 const sentinel = "$sync"
@@ -376,15 +418,37 @@ var stamp = regexp.MustCompile(`"message":"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d `)
 var madeUp = regexp.MustCompile(`"token":"\d+"`)
 
 // named puts the place of each token gopls made up in body where the
-// token is, counted from 1 in the order gopls first named them.
+// token is, counted from 1 in the order gopls first named them. An
+// error of gopls names a token in quotes inside its text.
 func (c *client) named(body string) string {
-	return madeUp.ReplaceAllStringFunc(body, func(found string) string {
+	body = madeUp.ReplaceAllStringFunc(body, func(found string) string {
 		at := slices.Index(c.tokens, found)
 		if at < 0 {
 			at = len(c.tokens)
 			c.tokens = append(c.tokens, found)
 		}
 		return fmt.Sprintf(`"token":"$%d"`, at+1)
+	})
+	for at, known := range c.tokens {
+		digits := strings.TrimSuffix(strings.TrimPrefix(known, `"token":"`), `"`)
+		body = strings.ReplaceAll(body, `\"`+digits+`\"`, fmt.Sprintf(`\"$%d\"`, at+1))
+	}
+	return body
+}
+
+// placed is a token in a step by its place among those gopls made up.
+var placed = regexp.MustCompile(`"token":"\$(\d+)"`)
+
+// unnamed puts the tokens gopls made up in the step body where the
+// step names them by their places, so that an editor can name work
+// that goes on.
+func (c *client) unnamed(body string) string {
+	return placed.ReplaceAllStringFunc(body, func(found string) string {
+		at, _ := strconv.Atoi(placed.FindStringSubmatch(found)[1])
+		if at < 1 || at > len(c.tokens) {
+			return found
+		}
+		return c.tokens[at-1]
 	})
 }
 
@@ -470,6 +534,7 @@ func (c *client) taken(body string, got []string) []string {
 		if at := slices.Index(c.awaiting, string(m.ID)); m.isResponse() && at >= 0 {
 			c.awaiting = slices.Delete(c.awaiting, at, at+1)
 		}
+		c.viewed = c.viewed || strings.Contains(body, viewLog)
 		got = append(got, c.named(body))
 	}
 	if c.sawReply && c.sawLog {
@@ -501,7 +566,7 @@ func (c *client) settle(got []string) []string {
 			default:
 				got = append(got, body)
 			}
-		case <-time.After(200 * time.Millisecond):
+		case <-time.After(c.quiet):
 			return got
 		}
 	}
@@ -634,6 +699,10 @@ const loadLog = " go/packages.Load #"
 // view on a goroutine of its own.
 const viewLog = " Created View (#"
 
+// ofView finds the number of the view that a log message is about, in
+// the JSON text of the message.
+var ofView = regexp.MustCompile(`view_id=\\"(\d+)\\"`)
+
 // spent finds how long a go command took in the JSON text of the log
 // message that gopls writes of it with the setting verboseOutput.
 var spent = regexp.MustCompile(` 15:04:05 [^ ]+ for GOROOT=`)
@@ -647,15 +716,17 @@ var spent = regexp.MustCompile(` 15:04:05 [^ ]+ for GOROOT=`)
 // their own, the diagnostics file by file in the order of a Go map,
 // and a goroutine that goes on after its request can ask before the
 // answer to the request is written. It loads the packages of each view
-// from a goroutine too, so the log messages of a step with two views
-// are sorted, and so are those of a step in which gopls tells of each
-// go command of a load. It takes out the time, how long a load took, the path of
+// from a goroutine too, and diagnoses each view from one, so the log
+// messages of a step with two new views, two loads or messages about
+// two views are sorted, and so are those of a step in which gopls
+// tells of each go command of a load. It takes out the time, how long a load took, the path of
 // the binary and the directory of the session, and writes $HOME for
 // the directory above that one, where the PATH of the session is.
 func ordered(got []string, gopls, ws string, sent message) []string {
 	var early, answers, first, told, over, logs []string
 	path, _ := json.Marshal(gopls)
 	loads, views, verbose := 0, 0, false
+	about := map[string]bool{}
 	for _, body := range got {
 		body = strings.ReplaceAll(body, string(path), `"$GOPLS"`)
 		body = strings.ReplaceAll(strings.ReplaceAll(body, ws, place), filepath.Dir(ws), above)
@@ -667,6 +738,9 @@ func ordered(got []string, gopls, ws string, sent message) []string {
 			body = stamp.ReplaceAllString(body, `"message":"2006/01/02 15:04:05 `)
 			if strings.Contains(body, viewLog) {
 				views++
+			}
+			if named := ofView.FindStringSubmatch(body); named != nil {
+				about[named[1]] = true
 			}
 			if strings.Contains(body, loadLog) {
 				loads++
@@ -690,12 +764,26 @@ func ordered(got []string, gopls, ws string, sent message) []string {
 			first = append(first, body)
 		}
 	}
-	sort.Strings(told)
+	// What gopls tells of one file it tells in an order that counts:
+	// the last is what the editor shows.
+	sort.SliceStable(told, func(i, j int) bool { return fileOf(told[i]) < fileOf(told[j]) })
 	sort.Strings(over)
-	if loads > 1 || views > 1 || verbose {
+	if loads > 1 || views > 1 || verbose || len(about) > 1 {
 		sort.Strings(logs)
 	}
 	return slices.Concat(early, answers, first, told, over, logs)
+}
+
+// fileOf is the URI of the file that the message body tells the
+// diagnostics of.
+func fileOf(body string) string {
+	var m struct {
+		Params struct {
+			URI string `json:"uri"`
+		} `json:"params"`
+	}
+	json.Unmarshal([]byte(body), &m)
+	return m.Params.URI
 }
 
 // withoutGo is the variables env without those the go command reads,
@@ -736,7 +824,7 @@ func record(gopls, dir string, steps []step) session {
 	if err := cmd.Start(); err != nil {
 		panic(err)
 	}
-	c := &client{stdin: stdin, frames: make(chan string, 64)}
+	c := &client{stdin: stdin, frames: make(chan string, 64), quiet: lull}
 	go read(stdout, c.frames)
 	var s session
 	for _, st := range steps {
@@ -747,8 +835,14 @@ func record(gopls, dir string, steps []step) session {
 			continue
 		}
 		c.loud = c.loud || strings.Contains(st.body, `"verboseWorkDoneProgress":true`) || strings.Contains(st.body, place)
+		if st.reply != "" {
+			if c.blocked == nil {
+				continue
+			}
+			st = step{body: fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,%s}`, c.blocked, st.reply)}
+		}
 		var got []string
-		sent := strings.ReplaceAll(st.body, place, ws)
+		sent := c.unnamed(strings.ReplaceAll(st.body, place, ws))
 		if st.raw {
 			s.steps = append(s.steps, st)
 			io.WriteString(stdin, sent)
@@ -766,6 +860,7 @@ func record(gopls, dir string, steps []step) session {
 		s.steps = append(s.steps, st)
 		io.WriteString(stdin, frame(sent))
 		c.noted(m)
+		c.heard(m, sent)
 		if m.isCall() && m.Method != "exit" {
 			c.awaiting = append(c.awaiting, string(m.ID))
 		}
@@ -869,6 +964,8 @@ func seedGroups() map[string][][][]step {
 		"goenv":     {goenvSeeds()},
 		"loads":     {loadSeeds()},
 		"kept":      {keptSeeds()},
+		"files":     {fileSeeds()},
+		"asked":     {askedSeeds()},
 	}
 }
 
@@ -876,7 +973,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)
@@ -894,11 +991,15 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 	// those gets views from it. Those are drawn from a source of their
 	// own, so that the others stay as they were.
 	tools := rand.New(rand.NewSource(2))
+	// One in eight has files in views.
+	inViews := rand.New(rand.NewSource(3))
 	for n := 0; n < count; n++ {
 		script := randomSession(rng)
 		switch n % 8 {
 		case 3:
 			script = append(randomStart(tools), script...)
+		case 5:
+			script = fileSession(inViews)
 		case 7:
 			script = loadSession(tools)
 		}

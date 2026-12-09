@@ -1,0 +1,8 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":"file:///tmp/verify-rgopls/mod","name":"mod"}],"initializationOptions":{"diagnosticsDelay":"50ms"},"capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/mod/a.go","languageId":"go","version":1,"text":"package verify\n"}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/mod/a.go","version":2},"contentChanges":[{"text":"package verify\n\nvar X int\n"}]}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/didSave","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/mod/a.go"}}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/didClose","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/mod/a.go"}}}
+{"jsonrpc":"2.0","id":6,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

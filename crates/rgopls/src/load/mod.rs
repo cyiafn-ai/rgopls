@@ -2,6 +2,7 @@
 //! `golang.org/x/tools/go/packages` that gopls's `packages.Load` runs
 //! before it reads what was listed.
 
+mod overlay;
 #[cfg(test)]
 #[cfg(unix)]
 mod tests;
@@ -14,6 +15,9 @@ use gotypes::Sizes;
 
 use crate::duration;
 use crate::gocommand::{Failure, Invocation, RELEASE_TAGS, Ran, Surroundings, version};
+
+use overlay::Overlaid;
+pub use overlay::Unsaved;
 
 /// Where a load tells of each command.
 pub type Tell<'a> = &'a (dyn Fn(&str) + Sync);
@@ -29,8 +33,12 @@ pub struct Request<'a> {
     pub env: &'a [(&'a str, &'a str)],
     /// The setting `buildFlags`.
     pub build_flags: &'a [String],
-    /// What to list: patterns of packages.
+    /// What to list: patterns of packages, and behind `file=` the
+    /// paths of files whose packages are wanted.
     pub query: &'a [String],
+    /// The texts of the open files that are not saved, in the order
+    /// of their paths, which the commands read in place of the files.
+    pub unsaved: &'a [Unsaved<'a>],
     /// Where each command is told of when it starts and when it ends,
     /// for a view with the setting `verboseOutput`.
     pub tell: Option<Tell<'a>>,
@@ -78,30 +86,42 @@ fn shown(arg: &str) -> String {
     if plain { arg.to_owned() } else { quoted }
 }
 
-impl Request<'_> {
+/// A load that is under way: what was asked, and the texts written
+/// for it.
+struct Load<'a> {
+    request: &'a Request<'a>,
+    /// The flag that names the texts to a command, if there are any.
+    overlay: Option<&'a str>,
+}
+
+impl Load<'_> {
     /// Runs `go <verb>` with `args`, behind the build flags if
     /// `flagged`, and with `more` as one more variable.
     fn run(&self, verb: &str, flagged: bool, args: &[&str], more: Option<(&str, &str)>) -> Ran {
-        let flags = self.build_flags.iter().filter(|_| flagged);
+        let request = self.request;
+        let flags = request.build_flags.iter().filter(|_| flagged);
+        // The runner of go/packages puts the texts behind the build
+        // flags, before everything the caller asks for.
         let args: Vec<&str> = flags
             .map(String::as_str)
+            .chain(self.overlay)
             .chain(args.iter().copied())
             .collect();
-        let env: Vec<(&str, &str)> = self.env.iter().copied().chain(more).collect();
+        let env: Vec<(&str, &str)> = request.env.iter().copied().chain(more).collect();
         let invocation = Invocation {
             verb,
             args: &args,
             env: &env,
-            dir: self.dir,
+            dir: request.dir,
         };
-        let Some(tell) = self.tell else {
-            return self.host.run(&invocation, &never);
+        let Some(tell) = request.tell else {
+            return request.host.run(&invocation, &never);
         };
-        let seen = |name| self.host.seen(&invocation, name);
-        let pwd = if self.dir.is_empty() {
+        let seen = |name| request.host.seen(&invocation, name);
+        let pwd = if request.dir.is_empty() {
             seen("PWD")
         } else {
-            self.dir.to_owned()
+            request.dir.to_owned()
         };
         let words: Vec<String> = ["go", verb]
             .iter()
@@ -117,9 +137,9 @@ impl Request<'_> {
             words.join(" "),
         );
         tell(&format!("starting {command}"));
-        let start = (self.now)();
-        let ran = self.host.run(&invocation, &never);
-        let took = (self.now)().duration_since(start).unwrap_or_default();
+        let start = (request.now)();
+        let ran = request.host.run(&invocation, &never);
+        let took = (request.now)().duration_since(start).unwrap_or_default();
         let nanos = i64::try_from(took.as_nanos()).unwrap_or(i64::MAX);
         tell(&format!("{} for {command}", duration::format(nanos)));
         ran
@@ -144,11 +164,17 @@ impl Request<'_> {
         Ok((compiler.to_owned(), arch.to_owned()))
     }
 
-    /// What `go list` prints for the query: `createDriverResponse` up
-    /// to the output, which is `invokeGo`.
-    fn packages(&self) -> Result<Vec<u8>, String> {
+    /// The number after `go1.` of the release of the command, which
+    /// a load asks for once.
+    fn release(&self) -> Result<i64, String> {
         let asked = self.run("list", false, &RELEASE_TAGS, Some(("GO111MODULE", "off")));
-        let go = version(&asked.answer()?)?;
+        version(&asked.answer()?)
+    }
+
+    /// What `go list` prints for `patterns`, asked of a command of
+    /// the release `go`: `createDriverResponse` up to the output,
+    /// which is `invokeGo`.
+    fn packages(&self, go: i64, patterns: &[&str]) -> Result<Vec<u8>, String> {
         let fields = if go < 19 { "-json" } else { FIELDS };
         let mut args = vec![
             "-e",
@@ -163,14 +189,110 @@ impl Request<'_> {
         if go >= 21 {
             args.push("-pgo=off");
         }
-        args.extend(self.build_flags.iter().map(String::as_str));
+        args.extend(self.request.build_flags.iter().map(String::as_str));
         args.push("--");
-        args.extend(self.query.iter().map(String::as_str));
+        args.extend(patterns);
         // As Go's `strings.HasSuffix`: `A.GO` names no file to it.
         let named_file = args.iter().any(|arg| arg.strip_suffix(".go").is_some());
         let ran = self.run("list", true, &args, None);
         listed(ran, named_file)
     }
+
+    /// What `go list` prints for the package of the file at `path`,
+    /// asked of a command of the release `go`: `runContainsQueries`
+    /// for one file. The directory of the file is listed, and if that
+    /// fails, lists nothing or lists one package without Go files
+    /// that has an error, the file itself. A file that the command
+    /// lists nothing for is a package of its own.
+    fn package_of(&self, go: i64, path: &str) -> Result<Vec<u8>, String> {
+        let dir = gopath::dir(path);
+        let of_dir = self.packages(go, &[&dir]);
+        if of_dir.as_ref().is_ok_and(|out| !lacks_file(out)) {
+            return of_dir;
+        }
+        let Ok(mut out) = self.packages(go, &[path]) else {
+            // The first error counts, and none is none.
+            return of_dir.map(|_| Vec::new());
+        };
+        if out.trim_ascii().is_empty() {
+            out = alone(path);
+        }
+        Ok(out)
+    }
+
+    /// What `go list` prints for the query of the load, the patterns
+    /// first and then the files.
+    fn answer(&self) -> Result<Vec<u8>, String> {
+        let query = split(self.request.query)?;
+        let go = self.release()?;
+        let mut out = if !query.patterns.is_empty() || self.request.query.is_empty() {
+            self.packages(go, &query.patterns)?
+        } else {
+            Vec::new()
+        };
+        for path in query.files {
+            out.extend(self.package_of(go, path)?);
+        }
+        Ok(out)
+    }
+}
+
+/// A query apart: the patterns for `go list`, and the files whose
+/// packages are wanted.
+#[derive(Debug, Default)]
+struct Query<'a> {
+    patterns: Vec<&'a str>,
+    files: Vec<&'a str>,
+}
+
+/// Takes `query` apart as go/packages does: what stands before the
+/// first `=` of a word says what the word asks for, if it is made of
+/// small letters alone.
+///
+/// # Errors
+///
+/// A word that asks for something go/packages does not know.
+fn split(query: &[String]) -> Result<Query<'_>, String> {
+    let mut apart = Query::default();
+    for word in query {
+        match word.split_once('=') {
+            Some(("file", path)) => apart.files.push(path),
+            Some(("pattern", pattern)) => apart.patterns.push(pattern),
+            Some((kind, _)) if !kind.is_empty() && kind.bytes().all(|b| b.is_ascii_lowercase()) => {
+                let (kind, word) = (quote(kind), quote(word));
+                return Err(format!("invalid query type {kind} in query pattern {word}"));
+            }
+            Some(_) | None => apart.patterns.push(word),
+        }
+    }
+    Ok(apart)
+}
+
+/// Whether `out`, what `go list` printed for the directory of a file,
+/// has no package for the file: it holds nothing, or one package that
+/// has an error and no Go files.
+fn lacks_file(out: &[u8]) -> bool {
+    if out.trim_ascii().is_empty() {
+        return true;
+    }
+    // Two packages are two JSON values, which do not parse as one.
+    let Ok(package) = json::parse(out) else {
+        return false;
+    };
+    let has = |name: &str| {
+        package
+            .get(name)
+            .is_some_and(|value| *value != json::Value::Null)
+    };
+    let files = package.get("GoFiles").and_then(json::Value::as_array);
+    has("Error") && files.is_none_or(<[json::Value<'_>]>::is_empty)
+}
+
+/// The package that go/packages makes up of the file at `path` alone,
+/// as `go list` would print it.
+fn alone(path: &str) -> Vec<u8> {
+    let path = quote(path);
+    format!(r#"{{"ImportPath": "command-line-arguments","GoFiles": [{path}]}}"#).into_bytes()
 }
 
 /// A package that stands for an error of the `go` command, as
@@ -257,7 +379,8 @@ fn listed(ran: Ran, named_file: bool) -> Result<Vec<u8>, String> {
 /// Lists the packages of `request` with the `go` command and returns
 /// what it printed: one JSON object for each package.
 ///
-/// Two commands run side by side, as in `goListDriver`: one asks for
+/// The texts of the request are written for the commands first, and
+/// removed when the load is over. Two commands run side by side, as in `goListDriver`: one asks for
 /// the compiler and the processor, the other for the version of the
 /// command and then for the packages.
 ///
@@ -267,9 +390,14 @@ fn listed(ran: Ran, named_file: bool) -> Result<Vec<u8>, String> {
 /// tell the compiler and the processor first, whatever came of the
 /// packages.
 pub fn list(request: &Request<'_>) -> Result<Vec<u8>, String> {
+    let texts = Overlaid::write(request.host, request.unsaved)?;
+    let load = Load {
+        request,
+        overlay: texts.as_ref().map(Overlaid::flag),
+    };
     let (sizes, packages) = thread::scope(|scope| {
-        let sizes = scope.spawn(|| request.sizes());
-        let packages = request.packages();
+        let sizes = scope.spawn(|| load.sizes());
+        let packages = load.answer();
         (sizes.join(), packages)
     });
     let died = |_| "rgopls: the thread that asked for the sizes of types died".to_owned();

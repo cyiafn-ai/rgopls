@@ -45,6 +45,26 @@ gopls does when the command then fails to list the packages.
   that error at the line that names the module, severity 1, source
   `go list`. The work on the folder ends with `Finished loading
   packages.`.
+- In a folder with a view, `textDocument/didOpen`, `didChange`,
+  `didSave` and `didClose` are answered `null`, and the view is
+  diagnosed after each: with a `diagnosticsDelay` above zero rgopls
+  first asks the `go` command for the package of the changed file,
+  with the open texts in an `-overlay` file (a log message of type 1
+  `go/packages.Load #2: ...` with `query=[file=<path>]`, another
+  `MetadataForFile: <error>`), and after the delay says what it
+  knows: once a log message `errors loading workspace: <error>` with
+  the labels of the view and a `window/showMessage` of type 4 with
+  the error, and for each open Go file a warning at the name of its
+  package, source `go list`, `initialization failed: <error>`. The
+  diagnostics carry the version of the text. After the last file is
+  closed the message `Done.` of type 3 ends the error, and the file
+  loses its diagnostics.
+- An editor that shows progress is asked for a token before it is
+  told of the error (`window/workDoneProgress/create`, then
+  `$/progress` with `"kind":"begin"` and the title `Error loading
+  workspace`). The diagnostics of the open files wait for the token,
+  and so does a `shutdown`: the work begins before `Shutdown session`
+  and the answer.
 - A second folder for a directory that has a view gets no view and no
   error: gopls leaves its work unended. A folder gopls remembers
   having a view of is skipped with `skip adding the already added
@@ -128,6 +148,12 @@ $C capture "$RUN" documents-views -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-
 $C capture "$RUN" documents-asked -- cat target/verify-answers/asked
 $C capture "$RUN" documents-same-views -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/views.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" documents-watched -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/watched.jsonl target/release/rgopls"
+$C capture "$RUN" documents-opened-clear -- sh -c ': > target/verify-answers/asked'
+$C capture "$RUN" documents-opened -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/files.jsonl target/release/rgopls"
+$C capture "$RUN" documents-opened-asked -- cat target/verify-answers/asked
+$C capture "$RUN" documents-same-opened -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/files.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" documents-late -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/late.jsonl target/release/rgopls"
+$C capture "$RUN" documents-same-late -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/late.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" documents-relative -- env LSP_SERVER_PATH=target/verify-go $V/scripts/lsp.sh $V/sessions/folders.jsonl target/release/rgopls
 $C capture "$RUN" documents-no-path -- sh -c "cd target/verify-go && LSP_SERVER_PATH= ../../$V/scripts/lsp.sh ../../$V/sessions/folders.jsonl ../release/rgopls"
 $C capture "$RUN" documents-here -- sh -c "cd target/verify-go && LSP_SERVER_PATH=: ../../$V/scripts/lsp.sh ../../$V/sessions/folders.jsonl ../release/rgopls"
@@ -222,6 +248,41 @@ $C capture "$RUN" documents-same-moved -- env LSP_SERVER_PATH=target/verify-none
   id `workspace/didChangeWatchedFiles-1` and a third watcher,
   `**/*.{go,mod,sum,work}`, and then `client/unregisterCapability`
   with id 3 for `workspace/didChangeWatchedFiles-0`.
+- Expected for `opened-clear`: exit code 0.
+- Expected for `opened`: exit code 0 and 24 lines. After the seven
+  lines of the folder (result, `Loading packages...`, `Created View
+  (#1)`, `go/packages.Load #1`, `initial workspace load failed`, the
+  diagnostics of `go.mod`, `Finished loading packages.`) comes `null`
+  for id 2, then `go/packages.Load #2` with `snapshot=1` and
+  `query=[file=/tmp/verify-rgopls/mod/a.go]`, `MetadataForFile:
+  packages.Load error: ...`, `errors loading workspace: ...` with
+  `view_id=\"1\"`, the `window/showMessage` of type 4, and two
+  diagnostics of `a.go` with `"version":1`: none, then the warning
+  from character 8 to 14. Ids 3, 4 and 5 are `null`, the first two
+  each followed by the same warning with `"version":2`. After id 5
+  come `Done.`, the warning without a version and then no
+  diagnostics. Then `Shutdown session` and `null` for id 6.
+- Expected for `opened-asked`: exit code 0 and ten lines for
+  `/tmp/verify-rgopls/mod`: the three commands about the folder, the
+  three of the first load, and four with
+  `-overlay=<directory>/overlay.json` for the open file, the release
+  tags, the sizes and two lists, one ending in `--
+  /tmp/verify-rgopls/mod` and one in `-- /tmp/verify-rgopls/mod/a.go`.
+  The change, the save and the close ask nothing more.
+- Expected for `same-opened`: exit code 0 and one line, `same: 25
+  lines, the last is "exit code 0"`.
+- Expected for `late`: exit code 0 and 13 lines. The session answers
+  the first call of the server at once and the second only after its
+  `shutdown`. After the result come the call with id 1, `$/progress`
+  `begin` with the title `Setting up workspace`, `Created View (#1)`,
+  the two log messages of the failed load, the diagnostics of
+  `go.mod` and `$/progress` `end` with `Finished loading packages.`.
+  Then `errors loading workspace: ...`, the call with id 2, and only
+  then `$/progress` `begin` with the title `Error loading workspace`,
+  `Shutdown session` and `null` for id 2. The file `a.go` gets no
+  diagnostics: the session ended first.
+- Expected for `same-late`: exit code 0 and one line, `same: 14
+  lines, the last is "exit code 0"`.
 - Expected for `no-path`: exit code 0 and the 14 lines of `folders`:
   an empty `PATH` names no directory, also when the working directory
   has a `go` command.

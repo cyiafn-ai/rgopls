@@ -2,14 +2,16 @@
 
 - `mod.rs` declares the test modules.
 - `sessions.rs` plays whole sessions to `run` over channels and compares
-  what comes back with gopls: with `sessions.tsv`, `settings.tsv`,
-  `progress.tsv`, `documents.tsv`, `folders.tsv`, `goenv.tsv`,
-  `loads.tsv` and `kept.tsv` in the gate, and
-  with a file of 12,000 more when `RGOPLS_SESSIONS` names one. A
-  session that gets too few messages after a step is given up, and the
-  seed sessions run eight at a time, so a server that says nothing
-  fails the test in seconds. `Session` is the server and the editor's
-  ends of it, which the other tests here use too.
+  what comes back with gopls (`answer`), and does so with a file of
+  12,000 recorded sessions when `RGOPLS_SESSIONS` names one. A
+  session that gets too few messages after a step is given up, so a
+  server that says nothing fails the test in seconds. `Session` is
+  the server and the editor's ends of it, which the other tests here
+  use too.
+- `seeds.rs` does the same in the gate with the seed sessions:
+  `sessions.tsv`, `settings.tsv`, `progress.tsv`, `documents.tsv`,
+  `folders.tsv`, `goenv.tsv`, `loads.tsv`, `kept.tsv`, `files.tsv`
+  and `asked.tsv`, eight sessions at a time.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths.
@@ -26,8 +28,9 @@
   told its Go environment, and the order in which folders without a
   view are listed. With a command that answers it also tests what the
   server says it has not built, which gopls cannot be asked about:
-  template files in a folder, files that are open when a view is made
-  or opened afterwards, and a `go.work` file that names a whole path,
+  template files in a folder, files that are open when a view is
+  made, a view for an open file, a saved file with the setting
+  `workspaceFiles`, and a `go.work` file that names a whole path,
   which no file of a recording can. It is for Unix, where a file has
   mode bits.
 - `sessions.tsv` is what gopls does in the seed sessions of the
@@ -47,7 +50,13 @@
   packages or lists none. `kept.tsv` has more of those: each release
   of Go the user is warned of, workspace files with more than one
   thing wrong, folders gopls takes for added, registrations that
-  follow one another. All eight are written by
+  follow one another. `files.tsv` is for the files an editor opens,
+  changes, saves and closes in a session with views, and `asked.tsv`
+  for what the `go` command is then asked about a file and when it is
+  asked for everything anew: programs of one file, the sums of a
+  module, `vendor/modules.txt`, a diagnosis that waits for an hour
+  and is given up, a view that is asked anew before the next change
+  is taken, files that a list leaves out. All ten are written by
   `../../../tools/gofixtures/record.sh seeds`, never by hand. They are
   separate files because a test may include at most a megabyte, so a
   new subject gets a group in the recorder's `seedGroups` and a file
@@ -71,18 +80,20 @@ beside what the next goroutine sends, so their places differ from run
 to run. For the same reason the lines of the message that lists the
 folders without a view are sorted, by the recorder and by the test:
 gopls lists them in the order of a Go map. So are the watchers of a
-registration. gopls loads each view from a goroutine of its own and
+registration. gopls loads and diagnoses each view from a goroutine of its own and
 runs the commands of a load side by side, so the log messages of a
-step are sorted too when it has two loads, two new views or, with the
-setting `verboseOutput`, the log of a command, and the time a command
-took is written `0s`. The lines of the `go` log are sorted when a
+step are sorted too when it has two loads, two new views, messages
+about two views or, with the setting `verboseOutput`, the log of a
+command, and the time a command took is written `0s`. The lines of the `go` log are sorted when a
 load is among them. The recorder also writes
 one wording for the two that gopls has for a folder it loads after its
 request was cancelled (`settled` in `dump/sessions.go`).
 
 A token of work-done progress is drawn by the server, so the recorder
 and the test write its place in the session instead: `$1` for the first
-token, `$2` for the second.
+token, `$2` for the second, also where an error names the token in
+its text. A step that names a token by its place is sent with the
+token itself (`unnamed`), so a session can name work that goes on.
 
 A session that names `$DIR` gets a directory of its own under that
 name: the recorder runs gopls in a new directory `ws` with a file
@@ -101,7 +112,8 @@ script uses nothing but what the shell has built in. It answers
 `go env`, the release tags, `go version`, the sizes of types and the
 list of packages as the session wants them, fails for everything
 else, and writes each start down in a file
-`golog`: the working directory, the arguments and four variables. The
+`golog`: the working directory, the arguments, with the unsaved texts
+in place of the flag that hands them over, and five variables. The
 last line of the answer, `go <text>`, is that file, so the test also
 proves that the server starts the same commands in the same places
 with the same variables as gopls. The recorder runs gopls in `ws`, and
@@ -125,7 +137,16 @@ no step that gopls would look at files for. Half of those watch no
 directory by itself, and the others have folders whose views lie
 apart, because what gopls registers for the last view of a step
 otherwise differs from run to run ("Differences from gopls" in
-`../CLAUDE.md`).
+`../CLAUDE.md`). One random session in eight (`fileSession`) opens,
+changes, saves and closes files in folders with views, with a `go`
+command that never tells the sizes of types, so that every load
+fails. Its files are such that gopls keeps the views of the folders.
+With two views it names Go files of the views alone, opens each
+once and waits before the whole diagnosis, because which view says
+first that it does not load differs from run to run otherwise. An
+editor that shows progress answers each question for a token right
+after the step that brought it: the recorder does not take down what
+is sent while gopls waits for an answer.
 
 gopls does part of its work on a folder after its last message about
 it, such as asking the `go` command about a folder it then has a view

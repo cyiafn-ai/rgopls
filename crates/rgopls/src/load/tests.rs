@@ -6,7 +6,8 @@ use std::fs;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use super::{FIELDS, Request, list, listed};
+use super::overlay::Overlaid;
+use super::{FIELDS, Request, Unsaved, list, listed};
 use crate::gocommand::{Failure, Ran, Surroundings};
 
 /// A `go` command that answers the three questions of a load with
@@ -41,6 +42,7 @@ fn loaded(script: &str, flags: &[&str]) -> (Listed, Vec<String>) {
         env: &[("EXTRA", "set"), ("GO111MODULE", "auto")],
         build_flags: &flags,
         query: &["./".to_owned(), "builtin".to_owned()],
+        unsaved: &[],
         tell: Some(&tell),
         now: || UNIX_EPOCH + Duration::from_secs(5),
     };
@@ -154,6 +156,7 @@ fn a_load_without_a_go_command_says_so() {
         env: &[],
         build_flags: &[],
         query: &[],
+        unsaved: &[],
         tell: None,
         now: SystemTime::now,
     };
@@ -271,4 +274,30 @@ fn a_failed_list_of_a_go_file_is_an_answer() {
     // Any argument that ends like a Go file counts, also a flag.
     let (listed, _) = loaded(&script(TAGS, SIZES, "echo listed; exit 1"), &["-tags=a.go"]);
     assert_eq!(listed, Ok("listed\n".to_owned()));
+}
+
+#[test]
+fn two_texts_of_one_name_are_two_files_that_go_with_the_load() {
+    let temp = recorded::scratch("overlay").unwrap();
+    let host = Surroundings::new([("TMPDIR".into(), temp.clone().into_os_string())]);
+    let unsaved: [Unsaved<'_>; 2] = [("/a/x.go", b"one"), ("/b/x.go", b"two")];
+    let made = Overlaid::write(&host, &unsaved).unwrap().unwrap();
+    let list = made.flag().strip_prefix("-overlay=").unwrap().to_owned();
+    assert!(list.starts_with(&*temp.to_string_lossy()), "{list}");
+    let json = fs::read_to_string(&list).unwrap();
+    // The text that stands in for the file at `path`.
+    let text_for = |path: &str| {
+        let (_, rest) = json.split_once(&format!("\"{path}\":\"")).unwrap();
+        let (file, _) = rest.split_once('"').unwrap();
+        fs::read(file).unwrap()
+    };
+    assert_eq!(text_for("/a/x.go"), b"one");
+    assert_eq!(text_for("/b/x.go"), b"two");
+    drop(made);
+    assert!(fs::read_dir(&temp).unwrap().next().is_none());
+    assert_eq!(
+        Overlaid::write(&host, &[]).map(|made| made.is_none()),
+        Ok(true)
+    );
+    let _removed = fs::remove_dir_all(temp);
 }
