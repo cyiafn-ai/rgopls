@@ -115,9 +115,6 @@ The steps:
 Ports of small Go packages that the steps use:
 
 - `glob.rs` is `path.Match` and `filepath.Glob`.
-- `gover.rs` is the order of Go versions, `internal/gover`, with the
-  order of the versions of a module and the go line of a `go.mod` file
-  read as the `go` command reads it from a module directory.
 - `modpath.rs` is `CheckImportPath`, `CheckFilePath` and `CheckPath`
   of `golang.org/x/mod`, and the `go` command's checks of a name it
   would hand to a tool.

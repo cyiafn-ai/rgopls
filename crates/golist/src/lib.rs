@@ -16,7 +16,6 @@ mod files;
 mod glob;
 mod gomod;
 mod gopathmode;
-mod gover;
 mod importer;
 mod linking;
 mod list;

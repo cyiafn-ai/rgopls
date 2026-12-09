@@ -6,11 +6,11 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 use super::files::Files;
-use super::gover::{is_toolchain, mod_compare};
 use super::modcache::Release;
 use super::modules::{Read, Trouble, summary, toolchain_summary};
 use super::needs::Step;
 use super::session::Session;
+use gover::{is_toolchain, mod_compare};
 
 /// The modules that the build may take packages from.
 #[derive(Debug, Default)]
