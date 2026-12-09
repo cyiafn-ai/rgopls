@@ -37,6 +37,7 @@ pub use built::Unchecked;
 pub use checker::{Checked, Config, check};
 pub use code::Code;
 pub use info::{Declared, FileInfo, TypeAndValue};
+pub use initorder::{InitOrder, Initializer};
 pub use operand::Mode;
 pub use report::Error;
 pub use source::Source;

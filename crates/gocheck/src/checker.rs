@@ -1,6 +1,8 @@
 //! The checker of one package: Go's `Checker`, its `checkFiles` and
 //! `initFiles`.
 
+use std::num::NonZeroU32;
+
 use goconstant::Value;
 use gosyntax::ast::{ExprId, Id, Ident, Node, Pos, Tree};
 use gotypes::{ObjId, PkgId, Qualifier, ScopeId, Sizes, Store, TypeId, new_package};
@@ -9,7 +11,7 @@ use crate::built::{Unchecked, built};
 use crate::code::Code;
 use crate::decl::{package_objects, process_delayed};
 use crate::info::FileInfo;
-use crate::initorder::init_order;
+use crate::initorder::{InitOrder, init_order};
 use crate::report::{Error, Span, at, error, span};
 use crate::resolve::collect_objects;
 use crate::source::{Files, Source};
@@ -45,6 +47,40 @@ pub struct Checked {
     pub errors: Vec<Error>,
     /// What was found in each file, in the order of the files.
     pub files: Vec<FileInfo>,
+    /// The order in which the variables of the package get their
+    /// values: Go's `Info.InitOrder`.
+    pub init_order: InitOrder,
+}
+
+/// What a declaration declares, with what only that kind has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Declares {
+    /// A constant.
+    Const {
+        /// Whether it inherits its type and its value from the
+        /// constant above it.
+        inherited: bool,
+        /// The place of its spec in its declaration: what `iota` is
+        /// in its value.
+        iota: u32,
+    },
+    /// A variable, and the group it is in if it shares one value with
+    /// the other variables of its spec: the place of the group among
+    /// the groups, counted from one.
+    Var(Option<NonZeroU32>),
+}
+
+/// The variables of a spec that has one value for several names: what
+/// the declarations of the names share in Go's one `declInfo`.
+#[derive(Debug)]
+pub struct Group {
+    /// The variables, also those that the package scope did not take.
+    pub lhs: Vec<ObjId>,
+    /// The declaration that keeps what the value refers to: the first
+    /// of the group. None of them when the scope took no variable.
+    pub owner: Option<usize>,
+    /// Whether the order of the values has the value of the group.
+    pub emitted: bool,
 }
 
 /// The declaration of an object of the package scope: Go's `declInfo`.
@@ -58,18 +94,22 @@ pub struct Decl {
     pub typ: Option<ExprId>,
     /// The value as written. A constant may inherit it.
     pub init: Option<ExprId>,
-    /// Whether the constant inherits `typ` and `init` from the one
-    /// above it.
-    pub inherited: bool,
-    /// The place of the constant's spec in its declaration: what
-    /// `iota` is in its value.
-    pub iota: u32,
+    /// Whether it is a constant or a variable.
+    pub what: Declares,
     /// Whether the check of the object began. While it has no type
     /// yet, it is on Go's path of the objects that are being checked.
     pub on_path: bool,
     /// The declarations that the value refers to, each as its number.
-    /// One may be listed more than once.
+    /// One may be listed more than once. The variables of a group
+    /// keep them in the declaration of the first.
     pub deps: Vec<u32>,
+}
+
+impl Decl {
+    /// Whether the declaration is of a constant.
+    pub const fn is_const(&self) -> bool {
+        matches!(self.what, Declares::Const { .. })
+    }
 }
 
 /// What the checker is in the middle of: Go's `environment`.
@@ -83,7 +123,8 @@ pub struct Env<'a> {
     pub scope: ScopeId,
     /// What the Go version of the file allows.
     pub lang: Lang,
-    /// The declaration whose value is checked.
+    /// The declaration whose value is checked, or the first one of
+    /// its group: the one that keeps what the value refers to.
     pub decl: Option<usize>,
     /// What `iota` is, inside a constant declaration.
     pub iota: Option<Value>,
@@ -132,6 +173,10 @@ pub struct Checker<'a> {
     /// The declarations of the package scope. The object of the
     /// declaration `n` has the order `n + 1`.
     pub decls: Vec<Decl>,
+    /// The groups of variables that share a value.
+    pub groups: Vec<Group>,
+    /// The order of the values of the variables.
+    pub init_order: InitOrder,
     /// What the checker is in the middle of.
     pub env: Env<'a>,
     /// The checks that wait.
@@ -169,6 +214,8 @@ impl<'a> Checker<'a> {
                 .collect(),
             errors: Vec::new(),
             decls: Vec::new(),
+            groups: Vec::new(),
+            init_order: InitOrder::default(),
             env: Env {
                 file: 0,
                 source: first,
@@ -220,6 +267,15 @@ impl<'a> Checker<'a> {
             iota: None,
             errpos: None,
         };
+    }
+
+    /// The place among the groups of the group that a declaration of
+    /// `what` is in.
+    pub fn group_of(what: Declares) -> Option<usize> {
+        let Declares::Var(Some(group)) = what else {
+            return None;
+        };
+        usize::try_from(group.get()).ok()?.checked_sub(1)
     }
 
     /// Gives up the check for the reason `why`. The checker goes on,
@@ -343,6 +399,7 @@ impl<'a> Checker<'a> {
                 pkg: self.pkg,
                 errors: self.errors,
                 files: self.info,
+                init_order: self.init_order,
             }),
             Err,
         )
@@ -389,6 +446,7 @@ pub fn check(
             pkg,
             errors: Vec::new(),
             files: Vec::new(),
+            init_order: InitOrder::default(),
         });
     };
     let mut checker = Checker::new(store, *conf, pkg, (sources, first));

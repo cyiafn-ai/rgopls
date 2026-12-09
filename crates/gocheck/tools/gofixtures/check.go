@@ -174,7 +174,10 @@ func (c *checked) idents(of map[*ast.Ident]types.Object) string {
 	return strings.Join(out, "\n")
 }
 
-// scopes lists the objects of the package and the scopes of the files.
+// scopes lists the objects of the package, the scopes of the files and
+// the order in which the variables get their values: for each step the
+// variables, and the place and the text of the value, with U+FFFD for
+// a byte that is no UTF-8.
 func (c *checked) scopes() string {
 	pkg := c.pkg.Scope()
 	out := []string{fmt.Sprintf("%s complete=%v children=%d", c.pkg.Name(), c.pkg.Complete(), pkg.NumChildren())}
@@ -191,7 +194,11 @@ func (c *checked) scopes() string {
 			scope.NumChildren(), strings.Join(scope.Names(), ","), c.info.FileVersions[file]))
 	}
 	for _, init := range c.info.InitOrder {
-		out = append(out, "init "+init.String())
+		var lhs []string
+		for _, v := range init.Lhs {
+			lhs = append(lhs, c.object(v))
+		}
+		out = append(out, fmt.Sprintf("init %s = %s %s", strings.Join(lhs, ", "), c.at(init.Rhs.Pos()), string([]rune(types.ExprString(init.Rhs)))))
 	}
 	return strings.Join(out, "\n")
 }

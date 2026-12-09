@@ -57,7 +57,7 @@ fn const_converted(check: &Checker<'_>, x: &mut Operand, target: TypeId) -> bool
 fn convertible_to(check: &Checker<'_>, x: &Operand, target: TypeId) -> Result<(), String> {
     let cause = match assignable_to(check, x, target, true) {
         Ok(()) => return Ok(()),
-        Err(cause) => cause,
+        Err(refusal) => refusal.cause,
     };
     let store = &*check.store;
     let both = |info| is_basic(store, x.typ, info) && is_basic(store, target, info);

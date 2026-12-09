@@ -29,7 +29,11 @@ fn each_reason_not_to_check_says_what_it_is() {
 fn the_reasons_are_the_ones_of_the_syntax_and_of_the_call() {
     let declined = |src: &str| outcome(src).err();
     assert_eq!(
-        declined("package p\n\nvar a = 1\n"),
+        declined("package p\n\ntype a int\n"),
+        Some(Unchecked::Syntax)
+    );
+    assert_eq!(
+        declined("package p\n\nvar a [1]int\n"),
         Some(Unchecked::Syntax)
     );
     assert_eq!(
@@ -41,6 +45,7 @@ fn the_reasons_are_the_ones_of_the_syntax_and_of_the_call() {
         Some(Unchecked::BuiltinCall)
     );
     assert_eq!(declined("package p\n\nconst a = 1\n"), None);
+    assert_eq!(declined("package p\n\nvar a = 1\n"), None);
 }
 
 #[test]

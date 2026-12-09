@@ -4,7 +4,7 @@
 use goconstant::{Kind, Value};
 use gosyntax::ast::{Expr, ExprId, Node, Pos, children};
 use gosyntax::parser::{Mode, Parsed, parse_file};
-use gotypes::{ObjId, Qualifier, ScopeId, Store, names, object_string, type_string};
+use gotypes::{ObjId, Qualifier, ScopeId, Store, expr_string, names, object_string, type_string};
 
 use crate::source::Files;
 use crate::{Checked, Config, Declared, Error, FileInfo, Source, check};
@@ -233,7 +233,8 @@ impl Writer<'_> {
         lines.join("\n")
     }
 
-    /// The objects of the package and the scopes of the files.
+    /// The objects of the package, the scopes of the files and the
+    /// order of the values of the variables.
     fn scopes(&self) -> Option<String> {
         let store = self.store;
         let package = store.packages.get(self.checked.pkg)?;
@@ -261,6 +262,17 @@ impl Writer<'_> {
                 store.scopes.children(id).count(),
                 names(store, id).join(","),
                 info.version()
+            ));
+        }
+        for step in self.checked.init_order.iter() {
+            let lhs: Vec<String> = step.lhs.iter().map(|&obj| self.object(Some(obj))).collect();
+            let source = self.sources.get(step.file)?;
+            let tree = &source.parsed.tree;
+            lines.push(format!(
+                "init {} = {} {}",
+                lhs.join(", "),
+                self.in_file(step.file, tree.pos(step.rhs)),
+                expr_string(tree, source.src, Some(step.rhs))
             ));
         }
         Some(lines.join("\n"))

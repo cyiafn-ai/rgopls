@@ -1,11 +1,14 @@
 //! The objects of the package scope: Go's `collectObjects` for the
 //! declarations that are built, and what it calls.
 
+use std::num::NonZeroU32;
+
 use goconstant::make_unknown;
 use gosyntax::ast::{Decl as DeclKind, DeclId, ExprId, GenDecl, Id, Ident, Pos, Spec, ValueSpec};
-use gotypes::{ObjId, ObjKind, Object, insert, new_scope};
+use gosyntax::token::Token;
+use gotypes::{ObjId, ObjKind, Object, VarKind, insert, new_scope};
 
-use crate::checker::{Checker, Decl};
+use crate::checker::{Checker, Decl, Declares, Group};
 use crate::code::Code;
 use crate::operand::expr_text;
 use crate::report::{at_obj, error, report, span};
@@ -50,7 +53,8 @@ pub fn collect_objects(check: &mut Checker<'_>) {
 
 /// Declares what the declaration `decl` declares: Go's `walkDecl`
 /// with the function that `collectObjects` gives it. Every general
-/// declaration of a package that is checked declares constants.
+/// declaration of a package that is checked declares constants or
+/// variables.
 fn walk_decl(check: &mut Checker<'_>, decl: DeclId) {
     let DeclKind::Gen(decl) = decl.kind() else {
         return;
@@ -62,6 +66,11 @@ fn walk_decl(check: &mut Checker<'_>, decl: DeclId) {
             continue;
         };
         let spec: ValueSpec = check.tree().get(id);
+        if decl.tok == Token::Var {
+            arity_match(check, id, None);
+            declare_vars(check, &spec);
+            continue;
+        }
         let own = spec.ty.is_some() || !spec.values.is_empty();
         let inherited = !own && last.is_some();
         if own {
@@ -72,65 +81,125 @@ fn walk_decl(check: &mut Checker<'_>, decl: DeclId) {
             });
         }
         let origin = *last.get_or_insert_with(Origin::default);
-        arity_match(check, id, &origin);
+        arity_match(check, id, Some(&origin));
         let iota = u32::try_from(iota).unwrap_or(u32::MAX);
-        declare_constants(check, &spec, &origin, (iota, inherited));
+        declare_constants(check, &spec, &origin, Declares::Const { inherited, iota });
     }
 }
 
 /// Declares the constants that `spec` names, with the type and the
 /// values of `origin`.
-fn declare_constants(
-    check: &mut Checker<'_>,
-    spec: &ValueSpec,
-    origin: &Origin,
-    (iota, inherited): (u32, bool),
-) {
+fn declare_constants(check: &mut Checker<'_>, spec: &ValueSpec, origin: &Origin, what: Declares) {
     let tree = check.tree();
     let values = tree.list(origin.spec.values);
-    for (at, &name) in tree.list(spec.names).iter().enumerate() {
+    for (at, &ident) in tree.list(spec.names).iter().enumerate() {
+        let name = ident_text(check, ident);
+        let obj = new_object(check, (ident, name), false);
         let decl = Decl {
-            obj: ObjId::FIRST,
+            obj,
             file: check.env.file,
             typ: origin.typ,
             init: values.get(at).copied(),
-            inherited,
-            iota,
+            what,
             on_path: false,
             deps: Vec::new(),
         };
-        declare_pkg_obj(check, name, decl);
+        declare_pkg_obj(check, (ident, name), decl);
+    }
+}
+
+/// Declares the variables that `spec` names. Several names with one
+/// value are a group: Go gives them one `declInfo`.
+fn declare_vars(check: &mut Checker<'_>, spec: &ValueSpec) {
+    let tree = check.tree();
+    let (names, values) = (tree.list(spec.names), tree.list(spec.values));
+    let shared = values.len() == 1 && names.len() > 1;
+    if shared {
+        check.groups.push(Group {
+            lhs: Vec::with_capacity(names.len()),
+            owner: None,
+            emitted: false,
+        });
+    }
+    let group = shared.then(|| u32::try_from(check.groups.len()).ok());
+    let what = Declares::Var(group.flatten().and_then(NonZeroU32::new));
+    for (at, &ident) in names.iter().enumerate() {
+        let name = ident_text(check, ident);
+        let obj = new_object(check, (ident, name), true);
+        let decl = Decl {
+            obj,
+            file: check.env.file,
+            typ: spec.ty,
+            init: values.get(if shared { 0 } else { at }).copied(),
+            what,
+            on_path: false,
+            deps: Vec::new(),
+        };
+        let declared = declare_pkg_obj(check, (ident, name), decl);
+        let group = Checker::group_of(what).and_then(|group| check.groups.get_mut(group));
+        if let Some(group) = group {
+            group.lhs.push(obj);
+            group.owner = group.owner.or(declared);
+        }
     }
 }
 
 /// Reports names without a value and values without a name: Go's
-/// `arityMatch` for a constant, whose values are those of `origin`.
-fn arity_match(check: &mut Checker<'_>, spec: Id<ValueSpec>, origin: &Origin) {
+/// `arityMatch`. The values of a constant are those of `origin`, and
+/// a variable has its own and may have none.
+fn arity_match(check: &mut Checker<'_>, spec: Id<ValueSpec>, origin: Option<&Origin>) {
     let tree = check.tree();
     let own: ValueSpec = tree.get(spec);
-    let (names, values) = (own.names.len(), origin.spec.values.len());
+    let names = own.names.len();
+    let values = origin.map_or(own.values.len(), |origin| origin.spec.values.len());
     let code = Code::WrongAssignCount;
-    if names < values {
+    if origin.is_none() && values == 0 {
+        // The parser gives a variable without a value a type, a bad
+        // one if none is written, so nothing is missing for Go.
+    } else if names < values {
         if let Some(&extra) = tree.list(own.values).get(names) {
             let msg = format!("extra init expr {}", expr_text(check, Some(extra)));
             error(check, span(check, extra), code, msg);
-        } else {
+        } else if let Some(origin) = origin {
             let msg = format!("extra init expr at {}", check.files.position(origin.pos));
             error(check, span(check, spec), code, msg);
         }
-    } else if let Some(&bare) = tree.list(own.names).get(values) {
+    } else if (origin.is_some() || values != 1)
+        && let Some(&bare) = tree.list(own.names).get(values)
+    {
         let msg = format!("missing init expr for {}", ident_text(check, bare));
         error(check, span(check, bare), code, msg);
     }
 }
 
-/// Declares the constant that `ident` names in the package scope:
-/// Go's `declarePkgObj` and `declare`.
+/// A new object for the identifier `ident`, which is `name`: a
+/// variable with `var` and a constant without.
+fn new_object(check: &mut Checker<'_>, (ident, name): (Id<Ident>, &str), var: bool) -> ObjId {
+    let name = check.store.names.intern(name);
+    let pos = check
+        .files
+        .lift(check.env.file, check.tree().get(ident).pos);
+    if var {
+        let object = Object::var(VarKind::Package, pos, Some(check.pkg), name);
+        check.store.objects.push(object)
+    } else {
+        let object = Object::new(ObjKind::Nil, pos, Some(check.pkg), name);
+        check.store.objects.push_const(object, make_unknown())
+    }
+}
+
+/// Declares the object of `decl`, which the identifier `ident`
+/// names `name`, in the package scope, and answers the number of its
+/// declaration: Go's `declarePkgObj` and `declare`. A name that only
+/// a function may have gets no declaration.
 ///
 /// An object that is declared twice stays out of the scope and is
 /// checked all the same.
-fn declare_pkg_obj(check: &mut Checker<'_>, ident: Id<Ident>, decl: Decl) {
-    let name = ident_text(check, ident);
+fn declare_pkg_obj(
+    check: &mut Checker<'_>,
+    (ident, name): (Id<Ident>, &str),
+    decl: Decl,
+) -> Option<usize> {
     let reserved = match name {
         "init" => Some((Code::InvalidInitDecl, "cannot declare init - must be func")),
         "main" if package_is_main(check) => {
@@ -140,19 +209,17 @@ fn declare_pkg_obj(check: &mut Checker<'_>, ident: Id<Ident>, decl: Decl) {
     };
     if let Some((code, msg)) = reserved {
         error(check, span(check, ident), code, msg.to_owned());
-        return;
+        return None;
     }
-    let blank = name == "_";
-    let name = check.store.names.intern(name);
-    let pos = check.files.lift(decl.file, check.tree().get(ident).pos);
-    let object = Object::new(ObjKind::Nil, pos, Some(check.pkg), name);
-    let obj = check.store.objects.push_const(object, make_unknown());
-    let order = u32::try_from(check.decls.len() + 1).unwrap_or(u32::MAX);
+    let (obj, at) = (decl.obj, check.decls.len());
+    let order = u32::try_from(at + 1).unwrap_or(u32::MAX);
     if let Some(object) = check.store.objects.get_mut(obj) {
         object.order = order;
     }
-    check.decls.push(Decl { obj, ..decl });
-    if !blank && let Some(other) = insert(check.store, check.scope, obj) {
+    check.decls.push(decl);
+    if name != "_"
+        && let Some(other) = insert(check.store, check.scope, obj)
+    {
         let name = check.name_of(obj);
         let parts = [
             (
@@ -162,14 +229,15 @@ fn declare_pkg_obj(check: &mut Checker<'_>, ident: Id<Ident>, decl: Decl) {
             (at_obj(check, other), format!("other declaration of {name}")),
         ];
         report(check, Code::DuplicateDecl, false, &parts);
-        return;
+        return Some(at);
     }
     if let Some(info) = check.found() {
         info.record_def(ident, Some(obj));
     }
+    Some(at)
 }
 
-/// Whether the package is `main`, where no constant can be `main`.
+/// Whether the package is `main`, where only a function can be `main`.
 fn package_is_main(check: &Checker<'_>) -> bool {
     let package = check.store.packages.get(check.pkg);
     package.is_some_and(|package| check.store.names.get(package.name) == "main")

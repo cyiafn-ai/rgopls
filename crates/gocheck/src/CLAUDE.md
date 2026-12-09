@@ -6,8 +6,8 @@ takes the `Checker`, because a type has one `impl` block here.
 
 - `lib.rs` declares the modules and names what the crate offers.
 - `checker.rs` is `check`, `Config`, `Checked` and the `Checker` with
-  its `Env`, `Decl` and `Delayed`: Go's `Checker`, `checkFiles` and
-  `initFiles`.
+  its `Env`, `Decl`, `Declares`, `Group` and `Delayed`: Go's
+  `Checker`, `checkFiles` and `initFiles`.
 - `built.rs` is `Unchecked`, why a package gets no answer, `built`,
   the rule on the syntax that decides it, and `Built`, an expression
   by its kind as far as the kind is checked.
@@ -16,11 +16,14 @@ takes the `Checker`, because a type has one `impl` block here.
   with `//line` comments applied.
 - `version.rs` is `Lang` and `Since`, what a Go version allows, the
   version a `//go:build` line asks for and the version a file gets.
-- `resolve.rs` declares the constants of the package scope: Go's
-  `collectObjects`, `arityMatch` and `declarePkgObj`.
+- `resolve.rs` declares the constants and the variables of the
+  package scope: Go's `collectObjects`, `arityMatch` and
+  `declarePkgObj`.
 - `decl.rs` checks a declaration, also from the middle of another:
-  Go's `packageObjects`, `objDecl`, `constDecl` and `processDelayed`.
-- `initorder.rs` reports constants that refer to themselves: Go's
+  Go's `packageObjects`, `objDecl`, `constDecl`, `varDecl` and
+  `processDelayed`.
+- `initorder.rs` is `InitOrder`, the order in which the variables get
+  their values, and reports values that refer to themselves: Go's
   `initOrder`, `findPath` and `reportCycle`.
 - `expr.rs` is `raw_expr`, `expr`, `expr_or_type`, literals and `*x`.
 - `ident.rs` is a name as an operand or as a type, and a type as
@@ -33,7 +36,8 @@ takes the `Checker`, because a type has one `impl` block here.
   and the overflow of an operation: Go's `const.go`.
 - `untyped.rs` gives untyped operands their types: Go's
   `updateExprType`, `implicitTypeAndValue` and `convertUntyped`.
-- `assign.rs` is Go's `assignableTo`, `assignment` and `initConst`.
+- `assign.rs` is Go's `assignableTo`, `assignment`, `initConst`,
+  `initVar` and `initVars`.
 - `operand.rs` is `Operand`, `Mode` and the text of an operand in a
   message: Go's `operandString`.
 - `report.rs` is `Error`, `Span` and how an error is reported: Go's
@@ -53,13 +57,15 @@ package in the store, the errors in Go's order and a `FileInfo` for
 each file, in the order of the files. A `FileInfo` answers `type_of`
 (Go's `Info.Types`), `def`, `use_of`, `scope` and `version`. It reads
 the tree of its file, which the caller keeps. A constant has its value
-in the store (`Objects::value`).
+in the store (`Objects::value`). `Checked::init_order` is Go's
+`Info.InitOrder`: each step is an `Initializer`, the variables that
+get a value, the file of the value and the value as written.
 
 ## What is checked so far
 
-`built` allows files whose declarations are `const` declarations and
-whose expressions are names, literals, parentheses, operators with one
-or two operands, `*x` and calls. A call must convert: a call of a
+`built` allows files whose declarations are `const` and `var`
+declarations and whose expressions are names, literals, parentheses,
+operators with one or two operands, `*x` and calls. A call must convert: a call of a
 built-in function is declined while it is checked. Anything else is
 `Unchecked`, so no answer is ever half right. The recorder applies the
 same rule (`tools/gofixtures/built.go`), and a record is Go's whole
@@ -86,6 +92,26 @@ deleted without a new record (a shifted operand that is no integer, a
 constant that does not fit). `remember` puts such a row aside in
 `hidden` and `forget` brings it back. `seal` lets `hidden` go when the
 package is checked.
+
+## Variables
+
+A variable is declared like a constant, with `Declares::Var` in its
+`Decl`. Several names with one value (`var a, b = x`) share one
+`declInfo` in Go. Here they are a `Group`: its variables, also those
+that the scope refused (`init`), and its owner, the first declaration
+of it. `Env::decl` is the owner while the value is checked, so what
+the value refers to is kept once, and `init_order` gives every
+variable of the group the same references. No function is built, so
+the one value of a group is always too few: `init_vars` checks it and
+reports Go's `assignment mismatch`.
+
+`init_order` is Go's algorithm with another queue. Go changes the
+place of a declaration in its heap when one it waits for is taken.
+Here a new entry is pushed and the old one is passed over when it
+comes up, which gives the same order because Go's order is total:
+constants first, then the fewest references still open, then the
+place in the source. `InitOrder` keeps the variables of all steps in
+one list, so a step costs no allocation.
 
 ## Deep nesting
 
@@ -152,15 +178,25 @@ recorded package noticed.
 - `typInternal`: the error for an operator, a literal or a call where
   a type is written. The parser puts none there, and such a tree is
   declined.
-- `ident`: `iota` outside a constant declaration.
 - `operandString`: the words for a generic type and for a valid
   operand with an invalid type.
 - `op`: the error for an operator that Go's tables do not have, which
   the parser does not make.
 - `error_.report`: the subscripts of type parameters that Go strips.
 - `recordTypeAndValue` over an entry that is still untyped.
-- `objDecl`: the colours. A constant with a type is done, one that is
-  entered and has none is on the path, and nothing else is asked.
+- `objDecl`: the colours. A constant or a variable with a type is
+  done, one that is entered and has none is on the path, and nothing
+  else is asked.
+- `assignment`: the error for an operand that is no value, which
+  `expr` refuses before, and the target without a type, which is the
+  blank name of an assignment statement.
+- `initVar`: making the operand invalid where the check fails.
+  Nothing reads the operand after a variable declaration.
+- `arityMatch`: `missing type or init expr`. The parser gives a
+  variable without a value a type, a bad one if none is written.
+- `initVars`: a value for each variable and a call with several
+  results. Package variables with a value each are checked one by one
+  (`initVar`).
 
 `composite_kind` in `operand.rs` and `object_kind` in `ident.rs` keep
 Go's whole tables, though only pointers, interfaces, constants,
@@ -193,10 +229,24 @@ built-in functions and nil occur.
   `nil == nil`, as Go's own comment says.
 - A literal of more than 10,000 bytes is `excessively long`, and an
   untyped integer of more than 512 bits overflows.
+- `var a, b T` checks the type `T` once for each name, so an error in
+  it is reported twice. `var a, b T = x` checks it once.
+- A variable named `init`, or `main` in package `main`, is refused by
+  the scope and has no declaration, but a group still lists it, gives
+  it a type and names it in the order of the values.
+- A value that does not implement the interface it is assigned to has
+  the code `InvalidIfaceAssign`. Every other refusal of
+  `assignableTo` has `IncompatibleAssign`.
+- `iota` in the value of a variable is an error also when a constant
+  declaration is being checked around it: `objDecl` starts every
+  declaration without `iota`.
+- A variable that refers to itself keeps a declared type (`var a int
+  = a`), and gets the invalid type without one. Either way the cycle
+  is reported with the order of the values.
 
 ## Not here yet
 
-Variables, type declarations and type expressions beyond pointers,
+Local variables, type declarations and type expressions beyond pointers,
 functions and statements, calls of functions and built-in functions,
 imports, and with them most of Go's `Info`: selections, implicits and
 instances.

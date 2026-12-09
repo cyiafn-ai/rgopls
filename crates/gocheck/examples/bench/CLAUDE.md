@@ -1,11 +1,12 @@
 # crates/gocheck/examples/bench
 
-- `main.rs` times the check of packages of constant declarations
-  after the parser: a block of ten constants, a table of 1,000
-  constants of eight kinds that refer to earlier ones, 1,000 constants
-  with an error each, one constant that joins 10,000 strings, 2,000
-  constants that each refer to the next, and 20 files of 200. Its
-  first line is the memory that the answer for 100,000 constants
+- `main.rs` times the check of packages of constant and variable
+  declarations after the parser: a block of ten constants, a table of
+  1,000 constants of eight kinds that refer to earlier ones, 1,000
+  constants with an error each, one constant that joins 10,000
+  strings, 2,000 constants that each refer to the next, 20 files of
+  200, and 1,000 variables of eight kinds that refer to earlier and
+  later ones. Its first line is the memory that the answer for 100,000 constants
   holds. `../../tools/gobench/main.go` is the same program for Go's
   `go/types`.
 
