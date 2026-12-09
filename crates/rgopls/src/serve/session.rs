@@ -324,6 +324,11 @@ impl Session {
         }
     }
 
+    /// Forgets the view remembered for `uri`.
+    pub fn lose(&mut self, uri: &str) {
+        self.sought.remove(uri);
+    }
+
     /// Forgets which views were looked for, as gopls does at the end
     /// of the session and when a folder goes.
     pub fn forget(&mut self) {

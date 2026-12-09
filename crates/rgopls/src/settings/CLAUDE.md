@@ -62,3 +62,12 @@ Decisions:
   values of their types, so every place exists.
 - gopls's counters for telemetry, which `Set` also returns, are not
   kept: nothing here counts.
+- gopls finds that the settings of a folder changed by
+  `reflect.DeepEqual` of its options, which tells a map that is nil
+  from one that is empty. `Settings` keeps which maps are there
+  (`made`), so that `==` says what gopls says. A setting makes its
+  map, also with nothing in it. A list with nothing in it is always
+  nil in gopls. gopls's `Options.Clone` encodes the options and
+  decodes them, and a map with nothing in it comes out nil:
+  `Settings::inherited`. gopls clones the options of the session
+  before it reads an answer for a folder into them.

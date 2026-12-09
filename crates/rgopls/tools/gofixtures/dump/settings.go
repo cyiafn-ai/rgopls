@@ -377,10 +377,29 @@ func randomValue(rng *rand.Rand, from []string) string {
 	}
 }
 
+// randomMember is a member of an object of settings built at random.
+// A setting gets a value gopls accepts for it half of the time, and
+// any value otherwise.
+func randomMember(rng *rand.Rand, names []string, accepted map[string][]string) string {
+	name := names[rng.Intn(len(names))]
+	from := settingValues
+	if good := accepted[name]; len(good) > 0 && rng.Intn(2) == 0 {
+		from = good
+	}
+	switch rng.Intn(12) {
+	case 0:
+		name = prefixes[rng.Intn(len(prefixes))] + name
+	case 1:
+		name = strings.ToUpper(name[:1]) + name[1:]
+	case 2:
+		name = []string{"nosuch", "", "gofumpt.", "Matcher"}[rng.Intn(4)]
+	}
+	return strconv.Quote(name) + ":" + randomValue(rng, from)
+}
+
 // randomSteps is an input built at random: up to three values for Set,
-// most of them objects of up to six settings. A setting gets a value
-// gopls accepts for it half of the time, and any value otherwise. An
-// object has at most eight members, see tries.
+// most of them objects of up to six settings. An object has at most
+// eight members, see tries.
 func randomSteps(rng *rand.Rand, names []string, accepted map[string][]string) string {
 	steps := make([]string, 1+rng.Intn(5)/2)
 	for i := range steps {
@@ -390,20 +409,7 @@ func randomSteps(rng *rand.Rand, names []string, accepted map[string][]string) s
 		}
 		members := make([]string, rng.Intn(7))
 		for j := range members {
-			name := names[rng.Intn(len(names))]
-			from := settingValues
-			if good := accepted[name]; len(good) > 0 && rng.Intn(2) == 0 {
-				from = good
-			}
-			switch rng.Intn(12) {
-			case 0:
-				name = prefixes[rng.Intn(len(prefixes))] + name
-			case 1:
-				name = strings.ToUpper(name[:1]) + name[1:]
-			case 2:
-				name = []string{"nosuch", "", "gofumpt.", "Matcher"}[rng.Intn(4)]
-			}
-			members[j] = strconv.Quote(name) + ":" + randomValue(rng, from)
+			members[j] = randomMember(rng, names, accepted)
 		}
 		steps[i] = "{" + strings.Join(members, ",") + "}"
 	}
@@ -420,10 +426,28 @@ func randomSteps(rng *rand.Rand, names []string, accepted map[string][]string) s
 // count as the same. What is quoted how is in settingSeeds.
 func recordSettings(out *bufio.Writer, src string, count int) {
 	names := settingNames(src)
-	accepted := map[string][]string{}
 	emit := func(input, answer string) {
 		fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(input), strconv.Quote(answer))
 	}
+	accepted := surveyed(names, emit)
+	for _, input := range settingSeeds {
+		emit(input, setAnswer(input))
+	}
+	rng := rand.New(rand.NewSource(1))
+	inputs := make([]string, count)
+	for i := range inputs {
+		inputs[i] = randomSteps(rng, names, accepted)
+	}
+	for i, answer := range answered(inputs, setAnswer) {
+		emit(inputs[i], answer)
+	}
+}
+
+// surveyed gives every setting of names every value of settingValues,
+// alone, hands emit the inputs that say something new, and returns the
+// values gopls accepts for each setting.
+func surveyed(names []string, emit func(input, answer string)) map[string][]string {
+	accepted := map[string][]string{}
 	for _, name := range names {
 		told := map[string]bool{}
 		for _, value := range settingValues {
@@ -441,25 +465,21 @@ func recordSettings(out *bufio.Writer, src string, count int) {
 			}
 		}
 	}
-	for _, input := range settingSeeds {
-		emit(input, setAnswer(input))
-	}
-	rng := rand.New(rand.NewSource(1))
-	inputs := make([]string, count)
-	for i := range inputs {
-		inputs[i] = randomSteps(rng, names, accepted)
-	}
-	answers := make([]string, count)
+	return accepted
+}
+
+// answered is the answer of answer for each input, worked out by
+// eight at a time.
+func answered(inputs []string, answer func(string) string) []string {
+	answers := make([]string, len(inputs))
 	var workers sync.WaitGroup
 	for worker := range 8 {
 		workers.Go(func() {
-			for i := worker; i < count; i += 8 {
-				answers[i] = setAnswer(inputs[i])
+			for i := worker; i < len(inputs); i += 8 {
+				answers[i] = answer(inputs[i])
 			}
 		})
 	}
 	workers.Wait()
-	for i, input := range inputs {
-		emit(input, answers[i])
-	}
+	return answers
 }

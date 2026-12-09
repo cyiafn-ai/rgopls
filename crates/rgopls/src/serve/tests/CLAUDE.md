@@ -11,7 +11,8 @@
 - `seeds.rs` does the same in the gate with the seed sessions:
   `sessions.tsv`, `settings.tsv`, `progress.tsv`, `documents.tsv`,
   `folders.tsv`, `goenv.tsv`, `loads.tsv`, `kept.tsv`, `files.tsv`,
-  `asked.tsv` and `taken.tsv`, eight sessions at a time.
+  `asked.tsv`, `taken.tsv` and `retuned.tsv`, eight sessions at a
+  time.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths.
@@ -62,7 +63,8 @@
   and is given up, a view that is asked anew before the next change
   is taken, files that a list leaves out. `taken.tsv` is for folders
   with views that the editor takes away, and for views that are made
-  while files are open. All eleven are written by
+  while files are open, and `retuned.tsv` for settings that change
+  while folders have views. All twelve are written by
   `../../../tools/gofixtures/record.sh seeds`, never by hand. They are
   separate files because a test may include at most a megabyte, so a
   new subject gets a group in the recorder's `seedGroups` and a file

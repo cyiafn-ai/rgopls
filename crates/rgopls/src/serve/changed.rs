@@ -15,7 +15,7 @@ use super::diagnose;
 use super::head::{self, Head, Marks};
 use super::server::Server;
 use super::session::{self, Action, Modification};
-use super::view::View;
+use super::view::{self, View};
 use crate::settings::List;
 use crate::views::{self, Definition, Folder, Workspace};
 
@@ -268,8 +268,7 @@ pub fn apply<W: Write + Send>(
         if !server.views.is_empty() && regrouped(server) {
             // gopls would make a view for an open file that the views
             // of the folders do not build, and drop one no file needs.
-            let text = "rgopls: views made for open files are not built yet";
-            server.link.log(Level::Error, text);
+            server.link.log(Level::Error, view::FOR_FILES);
         }
         // With its views anew gopls forgets which it looked for.
         server.session.forget();

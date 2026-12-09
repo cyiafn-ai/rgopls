@@ -138,9 +138,5 @@ fn the_settings_start_as_those_of_gopls() {
 /// when `RGOPLS_SETTINGS` names the file `record.sh settings` wrote.
 #[test]
 fn settings_agree_with_gopls_on_recorded_inputs() {
-    let Some(recorded) = recorded::file("RGOPLS_SETTINGS").unwrap() else {
-        return;
-    };
-    let count = recorded::compare_among(&recorded, answer).unwrap();
-    assert!(count > 100_000, "only {count} records");
+    super::agrees_on_file("RGOPLS_SETTINGS", 100_000, answer);
 }

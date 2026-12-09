@@ -17,8 +17,11 @@ files.
 - `server.rs` is `Server`, the state of the session with its settings,
   and `handle`, which finds the function for a method.
 - `lifecycle.rs` holds `initialize`, `initialized`, `shutdown` and `exit`.
-- `workspace.rs` holds `workspace/didChangeConfiguration`, and `ask`,
-  which asks the editor for its settings, those of a folder or of none.
+- `workspace.rs` holds `workspace/didChangeConfiguration`, which
+  makes the views anew when a folder has other settings (`renew`),
+  `ask`, which asks the editor for its settings, those of a folder or
+  of none, and `settings_of`, the settings of a folder: gopls's
+  `fetchFolderOptions`.
 - `sync.rs` holds `textDocument/didOpen`, `didChange`, `didSave` and
   `didClose` and `workspace/didChangeWatchedFiles`: each makes a list
   of `Modification` and hands it to `settle`, gopls's `didModifyFiles`.
@@ -37,7 +40,8 @@ files.
   `diagnoseChangedViews`: a look at the changed files at once, the
   whole diagnosis of each view after the setting `diagnosticsDelay`,
   then the files without a package. It is done in steps between
-  requests.
+  requests. `After` says what it follows: after views made anew, the
+  packages of each are asked for first.
 - `orphans.rs` is the look for the package of an open file (`seek`,
   gopls's `MetadataForFile`) and `diagnose`, what is said of the open
   files that have none.
@@ -54,7 +58,8 @@ files.
   editor has made the token for the error of the load.
 - `view.rs` is `View` and `create`, gopls's `NewView`: the view of a
   folder with its number, its snapshot, its `Created View` log, and
-  the check for a second view of one directory. `place` is the URI
+  the check for a second view of one directory. `renew` is gopls's
+  `UpdateFolders`, new views for all folders at once. `place` is the URI
   gopls remembers a folder by. `check_go_versions` is what the user
   is told about an old Go.
 - `loading.rs` is the loads of a view: `workspace` for all its
@@ -72,7 +77,8 @@ files.
   that are owed one (`publish`).
 - `watch.rs` is `update`, gopls's `updateWatchedDirectories`: the
   patterns the session and its views want watched, the registration
-  for them and the unregistration of the one before.
+  for them and the unregistration of the one before. `by_itself` says
+  that the setting `fileWatcher` is not built.
 - `progress.rs` is `Work`, a piece of work the editor is told about
   from its start to its end, `Asked`, one whose token the editor has
   not made yet, and the answer to `window/workDoneProgress/cancel`.
@@ -434,6 +440,45 @@ on the folder unended and counts no failure.
   (`Status::Shown::by`).
 - `shutdown` drops the views.
 
+## Settings that change in a session with views
+
+`workspace/didChangeConfiguration` reads the settings of the session
+as without views, and then gopls's `DidChangeConfiguration` goes on
+(`workspace::renew`):
+
+- An editor with `workspace.configuration` is asked for the settings
+  of each folder that has a view, in the order of the views. An
+  answer that fails ends the request with its error. The settings of
+  the session stay changed.
+- The settings of a folder are those of the session as gopls copies
+  them, with the editor's answer over them. gopls compares them with
+  those the folder had by `reflect.DeepEqual`, and `Settings` is
+  equal the same way (`Settings::inherited`): a map that the answer
+  for the folder sets to nothing is another map than one that was
+  never set. With no folder changed, nothing more happens, and an
+  editor that is not asked never has a change.
+- Else the `go` command is asked for the Go environment of every
+  folder, three commands each. If it does not tell, the request ends
+  with that error and the views stay.
+- Then every view is made anew (`view::renew`, gopls's
+  `UpdateFolders`): new numbers, `Created View` for each, snapshot 0,
+  nothing loaded. What gopls remembers of views is not touched: a
+  folder stays one with a view, and a file whose view it remembered
+  stays a file of the view that went. A change to such a file is a
+  change to no view (`changed::best`), until a diagnosis looks for
+  the view of the open files, forgets the view that went and takes
+  the first view for this once (`orphans::view_of`).
+- The diagnosis under way is given up and one of all views starts
+  (`round::start` with `After::Views`): the packages of each view are
+  asked for at once, and each view is diagnosed after its
+  `diagnosticsDelay`. What the views that went said is dropped when
+  the files are next published.
+- The user is told of an old Go among the new views
+  (`view::check_go_versions`), before the request is answered.
+- The files to watch are not registered again.
+- With `verboseWorkDoneProgress`, the work `diagnosing unknown file
+  modification` ends when the request and the diagnosis are over.
+
 ## Files in a session with views
 
 Once a folder has a view, a change to the files is gopls's
@@ -542,9 +587,7 @@ it is `diagnoseChangedViews` (`round.rs`).
   built yet` for a `didChangeWatchedFiles`, `rgopls: saved files in a
   view with workspaceFiles are not built yet` for a `didSave` while a
   view has the setting `workspaceFiles`, `rgopls: files without a
-  package in a view that loaded are not built yet`, `rgopls: changes
-  to the settings of a session with views are not built yet`,
-  `rgopls: errors of the go command about a module
+  package in a view that loaded are not built yet`, `rgopls: errors of the go command about a module
   are not built yet` for an error that names a module with its
   version or is one of the three gopls has fixes for, `rgopls: the
   setting vulncheck is not built yet` for `Imports`, `rgopls:
@@ -569,6 +612,9 @@ it is `diagnoseChangedViews` (`round.rs`).
   that work and registers what to watch in either order. Here the
   token is asked for first. The seeds show the work before such a
   view is made with patterns to watch.
+  When settings make several views anew, gopls asks for the packages
+  of all at once and numbers the loads as they come. Here they are
+  asked for in the order of the views. The seeds have one view.
 - A load is neither cancelled nor given up after ten minutes.
 - gopls lists the folders it has no view of, and sends the diagnostics
   of several files, in the order of a Go map, which changes from run

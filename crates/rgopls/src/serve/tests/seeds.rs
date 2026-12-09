@@ -103,3 +103,12 @@ fn the_seeds_with_folders_taken_away_get_the_answers_of_gopls() {
     let recorded = include_bytes!("taken.tsv");
     assert_eq!(recorded::compare_on(8, recorded, answer), Ok(13));
 }
+
+/// And every seed about settings that change while folders have
+/// views.
+#[cfg(unix)]
+#[test]
+fn the_seeds_with_settings_changed_under_views_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("retuned.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(15));
+}

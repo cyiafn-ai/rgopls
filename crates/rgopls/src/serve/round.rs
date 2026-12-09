@@ -25,6 +25,9 @@ use crate::settings::{Choice, Number};
 /// How far the diagnosis of one view has come.
 #[derive(Debug)]
 enum Stage {
+    /// The packages of the view, which is new, are asked for next,
+    /// and the view is diagnosed in full at this time.
+    Load(Instant),
     /// The changed files are looked at next.
     Fast,
     /// The view is diagnosed in full at this time.
@@ -94,7 +97,7 @@ impl Round {
             return now + IDLE;
         }
         let of_turn = |turn: &Turn| match turn.stage {
-            Stage::Fast => Some(now),
+            Stage::Load(_) | Stage::Fast => Some(now),
             Stage::Whole(at) => Some(at),
             Stage::Telling(_) => Some(self.looks.at()),
             Stage::Done => None,
@@ -103,15 +106,25 @@ impl Round {
     }
 }
 
-/// Starts the diagnosis after a change to the files, in place of the
-/// one that was under way: gopls's `needsDiagnosis` and the start of
-/// its `diagnoseChangedViews`. `turns` are the views the change asks
-/// to diagnose, and the views that were left without a diagnosis
-/// before join them. With the setting `diagnosticsTrigger` at `Save`,
-/// a view is left out when `typed`, that is, when the change is one
-/// to the text of an open file. `work` ends when the diagnosis is
-/// over and the request that brought the change is [`answered`].
-pub fn start<W: Write>(server: &mut Server<W>, typed: bool, turns: &Turns, work: Work) {
+/// What a diagnosis follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum After {
+    /// A change to the text of an open file.
+    Typing,
+    /// Any other change to the files.
+    Files,
+    /// Views made anew, whose packages gopls asks for at once.
+    Views,
+}
+
+/// Starts the diagnosis after a change, in place of the one that was
+/// under way: gopls's `needsDiagnosis` and the start of its
+/// `diagnoseChangedViews`. `turns` are the views the change asks to
+/// diagnose, and the views that were left without a diagnosis before
+/// join them. With the setting `diagnosticsTrigger` at `Save`, a view
+/// is left out `after` typing. `work` ends when the diagnosis is over
+/// and the request that brought the change is [`answered`].
+pub fn start<W: Write>(server: &mut Server<W>, after: After, turns: &Turns, work: Work) {
     if let Some(old) = server.round.take() {
         old.end(&server.link);
     }
@@ -148,16 +161,19 @@ pub fn start<W: Write>(server: &mut Server<W>, typed: bool, turns: &Turns, work:
             continue;
         };
         let settings = &view.folder.settings;
-        if typed && settings.choice(Choice::DIAGNOSTICS_TRIGGER) == ON_SAVE {
+        if after == After::Typing && settings.choice(Choice::DIAGNOSTICS_TRIGGER) == ON_SAVE {
             continue;
         }
         let uris = turns.iter().find(|(view, _)| view == id);
         let uris = uris.map_or_default(|(_, uris)| uris.clone());
         let delay = u64::try_from(settings.number(Number::DIAGNOSTICS_DELAY)).unwrap_or(0);
-        let stage = if delay > 0 && !uris.is_empty() {
+        let whole = now + Duration::from_nanos(delay);
+        let stage = if after == After::Views {
+            Stage::Load(whole)
+        } else if delay > 0 && !uris.is_empty() {
             Stage::Fast
         } else {
-            Stage::Whole(now + Duration::from_nanos(delay))
+            Stage::Whole(whole)
         };
         let view = *id;
         let gone = None;
@@ -279,7 +295,7 @@ pub fn outlive<W>(server: &mut Server<W>, view: View) {
 fn due_whole(round: &Round) -> Option<usize> {
     let whole = |(place, turn): (usize, &Turn)| match turn.stage {
         Stage::Whole(at) => Some((at, place)),
-        Stage::Fast | Stage::Telling(_) | Stage::Done => None,
+        Stage::Load(_) | Stage::Fast | Stage::Telling(_) | Stage::Done => None,
     };
     let (at, place) = round.turns.iter().enumerate().filter_map(whole).min()?;
     (at <= Instant::now()).then_some(place)
@@ -289,6 +305,16 @@ fn due_whole(round: &Round) -> Option<usize> {
 fn advance<W: Write + Send>(server: &mut Server<W>, round: &mut Round) -> bool {
     let change = round.change;
     let is = |test: fn(&Stage) -> bool| move |turn: &&mut Turn| test(&turn.stage);
+    let loads = is(|stage| matches!(stage, Stage::Load(_)));
+    if let Some(turn) = round.turns.iter_mut().find(loads) {
+        if let Some(place) = place_of(server, turn.view) {
+            diagnose::await_loaded(server, place);
+        }
+        if let Stage::Load(at) = turn.stage {
+            turn.stage = Stage::Whole(at);
+        }
+        return true;
+    }
     if let Some(turn) = round
         .turns
         .iter_mut()

@@ -13,10 +13,12 @@ use lsptypes::Value;
 use super::client::Level;
 use super::options::Ability;
 use super::progress::{DONE, Work};
-use super::server::{self, Server, State};
+use super::server::{Server, State};
 use super::view::{self, Refused, View};
 use super::{diagnose, fresh, round, watch, workspace};
 use crate::gocommand;
+use crate::settings::Settings;
+use crate::views::GoEnv;
 
 /// A folder an editor has open: the protocol's `WorkspaceFolder`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,29 +69,38 @@ fn add_view<W: Write>(
     if server.state < State::Initialized {
         return because("addView called before server initialized".into());
     }
-    // The settings of a folder start as those of the session, and
-    // belong to its view alone.
-    let mut own = server.settings.clone();
-    let asked = workspace::ask(server, job, uri, |server, wishes| {
-        if let Some(refused) = server::heed(&mut own, wishes) {
-            server.tell_user(refused);
-        }
-    })?;
-    if let Err(error) = asked {
-        return because(error.message.into_owned());
-    }
-    // gopls runs `go env` in the folder, and gives up before it starts
-    // the command when the request was cancelled meanwhile.
-    if job.is_cancelled() {
-        return because("err: context canceled: stderr: ".into());
-    }
-    let dir = protocol::path_of(uri).unwrap_or_default();
+    let own = match workspace::settings_of(server, job, uri)? {
+        Ok(own) => own,
+        Err(error) => return because(error.message.into_owned()),
+    };
     // gopls asks the command also after `shutdown`, and only then
     // finds that its session takes no view any more.
-    match gocommand::fetch(&server.host, &dir, &own, &|| job.is_cancelled()) {
+    match go_env(server, job, uri, &own) {
         Ok(env) => Some(view::create(server, uri, own, env)),
         Err(error) => because(error),
     }
+}
+
+/// The Go environment of the folder at `uri`, whose settings are
+/// `own`, as the `go` command tells it on behalf of the request
+/// `job`: the part of gopls's `newFolder` that can fail.
+///
+/// # Errors
+///
+/// What gopls says when the command does not tell.
+pub fn go_env<W>(
+    server: &Server<W>,
+    job: &Job,
+    uri: &str,
+    own: &Settings,
+) -> Result<GoEnv, String> {
+    // gopls runs `go env` in the folder, and gives up before it starts
+    // the command when the request was cancelled meanwhile.
+    if job.is_cancelled() {
+        return Err("err: context canceled: stderr: ".into());
+    }
+    let dir = protocol::path_of(uri).unwrap_or_default();
+    gocommand::fetch(&server.host, &dir, own, &|| job.is_cancelled())
 }
 
 /// Loads the packages of the view at `place`, which was just made,

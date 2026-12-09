@@ -8,7 +8,7 @@ use lsptypes::gofmt::{self, Verb};
 
 use super::fields::{Flag, Links, List, Switches};
 use super::read::{self, go_type, members, wrong_type};
-use super::{Kind, Settings};
+use super::{ENV, Kind, Settings};
 
 /// The four annotations of the compiler's optimisation details.
 const ANNOTATIONS: [&str; 4] = ["nil", "escape", "inline", "bounds"];
@@ -85,6 +85,8 @@ fn env(settings: &mut Settings, value: &Value<'_>) -> Result<(), String> {
     let Value::Object(object) = value else {
         return Err(wrong_type(value, "JSON object"));
     };
+    // gopls makes the map before it reads the first member.
+    settings.made |= ENV;
     for (name, value) in members(object) {
         let Value::String(text) = value else {
             let found = go_type(value);
