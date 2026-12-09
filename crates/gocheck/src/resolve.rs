@@ -4,7 +4,9 @@
 use std::num::NonZeroU32;
 
 use goconstant::make_unknown;
-use gosyntax::ast::{Decl as DeclKind, DeclId, ExprId, GenDecl, Id, Ident, Pos, Spec, ValueSpec};
+use gosyntax::ast::{
+    Decl as DeclKind, DeclId, ExprId, GenDecl, Id, Ident, Pos, Spec, TypeSpec, ValueSpec,
+};
 use gosyntax::token::Token;
 use gotypes::{ObjId, ObjKind, Object, VarKind, insert, new_scope};
 
@@ -62,8 +64,13 @@ fn walk_decl(check: &mut Checker<'_>, decl: DeclId) {
     let decl: GenDecl = check.tree().get(decl);
     let mut last: Option<Origin> = None;
     for (iota, &spec) in check.tree().list(decl.specs).iter().enumerate() {
-        let Spec::Value(id) = spec.kind() else {
-            continue;
+        let id = match spec.kind() {
+            Spec::Value(id) => id,
+            Spec::Type(id) => {
+                declare_type(check, id);
+                continue;
+            }
+            Spec::Import(_) => continue,
         };
         let spec: ValueSpec = check.tree().get(id);
         if decl.tok == Token::Var {
@@ -94,7 +101,7 @@ fn declare_constants(check: &mut Checker<'_>, spec: &ValueSpec, origin: &Origin,
     let values = tree.list(origin.spec.values);
     for (at, &ident) in tree.list(spec.names).iter().enumerate() {
         let name = ident_text(check, ident);
-        let obj = new_object(check, (ident, name), false);
+        let obj = new_object(check, (ident, name), what);
         let decl = Decl {
             obj,
             file: check.env.file,
@@ -125,7 +132,7 @@ fn declare_vars(check: &mut Checker<'_>, spec: &ValueSpec) {
     let what = Declares::Var(group.flatten().and_then(NonZeroU32::new));
     for (at, &ident) in names.iter().enumerate() {
         let name = ident_text(check, ident);
-        let obj = new_object(check, (ident, name), true);
+        let obj = new_object(check, (ident, name), what);
         let decl = Decl {
             obj,
             file: check.env.file,
@@ -173,18 +180,45 @@ fn arity_match(check: &mut Checker<'_>, spec: Id<ValueSpec>, origin: Option<&Ori
 }
 
 /// A new object for the identifier `ident`, which is `name`: a
-/// variable with `var` and a constant without.
-fn new_object(check: &mut Checker<'_>, (ident, name): (Id<Ident>, &str), var: bool) -> ObjId {
+/// constant, a variable or a type name, as `what` says.
+fn new_object(check: &mut Checker<'_>, (ident, name): (Id<Ident>, &str), what: Declares) -> ObjId {
     let name = check.store.names.intern(name);
     let pos = check
         .files
         .lift(check.env.file, check.tree().get(ident).pos);
-    if var {
-        let object = Object::var(VarKind::Package, pos, Some(check.pkg), name);
-        check.store.objects.push(object)
-    } else {
-        let object = Object::new(ObjKind::Nil, pos, Some(check.pkg), name);
-        check.store.objects.push_const(object, make_unknown())
+    let pkg = Some(check.pkg);
+    match what {
+        Declares::Const { .. } => {
+            let object = Object::new(ObjKind::Nil, pos, pkg, name);
+            check.store.objects.push_const(object, make_unknown())
+        }
+        Declares::Var(_) => {
+            let object = Object::var(VarKind::Package, pos, pkg, name);
+            check.store.objects.push(object)
+        }
+        Declares::Type(_) => {
+            let object = Object::new(ObjKind::TypeName, pos, pkg, name);
+            check.store.objects.push(object)
+        }
+    }
+}
+
+/// Declares the type of the spec `spec`, a definition or an alias.
+fn declare_type(check: &mut Checker<'_>, spec: Id<TypeSpec>) {
+    let spec: TypeSpec = check.tree().get(spec);
+    let name = ident_text(check, spec.name);
+    let what = Declares::Type(spec.assign);
+    let decl = Decl {
+        obj: new_object(check, (spec.name, name), what),
+        file: check.env.file,
+        typ: Some(spec.ty),
+        init: None,
+        what,
+        on_path: false,
+        deps: Vec::new(),
+    };
+    if let Some(at) = declare_pkg_obj(check, (spec.name, name), decl) {
+        check.type_decls.push(u32::try_from(at).unwrap_or(u32::MAX));
     }
 }
 

@@ -28,10 +28,11 @@
   `new_alias`, `new_type_param` and the setters.
 - `under.rs` is `under`, `unalias`, `as_named` and `as_defined`,
   which ask a `Compare` for a type that is read without a
-  substitution. `under`, `unalias` and `all_basic` answer a basic
-  type before they make one: the checker of constants asks them 25
-  times for each constant, nearly always about a basic type, and the
-  short way took 17 in 100 of its instructions away.
+  substitution. `under` and `all_basic` answer a basic type before
+  they make one, and `unalias` every type that is no alias: the
+  checker of constants asks them 25 times for each constant, nearly
+  always about a basic type, and the short way took 17 in 100 of its
+  instructions away.
 - `typestring.rs` is the text of a type: Go's `typestring.go`, with
   the two ways its error messages write a function type, and
   `Qualifier`, how the package of a name is written.
@@ -54,7 +55,8 @@
   `typelists.go`.
 - `typeset.rs` is the type set of an interface: Go's `typeset.go`.
 - `identical.rs` is `identical` and `identical_ignore_tags`: Go's
-  `comparer`. The unifier shares `Pair`, the two interfaces a
+  `comparer`. Both answer two equal ids and two basic types at once
+  (`at_once`), before they make a `Compare`. The unifier shares `Pair`, the two interfaces a
   comparison is inside, `of_elements`, the kinds of type that are
   made of element types alone, `matching_fields` and `same_origin`.
 - `predicates.rs` is the predicates of Go's `predicates.go`:
@@ -139,6 +141,12 @@
   `expand_method`, which makes a method of an instance, and for the
   crate `listed` and `search`, which read them for a question. Go's
   `Named.NumMethods`, `Named.Method` and `expandMethod`.
+- `late.rs` is what a declaration of a checker gets late: a defined
+  type or an alias made before its right-hand side is read
+  (`declare_named`, `declare_alias`, `set_rhs`), what it stands for
+  found on first asking and kept (`resolve_under`, `resolve_alias`),
+  and `settle_declared`: Go's `unalias`, `Named.resolveUnderlying` and
+  the `cleanup` of a declared type.
 - `exprstring.rs` is `expr_string` and `write_expr`, the text of an
   expression of `gosyntax` as an error of the checker shows it: Go's
   `exprstring.go`. `write_within` is `write_expr` with the depth of
@@ -170,6 +178,49 @@ does, and copies any other list to the end.
 The universe is made by `Store::new`, in the order of Go's
 `universe.go`, so the basic types have fixed ids (`Basic::id`). That
 costs about 2.3 microseconds for each store.
+
+## Types that are declared late
+
+The constructors (`new_named`, `new_alias`) make a type that knows
+what it stands for. A checker cannot: `type T [2]*T` needs `T` before
+its right-hand side is read. `declare_named` and `declare_alias` make
+the type without one, and `set_rhs` gives it Go's `fromRHS`. `Named`
+and `Alias` have `rhs` beside `underlying` and `actual`, each an
+`Option`.
+
+What such a type stands for is found when it is first asked for, from
+the right-hand sides, and kept from then on, as Go's
+`resolveUnderlying` and `unalias` do. That is state a caller can see:
+Go's checker makes the right-hand side of a type that is inside itself
+invalid later, and a type that was asked before stays what it was. So
+the questions must be able to keep an answer through `&Store`. `Types`
+has `Late` cells (each an `AtomicU32`) beside the tables, one for
+each defined type and each alias up to the last one that
+`declare_named` or `declare_alias` made: `under` and `actual` of
+`late.rs` read the field first and then the cell, and
+`settle_declared` moves the cell into the field when the checker is
+done. A type of a constructor never touches a cell, and a store in
+which nothing is declared late has none, which a check of a package
+without type declarations would otherwise pay for with four
+allocations. `resolve_under` and `resolve_alias` ask for
+nothing but the keeping, where Go's checker asks and a later
+invalidation would otherwise show.
+
+`under` gives every defined type on the way the same answer, as Go
+does, in two walks: one to find the end and one to keep it.
+
+Three questions have no answer in Go, and `Types::stick` notes each,
+so `Types::stuck` says that Go would not have come back:
+
+- what is under a defined type of a checker that has no right-hand
+  side yet (Go's `assert` in `resolveUnderlying`; the cell of such a
+  type says `AWAITED` from `declare_named` on),
+- what is under an alias that is not read to its end (a nil
+  dereference in Go),
+- what is under names that lead back to themselves (Go never ends;
+  the walk stops after as many steps as there are defined types).
+
+Each answers None, and the caller goes on.
 
 ## Names and scopes
 
@@ -673,13 +724,10 @@ not there.
   an object is never lazy; `Builtin` has names only.
 - `under` of a type parameter does not make an implicit interface. The
   constructors wrap the constraint when they bind it, as Go does later.
-- An alias always knows the type it stands for, and a defined type has
-  its underlying type or none. Go keeps the right-hand side of the
-  declaration (`fromRHS`) and resolves both from it while it checks, and
-  an interface has a flag for being complete. The first run of
-  deliberate breaks showed that nothing here reads those, so they are
-  gone: the checker brings back what it needs for a declaration that is
-  not resolved yet.
+- An interface has no flag for being complete: nothing reads one.
+- Where Go's checker panics or never ends on a type that is still
+  being declared, a question here answers None and the store is stuck
+  (see "Types that are declared late").
 - Two objects of one id are found by comparing numbers (`ids.rs`). The
   texts of the ids are compared only when a name has a dot, which is
   the one way two different names can make one id.

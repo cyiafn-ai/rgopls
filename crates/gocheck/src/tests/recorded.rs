@@ -24,13 +24,13 @@ fn observed(input: &[u8]) -> String {
 
 #[test]
 fn the_recorded_packages_agree() {
-    let count = recorded::compare(RECORDED, observed).unwrap();
+    let count = recorded::compare_among(RECORDED, observed).unwrap();
     assert!(count > 1000, "{count}");
 }
 
 #[test]
 fn a_recorded_file_agrees() {
-    recorded::compare_file("GOCHECK_FIXTURES", observed).unwrap();
+    recorded::compare_file_among("GOCHECK_FIXTURES", observed).unwrap();
 }
 
 /// Writes the whole answer for the package of `GOCHECK_ONE`, the

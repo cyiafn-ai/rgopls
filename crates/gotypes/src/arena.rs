@@ -1,6 +1,7 @@
 //! The arena that holds the types of a store.
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::basic::Basic;
 use crate::id::{AliasRef, IfaceRef, NamedRef, ObjId, SigRef, TypeId, append};
@@ -39,6 +40,44 @@ pub struct Types {
     nameds: Vec<Named>,
     /// The aliases.
     aliases: Vec<Alias>,
+    /// The underlying type of each defined type of a checker, once it
+    /// was asked for.
+    unders: Vec<Late>,
+    /// The type each alias of a checker stands for, once it was asked
+    /// for.
+    actuals: Vec<Late>,
+    /// Whether a question was asked that Go's checker does not come
+    /// back from.
+    stuck: AtomicBool,
+}
+
+/// A type that is found when it is first asked for and kept from then
+/// on, also when what it was found from changes: Go's `hasUnder` state
+/// of a defined type and the `actual` of an alias.
+#[derive(Debug, Default)]
+struct Late(AtomicU32);
+
+impl Late {
+    /// What stands for a type of a checker that nothing was found for
+    /// yet. No type has this number: an arena is full long before.
+    const AWAITED: u32 = u32::MAX;
+
+    /// The type, once it was found.
+    fn get(&self) -> Option<TypeId> {
+        let number = self.0.load(Ordering::Relaxed);
+        let found = number.checked_sub(1).filter(|_| number != Self::AWAITED);
+        found.map(TypeId::fixed)
+    }
+
+    /// Whether a checker made the type and nothing was found yet.
+    fn is_awaited(&self) -> bool {
+        self.0.load(Ordering::Relaxed) == Self::AWAITED
+    }
+
+    /// Keeps the type.
+    fn set(&self, typ: TypeId) {
+        self.0.store(typ.number(), Ordering::Relaxed);
+    }
 }
 
 /// Appends `item` to a table and names it, or names the first item when
@@ -62,6 +101,9 @@ impl Types {
             sets: Vec::new(),
             nameds: Vec::new(),
             aliases: Vec::new(),
+            unders: Vec::new(),
+            actuals: Vec::new(),
+            stuck: AtomicBool::new(false),
         }
     }
 
@@ -212,6 +254,77 @@ impl Types {
     pub fn push_alias(&mut self, alias: Alias) -> TypeId {
         let at = stored(&mut self.aliases, alias, AliasRef::at, AliasRef::FIRST);
         self.push(Type::Alias(at))
+    }
+
+    /// How many defined types there are.
+    pub(crate) const fn defined_len(&self) -> usize {
+        self.nameds.len()
+    }
+
+    /// Notes that a checker made the defined type at `at` and has not
+    /// read the right-hand side of its declaration yet. Only such a
+    /// type gets room for what is found under it: a store without
+    /// one, which is most, allocates nothing for it.
+    pub(crate) fn await_under(&mut self, at: NamedRef) {
+        self.unders.resize_with(self.nameds.len(), Late::default);
+        if let Some(late) = self.unders.get(at.index()) {
+            late.0.store(Late::AWAITED, Ordering::Relaxed);
+        }
+    }
+
+    /// Makes room for what the aliases so far are found to stand for:
+    /// for the alias of a checker that was added last.
+    pub(crate) fn await_actual(&mut self) {
+        self.actuals.resize_with(self.aliases.len(), Late::default);
+    }
+
+    /// Whether the defined type at `at` is one of a checker that nothing
+    /// was found under yet.
+    pub(crate) fn awaits_under(&self, at: NamedRef) -> bool {
+        self.unders.get(at.index()).is_some_and(Late::is_awaited)
+    }
+
+    /// Notes that Go's checker does not come back from where a check
+    /// is: it was asked what is under a type whose declaration it has
+    /// not read to its end, where Go panics, or under names that lead
+    /// back to themselves, where Go never ends, or a checker met
+    /// another of Go's panics.
+    pub fn stick(&self) {
+        self.stuck.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether a question was asked of these types that Go's checker
+    /// panics for or never ends on. The answers since then are this
+    /// crate's own.
+    #[must_use]
+    pub fn stuck(&self) -> bool {
+        self.stuck.load(Ordering::Relaxed)
+    }
+
+    /// The underlying type that was found for the defined type at `at`
+    /// when it was asked for.
+    pub(crate) fn late_under(&self, at: NamedRef) -> Option<TypeId> {
+        self.unders.get(at.index())?.get()
+    }
+
+    /// Keeps the underlying type found for the defined type at `at`.
+    pub(crate) fn keep_under(&self, at: NamedRef, under: TypeId) {
+        if let Some(late) = self.unders.get(at.index()) {
+            late.set(under);
+        }
+    }
+
+    /// The type that was found for the alias at `at` when it was asked
+    /// for.
+    pub(crate) fn late_actual(&self, at: AliasRef) -> Option<TypeId> {
+        self.actuals.get(at.index())?.get()
+    }
+
+    /// Keeps the type found for the alias at `at`.
+    pub(crate) fn keep_actual(&self, at: AliasRef, actual: TypeId) {
+        if let Some(late) = self.actuals.get(at.index()) {
+            late.set(actual);
+        }
     }
 
     /// Adds a tuple of `vars`, as Go's `NewTuple`: no variable is no

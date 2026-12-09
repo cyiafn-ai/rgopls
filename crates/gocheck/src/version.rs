@@ -16,32 +16,49 @@ const FILE_FLOOR: &str = "go1.21";
 /// A Go version from which the language has a feature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Since {
+    /// Type aliases.
+    Go1_9,
     /// Underscores in numbers, binary and octal prefixes, signed shift
     /// counts.
     Go1_13,
+    /// The conversion of a slice to a pointer to an array.
+    Go1_17,
     /// Type parameters, `any` and `comparable`.
     Go1_18,
+    /// The conversion of a slice to an array.
+    Go1_20,
 }
 
 impl Since {
     /// Every version that is asked for, in the order of the bits of
     /// [`Lang`].
-    const ALL: [Self; 2] = [Self::Go1_13, Self::Go1_18];
+    const ALL: [Self; 5] = [
+        Self::Go1_9,
+        Self::Go1_13,
+        Self::Go1_17,
+        Self::Go1_18,
+        Self::Go1_20,
+    ];
+
+    /// The version as Go writes it, and its bit in a [`Lang`].
+    const fn row(self) -> (&'static str, u8) {
+        match self {
+            Self::Go1_9 => ("go1.9", 1),
+            Self::Go1_13 => ("go1.13", 2),
+            Self::Go1_17 => ("go1.17", 4),
+            Self::Go1_18 => ("go1.18", 8),
+            Self::Go1_20 => ("go1.20", 16),
+        }
+    }
 
     /// The version as Go writes it.
     pub const fn name(self) -> &'static str {
-        match self {
-            Self::Go1_13 => "go1.13",
-            Self::Go1_18 => "go1.18",
-        }
+        self.row().0
     }
 
     /// The bit of the version in a [`Lang`].
     const fn bit(self) -> u8 {
-        match self {
-            Self::Go1_13 => 1,
-            Self::Go1_18 => 2,
-        }
+        self.row().1
     }
 }
 

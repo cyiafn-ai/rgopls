@@ -2,7 +2,9 @@
 
 use goconstant::{compare, make_bool};
 use gosyntax::token::Token;
-use gotypes::{Basic, Info, all_basic, default_type, has_nil};
+use gotypes::{
+    Basic, Info, Type, TypeId, all_basic, comparable, default_type, has_nil, is_valid, under,
+};
 
 use crate::assign::assignable_to;
 use crate::checker::Checker;
@@ -34,9 +36,20 @@ impl Refusal {
     }
 }
 
-/// Whether `x op y` is a comparison that Go allows. Go's test that
-/// both types can be compared is left out: every type of constant
-/// declarations can.
+/// Why values of the type `typ` cannot be compared, or nothing for
+/// Go's words about the operator: Go's `incomparableCause`.
+fn incomparable_cause(check: &Checker<'_>, typ: TypeId) -> String {
+    let store = &*check.store;
+    match under(store, typ).map(|under| store.types.get(under)) {
+        Some(Type::Slice(_) | Type::Signature(_) | Type::Map(_)) => {
+            format!("{} can only be compared to nil", kind_of(check, typ))
+        }
+        Some(Type::Array(_)) => format!("{} cannot be compared", type_text(check, typ)),
+        Some(_) | None => String::new(),
+    }
+}
+
+/// Whether `x op y` is a comparison that Go allows.
 fn comparable_operands(
     check: &Checker<'_>,
     x: &Operand,
@@ -69,6 +82,15 @@ fn comparable_operands(
             Err(Refusal::undefined(true))
         };
     }
+    for (at_second, typ) in [(false, x.typ), (true, y.typ)] {
+        if !comparable(store, typ) {
+            return Err(Refusal {
+                at_second,
+                code: Code::UndefinedOp,
+                cause: incomparable_cause(check, typ),
+            });
+        }
+    }
     Ok(())
 }
 
@@ -77,6 +99,10 @@ fn comparable_operands(
 /// The result is an untyped boolean, a constant if both operands
 /// are. Otherwise the operands get their default types.
 pub fn comparison(check: &mut Checker<'_>, x: &mut Operand, y: &Operand, op: Token) {
+    if !is_valid(check.store, x.typ) || !is_valid(check.store, y.typ) {
+        x.invalidate();
+        return;
+    }
     if let Err(refusal) = comparable_operands(check, x, y, op) {
         let at = if refusal.at_second { y } else { &*x };
         let cause = if refusal.cause.is_empty() {

@@ -222,7 +222,7 @@ pub fn of_inst(machine: &Machine, typ: TypeId) -> Option<String> {
         let alias = store.types.alias(at)?;
         let of = deep.typ(Some(alias.orig.unwrap_or(typ)));
         let (args, params) = (alias.targs.len(), alias.tparams.len());
-        let rhs = deep.typ(Some(alias.rhs));
+        let rhs = deep.typ(alias.rhs);
         let made = format!(" of={of} args={args} params={params} rhs={rhs}");
         deep.out.push_str(&made);
         deep.deep(Some(unalias(store, typ)));

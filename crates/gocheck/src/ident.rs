@@ -1,14 +1,12 @@
-//! Names and types as written: Go's `ident`, `typ`, `varType` and
-//! `typInternal` of `typexpr.go`.
+//! Names as written: Go's `ident` of `typexpr.go`, and `use`.
 
-use gosyntax::ast::{ExprId, Id, Ident, Pos, StarExpr, unparen};
-use gotypes::{Basic, ObjId, ObjKind, Type, TypeId, VarKind, is_valid, lookup_parent};
+use gosyntax::ast::{ExprId, Id, Ident, Pos, unparen};
+use gotypes::{Basic, ObjId, ObjKind, TypeId, VarKind, is_valid, lookup_parent};
 
-use crate::built::{Built, Unchecked, kind};
-use crate::checker::{Checker, Delayed};
+use crate::built::{Built, kind};
+use crate::checker::Checker;
 use crate::code::Code;
 use crate::decl::{decl_of, obj_decl, type_of};
-use crate::deep::nested;
 use crate::expr::{expr_or_type, raw_expr};
 use crate::operand::{Mode, Operand};
 use crate::report::{error, span};
@@ -40,7 +38,7 @@ const fn object_kind(kind: ObjKind) -> &'static str {
 
 /// The object that the name `name` stands for where the checker
 /// is: Go's `lookupScope`.
-fn lookup(check: &Checker<'_>, name: &str) -> Option<ObjId> {
+pub fn lookup(check: &Checker<'_>, name: &str) -> Option<ObjId> {
     let name = check.store.names.find(name)?;
     lookup_parent(check.store, check.env.scope, name, Pos::NONE).map(|(_, obj)| obj)
 }
@@ -98,7 +96,9 @@ pub fn ident(check: &mut Checker<'_>, x: &mut Operand, id: Id<Ident>, want_type:
         error(check, span(check, id), Code::NotAType, msg);
         return;
     }
-    if type_of(check, obj).is_none()
+    // A type of the package that is wanted as a type is asked also
+    // when it has its type, which finds a type inside itself.
+    if (type_of(check, obj).is_none() || (want_type && kind == ObjKind::TypeName))
         && let Some(decl) = decl_of(check, obj)
     {
         obj_decl(check, decl);
@@ -151,61 +151,6 @@ fn operand_of(
         ObjKind::PkgName { .. } | ObjKind::Func { .. } | ObjKind::Label { .. } => return,
     }
     x.typ = typ;
-}
-
-/// The type that the expression `e` is: Go's `typ`, which is
-/// `declaredType` without a name.
-pub fn type_expr(check: &mut Checker<'_>, e: ExprId) -> TypeId {
-    let mut typ = Basic::Invalid.id();
-    nested(check, |checker| typ = typ_internal(checker, e));
-    if let Some(info) = check.found() {
-        info.record(e, Mode::TypeExpr, typ, None);
-    }
-    typ
-}
-
-/// The type of a variable that the expression `e` is: Go's
-/// `varType`.
-pub fn var_type(check: &mut Checker<'_>, e: ExprId) -> TypeId {
-    let typ = type_expr(check, e);
-    valid_var_type(check, e, typ);
-    typ
-}
-
-/// Checks later that `typ`, written as `e`, can be the type of a
-/// variable: Go's `validVarType`.
-pub fn valid_var_type(check: &mut Checker<'_>, e: ExprId, typ: TypeId) {
-    let file = check.env.file;
-    check.delayed.push(Delayed::VarType { file, expr: e, typ });
-}
-
-/// The type that the expression `e` is, and the invalid type for
-/// what is none: Go's `typInternal`. The parser puts no literal, no
-/// operator and no call where a type is written, so Go's error for
-/// them is not built.
-fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
-    match kind(e) {
-        Built::Bad => {}
-        Built::Ident(id) => {
-            let mut x = Operand::new();
-            ident(check, &mut x, id, true);
-            if x.mode == Mode::TypeExpr {
-                return x.typ;
-            }
-        }
-        Built::Paren(paren) => return type_expr(check, check.tree().get(paren).x),
-        Built::Star(star) => {
-            let star: StarExpr = check.tree().get(star);
-            let base = var_type(check, star.x);
-            if is_valid(check.store, base) {
-                return check.store.types.push(Type::Pointer(base));
-            }
-        }
-        Built::BasicLit(_) | Built::Unary(_) | Built::Binary(_) | Built::Call(_) | Built::Other => {
-            check.decline(Unchecked::Syntax);
-        }
-    }
-    Basic::Invalid.id()
 }
 
 /// Checks the expression `e` only to note what it refers to:

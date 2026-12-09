@@ -2,7 +2,10 @@
 //! `conversions.go`.
 
 use goconstant::{make_string, uint64_val};
-use gotypes::{Info, Type, TypeId, all_basic, default_type, is_basic, is_typed, under};
+use gotypes::{
+    Basic, Info, Store, Type, TypeId, all_basic, default_type, identical, identical_ignore_tags,
+    is_basic, is_typed, unalias, under,
+};
 
 use crate::assign::assignable_to;
 use crate::binary::is_plain_interface;
@@ -12,6 +15,7 @@ use crate::constant::representable_const;
 use crate::operand::{Mode, Operand, operand_text, type_text};
 use crate::report::{error, span_of};
 use crate::untyped::update_expr_type;
+use crate::version::Since;
 
 /// The largest code point.
 const MAX_RUNE: u64 = 0x10_FFFF;
@@ -47,26 +51,87 @@ fn const_converted(check: &Checker<'_>, x: &mut Operand, target: TypeId) -> bool
     true
 }
 
+/// Whether the type `typ` is a slice of bytes or of runes: Go's
+/// `isBytesOrRunes`.
+fn is_bytes_or_runes(store: &Store, typ: TypeId) -> bool {
+    let Type::Slice(elem) = store.types.get(typ) else {
+        return false;
+    };
+    let elem = under(store, elem).map(|elem| store.types.get(elem));
+    matches!(elem, Some(Type::Basic(basic)) if matches!(basic.kind(), Basic::Uint8 | Basic::Int32))
+}
+
+/// Whether a slice of `elem` converts to the type under `tu`, an
+/// array of that or a pointer to one, and the cause if the Go version
+/// of the file does not have the conversion yet. None for another
+/// type.
+fn slice_to_array(check: &Checker<'_>, elem: TypeId, tu: TypeId) -> Option<Result<(), String>> {
+    let store = &*check.store;
+    let node = store.types.get(tu);
+    let (array, since, what) = if let Type::Array(array) = node {
+        (array, Since::Go1_20, "array")
+    } else if let Type::Pointer(base) = node
+        && let Some(Type::Array(array)) = under(store, base).map(|base| store.types.get(base))
+    {
+        (array, Since::Go1_17, "array pointer")
+    } else {
+        return None;
+    };
+    if !identical(store, elem, array.elem) {
+        return None;
+    }
+    Some(if check.env.lang.allows(since) {
+        Ok(())
+    } else {
+        let since = since.name();
+        Err(format!(
+            "conversion of slice to {what} requires {since} or later"
+        ))
+    })
+}
+
 /// Whether a value of the type of `x` that is no constant can be
 /// converted to the type `target`: Go's `convertibleTo`. A
 /// refusal may come with a cause.
 ///
-/// Two of Go's rules are left out, because they need a declared
-/// type: types that differ and have one underlying type, and
-/// pointers to such types. Without one, such types are identical.
+/// Go's rules for `unsafe.Pointer` are left out: no package that is
+/// built can name it.
 fn convertible_to(check: &Checker<'_>, x: &Operand, target: TypeId) -> Result<(), String> {
     let cause = match assignable_to(check, x, target, true) {
         Ok(()) => return Ok(()),
         Err(refusal) => refusal.cause,
     };
     let store = &*check.store;
-    let both = |info| is_basic(store, x.typ, info) && is_basic(store, target, info);
-    let to_string = is_basic(store, x.typ, Info::INTEGER) && is_basic(store, target, Info::STRING);
-    if both(Info::INTEGER.or(Info::FLOAT)) || both(Info::COMPLEX) || to_string {
-        Ok(())
-    } else {
-        Err(cause)
+    let (v, t) = (unalias(store, x.typ), unalias(store, target));
+    let (Some(vu), Some(tu)) = (under(store, v), under(store, t)) else {
+        return Err(cause);
+    };
+    let same_under = |v, t| match (under(store, v), under(store, t)) {
+        (Some(vu), Some(tu)) => identical_ignore_tags(store, vu, tu),
+        _ => false,
+    };
+    if identical_ignore_tags(store, vu, tu) {
+        return Ok(());
     }
+    if let (Type::Pointer(from), Type::Pointer(to)) = (store.types.get(v), store.types.get(t))
+        && same_under(from, to)
+    {
+        return Ok(());
+    }
+    let both = |info| is_basic(store, vu, info) && is_basic(store, tu, info);
+    let string = |typ| is_basic(store, typ, Info::STRING);
+    let to_string =
+        (is_basic(store, vu, Info::INTEGER) || is_bytes_or_runes(store, vu)) && string(tu);
+    let from_string = string(vu) && is_bytes_or_runes(store, tu);
+    if both(Info::INTEGER.or(Info::FLOAT)) || both(Info::COMPLEX) || to_string || from_string {
+        return Ok(());
+    }
+    if let Type::Slice(elem) = store.types.get(vu)
+        && let Some(answer) = slice_to_array(check, elem, tu)
+    {
+        return answer;
+    }
+    Err(cause)
 }
 
 /// Converts the operand `x` to the type `target`: Go's
@@ -78,9 +143,11 @@ fn convertible_to(check: &Checker<'_>, x: &Operand, target: TypeId) -> Result<()
 /// interface or it is nil.
 pub fn conversion(check: &mut Checker<'_>, x: &mut Operand, target: TypeId) {
     let constant = x.is_const();
-    let to_const_type = is_basic(check.store, target, Info::CONST_TYPE);
-    let integer = is_basic(check.store, x.typ, Info::INTEGER);
-    let refused = if constant && to_const_type {
+    // Asked of a constant alone: the question makes a declared type
+    // keep what is under it, and Go asks no other operand.
+    let to_const_type = constant && is_basic(check.store, target, Info::CONST_TYPE);
+    let integer = constant && is_basic(check.store, x.typ, Info::INTEGER);
+    let refused = if to_const_type {
         if const_converted(check, x, target) {
             None
         } else if integer && is_basic(check.store, target, Info::INTEGER) {

@@ -1007,3 +1007,11 @@ all. 8 sources for the recorder and a case of a unit test were
 added. What the breaks cannot show is in the test: every record is
 written with the list from the depths 0 to 3 as well, because no
 recorded source is 160 deep.
+
+For the types that a checker declares late (`src/late.rs` and the
+cells of `src/arena.rs`), 21 one-line breaks and 17 by hand were run
+with the breaks of `gocheck` on 2026-12-09, against the tests of both
+crates: `../gocheck/CLAUDE.md` has the tally. A dropped line there
+mostly does not compile, so the breaks by hand count. Some of them
+passed until `src/tests/late.rs` and the test of every basic type in
+`src/tests/same.rs` were written.

@@ -14,6 +14,7 @@ use crate::under::{as_named, unalias, under};
 
 /// Whether `typ` is not the invalid type, as Go's `isValid`.
 #[must_use]
+#[inline]
 pub fn is_valid(store: &Store, typ: TypeId) -> bool {
     unalias(store, typ) != Basic::Invalid.id()
 }
@@ -156,6 +157,10 @@ pub fn max_type(store: &Store, x: TypeId, y: TypeId) -> Option<TypeId> {
 /// `Comparable`.
 #[must_use]
 pub fn comparable(store: &Store, typ: TypeId) -> bool {
+    if let Type::Basic(basic) = store.types.get(typ) {
+        // Asked for every comparison, mostly of basic types.
+        return basic != Basic::UntypedNil;
+    }
     let mut cx = Compare::new(store);
     comparable_type(&mut cx, In::plain(typ), true, &mut Nesting::default())
 }

@@ -6,6 +6,7 @@ use gosyntax::ast::{BinaryExpr, ExprId};
 use gosyntax::token::Token;
 use gotypes::{
     Info, TypeId, all_basic, has_nil, identical, is_basic, is_interface, is_type_param, is_typed,
+    is_valid,
 };
 
 use crate::checker::Checker;
@@ -118,13 +119,15 @@ pub fn binary(check: &mut Checker<'_>, x: &mut Operand, binary: BinaryExpr, e: E
         return;
     }
     if !identical(check.store, x.typ, y.typ) {
-        let msg = format!(
-            "{INVALID_OP}{} (mismatched types {} and {})",
-            expr_text(check, Some(e)),
-            type_text(check, x.typ),
-            type_text(check, y.typ)
-        );
-        error(check, span(check, e), Code::MismatchedTypes, msg);
+        if is_valid(check.store, x.typ) && is_valid(check.store, y.typ) {
+            let msg = format!(
+                "{INVALID_OP}{} (mismatched types {} and {})",
+                expr_text(check, Some(e)),
+                type_text(check, x.typ),
+                type_text(check, y.typ)
+            );
+            error(check, span(check, e), Code::MismatchedTypes, msg);
+        }
         x.invalidate();
         return;
     }

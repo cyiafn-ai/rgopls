@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// generator makes random packages of constant and variable
+// generator makes random packages of constant, variable and type
 // declarations.
 type generator struct {
 	random *rand.Rand
@@ -17,6 +17,9 @@ type generator struct {
 	// vars says that the package in the making declares variables too:
 	// three packages of four do.
 	vars bool
+	// types says that it declares types too and writes types that are
+	// more than a name: two packages of three with variables do.
+	types bool
 }
 
 func pick[T any](g *generator, of []T) T { return of[g.random.IntN(len(of))] }
@@ -50,6 +53,21 @@ var (
 	addressed = []string{"&a", "&b", "&c", "*a", "*b", "*d", "&*a", "*&b", "**c", "&&a", "a == nil", "&a == &b", "a != b", "&a == b",
 		"*a == *b", "a == &c", "(&a)", "*(&d)", "&(a)", "&x", "*x", "&_", "&iota", "&nil", "&int", "any(&a)", "(*int)(&a)", "any(a) == b",
 		"error(a)", "a == any(b)", "&a != nil", "*a + 1", "1 << a", "a << b", "1.5 << a", "a << 1.5", "a >> 2"}
+	// declared are the names of the types of a package. They are few,
+	// so that types name each other and themselves.
+	declared = []string{"T", "U", "V", "A", "B", "T", "U", "T"}
+	// lengths are what stands between the brackets of an array type.
+	lengths = []string{"2", "2", "1", "3", "0", "2.0", "1.5", "-1", "c", "a", "T", "int", "nil", "\"a\"", "1 << 62", "1 << 64",
+		"'a'", "x", "iota", "c + 1", "len", "1i", "0i", "true", "_", "(2)", "uint8(2)", "T(2)", "2 << a"}
+	// composed are operands that make sense of values of the types
+	// that are more than a name.
+	composed = []string{"<-a", "<-b", "<-c", "(<-a)", "<-<-a", "a == nil", "b == nil", "a == b", "c != d", "[]byte(a)", "string(b)",
+		"[]rune(c)", "T(a)", "U(b)", "V(c)", "A(d)", "B(a)", "T(nil)", "U(1)", "[2]int(a)", "(*[2]int)(b)", "[]int(c)", "*a == *b",
+		"(*T)(a)", "(*U)(&b)", "[]T(nil)", "map[T]U(nil)", "(chan T)(a)", "(<-chan int)(b)", "a < b", "a + b", "-a", "a << 1",
+		"T(a) == b", "&a == &b", "[2]T(a)", "*(*T)(nil)", "<-(chan T)(nil)", "<-(chan int)(nil) + 1", "<-(<-chan string)(nil)"}
+	// typedVars are the variables that a typed file declares with a
+	// type and no value.
+	typedVars = []string{"a", "b", "c", "d", "e"}
 	// lines are comments that move the position of what follows.
 	lines = []string{"//line x.go:10\n", "/*line y.go:3:4*/", "//line :7\n", "//line /abs/z.go:1\n", "/*line :5:9*/ ",
 		"//line ../up.go:2:2\n", "//line \xff.go:3\n"}
@@ -71,7 +89,8 @@ var (
 	unaries = []string{"-", "+", "^", "!", "~", "&", "*", "<-"}
 	// tokens replace a token of a source in an edit.
 	tokens = []string{"(", ")", ",", "=", "const", "iota", "1", "x", "int", "+", "<<", ";", "\n", "type", "var", "func", ".",
-		"[", "]", "{", "}", "...", "nil", "len", "\"s\"", "1.5", "==", "!", "*", ":", "package", "import", "_", "a", "b"}
+		"[", "]", "{", "}", "...", "nil", "len", "\"s\"", "1.5", "==", "!", "*", ":", "package", "import", "_", "a", "b", "chan",
+		"map", "<-", "T", "U", "[]", "[2]"}
 )
 
 // leaf is an operand of the kind without an operator.
@@ -84,6 +103,12 @@ func (g *generator) leaf(kind byte) string {
 	}
 	if g.vars && g.chance(10) {
 		return pick(g, addressed)
+	}
+	if g.types && g.chance(6) {
+		if g.chance(3) {
+			return pick(g, declared)
+		}
+		return pick(g, composed)
 	}
 	switch kind {
 	case 'i':
@@ -106,6 +131,9 @@ func (g *generator) leaf(kind byte) string {
 // typeFor is a type that a value of the kind converts to, most of the
 // time.
 func (g *generator) typeFor(kind byte) string {
+	if g.types && g.chance(3) {
+		return g.typ(g.random.IntN(3))
+	}
 	if g.chance(8) {
 		return pick(g, typeNames)
 	}
@@ -202,6 +230,56 @@ func (g *generator) odd(kind byte, depth int) string {
 	return sub() + " " + pick(g, compare) + " " + sub()
 }
 
+// typ is a type as written: a name, of a declared type half of the
+// time, or a type made of types.
+func (g *generator) typ(depth int) string {
+	if depth <= 0 || g.chance(3) {
+		if g.chance(2) {
+			return pick(g, declared)
+		}
+		return pick(g, typeNames)
+	}
+	sub := func() string { return g.typ(depth - 1) }
+	switch g.random.IntN(14) {
+	case 0, 1:
+		return "*" + sub()
+	case 2, 3:
+		return "[]" + sub()
+	case 4, 5, 6:
+		return "[" + pick(g, lengths) + "]" + sub()
+	case 7:
+		return "[" + g.expr('i', g.random.IntN(3)) + "]" + sub()
+	case 8, 9:
+		return "map[" + sub() + "]" + sub()
+	case 10:
+		return "chan " + sub()
+	case 11:
+		return pick(g, []string{"<-chan ", "chan<- "}) + sub()
+	case 12:
+		return "(" + sub() + ")"
+	}
+	return pick(g, []string{"[...]", "[]", "*", "chan "}) + pick(g, declared)
+}
+
+// typeSpec is one line of a type declaration: a name and a type, one
+// time in three with the sign that makes the name an alias.
+func (g *generator) typeSpec() string {
+	name := pick(g, declared)
+	if g.chance(12) {
+		name = pick(g, names)
+	}
+	if g.chance(30) {
+		return name
+	}
+	if g.chance(40) {
+		name += "[P any]"
+	}
+	if g.chance(3) {
+		name += " ="
+	}
+	return name + " " + g.typ(g.random.IntN(4))
+}
+
 // varSpec is one line of a variable declaration: names, and then a
 // type, values or both. One value for several names is as common as a
 // value for each.
@@ -270,7 +348,8 @@ func (g *generator) spec() string {
 }
 
 // decl is a declaration: of variables in a package that has any, half
-// of the time.
+// of the time, and of types in a package that has any, one time in
+// three.
 func (g *generator) decl() string {
 	if len(g.corpus) > 0 && g.chance(6) {
 		return pick(g, g.corpus)
@@ -282,6 +361,9 @@ func (g *generator) decl() string {
 	if g.vars && g.chance(2) {
 		word, spec = "var", g.varSpec
 	}
+	if g.types && g.chance(3) {
+		word, spec = "type", g.typeSpec
+	}
 	if g.chance(2) {
 		return word + " " + spec()
 	}
@@ -292,6 +374,84 @@ func (g *generator) decl() string {
 	return out + ")"
 }
 
+// operand is a variable of a typed file, or now and then another
+// operand.
+func (g *generator) operand() string {
+	if g.chance(8) {
+		return g.leaf(pick(g, kinds))
+	}
+	if g.chance(12) {
+		return pick(g, declared) + "(" + pick(g, typedVars) + ")"
+	}
+	return pick(g, typedVars)
+}
+
+// use is an expression over the variables of a typed file: what a
+// value of a type that is more than a name can stand in.
+func (g *generator) use() string {
+	x, y := g.operand(), g.operand()
+	switch g.random.IntN(16) {
+	case 0, 1:
+		return x + " " + pick(g, []string{"==", "!=", "==", "<"}) + " " + y
+	case 2:
+		return x + " == nil"
+	case 3, 4:
+		return "<-" + x
+	case 5, 6, 7:
+		return g.typ(g.random.IntN(3)) + "(" + x + ")"
+	case 8:
+		return "*" + x
+	case 9:
+		return "&" + x
+	case 10:
+		return x + " " + pick(g, allOps) + " " + y
+	case 11:
+		return pick(g, unaries) + x
+	case 12:
+		return "(" + g.use() + ")"
+	case 13:
+		return g.use() + " " + pick(g, []string{"==", "+", "&&", "!="}) + " " + g.use()
+	}
+	return x
+}
+
+// typedDecls are the declarations of a typed file: most of the types
+// T, U, V, A and B, variables of types made of them, and variables
+// and constants whose values use those. So the types are used, where
+// the other random files mostly name what is not declared.
+func (g *generator) typedDecls() []string {
+	var out []string
+	for _, name := range []string{"T", "U", "V", "A", "B"} {
+		if g.chance(4) {
+			continue
+		}
+		if g.chance(3) {
+			name += " ="
+		}
+		out = append(out, "type "+name+" "+g.typ(1+g.random.IntN(2)))
+	}
+	for _, name := range typedVars[:2+g.random.IntN(4)] {
+		out = append(out, "var "+name+" "+g.typ(g.random.IntN(3)))
+	}
+	for range 1 + g.random.IntN(5) {
+		name := pick(g, []string{"f", "g", "h", "f, g", "g, h", "f, ok", "_", "f, g, h"})
+		word := "var "
+		if g.chance(8) {
+			word = "const "
+		}
+		if g.chance(4) {
+			name += " " + g.typ(g.random.IntN(2))
+		}
+		value := g.use()
+		if g.chance(12) {
+			value += ", " + g.use()
+		}
+		out = append(out, word+name+" = "+value)
+	}
+	g.random.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
+	return out
+}
+
 // file is a source file of the package.
 func (g *generator) file(name string) string {
 	out := ""
@@ -299,6 +459,9 @@ func (g *generator) file(name string) string {
 		out = pick(g, headers)
 	}
 	out += "package " + name + "\n\n"
+	if g.types && g.chance(2) {
+		out += strings.Join(g.typedDecls(), "\n") + "\n"
+	}
 	for range 1 + g.random.IntN(4) {
 		out += g.decl() + "\n"
 	}
@@ -350,6 +513,7 @@ func (g *generator) edit(source string) string {
 // pkg is a random package: its language version and its files.
 func (g *generator) pkg() (string, []string) {
 	g.vars = !g.chance(4)
+	g.types = g.vars && !g.chance(3)
 	name := "p"
 	if g.chance(15) {
 		name = pick(g, []string{"main", "_", "q", "init"})

@@ -8,13 +8,21 @@ use crate::types::{Named, Type};
 /// The type the alias chain of `typ` ends in, as Go's `Unalias`: `typ`
 /// itself when it is no alias.
 ///
-/// A basic type is answered at once: the checker asks about one most
-/// of the time.
+/// Only an alias is read further: the checker asks about another type
+/// nearly always, and is answered at once.
 #[must_use]
+#[inline]
 pub fn unalias(store: &Store, typ: TypeId) -> TypeId {
-    if matches!(store.types.get(typ), Type::Basic(_)) {
-        return typ;
+    if matches!(store.types.get(typ), Type::Alias(_)) {
+        opened(store, typ)
+    } else {
+        typ
     }
+}
+
+/// [`unalias`] for an alias.
+#[inline(never)]
+fn opened(store: &Store, typ: TypeId) -> TypeId {
     Compare::new(store).open(In::plain(typ)).typ
 }
 

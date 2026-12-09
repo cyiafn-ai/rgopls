@@ -222,10 +222,11 @@ fn behind_name(
     }
     if is_alias(store, obj) {
         out.push_str(" =");
-        if let Type::Alias(at) = node {
-            return store.types.alias(at).map(|alias| alias.rhs);
-        }
-        return Some(typ);
+        let Type::Alias(at) = node else {
+            return Some(typ);
+        };
+        let alias = store.types.alias(at)?;
+        return alias.rhs;
     }
     if let Type::TypeParam(param) = node {
         return param.bound;

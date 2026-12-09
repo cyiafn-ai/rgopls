@@ -255,6 +255,14 @@ impl FileInfo {
         }
     }
 
+    /// Gives the final entry of `x` the type `typ`, as Go's
+    /// `recordCommaOkTypes` changes what is recorded.
+    pub(crate) fn retype(&mut self, x: ExprId, typ: TypeId) {
+        if let Some(slot) = self.types.get_mut(self.slots.at(x)) {
+            slot.typ = Some(typ);
+        }
+    }
+
     /// Changes the pending entry of `x`, if it has one.
     pub(crate) fn amend<F: FnOnce(&mut Slot)>(&mut self, x: ExprId, change: F) {
         let at = self.slots.at(x);

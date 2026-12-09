@@ -71,6 +71,7 @@ mod implementing;
 mod inferred;
 mod inferring;
 mod instances;
+mod late;
 mod machine;
 mod members;
 mod methods;

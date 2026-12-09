@@ -190,7 +190,7 @@ fn give_receiver(store: &mut Store, method: ObjId, typ: TypeId) {
 
 /// Makes `typ` the type of `obj` if it has none, as the constructors of
 /// Go's declared types do.
-fn declare(store: &mut Store, obj: ObjId, typ: TypeId) {
+pub fn declare(store: &mut Store, obj: ObjId, typ: TypeId) {
     if let Some(object) = store.objects.get_mut(obj)
         && object.typ.is_none()
     {

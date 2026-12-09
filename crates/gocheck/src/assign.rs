@@ -4,8 +4,8 @@
 
 use gosyntax::ast::{ExprId, unparen};
 use gotypes::{
-    Basic, ObjId, Type, TypeId, default_type, identical, is_interface, is_typed, unalias, under,
-    unmet, unmet_cause,
+    Basic, ChanDir, ObjId, Object, Type, TypeId, VarKind, default_type, has_name, identical,
+    is_interface, is_typed, is_valid, resolve_under, unalias, under, unmet, unmet_cause,
 };
 
 use crate::binary::is_plain_interface;
@@ -14,7 +14,7 @@ use crate::checker::Checker;
 use crate::code::Code;
 use crate::decl::{set_type, type_of};
 use crate::expr::expr;
-use crate::operand::{Operand, expr_text, operand_text, type_text};
+use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
 use crate::report::{error, span, span_of};
 use crate::untyped::{implicit, take};
 
@@ -47,8 +47,10 @@ impl Unassignable {
 }
 
 /// Whether the valid operand `x` can be assigned to a variable of
-/// the valid type `target`: Go's `assignableTo`. A refusal has a
-/// cause only with `explain`.
+/// the type `target`: Go's `assignableTo`. Anything can be assigned
+/// to an invalid type, which an alias can stand for, so that its
+/// error stays the only one. A refusal has a cause only with
+/// `explain`.
 pub fn assignable_to(
     check: &Checker<'_>,
     x: &Operand,
@@ -57,7 +59,7 @@ pub fn assignable_to(
 ) -> Result<(), Unassignable> {
     let store = &*check.store;
     let (v, t) = (unalias(store, x.typ), unalias(store, target));
-    if identical(store, v, t) {
+    if !is_valid(store, t) || identical(store, v, t) {
         return Ok(());
     }
     let no = Err(Unassignable::because(String::new()));
@@ -66,6 +68,10 @@ pub fn assignable_to(
     };
     if !is_typed(store, vu) {
         return implicit(check, x, t).map_or(no, |_| Ok(()));
+    }
+    let unnamed = !has_name(store, v) || !has_name(store, t);
+    if unnamed && identical(store, vu, tu) {
+        return Ok(());
     }
     let interface = |typ| matches!(store.types.get(typ), Type::Interface(_));
     if interface(tu) || is_interface_ptr(check, tu) {
@@ -83,7 +89,33 @@ pub fn assignable_to(
     if interface(vu) && unmet(store, t, v, false).is_none() {
         return Err(Unassignable::because("need type assertion".to_owned()));
     }
+    // A channel that sends and receives can become one that does
+    // less, unless both types have names.
+    if let (Type::Chan(from), Type::Chan(to)) = (store.types.get(vu), store.types.get(tu))
+        && from.dir == ChanDir::SendRecv
+        && identical(store, from.elem, to.elem)
+    {
+        return if unnamed {
+            Ok(())
+        } else {
+            Err(Unassignable {
+                code: Code::InvalidChanAssign,
+                cause: String::new(),
+            })
+        };
+    }
     no
+}
+
+/// Asks for what is under the type `typ` that a value goes to: Go's
+/// `newTarget`, which looks for a function type there, to infer the
+/// type arguments of a generic function from. No function type is
+/// built, so nothing comes of the answer. The question stays, because
+/// a declared type keeps from it what it stands for: a type that is
+/// later found to be inside itself is invalid only if nothing asked
+/// before.
+pub fn new_target(check: &Checker<'_>, typ: TypeId) {
+    resolve_under(check.store, typ);
 }
 
 /// Checks that the operand `x` can be assigned to a variable of the
@@ -121,6 +153,7 @@ fn assignment(check: &mut Checker<'_>, x: &mut Operand, target: TypeId, context:
             }
         }
     }
+    new_target(check, target);
     if let Err(Unassignable { code, cause }) = assignable_to(check, x, target, true) {
         let colon = if cause.is_empty() { "" } else { ": " };
         let msg = format!(
@@ -138,7 +171,8 @@ fn assignment(check: &mut Checker<'_>, x: &mut Operand, target: TypeId, context:
 pub fn init_const(check: &mut Checker<'_>, obj: ObjId, x: &mut Operand) {
     let declared = type_of(check, obj);
     let invalid = Basic::Invalid.id();
-    let usable = x.is_valid() && x.typ != invalid && declared != Some(invalid);
+    let valid = |typ| is_valid(check.store, typ);
+    let usable = x.is_valid() && valid(x.typ) && declared.is_none_or(valid);
     if usable && !x.is_const() {
         let msg = format!("{} is not constant", operand_text(check, x));
         error(check, span_of(check, x), Code::InvalidConstInit, msg);
@@ -161,15 +195,19 @@ pub fn init_const(check: &mut Checker<'_>, obj: ObjId, x: &mut Operand) {
 /// gives it the type of `x` if none is declared: Go's `initVar`.
 /// `context` says in the error what is assigned.
 ///
-/// Go makes the operand invalid where the check fails. Nothing reads
-/// it after a variable declaration, so that is left to `assignment`.
+/// The operand is invalid afterwards where it or a type is invalid,
+/// which a second variable of the value asks. After `use of untyped
+/// nil` Go makes it invalid too, and nothing can ask: a value that
+/// two variables share is never nil.
 pub fn init_var(check: &mut Checker<'_>, lhs: ObjId, x: &mut Operand, context: &str) {
     let declared = type_of(check, lhs);
     let invalid = Basic::Invalid.id();
-    if !x.is_valid() || x.typ == invalid || declared == Some(invalid) {
+    let valid = |typ| is_valid(check.store, typ);
+    if !x.is_valid() || !valid(x.typ) || !declared.is_none_or(valid) {
         if declared.is_none() {
             set_type(check, lhs, invalid);
         }
+        x.invalidate();
         return;
     }
     let typ = declared.unwrap_or_else(|| default_type(check.store, x.typ));
@@ -192,12 +230,28 @@ fn measure(count: usize, unit: &str) -> String {
 /// Checks the one value `rhs` that the variables `lhs` share: Go's
 /// `initVars` for several variables and one value.
 ///
-/// Only a call can have several values and no function is built, so
-/// the value is always one too few: Go's `assignError`. The
-/// variables that have no type get the invalid one.
+/// Two variables can share a value that comes with a second one that
+/// says whether it is there, such as what a channel gives: the second
+/// variable then starts as that. Only a call can have more values
+/// and no function is built, so any other value is too few: Go's
+/// `assignError`. The variables that have no type then get the
+/// invalid one.
 pub fn init_vars(check: &mut Checker<'_>, lhs: &[ObjId], rhs: ExprId) {
     let mut x = Operand::new();
     expr(check, &mut x, rhs);
+    if let (&[first, second], Mode::CommaOk) = (lhs, x.mode) {
+        let context = "multiple assignment";
+        init_var(check, first, &mut x, context);
+        let mut ok = Operand::new();
+        ok.mode = Mode::Value;
+        ok.typ = Basic::UntypedBool.id();
+        ok.ok_of = span(check, rhs).pos;
+        init_var(check, second, &mut ok, context);
+        if x.is_valid() && ok.is_valid() {
+            record_comma_ok(check, rhs, [x.typ, ok.typ]);
+        }
+        return;
+    }
     if x.is_valid() {
         let (names, got) = (measure(lhs.len(), "variable"), measure(1, "value"));
         let msg = if let Built::Call(call) = kind(unparen(check.tree(), rhs)) {
@@ -212,5 +266,30 @@ pub fn init_vars(check: &mut Checker<'_>, lhs: &[ObjId], rhs: ExprId) {
         if type_of(check, var).is_none() {
             set_type(check, var, Basic::Invalid.id());
         }
+    }
+}
+
+/// Records that the expression `e`, and what it has in parentheses,
+/// gives a value of the first of `types` and one of the second that
+/// says whether the first is there: Go's `recordCommaOkTypes`.
+fn record_comma_ok(check: &mut Checker<'_>, mut e: ExprId, types: [TypeId; 2]) {
+    let pos = span(check, e).pos;
+    let empty = check.store.names.intern("");
+    let vars = types.map(|typ| {
+        let mut var = Object::var(VarKind::Local, pos, Some(check.pkg), empty);
+        var.typ = Some(typ);
+        check.store.objects.push(var)
+    });
+    let Some(tuple) = check.store.types.tuple(&vars) else {
+        return;
+    };
+    loop {
+        if let Some(info) = check.found() {
+            info.retype(e, tuple);
+        }
+        let Built::Paren(paren) = kind(e) else {
+            break;
+        };
+        e = check.tree().get(paren).x;
     }
 }

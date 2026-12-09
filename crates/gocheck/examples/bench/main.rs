@@ -1,5 +1,5 @@
-//! The benchmark: how long the checker takes for packages of constant
-//! and variable declarations, and the memory its answer holds.
+//! The benchmark: how long the checker takes for packages of constant,
+//! variable and type declarations, and the memory its answer holds.
 //!
 //! `tools/gobench` is the same program for Go's `go/types`. Each line
 //! is a case: its name, the median, the lowest and the highest time of
@@ -69,6 +69,28 @@ fn variable(at: usize) -> String {
         5 => format!("var v{at} *int = &v{}\n", before(5)),
         6 => format!("var v{at} any = v{}\n", at + 1),
         _ => format!("var v{at}, w{at} = *v{} + 1, v{}\n", before(2), before(5)),
+    }
+}
+
+/// The declaration `at` of a table of types, which is one of eight
+/// kinds: six types that refer to types before them and after them,
+/// a variable and a constant of such types.
+fn typed(at: usize) -> String {
+    let before = |back: usize| at - back;
+    match at % 8 {
+        0 => format!("type T{at} int\n"),
+        1 => format!("type T{at} = []T{}\n", before(1)),
+        2 => format!("type T{at} [4]*T{}\n", at + 1),
+        3 => format!("type T{at} map[string]T{}\n", before(3)),
+        4 => format!("type T{at} chan<- T{}\n", before(2)),
+        5 => format!("type T{at} T{}\n", before(5)),
+        6 => format!(
+            "var x{at} T{} = T{}(T{}({at}))\n",
+            before(1),
+            before(1),
+            before(6)
+        ),
+        _ => format!("const k{at} T{} = {at}\n", before(7)),
     }
 }
 
@@ -176,5 +198,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     timed("check/forward", vec![forward(2 * COUNT)])?;
     let files = (0..20).map(|file| table(&format!("c{file}x"), COUNT / 5));
     timed("check/files", files.collect())?;
-    timed("check/vars", vec![file((0..COUNT).map(variable))])
+    timed("check/vars", vec![file((0..COUNT).map(variable))])?;
+    timed("check/types", vec![file((0..COUNT).map(typed))])
 }

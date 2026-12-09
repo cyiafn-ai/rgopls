@@ -1,6 +1,6 @@
 // Command gobench is the benchmark of the Rust checker again, for Go's
-// go/types: how long it takes for packages of constant and variable
-// declarations, and the memory its answer holds.
+// go/types: how long it takes for packages of constant, variable and
+// type declarations, and the memory its answer holds.
 //
 // Each line is a case: its name, the median, the lowest and the highest
 // time of one check in nanoseconds, and the work, which is the errors
@@ -69,6 +69,35 @@ func table(name string, n int) string {
 	src.WriteString("package p\n\n")
 	for at := range n {
 		entry(&src, name, at)
+	}
+	return src.String()
+}
+
+// typed is a file of n declarations of eight kinds: six types that
+// refer to types before them and after them, a variable and a constant
+// of such types.
+func typed(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		switch at % 8 {
+		case 0:
+			fmt.Fprintf(&src, "type T%d int\n", at)
+		case 1:
+			fmt.Fprintf(&src, "type T%d = []T%d\n", at, at-1)
+		case 2:
+			fmt.Fprintf(&src, "type T%d [4]*T%d\n", at, at+1)
+		case 3:
+			fmt.Fprintf(&src, "type T%d map[string]T%d\n", at, at-3)
+		case 4:
+			fmt.Fprintf(&src, "type T%d chan<- T%d\n", at, at-2)
+		case 5:
+			fmt.Fprintf(&src, "type T%d T%d\n", at, at-5)
+		case 6:
+			fmt.Fprintf(&src, "var x%d T%d = T%d(T%d(%d))\n", at, at-1, at-1, at-6, at)
+		default:
+			fmt.Fprintf(&src, "const k%d T%d = %d\n", at, at-7, at)
+		}
 	}
 	return src.String()
 }
@@ -204,4 +233,5 @@ func main() {
 	}
 	timed("check/files", files...)
 	timed("check/vars", variables(count))
+	timed("check/types", typed(count))
 }

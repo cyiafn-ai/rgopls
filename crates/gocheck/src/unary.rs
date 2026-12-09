@@ -3,11 +3,12 @@
 use goconstant::{Kind, make_unknown, unary_op};
 use gosyntax::ast::{ExprId, UnaryExpr};
 use gosyntax::token::Token;
-use gotypes::{Info, Type, all_basic, is_basic};
+use gotypes::{ChanDir, Info, Type, all_basic, is_basic, under};
 
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::constant::overflow;
+use crate::cycles::is_complete;
 use crate::expr::{INVALID_OP, expr};
 use crate::operand::{Mode, Operand, operand_text, type_text};
 use crate::report::{error, span, span_of};
@@ -113,11 +114,27 @@ fn address(check: &mut Checker<'_>, x: &mut Operand) {
     }
 }
 
-/// Checks `<-x`. No type that is built is a channel, so the
-/// operand never is one.
+/// Receives from the channel `x`: the `<-` of Go's `unary` and its
+/// `chanElem`. The value comes with a second one that says whether
+/// the channel gave it.
 fn receive(check: &mut Checker<'_>, x: &mut Operand) {
+    let store = &*check.store;
+    let chan = under(store, x.typ).map(|under| store.types.get(under));
+    let cause = match chan {
+        Some(Type::Chan(chan)) if chan.dir != ChanDir::SendOnly => {
+            if is_complete(check, chan.elem) {
+                x.mode = Mode::CommaOk;
+                x.typ = chan.elem;
+            } else {
+                x.invalidate();
+            }
+            return;
+        }
+        Some(Type::Chan(_)) => "send-only channel",
+        Some(_) | None => "non-channel",
+    };
     let msg = format!(
-        "{INVALID_OP}cannot receive from non-channel {} {}",
+        "{INVALID_OP}cannot receive from {cause} {} {}",
         type_text(check, x.typ),
         operand_text(check, x)
     );

@@ -5,7 +5,7 @@ use gotypes::ObjId;
 
 use crate::checker::Checker;
 use crate::code::Code;
-use crate::operand::Operand;
+use crate::operand::{OK_VALUE, Operand};
 
 /// An error of the checker: Go's `types.Error`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,6 +65,15 @@ pub fn span<N: Into<Node>>(check: &Checker<'_>, node: N) -> Span {
 /// The reach of the expression of `x`, or no place for an operand
 /// without one.
 pub fn span_of(check: &Checker<'_>, x: &Operand) -> Span {
+    let pos = x.ok_of;
+    if pos.is_valid() {
+        // Go's name for the operand starts where its expression does.
+        let len = u32::try_from(OK_VALUE.len()).unwrap_or(0);
+        return Span {
+            end: pos.plus(len),
+            ..Span::at(pos)
+        };
+    }
     x.expr.map_or(Span::at(Pos::NONE), |expr| span(check, expr))
 }
 

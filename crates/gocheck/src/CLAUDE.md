@@ -7,7 +7,8 @@ takes the `Checker`, because a type has one `impl` block here.
 - `lib.rs` declares the modules and names what the crate offers.
 - `checker.rs` is `check`, `Config`, `Checked` and the `Checker` with
   its `Env`, `Decl`, `Declares`, `Group` and `Delayed`: Go's
-  `Checker`, `checkFiles` and `initFiles`.
+  `Checker`, `checkFiles` and `initFiles`. It is at the limit of 500
+  lines: what a slice adds goes elsewhere.
 - `built.rs` is `Unchecked`, why a package gets no answer, `built`,
   the rule on the syntax that decides it, and `Built`, an expression
   by its kind as far as the kind is checked.
@@ -16,18 +17,24 @@ takes the `Checker`, because a type has one `impl` block here.
   with `//line` comments applied.
 - `version.rs` is `Lang` and `Since`, what a Go version allows, the
   version a `//go:build` line asks for and the version a file gets.
-- `resolve.rs` declares the constants and the variables of the
-  package scope: Go's `collectObjects`, `arityMatch` and
+- `resolve.rs` declares the constants, the variables and the types
+  of the package scope: Go's `collectObjects`, `arityMatch` and
   `declarePkgObj`.
 - `decl.rs` checks a declaration, also from the middle of another:
-  Go's `packageObjects`, `objDecl`, `constDecl`, `varDecl` and
-  `processDelayed`.
+  Go's `packageObjects`, `objDecl`, `constDecl`, `varDecl`,
+  `typeDecl`, `processDelayed` and `cleanup`.
+- `cycles.rs` is the declarations that lead back to themselves: Go's
+  `directCycles`, `validCycle`, `cycleError`, `isComplete` and
+  `validType`.
 - `initorder.rs` is `InitOrder`, the order in which the variables get
   their values, and reports values that refer to themselves: Go's
   `initOrder`, `findPath` and `reportCycle`.
 - `expr.rs` is `raw_expr`, `expr`, `expr_or_type`, literals and `*x`.
-- `ident.rs` is a name as an operand or as a type, and a type as
-  written: Go's `ident`, `typ`, `varType` and `typInternal`.
+- `ident.rs` is a name as an operand or as a type: Go's `ident`, and
+  `use`.
+- `typexpr.rs` is a type as written: Go's `typ`, `varType`,
+  `typInternal` and `arrayLength`, and `non_generic`, the question
+  of Go's `isGeneric`.
 - `unary.rs` and `binary.rs` are the operators, `comparison.rs` the
   comparisons and `shift.rs` the shifts.
 - `call.rs` is a call: a conversion, or the error for what is no
@@ -37,7 +44,8 @@ takes the `Checker`, because a type has one `impl` block here.
 - `untyped.rs` gives untyped operands their types: Go's
   `updateExprType`, `implicitTypeAndValue` and `convertUntyped`.
 - `assign.rs` is Go's `assignableTo`, `assignment`, `initConst`,
-  `initVar` and `initVars`.
+  `initVar` and `initVars`, and `new_target`, the question of Go's
+  `newTarget`.
 - `operand.rs` is `Operand`, `Mode` and the text of an operand in a
   message: Go's `operandString`.
 - `report.rs` is `Error`, `Span` and how an error is reported: Go's
@@ -60,16 +68,20 @@ the tree of its file, which the caller keeps. A constant has its value
 in the store (`Objects::value`). `Checked::init_order` is Go's
 `Info.InitOrder`: each step is an `Initializer`, the variables that
 get a value, the file of the value and the value as written.
+`Checked::stuck` says that Go's checker does not answer this package
+(see "Where Go does not come back").
 
 ## What is checked so far
 
-`built` allows files whose declarations are `const` and `var`
-declarations and whose expressions are names, literals, parentheses,
-operators with one or two operands, `*x` and calls. A call must convert: a call of a
-built-in function is declined while it is checked. Anything else is
-`Unchecked`, so no answer is ever half right. The recorder applies the
-same rule (`tools/gofixtures/built.go`), and a record is Go's whole
-answer or the word `unbuilt`.
+`built` allows files whose declarations are `const`, `var` and `type`
+declarations without type parameters and whose expressions are names,
+literals, parentheses, operators with one or two operands, `*x`,
+calls, and the types `[N]T`, `[]T`, `map[K]V` and channels. A call
+must convert: a call of a built-in function is declined while it is
+checked. Anything else (a struct, function or interface type, a type
+parameter) is `Unchecked`, so no answer is ever half right. The
+recorder applies the same rule (`tools/gofixtures/built.go`), and a
+record is Go's whole answer or the word `unbuilt`.
 
 `Checker::decline` notes the reason and the check goes on, so that no
 function needs a way out. `finish` drops the answer.
@@ -113,6 +125,85 @@ constants first, then the fewest references still open, then the
 place in the source. `InitOrder` keeps the variables of all steps in
 one list, so a step costs no allocation.
 
+## Types
+
+A type declaration is a `Decl` with `Declares::Type`, which has the
+place of the `=` of an alias. `type_decl` makes the type with
+`declare_named` or `declare_alias` of `gotypes` before it reads the
+right-hand side, so that the type can be inside itself, and `set_rhs`
+gives it the right-hand side afterwards. What the type stands for is
+found when it is first asked for and kept (`gotypes`, "Types that are
+declared late"). `cleanup` settles every type of `Checker::declared`
+at the end.
+
+Four checks find a type that is inside itself in a way Go refuses:
+
+- `direct_cycles` runs before any declaration is checked and reports
+  names that name each other with nothing between (`type A B; type B
+  A`). It reads the syntax alone.
+- `valid_cycle` judges the cycle that `obj_decl` closes when it
+  reaches a declaration on `Checker::path` again: constants and
+  variables alone are left to the order of the values, types need a
+  definition among them.
+- `is_complete` is asked before the type under an operand is read
+  (`*x`, `<-x`, a conversion to it), and reports the cycle when the
+  type is still being declared.
+- `valid_type` runs with the delayed checks and reports a type whose
+  value would hold a value of itself (`type T [2]T`). Only arrays hold
+  values so far, so its `nest` is one list.
+
+`cycle_error` makes the right-hand side of a type at the start of the
+cycle invalid, as Go does.
+
+### Where Go asks
+
+Because a type keeps what it stood for when it was first asked, each
+place where Go asks is part of the answer: `type T [2]T` ends as the
+invalid type, unless something asked what is under `T` before
+`valid_type` came. The places Go asks without using the answer are
+written as calls that do nothing else:
+
+- `new_target` (Go's `newTarget`, which looks for a function type to
+  infer from) asks what is under the type a value goes to: in
+  `assignment` after the untyped operand has its type, in `var_decl`
+  for one variable with a declared type before the value is checked,
+  and in a conversion before its argument is checked.
+- `non_generic` (Go's `isGeneric`) asks what an alias stands for: for
+  every type as written and for the type of every valid operand.
+- `named` in `cycles.rs` (the `name` of Go's `cycleError`) asks the
+  same of the type of each object it writes, after the type at the
+  start is made invalid. So an alias on a reported cycle stays
+  invalid though `type_decl` gives it a right-hand side afterwards.
+
+The opposite matters as much. `conversion` asks whether the types
+are types of constants only for a constant operand, and
+`update_expr_type` reads what is under a type only for an untyped one
+that is not final, because Go's `&&` stops there too.
+
+To find such a place, build Go with a print in `resolveUnderlying`
+and `unalias` (a copy of the toolchain: an overlay is refused for
+files of the module cache) and compare who asks first.
+
+### Where Go does not come back
+
+`go/types` of Go 1.27 does not answer three kinds of package in this
+slice:
+
+- It never ends on a used type whose ring of names goes through
+  parentheses (`type A (B); type B A; var x A`). The recorder does
+  not ask Go (`namesRing`) and records `endless`.
+- It dereferences nil in `isInterfacePtr` and `Alias.Underlying` for
+  a conversion to a pointer to an alias that is still being declared
+  (`type T = A; type A = [nil + (*T)(a)]V`).
+- An assertion in `recordTypeAndValue` fails for a constant without a
+  value (after `constant shift overflow`) that goes to a defined type
+  with the invalid type under it (`var d U = 017 << 1074; type U A`).
+
+The checker here goes on and answers, and says `stuck` in `Checked`
+where Go panics: `gotypes` notes a question that Go's checker has no
+answer for, and `update_expr_type` notes Go's assertion. On every
+recorded package `stuck` is true exactly where Go panicked.
+
 ## Deep nesting
 
 The checker calls itself for each level of an expression and for each
@@ -152,6 +243,8 @@ than go1.27 is an error, as in Go.
 ## Differences from Go
 
 - A package outside the slice is declined instead of checked.
+- A package on which Go panics or never ends gets an answer, with
+  `Checked::stuck` for the first.
 - Nesting past 250,128 levels is declined, where Go goes on until its
   stack of one gigabyte is full.
 - Go's `mayConvert` ends with a test that neither operand is a
@@ -160,47 +253,44 @@ than go1.27 is an error, as in Go.
 - A long chain of string concatenations is checked in linear time. Go
   takes quadratic time: 1.3 seconds for 10,000 pieces.
 
-## Left out until a type can be declared
+## Left out until something can reach it
 
-These parts of the Go functions above can only be reached with a
-declared type, a type parameter or a variable. They are not written,
-because nothing could prove them: each was a deliberate break that no
-recorded package noticed.
+These parts of the Go functions above cannot be reached with what is
+built. They are not written, because nothing could prove them: each
+was a deliberate break that no recorded package noticed.
 
-- `assignableTo`: the rule for types that differ and have one
-  underlying type, and the test for an invalid operand or type.
-- `convertibleTo`: types with identical underlying types that are not
-  identical, and pointers to such types.
-- `comparison`: types that cannot be compared (every pointer, basic
-  type and predeclared interface can).
 - `validVarType`: the words for an interface with type constraints
   other than `comparable`.
 - `typInternal`: the error for an operator, a literal or a call where
   a type is written. The parser puts none there, and such a tree is
   declined.
-- `operandString`: the words for a generic type and for a valid
-  operand with an invalid type.
+- `operandString`: the words for a generic type.
 - `op`: the error for an operator that Go's tables do not have, which
   the parser does not make.
 - `error_.report`: the subscripts of type parameters that Go strips.
-- `recordTypeAndValue` over an entry that is still untyped.
-- `objDecl`: the colours. A constant or a variable with a type is
-  done, one that is entered and has none is on the path, and nothing
-  else is asked.
 - `assignment`: the error for an operand that is no value, which
   `expr` refuses before, and the target without a type, which is the
   blank name of an assignment statement.
-- `initVar`: making the operand invalid where the check fails.
-  Nothing reads the operand after a variable declaration.
+- `initVar`: making the operand invalid after `use of untyped nil`.
+  Only the two variables of a value received with `, ok` read the
+  operand afterwards, and that value is never nil.
 - `arityMatch`: `missing type or init expr`. The parser gives a
   variable without a value a type, a bad one if none is written.
 - `initVars`: a value for each variable and a call with several
   results. Package variables with a value each are checked one by one
   (`initVar`).
+- `validType`: structs, and the instances of generic types with
+  their second list.
+- `cycleError`: `invalid cycle in declaration: a refers to itself`,
+  for one constant or variable alone. `validCycle` leaves those to
+  the order of the values.
+- `objDecl`: the test that a constant or a variable reached again
+  has no type. `ident` asks only for one without a type.
+- `typeDecl`: type parameters, and the rule that a type parameter
+  cannot be the right-hand side.
 
 `composite_kind` in `operand.rs` and `object_kind` in `ident.rs` keep
-Go's whole tables, though only pointers, interfaces, constants,
-built-in functions and nil occur.
+Go's whole tables, though not every kind occurs.
 
 ## Go facts that the code keeps
 
@@ -244,9 +334,28 @@ built-in functions and nil occur.
   = a`), and gets the invalid type without one. Either way the cycle
   is reported with the order of the values.
 
+- An operand with a type that is an alias of the invalid type is not
+  invalid itself. `isValid` reads through the alias: such a value is
+  assignable to anything, a comparison with it says nothing, and the
+  text of the operand ends in ` with invalid type`, which makes Go
+  drop the error as one that follows another.
+- `[...]T` outside a composite literal is an error, and the element
+  type is still checked.
+- A name that is no constant is refused as the length of an array
+  before it is checked, with other words for a name that nothing
+  declares.
+- The keys of a map are tested for being comparable when every
+  declaration is checked, so `map[T]int` inside the declaration of
+  `T` is judged by what `T` ends as.
+- A value received from a channel in a declaration with two names has
+  a tuple as its recorded type (`recordCommaOkTypes`), with two local
+  variables without names.
+- `[]byte(s)` asks for elements whose kind is `uint8` or `int32`:
+  `byte` and `rune` are their own basic types in the table.
+
 ## Not here yet
 
-Local variables, type declarations and type expressions beyond pointers,
-functions and statements, calls of functions and built-in functions,
-imports, and with them most of Go's `Info`: selections, implicits and
-instances.
+Local variables, struct, function and interface types, type
+parameters, functions and statements, calls of functions and built-in
+functions, imports, and with them most of Go's `Info`: selections,
+implicits and instances.

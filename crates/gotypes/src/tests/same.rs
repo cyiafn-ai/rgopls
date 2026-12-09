@@ -195,6 +195,23 @@ fn an_interface_value_is_comparable_and_a_type_parameter_over_any_is_not() {
 }
 
 #[test]
+fn every_basic_type_but_the_untyped_nil_is_comparable() {
+    // Also the invalid type, as in Go. Basic types are answered before
+    // anything else is looked at, and two of them without a comparison.
+    let store = Store::new();
+    for basic in Basic::ALL {
+        let nil = basic == Basic::UntypedNil;
+        assert_eq!(comparable(&store, basic.id()), !nil, "{basic:?}");
+        for other in Basic::ALL {
+            let same = basic.kind() == other.kind();
+            assert_eq!(identical(&store, basic.id(), other.id()), same);
+        }
+    }
+    assert!(identical(&store, Basic::Byte.id(), Basic::Uint8.id()));
+    assert!(!identical(&store, Basic::Int32.id(), Basic::Int.id()));
+}
+
+#[test]
 fn a_struct_with_a_field_without_a_type_is_not_comparable() {
     let mut store = Store::new();
     let name = store.names.intern("f");

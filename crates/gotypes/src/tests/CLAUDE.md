@@ -22,7 +22,8 @@
   not reach: function types read under a substitution that both get
   new type parameters, interfaces inside themselves, objects with a dot
   in the name, a struct field without a type, a constraint for a type
-  that is no type parameter.
+  that is no type parameter, and every basic type through the short
+  ways of `comparable` and `identical`.
 - `members.rs` says what is observed of a type for `look` (the
   lookup of each of its names by three askers, of a value with and
   without an address), for `mset` (its method set and that of the
@@ -66,6 +67,12 @@
   as many as the parameters, more type arguments than type
   parameters, a method without a type, and the room of a walk for
   type parameters that a second walk uses.
+- `late.rs` tests the types that a checker declares before it reads
+  their right-hand sides: that every type on the way keeps what was
+  found under it, that a type nobody asked follows its right-hand
+  side, and the three questions after which a store is stuck. No
+  record reaches them: the recorder makes types through Go's
+  constructors.
 - `exprs.rs` is Go's `TestExprString`, which reads the table of
   `exprstring_test.go` of `go/types` in the third-party tree, says
   what is observed for `expr`, and tests the text of an expression
