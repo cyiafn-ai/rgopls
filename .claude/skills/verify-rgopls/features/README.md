@@ -61,6 +61,10 @@ files beside the code.
   that goes and comes back, settings that change under a view, and
   the same sessions
   played to a gopls without a `go` command or with one that fails.
+- [Folding ranges](./folding-ranges.md): `textDocument/foldingRange`
+  for files that are open and files on disk, for editors that fold
+  any text and those that fold whole lines, the answers that are
+  `null` and the errors, and the same sessions played to gopls.
 - [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
   on a tree with one planted violation per check.
 - [Full gate](./full-gate.md): `cargo xtask check`, the hooks-installed rule,
@@ -73,8 +77,9 @@ files beside the code.
 
 ## Not mapped
 
-- What a language server answers about Go code: hover, completion,
-  the diagnostics of a package and the rest. rgopls refuses those
-  methods for now, and the language server feature shows the refusal.
+- What a language server answers about Go code beyond folding ranges:
+  hover, completion, the diagnostics of a package and the rest.
+  rgopls refuses those methods for now, and the language server
+  feature shows the refusal.
 - The `gate` workflow on GitHub. It runs `cargo xtask check`, which the full
   gate feature covers; its proof is the check run on the pull request.

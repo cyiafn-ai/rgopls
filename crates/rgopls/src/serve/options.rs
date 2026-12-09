@@ -18,16 +18,19 @@ pub enum Ability {
     /// It takes a pattern of files to watch that starts at a
     /// directory of its own.
     RelativePatterns,
+    /// It folds whole lines only, and no part of one.
+    LineFoldingOnly,
 }
 
 impl Ability {
     /// Every ability.
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Configuration,
         Self::DynamicConfiguration,
         Self::DynamicWatchedFiles,
         Self::WorkDoneProgress,
         Self::RelativePatterns,
+        Self::LineFoldingOnly,
     ];
 
     /// Where the parameters of `initialize` announce the ability.
@@ -53,6 +56,12 @@ impl Ability {
                 "didChangeWatchedFiles",
                 "relativePatternSupport",
             ],
+            Self::LineFoldingOnly => &[
+                "capabilities",
+                "textDocument",
+                "foldingRange",
+                "lineFoldingOnly",
+            ],
         }
     }
 
@@ -64,6 +73,7 @@ impl Ability {
             Self::DynamicWatchedFiles => 4,
             Self::WorkDoneProgress => 8,
             Self::RelativePatterns => 16,
+            Self::LineFoldingOnly => 32,
         }
     }
 }

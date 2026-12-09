@@ -61,6 +61,12 @@ impl Overlay {
         &self.text
     }
 
+    /// Where the lines of the text start. The text is read for them
+    /// once, and an edit of a range keeps them up to date.
+    pub fn lines(&self) -> &Lines {
+        self.lines.get_or_init(|| Lines::of(&self.text))
+    }
+
     /// Whether the text is what the file at `path` holds on disk: the
     /// editor saved it, or the two are the same. gopls's
     /// `SameContentsOnDisk`, which it works out with every change.
@@ -265,8 +271,7 @@ impl Session {
         new: &'a str,
     ) -> Option<Result<Splice<'a>, MapError>> {
         let open = self.overlays.get(uri)?;
-        let lines = open.lines.get_or_init(|| Lines::of(&open.text));
-        let offsets = Mapper::with_lines(&open.text, lines).range_offsets(range);
+        let offsets = Mapper::with_lines(&open.text, open.lines()).range_offsets(range);
         Some(offsets.map(|(start, end)| Splice::at(start, end, new)))
     }
 

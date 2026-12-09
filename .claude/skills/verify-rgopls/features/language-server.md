@@ -2,9 +2,10 @@
 
 An editor starts `rgopls` or `rgopls serve` and speaks the Language Server
 Protocol with it over the standard streams. rgopls runs the session as
-gopls v0.24.0 does, from `initialize` to `exit`, and does not answer
-questions about Go code yet. What it does with the files and folders
-of an editor is in [Files and folders](./documents.md).
+gopls v0.24.0 does, from `initialize` to `exit`. Of the questions about
+Go code it answers one, in [Folding ranges](./folding-ranges.md), and
+refuses the others. What it does with the files and folders of an
+editor is in [Files and folders](./documents.md).
 
 ## Sub-features
 

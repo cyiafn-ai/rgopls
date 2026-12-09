@@ -3,7 +3,7 @@
 use gosyntax::ast::{Pos, Tree};
 use gosyntax::parser::{Mode, Parsed, parse_file};
 use gosyntax::scanner::line_column;
-use protocol::{Mapper, Range};
+use protocol::{Lines, Mapper, Range};
 
 /// A Go file: its text, its tree, and the places of the text as an
 /// editor names them.
@@ -22,10 +22,23 @@ impl<'src> File<'src> {
     /// which the parser here has no need of.
     #[must_use]
     pub fn parse(src: &'src [u8]) -> Self {
+        Self::mapped(src, Mapper::new(src))
+    }
+
+    /// [`Self::parse`] for a text whose line starts are known: an
+    /// open file, of which the server keeps them.
+    #[must_use]
+    pub fn with_lines(src: &'src [u8], lines: &'src Lines) -> Self {
+        Self::mapped(src, Mapper::with_lines(src, lines))
+    }
+
+    /// The file of `src` with `mapper` for its places.
+    fn mapped(src: &'src [u8], mapper: Mapper<'src>) -> Self {
+        let parsed = parse_file(src, Mode::ALL_ERRORS | Mode::PARSE_COMMENTS);
         Self {
             src,
-            parsed: parse_file(src, Mode::ALL_ERRORS | Mode::PARSE_COMMENTS),
-            mapper: Mapper::new(src),
+            parsed,
+            mapper,
         }
     }
 

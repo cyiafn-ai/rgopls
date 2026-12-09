@@ -99,11 +99,13 @@ fn decides_load(uri: &str) -> bool {
     session::is_named(uri, &["go.mod", "go.sum", "go.work.sum"])
 }
 
-/// Whether a view has a package of the file `uri`: gopls read the
-/// files of every package a load found.
-fn listed<W>(server: &Server<W>, uri: &str) -> bool {
-    let has = |view: &View| view.packages.graph.for_file(uri).next().is_some();
-    server.views.iter().any(has)
+/// Whether gopls has read the file `uri` for a view: something was
+/// said of it, a load found it in a package, or a view was asked
+/// about it.
+fn known<W>(server: &Server<W>, uri: &str) -> bool {
+    let reads =
+        |view: &View| view.read.contains(uri) || view.packages.graph.for_file(uri).next().is_some();
+    server.told.contains_key(uri) || server.views.iter().any(reads)
 }
 
 /// How the views knew the file of `change` before it is made. gopls
@@ -132,7 +134,7 @@ fn was<W>(server: &mut Server<W>, change: &Modification<'_>) -> Was {
         None
     } else if open.is_some() {
         server.session.part_with(uri)
-    } else if server.told.contains_key(uri) || listed(server, uri) {
+    } else if known(server, uri) {
         self::on_disk(uri)
     } else {
         None

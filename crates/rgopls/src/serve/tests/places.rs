@@ -13,7 +13,7 @@ pub(super) const ABOVE: &str = "$HOME";
 
 /// The files of the directory, each with its text. A name that ends in
 /// a slash is a directory.
-const FILES: [(&str, &str); 31] = [
+const FILES: [(&str, &str); 36] = [
     ("b.txt", "one\ntwo\n"),
     ("sub/", ""),
     ("mod/go.mod", "module example.com/mod\n\ngo 1.27\n"),
@@ -45,7 +45,16 @@ const FILES: [(&str, &str); 31] = [
     ("wfile/f", "x\n"),
     ("wempty/go.work", "go 1.27\n"),
     ("wout/other/go.mod", "module example.com/other\n"),
+    ("fold/go.mod", "module example.com/fold\n\ngo 1.27\n"),
+    ("fold/f.go", FOLDS),
+    ("fold/bad.go", "package fold\n\nfunc H() {\n"),
+    ("fold/f.txt", FOLDS),
+    ("fold/dir.go/", ""),
 ];
+
+/// A Go file with a comment and brackets on several lines.
+const FOLDS: &str =
+    "package fold\n\n// F folds.\n// It does.\nfunc F() {\n\tprintln(\n\t\t1,\n\t)\n}\n";
 
 /// The paths of the directories of a session.
 pub(super) struct Places {

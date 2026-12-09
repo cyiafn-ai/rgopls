@@ -3,11 +3,11 @@
 
 use std::io::Write;
 
-use super::changed;
 use super::client::Level;
 use super::diagnose;
 use super::diagnostics::{Diagnostic, LIST, Report, WARNING};
 use super::loading;
+use super::lookup::view_of;
 use super::packages::{self, UNCHECKED};
 use super::server::Server;
 use super::session::Overlay;
@@ -51,28 +51,6 @@ pub fn seek<W: Write + Send>(server: &mut Server<W>, place: usize, uri: &str) {
             view.unloadable.insert(uri.into());
         }
     }
-}
-
-/// The view gopls takes for the one of the file `uri`, a clean URI,
-/// by its place: the best view of the file, and the first view for a
-/// file that has none. gopls's `SnapshotOf`, for views without
-/// packages. Nothing is returned when there is no view.
-pub fn view_of<W: Write + Send>(server: &mut Server<W>, uri: &str) -> Option<usize> {
-    if let Some(best) = changed::best(server, uri) {
-        return Some(best);
-    }
-    if server.session.sought(uri).is_some_and(Option::is_some) {
-        // The view gopls remembers for the file went when the
-        // settings changed. gopls forgets it here, and looks for the
-        // best view when it is next asked.
-        server.session.lose(uri);
-    }
-    // gopls then looks for a view that has loaded the file, and waits
-    // for each to load.
-    for place in 0..server.views.len() {
-        diagnose::await_loaded(server, place);
-    }
-    (!server.views.is_empty()).then_some(0)
 }
 
 /// What is said of the open file `uri` because no view has a package

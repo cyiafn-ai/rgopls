@@ -2,9 +2,8 @@
 
 What gopls answers about the text of one Go file: its package
 `internal/golang`, a question at a time. Nothing here knows a session,
-a view or a package. No request of the server calls it yet: the
-server has to find the file and its settings first, as gopls's
-`Session.FileOf` does.
+a view or a package: `../serve` finds the file of a request and what
+the editor can do, and asks here.
 
 - `mod.rs` names the parts.
 - `file.rs` is `File`, a Go file as an answer reads it, gopls's
@@ -71,8 +70,8 @@ server has to find the file and its settings first, as gopls's
 - The sort is `gosort::sort_by_key`: Go's steps only where two ranges
   start at one place.
 - `File::parse` makes its own table of line starts for the places.
-  The server keeps one for every open file: give `File` a way to
-  borrow that one when a request is wired.
+  The server keeps one for every open file, and `File::with_lines`
+  borrows that one.
 
 ## Differences from gopls
 

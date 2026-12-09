@@ -14,7 +14,7 @@ use super::client::Level;
 use super::progress::DONE;
 use super::server::{Server, State};
 use super::session::{self, Action, Modification};
-use super::{diagnostics, folders, orphans, round, watch};
+use super::{diagnostics, folders, lookup, round, watch};
 use crate::kind::Kind;
 
 /// Where a change to the files comes from: gopls's
@@ -369,11 +369,7 @@ fn warn_if_generated<W: Write + Send>(
         return Ok(());
     }
     server.edited.insert(uri.into());
-    // The decoder has read the URI as that of a file.
-    let place = protocol::cleaned(uri).unwrap_or_default();
-    if orphans::view_of(server, &place).is_none() {
-        return Err(failed("no views"));
-    }
+    lookup::file_of(server, uri)?;
     let open = server.session.overlay(uri);
     if open.is_some_and(|open| open.head().is_generated()) {
         let path = protocol::path_of(uri).unwrap_or_default();

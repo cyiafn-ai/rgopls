@@ -978,6 +978,7 @@ func seedGroups() map[string][][][]step {
 		"retuned":   {retunedSeeds()},
 		"landed":    {landedSeeds()},
 		"reloaded":  {reloadedSeeds()},
+		"folded":    {foldedSeeds()},
 	}
 }
 
@@ -985,7 +986,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)
@@ -1010,11 +1011,16 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 	// One in eight has a go command that lists packages. With the
 	// group landed named, all have.
 	landed := rand.New(rand.NewSource(5))
+	// With the group folded named, all ask for folding ranges.
+	folds := rand.New(rand.NewSource(6))
 	for n := 0; n < count; n++ {
 		script := randomSession(rng)
 		kind := n % 8
 		if about == "landed" {
 			kind = 6
+		}
+		if about == "folded" {
+			kind = 8
 		}
 		switch kind {
 		case 1:
@@ -1027,6 +1033,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 			script = landedSession(landed)
 		case 7:
 			script = loadSession(tools)
+		case 8:
+			script = foldedSession(folds)
 		}
 		scripts = append(scripts, script)
 	}
