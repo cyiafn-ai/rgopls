@@ -9,10 +9,10 @@ import (
 // its files.
 func written() [][]string {
 	var out [][]string
-	for _, body := range append(slices.Concat(bodies, variables, typed, structs, funcs, faces), long(10000), long(10001), long(10001)+".5", long(9999)+"i", long(154), long(155), "const a = -"+long(200)[10:]) {
+	for _, body := range append(slices.Concat(bodies, variables, typed, structs, funcs, faces, selects), long(10000), long(10001), long(10001)+".5", long(9999)+"i", long(154), long(155), "const a = -"+long(200)[10:]) {
 		out = append(out, []string{"package p\n\n" + body + "\n"})
 	}
-	return slices.Concat(out, packages, typedPackages, shapedPackages, facedPackages)
+	return slices.Concat(out, packages, typedPackages, shapedPackages, facedPackages, selectedPackages)
 }
 
 // variables are declarations of one file of package p that declare

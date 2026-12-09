@@ -10,8 +10,8 @@ use std::fmt;
 
 use gosyntax::ast::{
     ArrayType, BasicLit, BinaryExpr, CallExpr, ChanType, Decl, Ellipsis, Expr, ExprId, FieldList,
-    FuncType, GenDecl, Id, Ident, InterfaceType, MapType, Node, ParenExpr, Spec, StarExpr,
-    StructType, Tree, TypeSpec, UnaryExpr, children,
+    FuncType, GenDecl, Id, Ident, InterfaceType, MapType, Node, ParenExpr, SelectorExpr, Spec,
+    StarExpr, StructType, Tree, TypeSpec, UnaryExpr, children,
 };
 use gosyntax::token::Token;
 
@@ -20,7 +20,7 @@ use gosyntax::token::Token;
 pub enum Unchecked {
     /// A file has syntax other than declarations of constants,
     /// variables and types whose expressions are names, literals,
-    /// parentheses, operators, conversions and types, or an
+    /// parentheses, operators, conversions, selectors and types, or an
     /// interface type whose methods Go sorts in an order of its own.
     Syntax,
     /// A call names a built-in function.
@@ -29,8 +29,10 @@ pub enum Unchecked {
     FuncCall,
     /// The store has no room for another object, type or scope.
     Full,
-    /// Constants refer to one another 250,128 levels deep, or the
-    /// system gave no thread to go on in past the first 128 levels.
+    /// Constants refer to one another 250,128 levels deep, or two
+    /// aliases hold each other without end, where Go's stack overflows,
+    /// or the system gave no thread to go on in past the first 128
+    /// levels.
     Deep,
 }
 
@@ -67,6 +69,8 @@ pub enum Built {
     Star(Id<StarExpr>),
     /// A call or a conversion.
     Call(Id<CallExpr>),
+    /// `x.f`.
+    Selector(Id<SelectorExpr>),
     /// `[n]T`, `[]T` or `[...]T`.
     Array(Id<ArrayType>),
     /// `map[K]V`.
@@ -97,6 +101,7 @@ pub const fn kind(x: ExprId) -> Built {
         Expr::Binary(id) => Built::Binary(id),
         Expr::Star(id) => Built::Star(id),
         Expr::Call(id) => Built::Call(id),
+        Expr::Selector(id) => Built::Selector(id),
         Expr::ArrayType(id) => Built::Array(id),
         Expr::MapType(id) => Built::Map(id),
         Expr::ChanType(id) => Built::Chan(id),
@@ -106,7 +111,6 @@ pub const fn kind(x: ExprId) -> Built {
         Expr::Ellipsis(id) => Built::Ellipsis(id),
         Expr::FuncLit(_)
         | Expr::CompositeLit(_)
-        | Expr::Selector(_)
         | Expr::Index(_)
         | Expr::IndexList(_)
         | Expr::Slice(_)

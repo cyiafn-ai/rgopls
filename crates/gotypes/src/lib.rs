@@ -85,7 +85,7 @@ pub use instantiate::{Refused, instance_of, instantiate, instantiate_checked, ne
 pub use late::{
     declare_alias, declare_named, resolve_alias, resolve_under, set_rhs, settle_declared,
 };
-pub use lookup::{Lookup, deref, lookup_field_or_method};
+pub use lookup::{Lookup, deref, lookup_any_case, lookup_field_or_method};
 pub use methods::{expand_method, num_methods};
 pub use methodset::{MethodSet, method_set};
 pub use missing::{Missing, Why, missing_method};

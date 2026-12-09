@@ -162,6 +162,37 @@ func faced(n int) string {
 	return src.String()
 }
 
+// selected is a file of n declarations of eight kinds: two struct
+// types, the second with the first embedded, an interface, a struct
+// with a pointer to the second and the interface embedded, a variable
+// of it, and three variables whose values select fields at three
+// depths, through pointers, and methods of a value and of a type.
+func selected(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		switch at % 8 {
+		case 0:
+			fmt.Fprintf(&src, "type S%d struct { name string; count int; next *S%d }\n", at, at)
+		case 1:
+			fmt.Fprintf(&src, "type T%d struct { S%d; id int }\n", at, at-1)
+		case 2:
+			fmt.Fprintf(&src, "type I%d interface { Name() string; Len() int }\n", at)
+		case 3:
+			fmt.Fprintf(&src, "type U%d struct { *T%d; I%d; tag string }\n", at, at-2, at-1)
+		case 4:
+			fmt.Fprintf(&src, "var v%d U%d\n", at, at-1)
+		case 5:
+			fmt.Fprintf(&src, "var a%d = v%d.name + v%d.tag\n", at, at-1, at-1)
+		case 6:
+			fmt.Fprintf(&src, "var b%d = v%d.next.next.count + v%d.id + v%d.T%d.S%d.count\n", at, at-2, at-2, at-2, at-5, at-6)
+		default:
+			fmt.Fprintf(&src, "var c%d, d%d = v%d.Name, I%d.Len\n", at, at, at-3, at-5)
+		}
+	}
+	return src.String()
+}
+
 // variables is a file of n variables of eight kinds that refer to
 // variables before them and after them.
 func variables(n int) string {
@@ -296,4 +327,5 @@ func main() {
 	timed("check/types", typed(count))
 	timed("check/shapes", shaped(count))
 	timed("check/faces", faced(count))
+	timed("check/selects", selected(count))
 }

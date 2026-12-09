@@ -18,6 +18,7 @@ use crate::deep::nested;
 use crate::ident::ident;
 use crate::operand::{Mode, Operand, operand_text};
 use crate::report::{error, span, span_of};
+use crate::selector::selector;
 use crate::typexpr::{non_generic, type_expr, valid_var_type};
 use crate::unary::unary;
 use crate::version::Since;
@@ -77,6 +78,7 @@ fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
         Built::BasicLit(lit) => basic_lit(check, x, lit),
         Built::Paren(paren) => raw_expr(check, x, check.tree().get(paren).x),
         Built::Call(call) => call_expr(check, x, check.tree().get(call), e),
+        Built::Selector(id) => selector(check, x, id, e, false),
         Built::Star(id) => star(check, x, check.tree().get(id)),
         Built::Unary(id) => unary(check, x, check.tree().get(id), e),
         Built::Binary(id) => binary(check, x, check.tree().get(id), e),

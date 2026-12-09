@@ -44,6 +44,7 @@ fn typed_along(tree: &Tree, x: ExprId, constant: bool) -> Option<[Option<ExprId>
         Built::Call(_)
         | Built::Ident(_)
         | Built::BasicLit(_)
+        | Built::Selector(_)
         | Built::Unary(_)
         | Built::Binary(_) => [None, None],
     })

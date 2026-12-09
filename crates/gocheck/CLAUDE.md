@@ -10,9 +10,10 @@ identifier is.
 The checker is built in slices. So far it checks packages of
 constant, variable and type declarations (types without type
 parameters, made of names, pointers, arrays, slices, maps, channels,
-structs, functions and interfaces) and declines every other package,
-so that it never gives half an answer. Nothing calls it yet: the
-server needs selectors and functions first.
+structs, functions and interfaces), with selectors of fields and
+methods in their values, and declines every other package, so that
+it never gives half an answer. Nothing calls it yet: the server
+needs functions first.
 
 - `Cargo.toml` inherits everything from the workspace. `gotypes` is
   the types, `goconstant` the values, `gosyntax` the tree,
@@ -24,14 +25,17 @@ server needs selectors and functions first.
 - `examples/` holds the benchmark.
 - `tools/gofixtures/` is a Go program that records what `go/types`
   answers for packages it makes up: `main.go` writes the records,
-  `check.go` runs the checker and writes its answer, `built.go` is
+  `survive.go` runs it again as a process of its own, which Go's
+  checker can end, `check.go` runs the checker and writes its answer, `built.go` is
   the rule of what the Rust checker checks and of the packages Go is
   not asked about, `written.go` has the packages written by hand,
   `typed.go` those with type declarations, `shaped.go` those with
-  struct and function types and `faced.go` those with interface
-  types, `random.go` makes random ones and edits them, `shapes.go`
-  writes their struct and function types and `faces.go` their
-  interface types, and `corpus.go` reads the constant
+  struct and function types, `faced.go` those with interface
+  types and `selected.go` those with selectors, `random.go` makes
+  random ones and edits them, `shapes.go` writes their struct and
+  function types, `faces.go` their interface types and
+  `selectors.go` their selectors and the declarations that selectors
+  find something in, and `corpus.go` reads the constant
   declarations of Go's own source for them, and the variable and
   type declarations that are in the slice. It is its own Go module.
   Nothing in the gate builds it.
@@ -40,8 +44,8 @@ server needs selectors and functions first.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 2,524 packages
-without needing Go: 662 packages written by hand, each at two Go
+The gate compares with Go's recorded answers for 2,748 packages
+without needing Go: 774 packages written by hand, each at two Go
 versions, in `src/tests/recorded.tsv`, and 1,200 random ones in
 `src/tests/random.tsv`. They are two files because a file that a
 test includes may not pass a million bytes. After a change, compare
@@ -55,11 +59,15 @@ GOTOOLCHAIN=go1.27.0 go build -o /tmp/gocheck-rec .
 GOCHECK_FIXTURES=/tmp/gocheck.tsv cargo test --release -p gocheck --lib a_recorded_file
 ```
 
-Go takes 25 seconds for 100,000 packages and the comparison 9. Three
+Go takes 38 seconds for 100,000 packages and the comparison 9. Three
 random packages of four declare variables too, two of three of those
 declare types, two of three of those write struct and function
-types, and two of three of those write interface types. A large run draws on the declarations of the Go tree at
-`runtime.GOROOT()`. After changing the recorder, record the gate's
+types, and two of three of those write interface types. Two of
+three of those select: they write selectors where a value or a type
+stands, and two times in three a file of theirs declares struct and
+interface types with a few names and variables of them, so that a
+selector finds something. A large run draws on the declarations of
+the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
 
 ```sh
@@ -72,17 +80,32 @@ shortest record that differs. `-run "check v= <words>"` prints Go's
 whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`).
 
-On 2026-12-09, with interface types in the slice, all 1,306,620
-answers of the two commands above and of three more files of 300,000
-(`-seed 3` to `5`) agreed. Go answered 1,226,940 of the packages in
-full, 212,501 of which write an interface type. 75,859 are `unbuilt`
-on both sides, 3,593 are `endless` and 228 are `panic`, 26 of them
-with `unbuilt` as a second answer (see below). An answer has the type
-set of every interface type with an element since then, because the
-set shows what no error does: which of two interfaces inside each
-other was computed first.
+On 2026-12-09, with selectors in the slice, all 1,307,740 answers of
+the two commands above and of three more files of 300,000 (`-seed 3`
+to `5`) agreed. Go answered 1,251,755 of the packages in full, and
+42,658 of those answers hold a selection. 52,075 are `unbuilt` on
+both sides, 3,230 are `endless`, 669 are `panic`, 162 of them with
+`unbuilt` as a second answer, and 11 are `overflow` (see below). An
+answer has what every selector expression selects since then.
 
-With interface types the first two packages by hand found one
+With selectors the packages by hand found one mistake: a field of
+`(&s)`, a value of a pointer type, was a value, where Go makes every
+field that is found through a pointer a variable. The random
+packages found none in the checker and two more places where Go 1.27
+gives no answer: the panic of a lookup through an embedded type that
+is still being declared, and a stack overflow, which ended the
+recording of the fourth file after 5,984 random packages. They
+also showed what the recorder lacked. A random name is seldom a field
+of a random type: 3 to 5 of 1,150 answers held a selection. Two files
+of three in a selecting package now declare struct and interface
+types over a few names and variables of them (`selectingDecls` in
+`selectors.go`), and 40 of 1,148 answers of the gate hold one.
+
+With interface types all 1,306,620 answers had agreed. An answer has
+the type set of every interface type with an element since then,
+because the set shows what no error does: which of two interfaces
+inside each other was computed first. The first two packages by hand
+had found one
 mistake (`assignable_to` asked for the names of two types before it
 compared them, so two interfaces inside each other were computed in
 the other order), and the 1,200 random packages of the gate one: a
@@ -135,7 +158,7 @@ the module cache, where a downloaded toolchain lives.
 
 ### Where Go gives no answer
 
-The recorder found three bugs of `go/types` at Go 1.27
+The recorder found five bugs of `go/types` at Go 1.27
 (`src/CLAUDE.md`, "Where Go does not come back"). It does not ask Go
 about a package whose type declarations name each other in a ring
 through parentheses (`namesRing` in `built.go`), because Go may never
@@ -147,6 +170,16 @@ like a built-in function or of what may be a value of a function
 type, a struct tag that is no UTF-8): nobody knows whether Go would
 have reached that place. A recording that hangs has met a new way for Go never to end: find
 the package and widen the rule.
+
+The fifth bug it cannot catch: Go's stack overflows, and that ends a
+Go program whatever it defers. So the recorder records in other
+processes of itself (`survive.go`). A process is asked for the
+packages from one number on (`-from`) and writes each record when it
+has it. When it dies of a stack overflow, the package after its last
+record gets the answer `overflow`, and a new process goes on behind
+it. The Rust checker declines such a package for its depth
+(`Unchecked::Deep`, after 0.06 seconds), and the test writes that as
+`overflow`. One random package in 1.3 million overflows.
 
 With variables alone in the slice, all 400,956 answers of the two
 commands had agreed, and the first run had found one mistake: the
@@ -178,34 +211,41 @@ nanoseconds for one check:
 
 | case | Rust | Go 1.27 | Go / Rust |
 | --- | ---: | ---: | ---: |
-| `check/small` | 6,859 | 14,521 | 2.1 |
-| `check/table` | 859,236 | 4,463,283 | 5.2 |
-| `check/errors` | 626,005 | 3,729,495 | 6.0 |
-| `check/joined` | 5,407,344 | 1,294,831,298 | 240 |
-| `check/forward` | 2,707,018 | 11,947,333 | 4.4 |
-| `check/files` | 3,920,790 | 21,378,881 | 5.5 |
-| `check/vars` | 660,300 | 4,738,768 | 7.2 |
-| `check/types` | 329,758 | 2,565,362 | 7.8 |
-| `check/shapes` | 652,930 | 5,889,157 | 9.0 |
-| `check/faces` | 1,017,445 | 6,928,234 | 6.8 |
+| `check/small` | 7,100 | 14,244 | 2.0 |
+| `check/table` | 843,619 | 4,677,320 | 5.5 |
+| `check/errors` | 629,463 | 3,560,860 | 5.7 |
+| `check/joined` | 5,663,268 | 1,293,335,634 | 228 |
+| `check/forward` | 2,707,314 | 9,752,981 | 3.6 |
+| `check/files` | 3,754,938 | 20,664,584 | 5.5 |
+| `check/vars` | 663,327 | 4,565,048 | 6.9 |
+| `check/types` | 329,779 | 2,242,632 | 6.8 |
+| `check/shapes` | 649,834 | 5,019,200 | 7.7 |
+| `check/faces` | 1,016,889 | 7,222,943 | 7.1 |
+| `check/selects` | 726,150 | 5,852,199 | 8.1 |
 
-The highest of the five medians was up to 59 in 100 above the lowest
-here and up to 46 in 100 for Go, so a difference of a few in 100
+The highest of the five medians was up to 51 in 100 above the lowest
+here and up to 52 in 100 for Go, so a difference of a few in 100
 between two tables says nothing. What a change costs the old cases is
 counted in instructions (callgrind, a scratch crate for each side
 that runs one case, minus a run of no rounds), against the checker
-before interface types:
+before selectors:
 
-| case | before | with interface types | |
+| case | before | with selectors | |
 | --- | ---: | ---: | ---: |
-| 20,000 constants of `check/table` | 235.2 million | 236.3 million | +0.4% |
-| 20,000 lines of `check/vars` | 169.1 million | 170.9 million | +1.1% |
-| 20,000 lines of `check/types` | 99.4 million | 100.8 million | +1.4% |
-| 20,000 lines of `check/shapes` | 200.2 million | 202.4 million | +1.1% |
-| 3,000 lines of `check/errors` | 26.55 million | 26.69 million | +0.5% |
-| `check/small` | 121,383 | 121,953 | +0.5% |
+| 20,000 constants of `check/table` | 236,258,569 | 236,299,738 | +0.02% |
+| 20,000 lines of `check/vars` | 170,881,087 | 170,865,380 | -0.01% |
+| 20,000 lines of `check/types` | 100,807,470 | 100,774,954 | -0.03% |
+| 20,000 lines of `check/shapes` | 202,377,529 | 202,290,514 | -0.04% |
+| 20,000 lines of `check/faces` | 297,512,188 | 297,360,668 | -0.05% |
+| 3,000 lines of `check/errors` | 26,690,806 | 26,695,766 | +0.02% |
+| `check/small` | 121,955 | 121,953 | -0.00% |
 
-What the old cases pay: `settle` asks before every error, every
+Selectors are one more arm where an expression and a type are told
+by their kind, and nothing else of the old cases changed.
+
+With interface types the counts against the checker before had been
++0.4%, +1.1%, +1.4%, +1.1%, +0.5% and +0.5% for the six cases then.
+What the old cases pay there: `settle` asks before every error, every
 delayed action and every declaration whether a type set was computed
 meanwhile, one flag read where none was; a declared type looks at
 the kind of its right-hand side to hand an interface type its name;
@@ -283,6 +323,17 @@ interface type makes its methods with their signatures and receivers,
 and its type set a second list of the methods, sorted, and one of the
 terms. The allocations are the known cost here: `gotypes` keeps each
 computed type set in a cell of its own.
+
+`check/selects` is 1,000 lines of eight kinds: two struct types, the
+second with the first embedded, an interface, a struct with a
+pointer to the second and the interface embedded, a variable of it,
+and three variables whose values select fields at three depths,
+through pointers, and a method of a value and of a type, 11
+selectors on 8 lines: 11,198 instructions for a line. No function
+has more than 4.4 in 100 of them: copying memory (4.4), the place
+of a name in the table of names (2.7), the text of an identifier
+read as UTF-8 (2.4), the search of the lookup (2.3), and the
+allocator with about 5.
 
 `under`, `unalias` and `all_basic` of `gotypes` got a short way for
 basic types in this crate's first change, measured here: 263 million
@@ -444,3 +495,42 @@ that an interface literal names twice at the moment a comparison or
 conversion computes its type set, so a package that wants to see the
 order of a delayed error needs another delayed error after it
 (`map[[]int]int(nil)` after `interface{}(K(nil))`).
+
+### Selectors
+
+The change for selectors was broken on its own lines alone, on
+2026-12-09: 69 one-line breaks, 11 of them in `gotypes`. 48 fail a
+test, 18 do not compile and 3 pass. The first round had 7 of 73 that
+passed. The 3, which also pass against 300,000 recorded packages:
+
+- 2 are whether the lookup is told that the operand is a variable,
+  in `look_up` and in `why_missing`. That decides for a method with
+  a pointer for its receiver alone, and only interfaces have methods.
+- 1 is the answer for what cannot be missing: the type under the
+  operand in `look_up`, which is unknown only where Go does not come
+  back.
+
+44 more breaks were made by hand, for what one changed line does not
+reach: each test of `selector` and the order of two of them, each
+part of the rule for a name in other letters, the two halves of the
+rule for a field that is a variable, the kind and the receiver of a
+selection, the name as a use, each part of the function type of a
+method expression, the room for the last selector in `FileInfo`, the
+selection of an expression that is checked twice. 42 fail a test, 6
+of them only since four packages by hand (`selected.go`) and the
+tests in `src/tests/selects.rs` were written. The 2 that pass, also
+against 300,000 recorded packages:
+
+- 1 is the lookup always told that the operand is a variable, as
+  above.
+- 1 is the arm for a selector in `typed_along` of `src/untyped.rs`.
+  A selector is never untyped, so no row of one waits for a type.
+  It stands where Go has it.
+
+What the first round showed to be unneeded is gone: Go's reset of
+the type of an operand that ends invalid, which nothing reads, and
+the name of the receiver for the first parameter of a method
+expression, which no method of an interface has. The text of a
+method expression with a named receiver and the lookup in any letter
+case have tests in `gotypes` (its tests `selects`), because the
+checker cannot make such a receiver yet.

@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use goconstant::Value;
-use gosyntax::ast::{ExprId, Field, FuncType, Id, Ident, Slots, Tree};
-use gotypes::{ObjId, ScopeId, TypeId};
+use gosyntax::ast::{ExprId, Field, FuncType, Id, Ident, SelectorExpr, Slots, Tree};
+use gotypes::{ObjId, ScopeId, Selection, TypeId};
 
 use crate::operand::Mode;
 
@@ -98,6 +98,9 @@ pub struct FileInfo {
     /// The scope of each function type. Empty until the first one is
     /// noted.
     func_scopes: Vec<Option<ScopeId>>,
+    /// What each selector expression selects. Empty until the first
+    /// one is noted.
+    selections: Vec<Option<Selection>>,
 }
 
 impl FileInfo {
@@ -116,6 +119,7 @@ impl FileInfo {
             hidden: HashMap::new(),
             implicits: Vec::new(),
             func_scopes: Vec::new(),
+            selections: Vec::new(),
         }
     }
 
@@ -186,6 +190,25 @@ impl FileInfo {
     #[must_use]
     pub fn func_scope(&self, func: Id<FuncType>) -> Option<ScopeId> {
         self.func_scopes.get(func.index()).copied().flatten()
+    }
+
+    /// What the selector expression `x` selects: an entry of Go's
+    /// `Info.Selections`.
+    #[must_use]
+    pub fn selection(&self, x: Id<SelectorExpr>) -> Option<&Selection> {
+        self.selections.get(x.index())?.as_ref()
+    }
+
+    /// Notes what the selector expression `x` of `tree` selects, as
+    /// Go's `recordSelection`.
+    pub(crate) fn record_selection(&mut self, tree: &Tree, x: Id<SelectorExpr>, of: Selection) {
+        if self.selections.is_empty() {
+            let room = tree.all::<SelectorExpr>().len();
+            self.selections.resize(room, None);
+        }
+        if let Some(entry) = self.selections.get_mut(x.index()) {
+            *entry = Some(of);
+        }
     }
 
     /// Notes that the field `field` of `tree` declares `obj` without

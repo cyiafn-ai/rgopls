@@ -29,6 +29,7 @@ mod operand;
 mod report;
 mod resolve;
 mod scope;
+mod selector;
 mod shift;
 mod signature;
 mod source;

@@ -162,6 +162,39 @@ fn faced(at: usize) -> String {
     }
 }
 
+/// The declaration `at` of a table of selectors, which is one of
+/// eight kinds: two struct types, the second with the first embedded,
+/// an interface, a struct with a pointer to the second and the
+/// interface embedded, a variable of it, and three variables whose
+/// values select fields at three depths, through pointers, and
+/// methods of a value and of a type.
+fn selected(at: usize) -> String {
+    let before = |back: usize| at - back;
+    match at % 8 {
+        0 => format!("type S{at} struct {{ name string; count int; next *S{at} }}\n"),
+        1 => format!("type T{at} struct {{ S{}; id int }}\n", before(1)),
+        2 => format!("type I{at} interface {{ Name() string; Len() int }}\n"),
+        3 => format!(
+            "type U{at} struct {{ *T{}; I{}; tag string }}\n",
+            before(2),
+            before(1)
+        ),
+        4 => format!("var v{at} U{}\n", before(1)),
+        5 => format!("var a{at} = v{0}.name + v{0}.tag\n", before(1)),
+        6 => format!(
+            "var b{at} = v{0}.next.next.count + v{0}.id + v{0}.T{1}.S{2}.count\n",
+            before(2),
+            before(5),
+            before(6)
+        ),
+        _ => format!(
+            "var c{at}, d{at} = v{}.Name, I{}.Len\n",
+            before(3),
+            before(5)
+        ),
+    }
+}
+
 /// A file of `count` constants, each with an error of one of three
 /// kinds.
 fn wrong(count: usize) -> String {
@@ -269,5 +302,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     timed("check/vars", vec![file((0..COUNT).map(variable))])?;
     timed("check/types", vec![file((0..COUNT).map(typed))])?;
     timed("check/shapes", vec![file((0..COUNT).map(shaped))])?;
-    timed("check/faces", vec![file((0..COUNT).map(faced))])
+    timed("check/faces", vec![file((0..COUNT).map(faced))])?;
+    timed("check/selects", vec![file((0..COUNT).map(selected))])
 }
