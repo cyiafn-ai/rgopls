@@ -11,8 +11,8 @@
 - `seeds.rs` does the same in the gate with the seed sessions:
   `sessions.tsv`, `settings.tsv`, `progress.tsv`, `documents.tsv`,
   `folders.tsv`, `goenv.tsv`, `loads.tsv`, `kept.tsv`, `files.tsv`,
-  `asked.tsv`, `taken.tsv` and `retuned.tsv`, eight sessions at a
-  time.
+  `asked.tsv`, `taken.tsv`, `retuned.tsv` and `landed.tsv`, eight
+  sessions at a time.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths.
@@ -44,6 +44,9 @@
 - `renewed.rs` tests settings that change in a session with views
   where no recording can be compared: two folders, whose views gopls
   loads at once, and what the server says it has not built.
+- `unbuilt.rs` tests what the server says it has not built of the
+  packages of a view, with a `go` command that lists some: where
+  gopls checks types, and after which changes it drops packages.
 - `sessions.tsv` is what gopls does in the seed sessions of the
   recorder that are about the session itself: its lifecycle, parameters
   that do not fit, and editors that announce different things.
@@ -70,7 +73,10 @@
   is taken, files that a list leaves out. `taken.tsv` is for folders
   with views that the editor takes away, and for views that are made
   while files are open, and `retuned.tsv` for settings that change
-  while folders have views. All twelve are written by
+  while folders have views. `landed.tsv` is for a `go` command that
+  lists packages: what gopls logs of such a load, what it tells the
+  files no package has, loads that end with an error after the list,
+  and programs of one file. All thirteen are written by
   `../../../tools/gofixtures/record.sh seeds`, never by hand. They are
   separate files because a test may include at most a megabyte, so a
   new subject gets a group in the recorder's `seedGroups` and a file

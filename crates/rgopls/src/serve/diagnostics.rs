@@ -64,6 +64,10 @@ pub struct Diagnostic {
     pub source: &'static str,
     /// What is wrong.
     pub message: String,
+    /// The fixes gopls sends along for the editor to send back when
+    /// it asks for the code actions of the place: JSON, or nothing.
+    /// gopls's `BundledFixes`.
+    pub data: String,
 }
 
 impl Diagnostic {
@@ -88,6 +92,9 @@ impl Diagnostic {
         out.push_str(",\"message\":");
         let trimmed = gounicode::trim_space(self.message.as_bytes());
         json::write_str(out, str::from_utf8(trimmed).unwrap_or(&self.message));
+        if !self.data.is_empty() {
+            out.extend([",\"data\":", &self.data]);
+        }
         out.push('}');
     }
 }

@@ -150,6 +150,11 @@ impl Graph {
         self.at(self.for_file.get(uri))
     }
 
+    /// The files that have a package, in no order.
+    pub fn files(&self) -> impl Iterator<Item = &Uri> {
+        self.for_file.names()
+    }
+
     /// The graph without the packages whose IDs `gone` says.
     #[must_use]
     pub fn without<Gone: Fn(&Id) -> bool>(&self, gone: Gone) -> Self {

@@ -162,9 +162,65 @@ impl<'a> Base<'a> {
     }
 }
 
+/// The path that leads from the directory `base` to `target`, found
+/// from the two paths alone: Go's `filepath.Rel`.
+///
+/// Nothing when there is none, as from a path that starts above where
+/// it is to one that does not, or when only one of the two is from
+/// the root.
+#[must_use]
+pub fn rel(base: &str, target: &str) -> Option<String> {
+    let (base, target) = (clean(base), clean(target));
+    if base == target {
+        return Some(".".to_owned());
+    }
+    let base = if base == "." { "" } else { base.as_str() };
+    if base.starts_with('/') != target.starts_with('/') {
+        return None;
+    }
+    // Where the next element of a path ends.
+    let end_of = |path: &str, from: usize| {
+        let rest = path.get(from..).unwrap_or_default();
+        rest.find('/').map_or(path.len(), |at| from + at)
+    };
+    // The elements the two start with alike are passed over.
+    let (mut left, mut ahead) = (0, 0);
+    let (mut left_end, mut ahead_end) = (0, 0);
+    // The two differ, so an element of one is not that of the other
+    // before both end.
+    while left_end < base.len() || ahead_end < target.len() || left == 0 {
+        left_end = end_of(base, left_end);
+        ahead_end = end_of(&target, ahead_end);
+        if base.get(left..left_end) != target.get(ahead..ahead_end) {
+            break;
+        }
+        left_end = (left_end + 1).min(base.len());
+        ahead_end = (ahead_end + 1).min(target.len());
+        (left, ahead) = (left_end, ahead_end);
+    }
+    if base.get(left..left_end) == Some("..") {
+        return None;
+    }
+    let up = base.get(left..).unwrap_or_default();
+    let down = target.get(ahead..).unwrap_or_default();
+    if up.is_empty() {
+        return Some(down.to_owned());
+    }
+    // One step up for each element of the base that is left.
+    let mut path = "..".to_owned();
+    for _ in up.matches('/') {
+        path.push_str("/..");
+    }
+    if !down.is_empty() {
+        path.push('/');
+        path.push_str(down);
+    }
+    Some(clean(&path))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Base, clean, ext, is_abs, join};
+    use super::{Base, clean, ext, is_abs, join, rel};
 
     #[test]
     fn a_name_joined_to_a_base_is_the_two_joined() {
@@ -290,6 +346,65 @@ mod tests {
         ];
         for [path, dir] in cases {
             assert_eq!(super::dir(path), dir, "{path}");
+        }
+    }
+
+    /// Go's `reltests`: a directory, a path, and the way from the one
+    /// to the other, or `err` where there is none.
+    const RELATIVE: [[&str; 3]; 43] = [
+        ["a/b", "a/b", "."],
+        ["a/b/.", "a/b", "."],
+        ["a/b", "a/b/.", "."],
+        ["./a/b", "a/b", "."],
+        ["a/b", "./a/b", "."],
+        ["ab/cd", "ab/cde", "../cde"],
+        ["ab/cd", "ab/c", "../c"],
+        ["a/b", "a/b/c/d", "c/d"],
+        ["a/b", "a/b/../c", "../c"],
+        ["a/b/../c", "a/b", "../b"],
+        ["a/b/c", "a/c/d", "../../c/d"],
+        ["a/b", "c/d", "../../c/d"],
+        ["a/b/c/d", "a/b", "../.."],
+        ["a/b/c/d", "a/b/", "../.."],
+        ["a/b/c/d/", "a/b", "../.."],
+        ["a/b/c/d/", "a/b/", "../.."],
+        ["../../a/b", "../../a/b/c/d", "c/d"],
+        ["/a/b", "/a/b", "."],
+        ["/a/b/.", "/a/b", "."],
+        ["/a/b", "/a/b/.", "."],
+        ["/ab/cd", "/ab/cde", "../cde"],
+        ["/ab/cd", "/ab/c", "../c"],
+        ["/a/b", "/a/b/c/d", "c/d"],
+        ["/a/b", "/a/b/../c", "../c"],
+        ["/a/b/../c", "/a/b", "../b"],
+        ["/a/b/c", "/a/c/d", "../../c/d"],
+        ["/a/b", "/c/d", "../../c/d"],
+        ["/a/b/c/d", "/a/b", "../.."],
+        ["/a/b/c/d", "/a/b/", "../.."],
+        ["/a/b/c/d/", "/a/b", "../.."],
+        ["/a/b/c/d/", "/a/b/", "../.."],
+        ["/../../a/b", "/../../a/b/c/d", "c/d"],
+        [".", "a/b", "a/b"],
+        [".", "..", ".."],
+        ["", "../../.", "../.."],
+        ["..", ".", "err"],
+        ["..", "a", "err"],
+        ["../..", "..", "err"],
+        ["a", "/a", "err"],
+        ["/a", "a", "err"],
+        // Not in Go's table: the root, and what Go makes of a way
+        // down to where it started.
+        ["/", "/a", "a"],
+        ["a", ".", ".."],
+        ["a/b", "", "../.."],
+    ];
+
+    #[test]
+    fn the_way_from_a_directory_to_a_path_is_go_s() {
+        for [base, target, wanted] in RELATIVE {
+            let found = rel(base, target);
+            let found = found.as_deref().unwrap_or("err");
+            assert_eq!(found, wanted, "{base} to {target}");
         }
     }
 

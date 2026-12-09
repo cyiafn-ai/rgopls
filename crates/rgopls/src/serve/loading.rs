@@ -2,8 +2,7 @@
 //! for, and what it logs of the answer. gopls's `Snapshot.load`, for
 //! the packages of the whole view as `Snapshot.initialize` asks for
 //! them and for the package of one file as `MetadataForFile` does,
-//! with a command that fails or lists nothing. Reading the packages it
-//! lists is not built.
+//! and what the load leaves for the view (`packages::land`).
 
 use std::borrow::Cow;
 use std::fs;
@@ -13,7 +12,8 @@ use std::path::Path;
 use gomodfile::File;
 
 use super::client::Level;
-use super::head;
+use super::constrained;
+use super::packages::{self, Asked, Landed, Stopped};
 use super::server::Server;
 use super::view::View;
 use crate::duration;
@@ -23,35 +23,46 @@ use crate::oserror::path_error;
 use crate::settings::{Flag, List};
 use crate::views::{self, Source as _, ViewType};
 
-/// Why gopls takes a load for failed when the command listed nothing.
-const NOTHING: &str = "no packages returned";
+/// What the `go` command is asked to list for a view.
+#[derive(Default)]
+struct Ask {
+    /// The patterns, in order, as gopls sorts them.
+    query: Vec<String>,
+    /// Those of them that ask for a whole module, each with the path
+    /// of the module.
+    modules: Vec<(String, String)>,
+}
 
 /// What the `go` command is asked to list for `view`: the packages of
 /// each of its modules whose `go.mod` file names a module, or else
 /// those of its directory, and with any of them the package `builtin`.
-/// In order, as gopls sorts them.
-fn query<W>(server: &Server<W>, view: &View) -> Vec<String> {
-    let mut query = Vec::new();
+fn query<W>(server: &Server<W>, view: &View) -> Ask {
+    let mut ask = Ask::default();
     let mut modules = false;
     for gomod in view.mod_files() {
         modules = true;
         let path = protocol::path_of(gomod).unwrap_or_default();
-        let named = server.session.read(gomod).is_ok_and(|content| {
-            File::parse(&path, &content).is_ok_and(|file| file.module.is_some())
+        let named = server.session.read(gomod).ok().and_then(|content| {
+            let file = File::parse(&path, &content).ok()?;
+            let module = file.syntax.text(file.module?.value);
+            Some(String::from_utf8_lossy(module).into_owned())
         });
-        if named && let Ok(dir) = protocol::dir_path(gomod) {
-            query.push(format!("{dir}/..."));
+        if let (Some(module), Ok(dir)) = (named, protocol::dir_path(gomod)) {
+            let query = format!("{dir}/...");
+            ask.modules.push((query.clone(), module));
+            ask.query.push(query);
         }
     }
     if !modules {
         let adhoc = view.definition.kind == ViewType::AdHoc;
-        query.push(if adhoc { "./" } else { "./..." }.to_owned());
+        ask.query
+            .push(if adhoc { "./" } else { "./..." }.to_owned());
     }
-    if !query.is_empty() {
-        query.push("builtin".to_owned());
+    if !ask.query.is_empty() {
+        ask.query.push("builtin".to_owned());
     }
-    query.sort();
-    query
+    ask.query.sort();
+    ask
 }
 
 /// Whether the directory `dir` or one below it has a file that ends in
@@ -155,17 +166,15 @@ fn unsaved<W>(server: &Server<W>) -> Vec<Text<'_>> {
 }
 
 /// Asks the `go` command for `query` on behalf of `view`, as the load
-/// with the number `id` and with `more` as further variables, and
-/// logs how that went. It returns the error of the load, and nothing
-/// when the command listed no package, which gopls takes for an
-/// error of its own.
+/// `asked` and with `more` as further variables, logs how that went,
+/// and returns what the load leaves for the view.
 fn load<W: Write + Send>(
     server: &Server<W>,
     view: &View,
-    id: u32,
+    asked: &Asked<'_>,
     query: &[String],
     more: &[(&str, &str)],
-) -> Option<String> {
+) -> Landed {
     let link = &server.link;
     let settings = &view.folder.settings;
     let env = env(view);
@@ -189,75 +198,88 @@ fn load<W: Write + Send>(
         now: link.now,
     };
     let start = (link.now)();
-    let mut listed = load::list(&request).map(|loaded| loaded.roots.len());
-    if listed.as_ref().is_ok_and(|&asked| asked != 0) {
-        // gopls goes on with the packages that were asked for, and
-        // from here on everything it says is about them.
-        let text = "rgopls: packages that the go command lists are not built yet";
-        link.log(Level::Error, text);
-        listed = Ok(0);
-    }
+    let listed = load::list(&request);
     let took = (link.now)().duration_since(start).unwrap_or_default();
     let took = duration::format(i64::try_from(took.as_nanos()).unwrap_or(i64::MAX));
+    // gopls counts the packages that were asked for.
+    let count = listed.as_ref().map_or(0, |loaded| loaded.roots.len());
     let labels = format!(
-        "{}\n\tquery=[{}]\n\tpackages=0\n\tduration={took}",
+        "{}\n\tquery=[{}]\n\tpackages={count}\n\tduration={took}",
         view.labels(),
         query.join(" "),
     );
-    if let Err(error) = &listed {
-        let text = format!("go/packages.Load #{id}: {error}{labels}");
-        link.log(Level::Error, &text);
-    } else {
-        link.log(Level::Info, &format!("go/packages.Load #{id}{labels}"));
+    let id = asked.id;
+    match listed {
+        Err(error) => {
+            let text = format!("go/packages.Load #{id}: {error}{labels}");
+            link.log(Level::Error, &text);
+            Landed::failed(format!("packages.Load error: {error}"))
+        }
+        Ok(loaded) => {
+            link.log(Level::Info, &format!("go/packages.Load #{id}{labels}"));
+            packages::land(server, view, &loaded, asked)
+        }
     }
-    listed.err()
 }
 
-/// The error gopls makes of a load that failed with `error`, or that
-/// listed nothing.
-fn failure(error: Option<&str>) -> String {
-    format!("packages.Load error: {}", error.unwrap_or(NOTHING))
-}
-
-/// Loads the packages of `view` as the load with the number `id`, and
-/// returns why gopls has none of them: the error of the load, which
-/// it logs. Nothing is returned for a view that has nothing to ask
-/// the `go` command for.
-pub fn workspace<W: Write + Send>(server: &Server<W>, view: &View, id: u32) -> Option<String> {
+/// Loads the packages of `view` as the load with the number `id`,
+/// and returns what the load leaves for the view, with the error
+/// gopls logs when it fails. Nothing is returned for a view that has
+/// nothing to ask the `go` command for.
+pub fn workspace<W: Write + Send>(server: &Server<W>, view: &View, id: u32) -> Option<Landed> {
     refuse(server, view);
-    let query = query(server, view);
-    if query.is_empty() {
+    let ask = query(server, view);
+    if ask.query.is_empty() {
         return None;
     }
-    let failure = failure(load(server, view, id, &query, &[]).as_deref());
-    let text = format!("initial workspace load failed: {failure}");
-    server.link.log(Level::Error, &text);
-    Some(failure)
+    let asked = Asked {
+        id,
+        standalone: false,
+        modules: &ask.modules,
+    };
+    let landed = load(server, view, &asked, &ask.query, &[]);
+    if let Some(error) = &landed.error {
+        let text = format!("initial workspace load failed: {}", error.text());
+        server.link.log(Level::Error, &text);
+    }
+    Some(landed)
 }
 
 /// Asks the `go` command for the package of the file `uri` on behalf
-/// of `view`, as the load with the number `id`, and logs why gopls
-/// has none after it: the load of gopls's `MetadataForFile`. The
-/// command is not asked about a file that cannot be read or that is
-/// neither Go nor assembly. It is asked without the network.
-pub fn file<W: Write + Send>(server: &Server<W>, view: &View, id: u32, uri: &str) {
+/// of `view`, as the load with the number `id`, logs why the load
+/// failed if it did, and returns what it leaves for the view: the
+/// load of gopls's `MetadataForFile`. The command is not asked about
+/// a file that cannot be read or that is neither Go nor assembly. It
+/// is asked without the network.
+pub fn file<W: Write + Send>(server: &Server<W>, view: &View, id: u32, uri: &str) -> Landed {
     let built = views::kind_of(&server.session, uri).and_then(Kind::built);
     let Some((kind, content)) = built.zip(server.session.read(uri).ok()) else {
-        return;
+        return Landed::default();
     };
     // The decoder has read the URI as that of a file.
     let path = protocol::path_of(uri).unwrap_or_default();
     let tags = view.folder.settings.list(List::STANDALONE_TAGS);
-    let alone = kind == Built::Go && head::is_standalone(&content, tags);
+    let alone = kind == Built::Go && constrained::is_standalone(&content, tags);
     let query = if alone {
         path.into_owned()
     } else {
         format!("file={path}")
     };
+    let asked = Asked {
+        id,
+        standalone: alone,
+        modules: &[],
+    };
+    let landed = load(server, view, &asked, &[query], &[("GOPROXY", "off")]);
     // gopls logs every failure but that of a command that listed
     // nothing.
-    if let Some(error) = load(server, view, id, &[query], &[("GOPROXY", "off")]) {
-        let text = format!("MetadataForFile: {}", failure(Some(&error)));
+    if let Some(error) = landed
+        .error
+        .as_ref()
+        .filter(|error| !matches!(error, Stopped::Nothing))
+    {
+        let text = format!("MetadataForFile: {}", error.text());
         server.link.log(Level::Error, &text);
     }
+    landed
 }

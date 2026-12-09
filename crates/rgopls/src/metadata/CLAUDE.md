@@ -4,7 +4,8 @@ The packages of a view as gopls keeps them between loads: what
 `Snapshot.load` (`internal/cache/load.go`) makes of the packages that
 `packages.Load` returned, with `buildMetadata`, and the graph they go
 into (`internal/cache/metadata`). Nothing here runs a command or reads
-a file, and the server does not call it yet.
+a file. The server calls it when a load lands, from the module
+`packages` of `crate::serve`.
 
 - `mod.rs` names what the module gives.
 - `names.rs` is `Id`, `PkgPath`, `ImportPath` and `Uri`: the names a
@@ -12,11 +13,13 @@ a file, and the server does not call it yet.
 - `package.rs` is `Package`, gopls's `metadata.Package`, with its
   `Import`s, and `of_arguments`.
 - `build.rs` is `build`: the packages of a load that go into the
-  graph, the file of `builtin`, and the errors that end a load.
+  graph, the file of `builtin`, the errors that end a load, and the
+  packages gopls logs with the setting `verboseOutput` (`told`).
 - `shared.rs` is `Shared`, which keeps once what many packages of a
   load name: a text, the URI of a file, a module.
 - `graph.rs` is `Graph`, the packages with the three ways to find
-  them, and `with` and `without`, which give a new graph.
+  them, `files`, every file with a package, and `with` and `without`,
+  which give a new graph.
 - `index.rs` is `Index`, a table from a name to places among the
   packages, and `Pairs`, which makes one.
 - `cycles.rs` is `break_rings`, which takes the imports that close a

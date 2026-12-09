@@ -4,10 +4,8 @@
 //! and asks the command about the file again when they differ: its
 //! `metadataChanges`.
 
-use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use buildconstraint::{Expr, Truth};
 use gosyntax::ast::{Comment, CommentGroup, ImportSpec, Tree};
 use gosyntax::literal::unquote_bytes;
 use gosyntax::parser::{self, Mode};
@@ -167,122 +165,74 @@ pub fn marks(text: &[u8]) -> Marks {
         .collect()
 }
 
-/// What a build constraint comes to while only some tags are known:
-/// the three values of gopls's `isStandaloneFile`, in their order.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-enum Holds {
-    No,
-    #[default]
-    Unknown,
-    Yes,
-}
-
-impl Truth for Holds {
-    fn not(self) -> Self {
-        match self {
-            Self::No => Self::Yes,
-            Self::Unknown => Self::Unknown,
-            Self::Yes => Self::No,
-        }
-    }
-
-    fn and(self, other: Self) -> Self {
-        self.min(other)
-    }
-
-    fn or(self, other: Self) -> Self {
-        self.max(other)
-    }
-}
-
-/// The build constraint of the comments `lines`, those before the
-/// package clause of a file: the last `//go:build` line, or else all
-/// `// +build` lines together. gopls's `buildConstraints`.
-fn constraint<'a, I>(lines: I) -> Option<Expr>
-where
-    I: Iterator<Item = Cow<'a, [u8]>>,
-{
-    let (mut go_build, mut plus_build) = (None, None::<Expr>);
-    for line in lines {
-        let Ok(parsed) = buildconstraint::parse(&line) else {
-            continue;
-        };
-        if buildconstraint::is_plus_build(&line) {
-            plus_build = Some(match plus_build {
-                Some(all) => all.and(&parsed),
-                None => parsed,
-            });
-        } else {
-            go_build = Some(parsed);
-        }
-    }
-    go_build.or(plus_build)
-}
-
-/// Whether the Go source `text` is a program of one file, which the
-/// `go` command is asked about by its path: the file is in the
-/// package `main`, and its build constraint fails while the `tags`
-/// are not set and may hold when they are, whatever the other tags.
-/// gopls's `isStandaloneFile`.
-pub fn is_standalone(text: &[u8], tags: &[String]) -> bool {
-    let parsed = parser::parse_file(text, Mode::PACKAGE_CLAUSE_ONLY | Mode::PARSE_COMMENTS);
-    let tree = &parsed.tree;
-    // A clause that does not parse has no name.
-    let Some(name) = tree.file().name else {
-        return false;
-    };
-    let name = tree.get(name);
-    if *name.name(text) != *b"main" {
-        return false;
-    }
-    // The parser reads on to the end of the line of the clause, so a
-    // comment may come after the name.
-    let before = |group: &&CommentGroup| {
-        let first = tree.list(group.list).first();
-        first.is_some_and(|first| first.slash <= name.pos)
-    };
-    let groups = tree.all::<CommentGroup>().iter().filter(before);
-    let comments = groups.flat_map(|group| tree.list(group.list));
-    let Some(constraint) = constraint(comments.map(|comment| comment.text(text))) else {
-        return false;
-    };
-    let with = |set: Holds| {
-        let of = |tag: &str| {
-            if tags.iter().any(|known| known == tag) {
-                set
-            } else {
-                Holds::Unknown
-            }
-        };
-        constraint.eval_as(of)
-    };
-    with(Holds::No) == Holds::No && with(Holds::Yes) != Holds::No
-}
-
 /// A file as a view saw it last or sees it now: its head and the
 /// comments the `go` command reads. A file that is not there has
 /// neither.
 pub type Seen<'a> = Option<(&'a Head, &'a [Box<[u8]>])>;
 
-/// Whether the change of a file from `old` to `new` may give the file
-/// another package or other imports, so that what the `go` command
-/// said of it no longer holds: gopls's `metadataChanges`.
-pub fn regroups(old: Seen<'_>, new: Seen<'_>) -> bool {
+/// What a change to a file does to what the `go` command said of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Regroup {
+    /// Nothing: the command would say the same.
+    #[default]
+    Stays,
+    /// The file may have other imports or other build constraints
+    /// now, so the command is asked about it again.
+    Asks,
+    /// The file may be of another package now, or it came or went:
+    /// the command is asked again, also about the packages of the
+    /// files beside it.
+    Moves,
+}
+
+/// What the change of a file means for the packages of a view: the
+/// three answers of gopls's `metadataChanges`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Regrouped {
+    /// What it does to the answer of the `go` command.
+    pub how: Regroup,
+    /// Whether an import may have gone with it, which can mend a
+    /// package that had an error.
+    pub unimports: bool,
+}
+
+/// What the change of a file from `old` to `new` means for the
+/// packages: whether the file may have another package or other
+/// imports now, so that what the `go` command said of it no longer
+/// holds. gopls's `metadataChanges`.
+pub fn regrouped(old: Seen<'_>, new: Seen<'_>) -> Regrouped {
     let (Some((old, old_marks)), Some((new, new_marks))) = (old, new) else {
-        // A file that came or went.
-        return old.is_some() != new.is_some();
+        // A file that came or went. gopls takes a file that is not
+        // there for one that may have lost an import.
+        let how = if old.is_some() == new.is_some() {
+            Regroup::Stays
+        } else {
+            Regroup::Moves
+        };
+        return Regrouped {
+            how,
+            unimports: new.is_none(),
+        };
     };
     // The command fails for a head it cannot parse, so one that
     // parses now is asked about again.
-    (old.broken && !new.broken)
-        || old.name != new.name
-        || old.imports != new.imports
-        || old_marks != new_marks
+    if (old.broken && !new.broken) || old.name != new.name {
+        return Regrouped {
+            how: Regroup::Moves,
+            unimports: true,
+        };
+    }
+    let unimports = !old.imports.is_subset(&new.imports);
+    let asks = old.imports != new.imports || old_marks != new_marks;
+    Regrouped {
+        how: if asks { Regroup::Asks } else { Regroup::Stays },
+        unimports,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Head, Marks, Seen, edit_may_mark, is_standalone, marks, regroups};
+    use super::{Head, Marks, Regroup, Regrouped, Seen, edit_may_mark, marks, regrouped};
 
     /// Whether gopls asks the `go` command again when a file whose
     /// text was `old` gets the text `new`.
@@ -290,7 +240,7 @@ mod tests {
         let heads = [old, new].map(|text| (Head::of(text.as_bytes()), marks(text.as_bytes())));
         let [old, new]: [Seen<'_>; 2] =
             heads.each_ref().map(|(head, marks)| Some((head, &**marks)));
-        regroups(old, new)
+        regrouped(old, new).how != Regroup::Stays
     }
 
     #[test]
@@ -356,14 +306,67 @@ mod tests {
     fn a_file_that_comes_or_goes_asks_the_go_command_again() {
         let head = Head::of(b"package a\n");
         let there: Seen<'_> = Some((&head, &[]));
+        // gopls takes a file that is not there for one that may
+        // have lost an import.
         let table = [
-            (None, None, false),
-            (None, there, true),
-            (there, None, true),
-            (there, there, false),
+            (None, None, Regroup::Stays, true),
+            (None, there, Regroup::Moves, false),
+            (there, None, Regroup::Moves, true),
+            (there, there, Regroup::Stays, false),
         ];
-        for (old, new, asked) in table {
-            assert_eq!(regroups(old, new), asked);
+        for (old, new, how, unimports) in table {
+            assert_eq!(regrouped(old, new), Regrouped { how, unimports });
+        }
+    }
+
+    #[test]
+    fn a_change_says_whether_the_file_moved_and_whether_an_import_went() {
+        let moves = Regroup::Moves;
+        let table = [
+            (
+                "package a\n",
+                "package a\n\nvar X int\n",
+                Regroup::Stays,
+                false,
+            ),
+            // Another package, or a head that parses now.
+            ("package a\n", "package b\n", moves, true),
+            ("package\n", "package a\n", moves, true),
+            // An import that came is none that went.
+            (
+                "package a\n",
+                "package a\nimport \"fmt\"\n",
+                Regroup::Asks,
+                false,
+            ),
+            (
+                "package a\nimport \"fmt\"\n",
+                "package a\n",
+                Regroup::Asks,
+                true,
+            ),
+            (
+                "package a\nimport \"fmt\"\n",
+                "package a\nimport \"os\"\n",
+                Regroup::Asks,
+                true,
+            ),
+            (
+                "package a\n",
+                "//go:build linux\n\npackage a\n",
+                Regroup::Asks,
+                false,
+            ),
+        ];
+        for (old, new, how, unimports) in table {
+            let heads = [old, new].map(|text| (Head::of(text.as_bytes()), marks(text.as_bytes())));
+            let [was, is]: [Seen<'_>; 2] =
+                heads.each_ref().map(|(head, marks)| Some((head, &**marks)));
+            assert_eq!(
+                regrouped(was, is),
+                Regrouped { how, unimports },
+                "{old:?} {new:?}"
+            );
         }
     }
 
@@ -410,44 +413,5 @@ mod tests {
         assert_eq!(marks(b"//go:build x\n\npackage a\n").len(), 1);
         assert_eq!(marks(b"//go:build x\n\nfunc f() {}\n"), Marks::new());
         assert_eq!(marks(b"//go:build x\n\npackage\n"), Marks::new());
-    }
-
-    /// A text, the tags of programs of one file, and whether the
-    /// text is such a program.
-    type Program<'a> = (&'static str, &'a [String], bool);
-
-    #[test]
-    fn a_program_of_one_file_fails_without_its_tags_and_may_hold_with_them() {
-        let ignore = ["ignore".to_owned()];
-        let both = ["ignore".to_owned(), "script".to_owned()];
-        let table: [Program<'_>; 8] = [
-            ("//go:build ignore\n\npackage main\n", &ignore, true),
-            ("//go:build ignore\n\npackage a\n", &ignore, false),
-            ("package main\n", &ignore, false),
-            // Every line in the old form counts.
-            (
-                "// +build linux\n// +build ignore\n\npackage main\n",
-                &ignore,
-                true,
-            ),
-            // A constraint that fails with the tags too is none of a
-            // program.
-            (
-                "//go:build ignore && !script\n\npackage main\n",
-                &ignore,
-                true,
-            ),
-            (
-                "//go:build ignore && !script\n\npackage main\n",
-                &both,
-                false,
-            ),
-            // Neither is a clause that does not parse.
-            ("//go:build ignore\n\npackage main x\n", &ignore, false),
-            ("//go:build ignore\n\npackage main // x\n", &ignore, true),
-        ];
-        for (text, tags, standalone) in table {
-            assert_eq!(is_standalone(text.as_bytes(), tags), standalone, "{text}");
-        }
     }
 }

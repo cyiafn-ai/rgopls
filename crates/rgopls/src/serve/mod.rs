@@ -10,6 +10,7 @@
 mod capabilities;
 mod changed;
 mod client;
+mod constrained;
 mod diagnose;
 mod diagnostics;
 mod folders;
@@ -20,6 +21,7 @@ mod lifecycle;
 mod loading;
 mod options;
 mod orphans;
+mod packages;
 mod progress;
 mod round;
 mod server;
@@ -30,6 +32,7 @@ mod sync;
 mod table;
 #[cfg(test)]
 mod tests;
+mod unowned;
 mod view;
 mod watch;
 mod workspace;

@@ -36,13 +36,16 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   with, `record.sh all > FILE` the answers for 30,000 more argument
   lists, for `RGOPLS_LINES=FILE cargo test -p rgopls lines_agree`,
   `record.sh sessions > FILE` 12,000 sessions of the gopls binary as a
-  server, three in eight with a shell script in place of the `go`
+  server, four in eight with a shell script in place of the `go`
   command (`dump/standin.go`): one with folders that get views
   (`dump/loads.go`) and one with files in such folders
   (`dump/files.go`, with more seeds in `dump/asked.go` and, for
   folders taken away, `dump/taken.go`, and for settings that change
   under views, `dump/retuned.go`; `dump/moves.go` makes the random
-  sessions in which folders go and come and settings change), for
+  sessions in which folders go and come and settings change), and
+  one with a command that lists packages (`dump/landedrandom.go`,
+  with seeds in `dump/landed.go`; `record.sh landed > FILE` records
+  5,000 such sessions alone), for
   `RGOPLS_SESSIONS=FILE cargo test -p rgopls sessions_agree`,
   and `record.sh settings > FILE` what gopls's `Options.Set` does with
   100,000 sets of settings, for

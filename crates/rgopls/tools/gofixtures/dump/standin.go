@@ -55,6 +55,12 @@ func shell(text string) string {
 // session as the stand-in finds it from its own place.
 const workspace = "$WS"
 
+// here stands, in what a reply prints, for the directory the stand-in
+// runs in: gopls asks for the packages of a module by the path of
+// its directory, and the go command names a package after a query it
+// cannot answer.
+const here = "$HERE"
+
 // act is the commands of a script that give r. They are builtins of
 // the shell, because the PATH has nothing but the stand-in.
 func (r reply) act() string {
@@ -63,6 +69,7 @@ func (r reply) act() string {
 		end = fmt.Sprintf("kill -%d $$", r.kill)
 	}
 	out := strings.ReplaceAll(shell(r.out), workspace, `'"${0%/*}/../ws"'`)
+	out = strings.ReplaceAll(out, here, `'"$PWD"'`)
 	return fmt.Sprintf("printf '%%s' %s; printf '%%s' %s >&2; %s", out, shell(r.err), end)
 }
 

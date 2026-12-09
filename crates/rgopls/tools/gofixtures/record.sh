@@ -10,7 +10,8 @@
 #                              settings.tsv, progress.tsv, documents.tsv,
 #                              folders.tsv, goenv.tsv, loads.tsv and
 #                              kept.tsv, files.tsv, asked.tsv,
-#                              taken.tsv and retuned.tsv there,
+#                              taken.tsv, retuned.tsv and landed.tsv
+#                              there,
 #                              src/settings/tests/seeds.tsv, the seeds
 #                              alone, src/settings/tests/defaults.tsv
 #                              and src/settings/tests/changes.tsv,
@@ -19,6 +20,8 @@
 #                              src/filters/seeds.tsv
 #   record.sh all > FILE       records 30,000 argument lists for RGOPLS_LINES
 #   record.sh sessions > FILE  records 12,000 sessions for RGOPLS_SESSIONS
+#   record.sh landed > FILE    records 5,000 sessions with a go command
+#                              that lists packages, for RGOPLS_SESSIONS
 #   record.sh settings > FILE  records 100,000 inputs of Options.Set for
 #                              RGOPLS_SETTINGS
 #   record.sh changes > FILE   records whether the options of a folder
@@ -77,7 +80,7 @@ table)
     ;;
 seeds)
     "$work/dump" -gopls "$work/gopls" -seeds > "$crate/src/cli/tests/lines.tsv"
-    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned; do
+    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed; do
         "$work/dump" -gopls "$work/gopls" -sessions=0 -about="$about" > "$crate/src/serve/tests/$about.tsv"
     done
     "$work/dump" -src "$work/src" -settings=0 > "$crate/src/settings/tests/seeds.tsv"
@@ -92,6 +95,7 @@ seeds)
 bench) "$work/dump" -bench ;;
 all) "$work/dump" -gopls "$work/gopls" ;;
 sessions) "$work/dump" -gopls "$work/gopls" -sessions=12000 ;;
+landed) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=landed ;;
 settings) "$work/dump" -src "$work/src" -settings=100000 ;;
 changes) "$work/dump" -src "$work/src" -changes=60000 ;;
 views) "$work/dump" -views=200000 ;;
@@ -100,7 +104,7 @@ listed) "$work/dump" -listed=20000 ;;
 graphs) "$work/dump" -graphs=20000 ;;
 filters) "$work/dump" -filters=100000 ;;
 *)
-    echo "usage: record.sh table|seeds|all|sessions|settings|changes|views|constraints|listed|graphs|filters|bench" >&2
+    echo "usage: record.sh table|seeds|all|sessions|landed|settings|changes|views|constraints|listed|graphs|filters|bench" >&2
     exit 2
     ;;
 esac

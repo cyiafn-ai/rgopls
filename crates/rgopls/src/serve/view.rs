@@ -12,7 +12,9 @@ use gosyntax::literal::quote;
 
 use super::client::Level;
 use super::diagnostics::Report;
+use super::packages::Packages;
 use super::server::{Server, State};
+use crate::filters;
 use crate::settings::{List, Settings};
 use crate::views::{Definition, Folder, GoEnv, Workspace};
 
@@ -26,8 +28,7 @@ pub struct Failure {
     pub report: Report,
 }
 
-/// A view: gopls's `View` with its latest `Snapshot`, for a view
-/// whose packages the `go` command does not list.
+/// A view: gopls's `View` with its latest `Snapshot`.
 #[derive(Debug)]
 pub struct View {
     /// Its number among the views the server ever made, from 1. gopls
@@ -56,8 +57,15 @@ pub struct View {
     /// The URIs of the files gopls read for the view besides those of
     /// its definition: the `go.mod` files its `go.work` file names,
     /// every file that changed and every file something was said of
-    /// when the view was last diagnosed. gopls knows their directories.
+    /// when the view was last diagnosed, and the files for the
+    /// compiler of every package a load found. gopls knows their
+    /// directories.
     pub read: BTreeSet<Box<str>>,
+    /// Which files of the folder the view leaves out: the setting
+    /// `directoryFilters` and the module cache.
+    pub filter: filters::Folder,
+    /// The packages its loads found.
+    pub packages: Packages,
 }
 
 impl View {
@@ -181,7 +189,7 @@ pub enum Refused {
 /// What tells one directory on disk from another, for the directory
 /// at `path` if there is one: what Go's `os.SameFile` compares.
 #[cfg(unix)]
-fn identity(path: &str) -> Option<(u64, u64)> {
+pub fn identity(path: &str) -> Option<(u64, u64)> {
     use std::os::unix::fs::MetadataExt as _;
     let found = fs::metadata(path).ok()?;
     Some((found.dev(), found.ino()))
@@ -190,7 +198,7 @@ fn identity(path: &str) -> Option<(u64, u64)> {
 /// What tells one directory on disk from another, for the directory
 /// at `path` if there is one: its path with every link followed.
 #[cfg(not(unix))]
-fn identity(path: &str) -> Option<std::path::PathBuf> {
+pub fn identity(path: &str) -> Option<std::path::PathBuf> {
     fs::canonicalize(path).ok()
 }
 
@@ -262,6 +270,9 @@ fn made<W: Write>(server: &mut Server<W>, folder: Folder, mut definition: Defini
     let roots = roots(&definition, &folder.env);
     // The view reads every open file when it is made.
     let read = server.session.open().map(|(uri, _)| uri.into()).collect();
+    let dir = protocol::path_of(&folder.dir).unwrap_or_default();
+    let rules = folder.settings.list(List::DIRECTORY_FILTERS);
+    let filter = filters::Folder::new(&dir, &folder.env.gomodcache, rules);
     let view = View {
         id: server.made,
         folder,
@@ -272,6 +283,8 @@ fn made<W: Write>(server: &mut Server<W>, folder: Folder, mut definition: Defini
         failure: None,
         unloadable: BTreeSet::new(),
         read,
+        filter,
+        packages: Packages::default(),
     };
     server.link.log(Level::Info, &view.created());
     view

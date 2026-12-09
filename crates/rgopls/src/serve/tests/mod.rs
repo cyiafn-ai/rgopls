@@ -6,6 +6,8 @@ mod seeds;
 mod sessions;
 #[cfg(unix)]
 mod slow;
+#[cfg(unix)]
+mod unbuilt;
 mod unrecorded;
 #[cfg(unix)]
 mod views;

@@ -13,8 +13,9 @@ use std::io::Write;
 use std::time::{Duration, Instant};
 
 use super::changed::Turns;
-use super::client::Link;
+use super::client::{Level, Link};
 use super::diagnostics::{self, Report};
+use super::packages::UNCHECKED;
 use super::progress::{DONE, Work};
 use super::server::Server;
 use super::status;
@@ -192,21 +193,31 @@ fn place_of<W>(server: &Server<W>, id: u32) -> Option<usize> {
 /// Looks at the changed files `uris` on behalf of the view with the
 /// number `id`, and returns when the view is to be diagnosed in full:
 /// gopls's `diagnoseChangedFiles`, which asks the `go` command for the
-/// package of each file that is open and that a list of the whole
-/// view would not leave out, and the wait after it.
+/// package of each file that is open, that a list of the whole view
+/// would not leave out and that is not the file of the package
+/// `builtin`, and the wait after it.
 fn fast<W: Write + Send>(server: &mut Server<W>, id: u32, uris: &[Box<str>]) -> Instant {
     let Some(place) = place_of(server, id) else {
         return Instant::now();
     };
+    let mut checked = false;
     for uri in uris {
         let open = server.session.overlay(uri).is_some();
-        let ignored = server
-            .views
-            .get(place)
-            .is_some_and(|view| view.ignores(uri));
-        if open && !ignored {
+        let passed =
+            |view: &View| view.ignores(uri) || view.packages.builtin.as_deref() == Some(&**uri);
+        if open && !server.views.get(place).is_some_and(passed) {
             orphans::seek(server, place, uri);
+            let own = |view: &View| {
+                let package = view.packages.narrowest(uri);
+                package.is_some_and(|package| view.packages.works_on(&package.id))
+            };
+            checked |= server.views.get(place).is_some_and(own);
         }
+    }
+    if checked {
+        // gopls checks the types of the packages of the changed files
+        // that the view works on before it waits.
+        server.link.log(Level::Error, UNCHECKED);
     }
     let delay = server.views.get(place).map_or(0, |view| {
         view.folder.settings.number(Number::DIAGNOSTICS_DELAY)
