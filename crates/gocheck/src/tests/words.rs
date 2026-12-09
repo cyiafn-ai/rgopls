@@ -10,6 +10,7 @@ fn each_reason_not_to_check_says_what_it_is() {
     let said = [
         Unchecked::Syntax,
         Unchecked::BuiltinCall,
+        Unchecked::FuncCall,
         Unchecked::Full,
         Unchecked::Deep,
     ]
@@ -19,39 +20,50 @@ fn each_reason_not_to_check_says_what_it_is() {
         [
             "the package has syntax that the checker does not check yet",
             "the package calls a built-in function",
+            "the package calls a function",
             "the store of types is full",
             "the package is nested too deep",
         ]
     );
 }
 
+/// Why the package of the one file `body` after its package clause
+/// is declined, if it is.
+fn declined(body: &str) -> Option<Unchecked> {
+    outcome(&format!("package p\n\n{body}\n")).err()
+}
+
 #[test]
 fn the_reasons_are_the_ones_of_the_syntax_and_of_the_call() {
-    let declined = |src: &str| outcome(src).err();
-    assert_eq!(
-        declined("package p\n\ntype a struct{}\n"),
-        Some(Unchecked::Syntax)
-    );
-    assert_eq!(
-        declined("package p\n\ntype a[P any] int\n"),
-        Some(Unchecked::Syntax)
-    );
-    assert_eq!(
-        declined("package p\n\nvar a [1]func()\n"),
-        Some(Unchecked::Syntax)
-    );
-    assert_eq!(
-        declined("package p\n\nconst a = []int{}\n"),
-        Some(Unchecked::Syntax)
-    );
-    assert_eq!(
-        declined("package p\n\nconst a = len(\"x\")\n"),
-        Some(Unchecked::BuiltinCall)
-    );
-    assert_eq!(declined("package p\n\nconst a = 1\n"), None);
-    assert_eq!(declined("package p\n\nvar a = 1\n"), None);
-    assert_eq!(declined("package p\n\ntype a int\n"), None);
-    assert_eq!(declined("package p\n\nvar a [1]map[int]chan int\n"), None);
+    let syntax = [
+        "type a interface{}",
+        "type a[P any] int",
+        "var a [1]func(x.y)",
+        "const a = []int{}",
+        "var a struct{ x int \"\\xff\" }",
+    ];
+    for body in syntax {
+        assert_eq!(declined(body), Some(Unchecked::Syntax), "{body}");
+    }
+    let builtin = declined("const a = len(\"x\")");
+    assert_eq!(builtin, Some(Unchecked::BuiltinCall));
+    let func = declined("var f func()\nvar a = f()");
+    assert_eq!(func, Some(Unchecked::FuncCall));
+}
+
+#[test]
+fn a_package_inside_the_slice_is_not_declined() {
+    let checked = [
+        "const a = 1",
+        "var a = 1",
+        "type a int",
+        "var a [1]map[int]chan int",
+        "var f func(x int) struct{ y int }",
+        "var a struct{ x int \"\\u00e9\" }",
+    ];
+    for body in checked {
+        assert_eq!(declined(body), None, "{body}");
+    }
 }
 
 #[test]

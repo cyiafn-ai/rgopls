@@ -9,10 +9,10 @@ identifier is.
 
 The checker is built in slices. So far it checks packages of
 constant, variable and type declarations (types without type
-parameters, made of names, pointers, arrays, slices, maps and
-channels) and declines every other package, so that it never gives
-half an answer. Nothing calls it yet: the server needs struct types
-and functions first.
+parameters, made of names, pointers, arrays, slices, maps, channels,
+structs and functions) and declines every other package, so that it
+never gives half an answer. Nothing calls it yet: the server needs
+interface types, selectors and functions first.
 
 - `Cargo.toml` inherits everything from the workspace. `gotypes` is
   the types, `goconstant` the values, `gosyntax` the tree,
@@ -26,9 +26,11 @@ and functions first.
   answers for packages it makes up: `main.go` writes the records,
   `check.go` runs the checker and writes its answer, `built.go` is
   the rule of what the Rust checker checks and of the packages Go is
-  not asked about, `written.go` has the packages written by hand and
-  `typed.go` those with type declarations, `random.go` makes random
-  ones and edits them, and `corpus.go` reads the constant
+  not asked about, `written.go` has the packages written by hand,
+  `typed.go` those with type declarations and `shaped.go` those with
+  struct and function types, `random.go` makes random ones and edits
+  them, `shapes.go` writes their struct and function types, and
+  `corpus.go` reads the constant
   declarations of Go's own source for them, and the variable and
   type declarations that are in the slice. It is its own Go module.
   Nothing in the gate builds it.
@@ -37,10 +39,12 @@ and functions first.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 2,050 packages, in
-`src/tests/recorded.tsv`, without needing Go: 425 packages written by
-hand, each at two Go versions, and 1,200 random ones. After a change,
-compare on large recorded files too:
+The gate compares with Go's recorded answers for 2,244 packages
+without needing Go: 522 packages written by hand, each at two Go
+versions, in `src/tests/recorded.tsv`, and 1,200 random ones in
+`src/tests/random.tsv`. They are two files because a file that a
+test includes may not pass a million bytes. After a change, compare
+on large recorded files too:
 
 ```sh
 cd crates/gocheck/tools/gofixtures
@@ -50,14 +54,16 @@ GOTOOLCHAIN=go1.27.0 go build -o /tmp/gocheck-rec .
 GOCHECK_FIXTURES=/tmp/gocheck.tsv cargo test --release -p gocheck --lib a_recorded_file
 ```
 
-Go takes 12 seconds for 100,000 packages and the comparison 6. Three
-random packages of four declare variables too, and two of three of
-those declare types. A large run draws on the declarations of the Go
-tree at `runtime.GOROOT()`. After changing the recorder, record the
-gate's file again:
+Go takes 25 seconds for 100,000 packages and the comparison 8. Three
+random packages of four declare variables too, two of three of those
+declare types, and two of three of those write struct and function
+types. A large run draws on the declarations of the Go tree at
+`runtime.GOROOT()`. After changing the recorder, record the gate's
+files again:
 
 ```sh
-/tmp/gocheck-rec -gate > ../../src/tests/recorded.tsv
+/tmp/gocheck-rec -gate hand > ../../src/tests/recorded.tsv
+/tmp/gocheck-rec -gate random > ../../src/tests/random.tsv
 ```
 
 `RECORDED_SHORTEST=/tmp/short.tsv` on the comparison writes the
@@ -65,13 +71,28 @@ shortest record that differs. `-run "check v= <words>"` prints Go's
 whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`).
 
-On 2026-12-09, with types in the slice, all 1,304,070 answers of the
-two commands above and of three more files of 300,000 (`-seed 3` to
-`5`) agreed. Go answered 1,225,792 of the packages in full, 565,731
-of which declare types. 71,991 are `unbuilt` on both sides, 6,202
-are `endless` and 85 are `panic` (see below).
+On 2026-12-09, with struct and function types in the slice, all
+1,305,220 answers of the two commands above and of three more files
+of 300,000 (`-seed 3` to `5`) agreed. Go answered 1,230,099 of the
+packages in full, 490,782 of which write a struct or a function
+type. 70,599 are `unbuilt` on both sides, 4,371 are `endless` and 151
+are `panic`, 19 of them with `unbuilt` as a second answer (see
+below).
 
-The random runs with types found more mistakes than those of the
+The random runs with struct and function types found no mistake
+after the packages by hand passed. Those had found three: a tag on
+the first field of a struct was lost, a parameter without a name
+after `...` stood at the dots and not at its type, and only the first
+part of an error of two parts was moved to the constant that inherits
+the value. The deliberate breaks then found three things that no
+package showed, each a package by hand now (`shaped.go`): a struct
+that holds itself compared with itself, an interface in a struct that
+is compared, and a field of a defined type or of a struct type before
+the field that makes a struct hold itself. And the recorder did not show the place
+from which a parameter is seen until a break by hand asked for it.
+
+With types alone in the slice all 1,304,070 answers had agreed, and
+the random runs had found more mistakes than those of the
 two slices before together, after the packages by hand passed. Each
 is a package by hand now (`typed.go`). Four were ordinary: `[]byte(s)`
 refused because `byte` is its own basic type, a tuple missing as the
@@ -101,9 +122,11 @@ about a package whose type declarations name each other in a ring
 through parentheses (`namesRing` in `built.go`), because Go may never
 end there, and writes `endless`. It catches a panic of the checker
 and writes `panic`, and `panic`, `or` and `unbuilt` on three lines
-for a package that also calls something named like a built-in
-function: nobody knows whether Go would have reached that call. A
-recording that hangs has met a new way for Go never to end: find
+for a package that also has what the Rust checker declines when it
+reaches it (`mayDecline` in `built.go`: a call of something named
+like a built-in function or of what may be a value of a function
+type, a struct tag that is no UTF-8): nobody knows whether Go would
+have reached that place. A recording that hangs has met a new way for Go never to end: find
 the package and widen the rule.
 
 With variables alone in the slice, all 400,956 answers of the two
@@ -136,30 +159,42 @@ idle machine, in nanoseconds for one check:
 
 | case | Rust | Go 1.27 | Go / Rust |
 | --- | ---: | ---: | ---: |
-| `check/small` | 6,781 | 14,080 | 2.1 |
-| `check/table` | 852,249 | 4,607,199 | 5.4 |
-| `check/errors` | 619,077 | 3,736,797 | 6.0 |
-| `check/joined` | 5,191,492 | 1,299,204,949 | 250 |
-| `check/forward` | 2,532,525 | 9,554,671 | 3.8 |
-| `check/files` | 3,804,638 | 21,385,782 | 5.6 |
-| `check/vars` | 653,028 | 4,982,185 | 7.6 |
-| `check/types` | 328,375 | 2,632,657 | 8.0 |
+| `check/small` | 6,833 | 14,101 | 2.1 |
+| `check/table` | 846,856 | 4,299,653 | 5.1 |
+| `check/errors` | 617,583 | 3,474,454 | 5.6 |
+| `check/joined` | 6,101,938 | 1,298,905,034 | 213 |
+| `check/forward` | 2,759,510 | 10,769,162 | 3.9 |
+| `check/files` | 3,778,266 | 20,986,286 | 5.6 |
+| `check/vars` | 665,022 | 4,700,626 | 7.1 |
+| `check/types` | 322,558 | 2,645,409 | 8.2 |
+| `check/shapes` | 643,490 | 5,689,246 | 8.8 |
 
-The highest of the five medians was up to 40 in 100 above the lowest
-here and up to 79 in 100 for Go, so a difference of a few in 100
+The highest of the five medians was up to 54 in 100 above the lowest
+here and up to 37 in 100 for Go, so a difference of a few in 100
 between two tables says nothing. What a change costs the old cases is
 counted in instructions (callgrind, a scratch crate for each side
 that runs one case, minus a run of no rounds), against the checker
-before types:
+before struct and function types:
 
-| case | before | with types | |
+| case | before | with structs and functions | |
 | --- | ---: | ---: | ---: |
-| 20,000 constants of `check/table` | 231.8 million | 234.7 million | +1.3% |
-| 20,000 lines of `check/vars` | 164.1 million | 168.4 million | +2.6% |
-| `check/errors` | 17.51 million | 17.68 million | +0.9% |
-| `check/small` | 119,590 | 121,073 | +1.2% |
+| 20,000 constants of `check/table` | 234.6 million | 235.2 million | +0.2% |
+| 20,000 lines of `check/vars` | 168.5 million | 169.2 million | +0.4% |
+| 20,000 lines of `check/types` | 99.5 million | 98.9 million | -0.6% |
+| 3,000 lines of `check/errors` | 26.40 million | 26.53 million | +0.5% |
+| `check/small` | 107,521 | 108,068 | +0.5% |
 
-The first count was +3.2%, +6.3%, +1.2% and +4.8%. What brought it
+What the old cases pay is `declare`, which package objects now
+share with parameters: it reads the object again for its name and
+writes the place from which it is seen, 20 instructions for a
+declaration. The first count of `check/types` was +1.6%, because
+`valid_type` went down one level for every defined type. A defined
+type whose right-hand side holds no values of another type now ends
+there, without a list of the types on the way.
+
+With types the counts against the checker before had been +1.3%,
++2.6%, +0.9% and +1.2% for the four cases then, after a first count
+of +3.2%, +6.3%, +1.2% and +4.8%. What brought it
 down: `unalias`, `identical` and `comparable` of `gotypes` answer a
 type that is no alias, two equal ids and a basic type before they
 make a `Compare`; a store in which no checker declared a type has no
@@ -189,7 +224,17 @@ later ones, so the order of the values is not the one of the source:
 8,400 instructions for a line. `check/types` is 1,000 lines of eight
 kinds: defined types, aliases of slices, arrays of pointers to the
 next type, maps, channels, a type defined as another, and a variable
-and a constant of a declared type with conversions.
+and a constant of a declared type with conversions. `check/shapes`
+is 1,000 lines of eight kinds: three struct types with a tag, an
+embedded field and fields of the types before, a function type with
+`...` and named results, and four variables of such types, two with
+a comparison of structs or a conversion between function types as
+their value: 9,940 instructions for a line, a twentieth of them in
+the allocator. A struct type makes a list of its fields and the set
+of their names, and a function type the lists of its parameters and
+results, 4.5 allocations for a line. Reading the fields of a struct
+one at a time in `valid_type`, and not as a copied list, took 0.9 in
+100 of the instructions away.
 
 `under`, `unalias` and `all_basic` of `gotypes` got a short way for
 basic types in this crate's first change, measured here: 263 million
@@ -275,3 +320,44 @@ Three traps of the break runs, met with types:
 - A word break that drops one letter can leave the words that decide:
   ` ith invalid type` still holds `invalid type`. Break such a text
   with other words before calling its test missing.
+- The tests of deep nesting start threads with large stacks. On a
+  machine that is busy with a release build or callgrind beside the
+  four workers they fail by themselves, and every break of that time
+  counts as caught: a second round with struct types had no break
+  that passed, where the first had 14. The tool now notes which test
+  failed. Run a round on an idle machine, and doubt one in which
+  only `deep` tests fail.
+
+### Struct and function types
+
+The change for struct and function types was broken on its own
+lines alone, on 2026-12-09: 129 one-line breaks, 9 of them in
+`gotypes`. 80 fail a test (2 by never ending), 41 do not compile and
+8 pass. The first round had 14 that passed. The 8, which also pass
+against 300,000 recorded packages:
+
+- 6 are the declines for a tree that the parser does not make: `...`
+  anywhere but before the type of the last parameter (3), a list of
+  parameters with and without names (2), and an embedded field
+  without a name.
+- 1 is the arm of `is_built` for statements, whose function literal
+  is refused first.
+- 1 is the answer of `valid_type` for a step that was declined
+  because it is nested too deep.
+
+26 more breaks were made by hand, for what one changed line does
+not reach: the place from which a parameter is seen, the parent and
+the extent of the scope of a function type, the kinds of the
+variables, each kind of type that `valid_type` looks into, the room
+for the last field and function type in `FileInfo`. 22 fail a test,
+two of them only since `src/tests/shapes.rs` was written. The 4 that
+pass:
+
+- 2 are the start of `valid_type`, Go's `asNamed`: read through an
+  alias, and only for a defined type. An alias of a defined type is
+  checked right before or after the type itself, which starts at the
+  same type, and an alias of another type that holds itself is
+  invalid before `valid_type` runs.
+- 1 is speed alone: more kinds of types taking the long way of
+  `valid_type`.
+- 1 is memory alone: a tag kept for a field that is not there.

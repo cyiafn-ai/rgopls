@@ -165,6 +165,33 @@ pub fn comparable(store: &Store, typ: TypeId) -> bool {
     comparable_type(&mut cx, In::plain(typ), true, &mut Nesting::default())
 }
 
+/// The type of the first field that keeps values of the struct type
+/// `typ` from being compared.
+///
+/// It is what Go's `comparableType` names in `struct containing T
+/// cannot be compared`. None for a type that is no struct and for a
+/// struct that can be compared.
+///
+/// As in Go, a type that is met again on the way counts as
+/// comparable, so the field named is not always the first whose type
+/// cannot be compared by itself.
+#[must_use]
+pub fn incomparable_field(store: &Store, typ: TypeId) -> Option<TypeId> {
+    let mut cx = Compare::new(store);
+    let mut seen = Nesting::default();
+    let at = In::plain(typ);
+    seen.insert(at);
+    let under = cx.under(at)?;
+    let Type::Struct(fields) = store.types.get(under.typ) else {
+        return None;
+    };
+    let fields = fields.fields.of(&store.types.pools().objs);
+    fields.iter().find_map(|&field| {
+        let typ = under.part(store.objects.get(field)?.typ)?;
+        (!comparable_type(&mut cx, typ, true, &mut seen)).then_some(typ.typ)
+    })
+}
+
 /// Whether nil is a value of the type `typ`, as Go's `hasNil`.
 #[must_use]
 pub fn has_nil(store: &Store, typ: TypeId) -> bool {

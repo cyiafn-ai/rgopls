@@ -9,6 +9,7 @@ use crate::id::TypeId;
 use crate::names::BuildMix;
 
 /// The items that were entered, to find one again.
+#[derive(Debug)]
 pub struct Nesting<T = TypeId> {
     /// The items, outermost first.
     list: Vec<T>,

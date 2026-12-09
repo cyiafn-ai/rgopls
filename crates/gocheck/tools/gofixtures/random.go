@@ -20,6 +20,9 @@ type generator struct {
 	// types says that it declares types too and writes types that are
 	// more than a name: two packages of three with variables do.
 	types bool
+	// shapes says that it writes struct and function types too: two
+	// packages of three with types do.
+	shapes bool
 }
 
 func pick[T any](g *generator, of []T) T { return of[g.random.IntN(len(of))] }
@@ -103,6 +106,9 @@ func (g *generator) leaf(kind byte) string {
 	}
 	if g.vars && g.chance(10) {
 		return pick(g, addressed)
+	}
+	if g.shapes && g.chance(12) {
+		return pick(g, shapedUses)
 	}
 	if g.types && g.chance(6) {
 		if g.chance(3) {
@@ -233,6 +239,9 @@ func (g *generator) odd(kind byte, depth int) string {
 // typ is a type as written: a name, of a declared type half of the
 // time, or a type made of types.
 func (g *generator) typ(depth int) string {
+	if g.shapes && g.chance(4) {
+		return g.shaped(depth)
+	}
 	if depth <= 0 || g.chance(3) {
 		if g.chance(2) {
 			return pick(g, declared)
@@ -514,6 +523,7 @@ func (g *generator) edit(source string) string {
 func (g *generator) pkg() (string, []string) {
 	g.vars = !g.chance(4)
 	g.types = g.vars && !g.chance(3)
+	g.shapes = g.types && !g.chance(3)
 	name := "p"
 	if g.chance(15) {
 		name = pick(g, []string{"main", "_", "q", "init"})

@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use goconstant::Value;
-use gosyntax::ast::{ExprId, Id, Ident, Slots, Tree};
+use gosyntax::ast::{ExprId, Field, FuncType, Id, Ident, Slots, Tree};
 use gotypes::{ObjId, ScopeId, TypeId};
 
 use crate::operand::Mode;
@@ -92,6 +92,12 @@ pub struct FileInfo {
     /// expression that is checked again, as the value that a constant
     /// inherits is.
     hidden: HashMap<usize, Slot>,
+    /// The object that each field declares without a name. Empty
+    /// until the first one is noted.
+    implicits: Vec<Option<ObjId>>,
+    /// The scope of each function type. Empty until the first one is
+    /// noted.
+    func_scopes: Vec<Option<ScopeId>>,
 }
 
 impl FileInfo {
@@ -108,6 +114,8 @@ impl FileInfo {
             defs: vec![0; idents],
             uses: vec![None; idents],
             hidden: HashMap::new(),
+            implicits: Vec::new(),
+            func_scopes: Vec::new(),
         }
     }
 
@@ -164,6 +172,42 @@ impl FileInfo {
     #[must_use]
     pub fn use_of(&self, id: Id<Ident>) -> Option<ObjId> {
         self.uses.get(id.index()).copied().flatten()
+    }
+
+    /// The object that the field `field` declares without a name, a
+    /// parameter or a result: an entry of Go's `Info.Implicits`.
+    #[must_use]
+    pub fn implicit(&self, field: Id<Field>) -> Option<ObjId> {
+        self.implicits.get(field.index()).copied().flatten()
+    }
+
+    /// The scope of the function type `func`, as Go's `Info.Scopes`
+    /// has it.
+    #[must_use]
+    pub fn func_scope(&self, func: Id<FuncType>) -> Option<ScopeId> {
+        self.func_scopes.get(func.index()).copied().flatten()
+    }
+
+    /// Notes that the field `field` of `tree` declares `obj` without
+    /// a name, as Go's `recordImplicit`.
+    pub(crate) fn record_implicit(&mut self, tree: &Tree, field: Id<Field>, obj: ObjId) {
+        if self.implicits.is_empty() {
+            self.implicits.resize(tree.all::<Field>().len(), None);
+        }
+        if let Some(entry) = self.implicits.get_mut(field.index()) {
+            *entry = Some(obj);
+        }
+    }
+
+    /// Notes the scope of the function type `func` of `tree`, as
+    /// Go's `recordScope`.
+    pub(crate) fn record_scope(&mut self, tree: &Tree, func: Id<FuncType>, scope: ScopeId) {
+        if self.func_scopes.is_empty() {
+            self.func_scopes.resize(tree.all::<FuncType>().len(), None);
+        }
+        if let Some(entry) = self.func_scopes.get_mut(func.index()) {
+            *entry = Some(scope);
+        }
     }
 
     /// The value of the constant of `slot`.

@@ -94,6 +94,39 @@ fn typed(at: usize) -> String {
     }
 }
 
+/// The declaration `at` of a table of struct and function types,
+/// which is one of eight kinds: three struct types and a function
+/// type that refer to types before them, and four variables of such
+/// types, two with a comparison or a conversion as their value.
+fn shaped(at: usize) -> String {
+    let before = |back: usize| at - back;
+    match at % 8 {
+        0 => format!("type S{at} struct {{ a int; b string `json:\"b\"`; c *S{at} }}\n"),
+        1 => format!(
+            "type S{at} struct {{ S{}; next *S{at}; x, y float64 }}\n",
+            before(1)
+        ),
+        2 => format!("type F{at} func(a, b int, rest ...string) (n int, err error)\n"),
+        3 => format!(
+            "type S{at} struct {{ a [2]S{}; f F{}; _ int }}\n",
+            before(3),
+            before(1)
+        ),
+        4 => format!("var v{at} S{}\n", before(3)),
+        5 => format!("var w{at} = v{} == v{}\n", before(1), before(1)),
+        6 => format!(
+            "var f{at} func(S{}, S{}) (S{}, error)\n",
+            before(6),
+            before(5),
+            before(3)
+        ),
+        _ => format!(
+            "var c{at} = (func(int, int, ...string) (int, error))(F{}(nil))\n",
+            before(5)
+        ),
+    }
+}
+
 /// A file of `count` constants, each with an error of one of three
 /// kinds.
 fn wrong(count: usize) -> String {
@@ -199,5 +232,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let files = (0..20).map(|file| table(&format!("c{file}x"), COUNT / 5));
     timed("check/files", files.collect())?;
     timed("check/vars", vec![file((0..COUNT).map(variable))])?;
-    timed("check/types", vec![file((0..COUNT).map(typed))])
+    timed("check/types", vec![file((0..COUNT).map(typed))])?;
+    timed("check/shapes", vec![file((0..COUNT).map(shaped))])
 }

@@ -1,8 +1,9 @@
 //! Calls: the part of Go's `callExpr` of `call.go` that is built, a
-//! conversion and a call of what is no function.
+//! conversion and a call of what is no function. A call of a
+//! function is declined.
 
 use gosyntax::ast::{CallExpr, ExprId};
-use gotypes::{TypeId, type_set, under};
+use gotypes::{Type, TypeId, type_set, under};
 
 use crate::assign::new_target;
 use crate::built::Unchecked;
@@ -44,13 +45,19 @@ pub fn call_expr(check: &mut Checker<'_>, x: &mut Operand, call: CallExpr, e: Ex
         | Mode::CommaOk
         | Mode::CommaErr
         | Mode::CgoFunc => {
-            // No value that is built has the type of a function.
-            let msg = format!(
-                "{INVALID_OP}cannot call {}: {} is not a function",
-                operand_text(check, x),
-                type_text(check, x.typ)
-            );
-            error(check, span_of(check, x), Code::InvalidCall, msg);
+            // Go asks for the core type, which is the type under
+            // the operand's as long as no type parameter is built.
+            let under = under(check.store, x.typ).map(|under| check.store.types.get(under));
+            if let Some(Type::Signature(_)) = under {
+                check.decline(Unchecked::FuncCall);
+            } else {
+                let msg = format!(
+                    "{INVALID_OP}cannot call {}: {} is not a function",
+                    operand_text(check, x),
+                    type_text(check, x.typ)
+                );
+                error(check, span_of(check, x), Code::InvalidCall, msg);
+            }
             x.invalidate();
         }
     }

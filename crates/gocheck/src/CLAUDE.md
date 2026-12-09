@@ -6,9 +6,9 @@ takes the `Checker`, because a type has one `impl` block here.
 
 - `lib.rs` declares the modules and names what the crate offers.
 - `checker.rs` is `check`, `Config`, `Checked` and the `Checker` with
-  its `Env`, `Decl`, `Declares`, `Group` and `Delayed`: Go's
-  `Checker`, `checkFiles` and `initFiles`. It is at the limit of 500
-  lines: what a slice adds goes elsewhere.
+  its `Env`, `Decl`, `Declares` and `Group`: Go's `Checker`,
+  `checkFiles` and `initFiles`. It is near the limit of 500 lines:
+  what a slice adds goes elsewhere.
 - `built.rs` is `Unchecked`, why a package gets no answer, `built`,
   the rule on the syntax that decides it, and `Built`, an expression
   by its kind as far as the kind is checked.
@@ -20,9 +20,13 @@ takes the `Checker`, because a type has one `impl` block here.
 - `resolve.rs` declares the constants, the variables and the types
   of the package scope: Go's `collectObjects`, `arityMatch` and
   `declarePkgObj`.
+- `scope.rs` declares an object in a scope and reports a name that
+  is declared twice: Go's `declare`.
 - `decl.rs` checks a declaration, also from the middle of another:
   Go's `packageObjects`, `objDecl`, `constDecl`, `varDecl`,
-  `typeDecl`, `processDelayed` and `cleanup`.
+  `typeDecl` and `cleanup`.
+- `delayed.rs` is `Delayed`, a check that waits until every
+  declaration is checked, and Go's `processDelayed`.
 - `cycles.rs` is the declarations that lead back to themselves: Go's
   `directCycles`, `validCycle`, `cycleError`, `isComplete` and
   `validType`.
@@ -35,10 +39,14 @@ takes the `Checker`, because a type has one `impl` block here.
 - `typexpr.rs` is a type as written: Go's `typ`, `varType`,
   `typInternal` and `arrayLength`, and `non_generic`, the question
   of Go's `isGeneric`.
+- `structs.rs` is a struct type as written: Go's `structType`,
+  `embeddedFieldIdent`, `declareInSet` and `tag`.
+- `signature.rs` is a function type as written: Go's `funcType`,
+  `collectParams` and `declareParams`.
 - `unary.rs` and `binary.rs` are the operators, `comparison.rs` the
   comparisons and `shift.rs` the shifts.
-- `call.rs` is a call: a conversion, or the error for what is no
-  function. `conversion.rs` is Go's `conversion` and `convertibleTo`.
+- `call.rs` is a call: a conversion, the error for what is no
+  function, or the reason to decline. `conversion.rs` is Go's `conversion` and `convertibleTo`.
 - `constant.rs` is whether a constant fits a type, its rounded value
   and the overflow of an operation: Go's `const.go`.
 - `untyped.rs` gives untyped operands their types: Go's
@@ -63,7 +71,10 @@ takes the `Checker`, because a type has one `impl` block here.
 `check(&mut store, &conf, path, &sources)` answers `Checked`: the
 package in the store, the errors in Go's order and a `FileInfo` for
 each file, in the order of the files. A `FileInfo` answers `type_of`
-(Go's `Info.Types`), `def`, `use_of`, `scope` and `version`. It reads
+(Go's `Info.Types`), `def`, `use_of`, `scope`, `version`, `implicit`
+(the variable of a parameter without a name, Go's `Info.Implicits`)
+and `func_scope` (the scope of a function type, Go's `Info.Scopes`).
+It reads
 the tree of its file, which the caller keeps. A constant has its value
 in the store (`Objects::value`). `Checked::init_order` is Go's
 `Info.InitOrder`: each step is an `Initializer`, the variables that
@@ -76,10 +87,12 @@ get a value, the file of the value and the value as written.
 `built` allows files whose declarations are `const`, `var` and `type`
 declarations without type parameters and whose expressions are names,
 literals, parentheses, operators with one or two operands, `*x`,
-calls, and the types `[N]T`, `[]T`, `map[K]V` and channels. A call
-must convert: a call of a built-in function is declined while it is
-checked. Anything else (a struct, function or interface type, a type
-parameter) is `Unchecked`, so no answer is ever half right. The
+calls, and the types `[N]T`, `[]T`, `map[K]V`, channels, struct types
+and function types. A call must convert: a call of a built-in
+function or of a value of a function type is declined while it is
+checked, and so is a struct type with a tag that is no UTF-8.
+Anything else (an interface type, a selector, a composite literal, a
+type parameter) is `Unchecked`, so no answer is ever half right. The
 recorder applies the same rule (`tools/gofixtures/built.go`), and a
 record is Go's whole answer or the word `unbuilt`.
 
@@ -149,8 +162,12 @@ Four checks find a type that is inside itself in a way Go refuses:
   (`*x`, `<-x`, a conversion to it), and reports the cycle when the
   type is still being declared.
 - `valid_type` runs with the delayed checks and reports a type whose
-  value would hold a value of itself (`type T [2]T`). Only arrays hold
-  values so far, so its `nest` is one list.
+  value would hold a value of itself (`type T [2]T`, `type T struct {
+  a T }`). It looks into arrays, the fields of structs and the types
+  that defined types are defined as. Without type parameters Go's
+  `nest` and `path` are one list. A defined type whose right-hand
+  side holds no values of another type gets no place in the list,
+  which is most of them.
 
 `cycle_error` makes the right-hand side of a type at the start of the
 cycle invalid, as Go does.
@@ -204,6 +221,49 @@ where Go panics: `gotypes` notes a question that Go's checker has no
 answer for, and `update_expr_type` notes Go's assertion. On every
 recorded package `stuck` is true exactly where Go panicked.
 
+## Struct and function types
+
+`struct_type` reads the fields in order and gives each a variable of
+the kind `Field`. `Fields::names` is Go's `objset`: a second field of
+one name is reported with `redeclared` and left out. An embedded
+field takes the name of its type and is checked with the delayed
+checks, when the type is complete: it must not be a pointer, nor a
+pointer to an interface.
+
+`func_type` opens a scope for the function, reads the types of all
+parameters and results, and only then declares them, so that no type
+of a signature sees a parameter of it. A parameter without a name is
+a variable at the place of its type, recorded for its field
+(`FileInfo::implicit`).
+
+Go facts that the two keep:
+
+- Go adds the tag of a field to its list also when the field is
+  refused for its name, so every later tag stands one field early
+  or late (`struct { a int "x"; a int "y"; b int "z" }` gives `b` the
+  tag `y`). `Fields::tags` does the same, and `struct_of` of `gotypes`
+  leaves out a tag without a field.
+- A tag is kept from the first field that has one, with empty tags
+  for the fields before: no tags at all is another struct type in
+  Go's memory, not in its identity.
+- An embedded field is declared by its identifier and uses it: the
+  identifier is in `def` (the field) and in `use_of` (the type).
+- A parameter named `_` is recorded for its identifier but is in no
+  scope.
+- `...T` is recorded as the type `[]T`, and the variable of a
+  parameter without a name is at `T`, after the dots.
+- A function type inside a function type has the outer function's
+  scope as its parent, and a function type in a declaration the
+  scope of the file.
+- The value that a constant inherits is checked again for each
+  constant, and with it the function types in it: `func_scope` has
+  the scope of the last time.
+- `comparableType` passes a type that it meets again as comparable.
+  Only a struct that holds itself is met again, and `valid_type`
+  refuses that one after the values are checked, so `type T struct {
+  a T; f func() }` compared with itself names `func()` as the cause
+  (`incomparable_field` of `gotypes`).
+
 ## Deep nesting
 
 The checker calls itself for each level of an expression and for each
@@ -228,7 +288,8 @@ does, and `Files::position` writes it as `name:line:column` with the
 (`extra init expr at`). An `Error` has the position and the reach of
 the syntax (`start`, `end`), as gopls reads them from Go's error.
 While a value that a constant inherits is checked, every error is at
-the constant (`Env::errpos`).
+the constant (`Env::errpos`), and so is every part of an error of
+several parts.
 
 ## Go versions
 
@@ -245,6 +306,8 @@ than go1.27 is an error, as in Go.
 - A package outside the slice is declined instead of checked.
 - A package on which Go panics or never ends gets an answer, with
   `Checked::stuck` for the first.
+- A struct type with a tag that is no UTF-8 is declined: the names
+  of the store are texts. Go keeps the bytes.
 - Nesting past 250,128 levels is declined, where Go goes on until its
   stack of one gigabyte is full.
 - Go's `mayConvert` ends with a test that neither operand is a
@@ -279,8 +342,22 @@ was a deliberate break that no recorded package noticed.
 - `initVars`: a value for each variable and a call with several
   results. Package variables with a value each are checked one by one
   (`initVar`).
-- `validType`: structs, and the instances of generic types with
-  their second list.
+- `validType`: unions, the embedded types of interfaces, and the
+  instances of generic types with their second list.
+- `structType` and `embeddedFieldIdent`: `embedded field type has no
+  name`. The parser gives an embedded field an identifier or a
+  pointer to one, and the blank name where neither is written. Such
+  a tree is declined.
+- `structType`: `embedded field type cannot be unsafe.Pointer`. No
+  import is built.
+- `tag`: a tag that is no string. The parser reads only a string
+  there.
+- `collectParams`: `can only use ... with final parameter in list`,
+  the anonymous parameter of a list with names, and `list contains
+  both named and anonymous parameters`. The parser puts a bad
+  expression where `...` is misplaced and gives every parameter of a
+  mixed list a name. Such a tree is declined.
+- `funcType`: receivers and type parameters.
 - `cycleError`: `invalid cycle in declaration: a refers to itself`,
   for one constant or variable alone. `validCycle` leaves those to
   the order of the values.
@@ -355,7 +432,7 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Local variables, struct, function and interface types, type
-parameters, functions and statements, calls of functions and built-in
-functions, imports, and with them most of Go's `Info`: selections,
-implicits and instances.
+Local variables, interface types, selectors and composite literals,
+type parameters, functions and statements, calls of functions and
+built-in functions, imports, and with them most of Go's `Info`:
+selections, instances, and the implicits other than parameters.

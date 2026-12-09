@@ -1,12 +1,15 @@
 //! Declarations that lead back to themselves: Go's `cycles.go` and
 //! `validtype.go`, and `validCycle` and `cycleError` of `decl.go`.
 
-use gotypes::{Basic, ObjId, ObjKind, Type, TypeId, is_alias, resolve_alias, set_rhs, unalias};
+use gotypes::{
+    Basic, ObjId, ObjKind, Struct, Type, TypeId, is_alias, resolve_alias, set_rhs, unalias,
+};
 
 use crate::built::{Built, kind};
 use crate::checker::{Checker, Decl};
 use crate::code::Code;
 use crate::decl::{decl_of, set_type, type_of};
+use crate::deep::nested;
 use crate::report::{at_obj, error, report};
 use crate::resolve::ident_text;
 
@@ -240,39 +243,86 @@ fn is_declared(check: &mut Checker<'_>, mut typ: TypeId) -> bool {
 
 /// Reports the type that the object `obj` declares if a value of it
 /// would hold a value of itself: Go's `validType`.
-///
-/// Only an array holds values of another type so far, so there is one
-/// way through a type and the types on it are Go's `nest` and `path`
-/// at once.
 pub fn valid_type(check: &mut Checker<'_>, obj: ObjId) {
-    let Some(mut typ) = type_of(check, obj) else {
+    let Some(typ) = type_of(check, obj) else {
         return;
     };
-    let mut nest: Vec<TypeId> = Vec::new();
+    let typ = unalias(check.store, typ);
+    if matches!(check.store.types.get(typ), Type::Named(_)) {
+        holds_no(check, typ, &mut Vec::new());
+    }
+}
+
+/// Whether a value of the type `typ` holds no value of a type of
+/// `nest`, the defined types that are being looked into: Go's
+/// `validType0`. The first type of `nest` that is met again is
+/// reported, and is invalid from then on.
+///
+/// Without type parameters the types looked into are Go's `nest` and
+/// `path` at once.
+fn holds_no(check: &mut Checker<'_>, mut typ: TypeId, nest: &mut Vec<TypeId>) -> bool {
     loop {
         typ = unalias(check.store, typ);
         let node = check.store.types.get(typ);
-        if let Type::Array(array) = node
-            && !nest.is_empty()
-        {
+        if let Type::Array(array) = node {
             typ = array.elem;
             continue;
         }
+        if let Type::Struct(written) = node {
+            return fields_hold_no(check, written, nest);
+        }
         let Type::Named(at) = node else {
-            return;
+            return true;
         };
-        if let Some(start) = nest.iter().position(|&inside| inside == typ) {
+        if let Some(start) = nest.iter().position(|&within| within == typ) {
             set_rhs(check.store, typ, Basic::Invalid.id());
             let cycle = nest.get(start..).unwrap_or_default();
             let objs = cycle.iter().filter_map(|&typ| declaration(check, typ));
             let objs: Vec<ObjId> = objs.map(|(obj, _)| obj).collect();
             cycle_error(check, &objs, 0);
-            return;
+            return false;
         }
-        nest.push(typ);
-        let Some(rhs) = check.store.types.named(at).and_then(|named| named.rhs) else {
-            return;
+        let rhs = check.store.types.named(at).and_then(|named| named.rhs);
+        // Most types are defined as a type that holds no values of
+        // another, and need no place in `nest`.
+        let Some(rhs) = rhs.filter(|&rhs| holds_values(check, rhs)) else {
+            return true;
         };
-        typ = rhs;
+        nest.push(typ);
+        let valid = inside(check, rhs, nest);
+        nest.pop();
+        return valid;
     }
+}
+
+/// [`holds_no`] for each field of the struct type `written`. The
+/// fields are read one at a time, so that no list of them is made
+/// for the way down.
+fn fields_hold_no(check: &mut Checker<'_>, written: Struct, nest: &mut Vec<TypeId>) -> bool {
+    let field = |check: &Checker<'_>, at: usize| {
+        let fields = written.fields.of(&check.store.types.pools().objs);
+        fields.get(at).map(|&field| type_of(check, field))
+    };
+    let mut at = 0;
+    while let Some(typ) = field(check, at) {
+        if !typ.is_none_or(|typ| inside(check, typ, nest)) {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// Whether a value of the type `typ` may hold values of other types:
+/// what [`holds_no`] looks into.
+fn holds_values(check: &Checker<'_>, typ: TypeId) -> bool {
+    let node = check.store.types.get(unalias(check.store, typ));
+    matches!(node, Type::Array(_) | Type::Struct(_) | Type::Named(_))
+}
+
+/// [`holds_no`] one level further down.
+fn inside(check: &mut Checker<'_>, typ: TypeId, nest: &mut Vec<TypeId>) -> bool {
+    let mut valid = true;
+    nested(check, |check| valid = holds_no(check, typ, nest));
+    valid
 }

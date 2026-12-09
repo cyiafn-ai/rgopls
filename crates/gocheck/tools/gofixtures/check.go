@@ -90,10 +90,17 @@ func (c *checked) object(obj types.Object) string {
 	if k, ok := obj.(*types.Const); ok {
 		text += " =" + value(k.Val())
 	}
+	if v, ok := obj.(*types.Var); ok {
+		text += fmt.Sprintf(" kind=%d", v.Kind())
+		if v.Embedded() {
+			text += " embedded"
+		}
+	}
 	return text
 }
 
-// scope names a scope by what it belongs to.
+// scope names a scope by what it belongs to, and a scope inside a file
+// by where it starts and ends.
 func (c *checked) scope(scope *types.Scope) string {
 	switch scope {
 	case nil:
@@ -108,7 +115,46 @@ func (c *checked) scope(scope *types.Scope) string {
 			return fmt.Sprintf("file %c", 'a'+i)
 		}
 	}
-	return "other"
+	return fmt.Sprintf("scope %s..%s", c.at(scope.Pos()), c.at(scope.End()))
+}
+
+// inner lists the scopes inside the scope, each after the one it is in:
+// where it is, whether it is the scope of a function, and its names,
+// each with the place from which it is seen.
+func (c *checked) inner(scope *types.Scope, out []string) []string {
+	for i := range scope.NumChildren() {
+		child := scope.Child(i)
+		isFunc := reflect.ValueOf(child).Elem().FieldByName("isFunc").Bool()
+		var names []string
+		for _, name := range child.Names() {
+			object := reflect.ValueOf(child.Lookup(name)).Elem().FieldByName("object")
+			seen := token.Pos(object.FieldByName("scopePos_").Int())
+			names = append(names, name+"@"+c.at(seen))
+		}
+		out = append(out, fmt.Sprintf("%s func=%v children=%d %s", c.scope(child), isFunc, child.NumChildren(),
+			strings.Join(names, ",")))
+		out = c.inner(child, out)
+	}
+	return out
+}
+
+// implicits lists the objects that are declared without a name, with
+// the node that declares each, and the scope recorded for each
+// function type.
+func (c *checked) implicits() string {
+	var out []string
+	c.walk(func(n ast.Node) {
+		if obj, ok := c.info.Implicits[n]; ok {
+			out = append(out, fmt.Sprintf("%s:%s %s", c.at(n.Pos()), c.at(n.End()), c.object(obj)))
+		}
+		if _, ok := n.(*ast.File); ok {
+			return
+		}
+		if scope, ok := c.info.Scopes[n]; ok {
+			out = append(out, fmt.Sprintf("%s:%s %s", c.at(n.Pos()), c.at(n.End()), c.scope(scope)))
+		}
+	})
+	return strings.Join(out, "\n")
 }
 
 // errors lists what the checker reported, in the order it did. A byte
@@ -174,8 +220,9 @@ func (c *checked) idents(of map[*ast.Ident]types.Object) string {
 	return strings.Join(out, "\n")
 }
 
-// scopes lists the objects of the package, the scopes of the files and
-// the order in which the variables get their values: for each step the
+// scopes lists the objects of the package, the scopes of the files with
+// the scopes inside them, and the order in which the variables get
+// their values: for each step the
 // variables, and the place and the text of the value, with U+FFFD for
 // a byte that is no UTF-8.
 func (c *checked) scopes() string {
@@ -192,6 +239,7 @@ func (c *checked) scopes() string {
 		}
 		out = append(out, fmt.Sprintf("%c %s..%s children=%d %s version=%s", 'a'+i, c.at(scope.Pos()), c.at(scope.End()),
 			scope.NumChildren(), strings.Join(scope.Names(), ","), c.info.FileVersions[file]))
+		out = c.inner(scope, out)
 	}
 	for _, init := range c.info.InitOrder {
 		var lhs []string
@@ -206,8 +254,9 @@ func (c *checked) scopes() string {
 // observeCheck is the answer of a record "check": the program is
 // v=VERSION and one escaped source per file. The answer has a part for
 // the errors, the expressions, the identifiers that declare, the
-// identifiers that use and the scopes, each shortened by itself so that
-// a difference names its part.
+// identifiers that use, the scopes, and the objects without a name
+// with the scopes of the function types, each shortened by itself so
+// that a difference names its part.
 func observeCheck(_ string, program []string) (answer string) {
 	version := strings.TrimPrefix(program[0], "v=")
 	var sources []string
@@ -221,7 +270,7 @@ func observeCheck(_ string, program []string) (answer string) {
 				fmt.Fprintln(os.Stderr, r, string(debug.Stack()))
 			}
 			answer = panicked
-			if callsBuiltin(files) {
+			if mayDecline(files) {
 				answer += "\nor\n" + unbuilt
 			}
 		}
@@ -236,7 +285,7 @@ func observeCheck(_ string, program []string) (answer string) {
 	if !built(c) {
 		return unbuilt
 	}
-	parts := []string{c.errors(), c.typesOf(), c.idents(c.info.Defs), c.idents(c.info.Uses), c.scopes()}
+	parts := []string{c.errors(), c.typesOf(), c.idents(c.info.Defs), c.idents(c.info.Uses), c.scopes(), c.implicits()}
 	if full {
 		return strings.Join(parts, "\n--\n")
 	}

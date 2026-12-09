@@ -28,7 +28,9 @@ fn typed_along(tree: &Tree, x: ExprId, constant: bool) -> Option<[Option<ExprId>
         | Built::Array(_)
         | Built::Map(_)
         | Built::Chan(_)
-        | Built::Ellipsis
+        | Built::Struct(_)
+        | Built::Func(_)
+        | Built::Ellipsis(_)
         | Built::Other => return None,
         Built::Paren(paren) => [Some(tree.get(paren).x), None],
         Built::Unary(unary) if !constant => [Some(tree.get(unary).x), None],

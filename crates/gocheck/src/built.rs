@@ -9,20 +9,23 @@ use std::error::Error;
 use std::fmt;
 
 use gosyntax::ast::{
-    ArrayType, BasicLit, BinaryExpr, CallExpr, ChanType, Decl, Expr, ExprId, GenDecl, Id, Ident,
-    MapType, Node, ParenExpr, Spec, StarExpr, Tree, TypeSpec, UnaryExpr, children,
+    ArrayType, BasicLit, BinaryExpr, CallExpr, ChanType, Decl, Ellipsis, Expr, ExprId, FuncType,
+    GenDecl, Id, Ident, MapType, Node, ParenExpr, Spec, StarExpr, StructType, Tree, TypeSpec,
+    UnaryExpr, children,
 };
 use gosyntax::token::Token;
 
 /// Why a package is not checked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unchecked {
-    /// A file has syntax other than declarations of constants and
-    /// variables whose expressions are names, literals, parentheses,
-    /// operators, pointer types and calls.
+    /// A file has syntax other than declarations of constants,
+    /// variables and types whose expressions are names, literals,
+    /// parentheses, operators, conversions and types.
     Syntax,
     /// A call names a built-in function.
     BuiltinCall,
+    /// A call calls a value of a function type.
+    FuncCall,
     /// The store has no room for another object, type or scope.
     Full,
     /// Constants refer to one another 250,128 levels deep, or the
@@ -35,6 +38,7 @@ impl fmt::Display for Unchecked {
         f.write_str(match self {
             Self::Syntax => "the package has syntax that the checker does not check yet",
             Self::BuiltinCall => "the package calls a built-in function",
+            Self::FuncCall => "the package calls a function",
             Self::Full => "the store of types is full",
             Self::Deep => "the package is nested too deep",
         })
@@ -68,8 +72,13 @@ pub enum Built {
     Map(Id<MapType>),
     /// `chan T`, `chan<- T` or `<-chan T`.
     Chan(Id<ChanType>),
-    /// `...`, which the parser leaves as the length of an array.
-    Ellipsis,
+    /// `struct { .. }`.
+    Struct(Id<StructType>),
+    /// `func(..) ..`.
+    Func(Id<FuncType>),
+    /// `...`: the length of an array, or before the type of the
+    /// last parameter.
+    Ellipsis(Id<Ellipsis>),
     /// A kind that is not checked yet.
     Other,
 }
@@ -88,7 +97,9 @@ pub const fn kind(x: ExprId) -> Built {
         Expr::ArrayType(id) => Built::Array(id),
         Expr::MapType(id) => Built::Map(id),
         Expr::ChanType(id) => Built::Chan(id),
-        Expr::Ellipsis(_) => Built::Ellipsis,
+        Expr::StructType(id) => Built::Struct(id),
+        Expr::FuncType(id) => Built::Func(id),
+        Expr::Ellipsis(id) => Built::Ellipsis(id),
         Expr::FuncLit(_)
         | Expr::CompositeLit(_)
         | Expr::Selector(_)
@@ -97,8 +108,6 @@ pub const fn kind(x: ExprId) -> Built {
         | Expr::Slice(_)
         | Expr::TypeAssert(_)
         | Expr::KeyValue(_)
-        | Expr::StructType(_)
-        | Expr::FuncType(_)
         | Expr::InterfaceType(_) => Built::Other,
     }
 }
@@ -106,7 +115,13 @@ pub const fn kind(x: ExprId) -> Built {
 /// Whether the checker checks a node of this kind.
 fn is_built(tree: &Tree, node: Node) -> bool {
     match node {
-        Node::File | Node::Comment(_) | Node::CommentGroup(_) => true,
+        // Only a struct type and a function type that are built
+        // lead to a field.
+        Node::File
+        | Node::Comment(_)
+        | Node::CommentGroup(_)
+        | Node::Field(_)
+        | Node::FieldList(_) => true,
         Node::Spec(spec) => match spec.kind() {
             Spec::Value(_) => true,
             Spec::Type(spec) => tree.get::<TypeSpec>(spec).type_params.is_none(),
@@ -120,8 +135,10 @@ fn is_built(tree: &Tree, node: Node) -> bool {
             }
             Decl::Func(_) => false,
         },
+        // The parser gives a function type that is an expression no
+        // type parameters.
         Node::Expr(x) => !matches!(kind(x), Built::Other),
-        Node::Stmt(_) | Node::Field(_) | Node::FieldList(_) => false,
+        Node::Stmt(_) => false,
     }
 }
 

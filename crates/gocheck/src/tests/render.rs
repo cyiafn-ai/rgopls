@@ -2,9 +2,10 @@
 //! writes Go's.
 
 use goconstant::{Kind, Value};
-use gosyntax::ast::{Expr, ExprId, Node, Pos, children};
+use gosyntax::ast::{Expr, ExprId, Node, Pos, Tree, children};
 use gosyntax::parser::{Mode, Parsed, parse_file};
-use gotypes::{ObjId, Qualifier, ScopeId, Store, expr_string, names, object_string, type_string};
+use gotypes::{ObjId, ObjKind, Qualifier, Scope, ScopeId, Store, VarKind};
+use gotypes::{expr_string, name, names, object_string, type_string};
 
 use super::ring::names_ring;
 use crate::source::Files;
@@ -100,12 +101,19 @@ impl Writer<'_> {
         format!("{letter}{offset}")
     }
 
+    /// Each file: its number, what is recorded for it and its tree.
+    fn each_file(&self) -> impl Iterator<Item = (usize, &FileInfo, &Tree)> {
+        let files = self.checked.files.iter().zip(self.sources).enumerate();
+        files.map(|(file, (info, source))| (file, info, &source.parsed.tree))
+    }
+
     /// A position of the tree of `file`.
     fn in_file(&self, file: usize, pos: Pos) -> String {
         self.at(self.files.lift(file, pos))
     }
 
-    /// The scope `scope` by what it belongs to.
+    /// The scope `scope` by what it belongs to, and a scope inside a
+    /// file by where it starts and ends.
     fn scope(&self, scope: Option<ScopeId>) -> String {
         let package = self.store.packages.get(self.checked.pkg);
         let files = &self.checked.files;
@@ -120,8 +128,70 @@ impl Writer<'_> {
             let letter = Parsing::name(file).chars().next().unwrap_or('?');
             format!("file {letter}")
         } else {
-            "other".to_owned()
+            let extent = self.store.scopes.get(scope);
+            let extent = extent.map_or([Pos::NONE; 2], |scope| [scope.pos(), scope.end()]);
+            format!("scope {}..{}", self.at(extent[0]), self.at(extent[1]))
         }
+    }
+
+    /// The scopes inside `scope`, each after the one it is in: where
+    /// it is, whether it is the scope of a function, and its names,
+    /// each with the place from which it is seen.
+    fn inner(&self, scope: ScopeId, lines: &mut Vec<String>) {
+        let store = self.store;
+        for child in store.scopes.children(scope) {
+            let seen = |obj| {
+                let from = store
+                    .objects
+                    .get(obj)
+                    .map_or(Pos::NONE, |obj| obj.scope_pos);
+                (name(store, obj), self.at(from))
+            };
+            let mut names: Vec<(&str, String)> = store.scopes.objects(child).map(seen).collect();
+            names.sort_unstable();
+            let names: Vec<String> = names
+                .iter()
+                .map(|(name, at)| format!("{name}@{at}"))
+                .collect();
+            lines.push(format!(
+                "{} func={} children={} {}",
+                self.scope(Some(child)),
+                store.scopes.get(child).is_some_and(Scope::is_func),
+                store.scopes.children(child).count(),
+                names.join(",")
+            ));
+            self.inner(child, lines);
+        }
+    }
+
+    /// The objects that are declared without a name, with the field
+    /// that declares each, and the scope of each function type.
+    fn implicits(&self) -> String {
+        let mut lines = Vec::new();
+        for (file, info, tree) in self.each_file() {
+            let found = |node| Some((node, self.unnamed(info, node)?));
+            for (node, found) in self.nodes(file).into_iter().filter_map(found) {
+                let pos = self.in_file(file, tree.pos(node));
+                let end = self.in_file(file, tree.end(node));
+                lines.push(format!("{pos}:{end} {found}"));
+            }
+        }
+        lines.join("\n")
+    }
+
+    /// What the node `node` declares without a name: the object of a
+    /// field or the scope of a function type.
+    fn unnamed(&self, info: &FileInfo, node: Node) -> Option<String> {
+        if let Node::Field(field) = node {
+            return info.implicit(field).map(|obj| self.object(Some(obj)));
+        }
+        let Node::Expr(x) = node else {
+            return None;
+        };
+        let Expr::FuncType(func) = x.kind() else {
+            return None;
+        };
+        info.func_scope(func).map(|scope| self.scope(Some(scope)))
     }
 
     /// An object: its text, where it is declared, the scope that holds
@@ -140,6 +210,19 @@ impl Writer<'_> {
         if let Some(value) = self.store.objects.value(obj) {
             text.push_str(" =");
             text.push_str(&value_text(value));
+        }
+        if let ObjKind::Var { kind, embedded, .. } = object.kind {
+            text.push_str(match kind {
+                VarKind::Package => " kind=1",
+                VarKind::Local => " kind=2",
+                VarKind::Recv => " kind=3",
+                VarKind::Param => " kind=4",
+                VarKind::Result => " kind=5",
+                VarKind::Field => " kind=6",
+            });
+            if embedded {
+                text.push_str(" embedded");
+            }
         }
         text
     }
@@ -192,8 +275,7 @@ impl Writer<'_> {
     /// The mode, the type and the value recorded for each expression.
     fn types(&self) -> String {
         let mut lines = Vec::new();
-        for (file, (info, source)) in self.checked.files.iter().zip(self.sources).enumerate() {
-            let tree = &source.parsed.tree;
+        for (file, info, tree) in self.each_file() {
             let found = self.exprs(file).filter_map(|x| Some((x, info.type_of(x)?)));
             lines.extend(found.map(|(x, found)| {
                 format!(
@@ -213,8 +295,7 @@ impl Writer<'_> {
     /// ones they refer to.
     fn idents(&self, uses: bool) -> String {
         let mut lines = Vec::new();
-        for (file, (info, source)) in self.checked.files.iter().zip(self.sources).enumerate() {
-            let tree = &source.parsed.tree;
+        for (file, info, tree) in self.each_file() {
             // Go gives a file that the parser gave up on a name
             // without a position, and the checker records it.
             if tree.file().name.is_none() && info.scope().is_some() && !uses {
@@ -234,8 +315,9 @@ impl Writer<'_> {
         lines.join("\n")
     }
 
-    /// The objects of the package, the scopes of the files and the
-    /// order of the values of the variables.
+    /// The objects of the package, the scopes of the files with the
+    /// scopes inside them, and the order of the values of the
+    /// variables.
     fn scopes(&self) -> Option<String> {
         let store = self.store;
         let package = store.packages.get(self.checked.pkg)?;
@@ -264,6 +346,7 @@ impl Writer<'_> {
                 names(store, id).join(","),
                 info.version()
             ));
+            self.inner(id, &mut lines);
         }
         for step in self.checked.init_order.iter() {
             let lhs: Vec<String> = step.lhs.iter().map(|&obj| self.object(Some(obj))).collect();
@@ -284,7 +367,7 @@ impl Writer<'_> {
 /// version `version`, or `unbuilt`, or `endless` for a package that
 /// the recorder does not show Go: what the recorder calls a record
 /// `check`.
-pub(super) fn answer(version: &str, texts: Vec<Vec<u8>>) -> Result<[String; 5], String> {
+pub(super) fn answer(version: &str, texts: Vec<Vec<u8>>) -> Result<[String; 6], String> {
     let parsing = Parsing::of(texts);
     let sources = parsing.sources();
     let mut store = Store::new();
@@ -313,5 +396,6 @@ pub(super) fn answer(version: &str, texts: Vec<Vec<u8>>) -> Result<[String; 5], 
         writer.idents(false),
         writer.idents(true),
         scopes,
+        writer.implicits(),
     ])
 }

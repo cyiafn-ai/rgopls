@@ -8,12 +8,13 @@ use gosyntax::ast::{
     Decl as DeclKind, DeclId, ExprId, GenDecl, Id, Ident, Pos, Spec, TypeSpec, ValueSpec,
 };
 use gosyntax::token::Token;
-use gotypes::{ObjId, ObjKind, Object, VarKind, insert, new_scope};
+use gotypes::{ObjId, ObjKind, Object, VarKind, new_scope};
 
 use crate::checker::{Checker, Decl, Declares, Group};
 use crate::code::Code;
 use crate::operand::expr_text;
-use crate::report::{at_obj, error, report, span};
+use crate::report::{error, span};
+use crate::scope::declare;
 
 /// The spec that a constant takes its type and its values from: its
 /// own, or the last one above it that has any. Go's `last`.
@@ -251,23 +252,7 @@ fn declare_pkg_obj(
         object.order = order;
     }
     check.decls.push(decl);
-    if name != "_"
-        && let Some(other) = insert(check.store, check.scope, obj)
-    {
-        let name = check.name_of(obj);
-        let parts = [
-            (
-                at_obj(check, obj),
-                format!("{name} redeclared in this block"),
-            ),
-            (at_obj(check, other), format!("other declaration of {name}")),
-        ];
-        report(check, Code::DuplicateDecl, false, &parts);
-        return Some(at);
-    }
-    if let Some(info) = check.found() {
-        info.record_def(ident, Some(obj));
-    }
+    declare(check, check.scope, ident, obj, Pos::NONE);
     Some(at)
 }
 

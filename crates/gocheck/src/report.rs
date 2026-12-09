@@ -132,9 +132,10 @@ pub fn report(check: &mut Checker<'_>, code: Code, soft: bool, parts: &[(Span, S
     }
 }
 
-/// Adds one error to the list, as Go's `handleError`: an error in
-/// an inherited initialization expression is at the constant that
-/// inherits it.
+/// Adds one error to the list, as Go's `handleError`: every part of
+/// an error in an inherited initialization expression is at the
+/// constant that inherits it, and the first part of an error about
+/// the tree says so.
 fn handle(
     check: &mut Checker<'_>,
     index: usize,
@@ -142,7 +143,13 @@ fn handle(
     (code, soft): (Code, bool),
     msg: String,
 ) {
-    let msg = if index == 0 { msg } else { format!("\t{msg}") };
+    let msg = if index != 0 {
+        format!("\t{msg}")
+    } else if code == Code::InvalidSyntaxTree {
+        format!("invalid syntax tree: {msg}")
+    } else {
+        msg
+    };
     let at = check.env.errpos.map_or(at, Span::at);
     check.errors.push(Error {
         pos: at.pos,

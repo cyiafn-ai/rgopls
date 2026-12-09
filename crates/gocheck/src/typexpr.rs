@@ -7,15 +7,18 @@ use gotypes::{Array, Basic, Chan, ChanDir, Info, Len, Map, ObjKind, Type, TypeId
 use gotypes::{is_typed, is_valid, resolve_alias};
 
 use crate::built::{Built, Unchecked, kind};
-use crate::checker::{Checker, Delayed};
+use crate::checker::Checker;
 use crate::code::Code;
 use crate::constant::representable_const;
 use crate::deep::nested;
+use crate::delayed::Delayed;
 use crate::expr::expr;
 use crate::ident::{ident, lookup};
 use crate::operand::{Mode, Operand, operand_text};
 use crate::report::{error, span, span_of};
 use crate::resolve::ident_text;
+use crate::signature::func_type;
+use crate::structs::struct_type;
 
 /// Asks whether the type `typ` is generic, as Go's `isGeneric` does
 /// for every type that is written and for the type of every operand.
@@ -101,11 +104,16 @@ fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
             let elem = var_type(check, chan.value);
             return check.store.types.push(Type::Chan(Chan { dir, elem }));
         }
+        Built::Struct(written) => {
+            let written = check.tree().get(written);
+            return struct_type(check, written);
+        }
+        Built::Func(func) => return func_type(check, func, e),
         Built::BasicLit(_)
         | Built::Unary(_)
         | Built::Binary(_)
         | Built::Call(_)
-        | Built::Ellipsis
+        | Built::Ellipsis(_)
         | Built::Other => {
             check.decline(Unchecked::Syntax);
         }
@@ -121,7 +129,7 @@ fn array_type(check: &mut Checker<'_>, array: ArrayType) -> Option<TypeId> {
         let elem = var_type(check, array.elt);
         return Some(check.store.types.push(Type::Slice(elem)));
     };
-    let len = if matches!(kind(len), Built::Ellipsis) {
+    let len = if matches!(kind(len), Built::Ellipsis(_)) {
         let msg = "invalid use of [...] array (outside a composite literal)".to_owned();
         error(check, span(check, len), Code::BadDotDotDotSyntax, msg);
         None

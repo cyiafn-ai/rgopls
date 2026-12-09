@@ -5,6 +5,8 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strconv"
+	"unicode/utf8"
 )
 
 // plain reports whether the Rust checker checks a node of this kind,
@@ -18,6 +20,7 @@ func plain(n ast.Node) bool {
 		return n.TypeParams == nil
 	case *ast.BadExpr, *ast.Ident, *ast.BasicLit, *ast.ParenExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.StarExpr, *ast.CallExpr:
 	case *ast.ArrayType, *ast.MapType, *ast.ChanType, *ast.Ellipsis:
+	case *ast.StructType, *ast.FieldList, *ast.Field, *ast.FuncType:
 	default:
 		return false
 	}
@@ -41,25 +44,72 @@ func plainFiles(files []*ast.File) bool {
 // Rust checker says of such a package that it is stuck.
 const panicked = "panic"
 
-// callsBuiltin reports whether a call in the files names a function
-// by a name that the universe has for a built-in function. If
-// go/types panics on such a package, nobody knows whether it would
-// have reached the call, so the Rust checker may also decline the
+// mayDecline reports whether the files have what the Rust checker
+// declines once it reaches it: a call that names a function by a name
+// that the universe has for a built-in function, a call of what may
+// be a value of a function type, or a struct tag that is no UTF-8.
+// If go/types panics on such a package, nobody knows whether it would
+// have reached that place, so the Rust checker may also decline the
 // package: the record has both answers.
-func callsBuiltin(files []*ast.File) bool {
+func mayDecline(files []*ast.File) bool {
+	vars := map[string]bool{}
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			if gen, _ := decl.(*ast.GenDecl); gen != nil && gen.Tok == token.VAR {
+				for _, spec := range gen.Specs {
+					if spec, _ := spec.(*ast.ValueSpec); spec != nil {
+						for _, name := range spec.Names {
+							vars[name.Name] = true
+						}
+					}
+				}
+			}
+		}
+	}
 	found := false
 	for _, file := range files {
 		ast.Inspect(file, func(n ast.Node) bool {
-			if call, _ := n.(*ast.CallExpr); call != nil {
-				if id, _ := ast.Unparen(call.Fun).(*ast.Ident); id != nil {
+			switch n := n.(type) {
+			case *ast.CallExpr:
+				if id, _ := ast.Unparen(n.Fun).(*ast.Ident); id != nil {
 					_, builtin := types.Universe.Lookup(id.Name).(*types.Builtin)
 					found = found || builtin
 				}
+				found = found || mayBeValue(n.Fun, vars)
+			case *ast.Field:
+				found = found || n.Tag != nil && !utf8Tag(n.Tag)
 			}
 			return !found
 		})
 	}
 	return found
+}
+
+// mayBeValue reports whether the expression may be a value of a
+// function type, as far as its syntax says: a variable of the package,
+// what a pointer points to, what a call gives or what a channel
+// sends.
+func mayBeValue(x ast.Expr, vars map[string]bool) bool {
+	switch x := x.(type) {
+	case *ast.Ident:
+		return vars[x.Name]
+	case *ast.ParenExpr:
+		return mayBeValue(x.X, vars)
+	case *ast.StarExpr:
+		return mayBeValue(x.X, vars)
+	case *ast.CallExpr:
+		return true
+	case *ast.UnaryExpr:
+		return x.Op == token.ARROW
+	}
+	return false
+}
+
+// utf8Tag reports whether the tag of a field is UTF-8 once it is
+// unquoted, or no string at all.
+func utf8Tag(lit *ast.BasicLit) bool {
+	tag, err := strconv.Unquote(lit.Value)
+	return err != nil || utf8.ValidString(tag)
 }
 
 // built reports whether the Rust checker checks the package: the rule
@@ -68,14 +118,28 @@ func callsBuiltin(files []*ast.File) bool {
 //
 // A package is built when its files have only constant, variable and
 // type declarations, their expressions and types are of the kinds of
-// plain, and no call that the checker reached names a built-in
-// function. The syntax is asked before go/types is (plainFiles).
+// plain, no call that the checker reached names a built-in function
+// or calls a value of a function type, and no struct type that it
+// reached has a tag that is no UTF-8. The syntax is asked before
+// go/types is (plainFiles).
 func built(c *checked) bool {
 	ok := true
 	c.walk(func(n ast.Node) {
+		if written, _ := n.(*ast.StructType); written != nil && written.Fields != nil {
+			if _, reached := c.info.Types[written]; reached {
+				for _, field := range written.Fields.List {
+					ok = ok && (field.Tag == nil || utf8Tag(field.Tag))
+				}
+			}
+		}
 		if call, _ := n.(*ast.CallExpr); call != nil {
 			if id, _ := ast.Unparen(call.Fun).(*ast.Ident); id != nil {
 				if _, called := c.info.Uses[id].(*types.Builtin); called {
+					ok = false
+				}
+			}
+			if fun, found := c.info.Types[call.Fun]; found && fun.IsValue() {
+				if _, called := fun.Type.Underlying().(*types.Signature); called {
 					ok = false
 				}
 			}

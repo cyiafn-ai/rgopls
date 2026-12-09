@@ -76,7 +76,7 @@ pub use id::{
     TypeId, append, extend,
 };
 pub use identical::{identical, identical_ignore_tags};
-pub use ids::{same_id, same_pkg};
+pub use ids::{Ids, same_id, same_pkg};
 pub use implements::{Unmet, assertable_to, assertion_lacks, implements, satisfies, unmet};
 pub use infer::{Argument, ArgumentKind, Call, Inferred, infer};
 pub use instance::{Instance, Instances, Need};
@@ -84,7 +84,7 @@ pub use instantiate::{Refused, instance_of, instantiate, instantiate_checked, ne
 pub use late::{
     declare_alias, declare_named, resolve_alias, resolve_under, set_rhs, settle_declared,
 };
-pub use lookup::{Lookup, lookup_field_or_method};
+pub use lookup::{Lookup, deref, lookup_field_or_method};
 pub use methods::{expand_method, num_methods};
 pub use methodset::{MethodSet, method_set};
 pub use missing::{Missing, Why, missing_method};
@@ -94,8 +94,9 @@ pub use objstring::{full_name, func_string, is_alias, object_string};
 pub use package::{Package, Packages};
 pub use path::Path;
 pub use predicates::{
-    all_basic, comparable, default_type, has_name, has_nil, is_basic, is_generic, is_interface,
-    is_type_lit, is_type_param, is_typed, is_untyped_numeric, is_valid, max_type,
+    all_basic, comparable, default_type, has_name, has_nil, incomparable_field, is_basic,
+    is_generic, is_interface, is_type_lit, is_type_param, is_typed, is_untyped_numeric, is_valid,
+    max_type,
 };
 pub use scope::{Scope, Scopes};
 pub use selection::{Selection, SelectionKind, lookup_selection, selection_string};

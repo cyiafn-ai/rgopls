@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use crate::basic::Basic;
 use crate::id::{AliasRef, IfaceRef, NamedRef, ObjId, SigRef, TypeId, append};
 use crate::names::Name;
-use crate::types::{Alias, Interface, Named, Signature, Term, Type};
+use crate::types::{Alias, Interface, Named, Signature, Struct, Term, Type};
 use crate::typeset::TypeSet;
 
 /// The pools that the lists of types are in.
@@ -335,6 +335,26 @@ impl Types {
         }
         let list = append(&mut self.pools.objs, vars);
         Some(self.push(Type::Tuple(list)))
+    }
+
+    /// Adds the struct type of `fields` with `tags`, without asking
+    /// whether two fields have one name: what Go's checker makes once
+    /// it has refused such fields itself. A tag without a field is
+    /// left out, as Go's `Struct.Tag` never reads it.
+    pub fn struct_of(&mut self, fields: &[ObjId], tags: &[Name]) -> TypeId {
+        let fields = append(&mut self.pools.objs, fields);
+        let tags = if tags.iter().all(|&tag| tag == Name::EMPTY) {
+            0
+        } else {
+            let mut all = tags.to_vec();
+            all.resize(fields.len(), Name::EMPTY);
+            let list = append(&mut self.pools.tags, &all);
+            list.first()
+                .checked_add(1)
+                .filter(|_| !list.is_empty())
+                .unwrap_or_default()
+        };
+        self.push(Type::Struct(Struct { fields, tags }))
     }
 
     /// Adds a union of `terms`, as Go's `NewUnion`.

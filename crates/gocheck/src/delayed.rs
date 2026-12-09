@@ -1,0 +1,124 @@
+//! The checks that wait until every declaration is checked: what Go
+//! passes to `later`, and `processDelayed`.
+
+use gosyntax::ast::ExprId;
+use gotypes::{ObjId, Type, TypeId, comparable, deref, type_set, under};
+
+use crate::checker::Checker;
+use crate::code::Code;
+use crate::cycles::valid_type;
+use crate::operand::type_text;
+use crate::report::{error, soft_error, span};
+
+/// A check that waits until every declaration is checked.
+#[derive(Clone, Copy, Debug)]
+pub enum Delayed {
+    /// Whether `typ`, written as `expr` in `file`, can be the type of
+    /// a variable.
+    VarType {
+        /// The file of `expr`.
+        file: usize,
+        /// The type as written.
+        expr: ExprId,
+        /// The type.
+        typ: TypeId,
+    },
+    /// That the type which the object declares is not inside itself
+    /// in a way no value could be: Go's `validType`.
+    ValidType(ObjId),
+    /// Whether the keys of a map type can be compared.
+    MapKey {
+        /// The file of `expr`.
+        file: usize,
+        /// The type of the keys as written.
+        expr: ExprId,
+        /// The type of the keys.
+        key: TypeId,
+    },
+    /// Whether `typ`, written as `expr` in `file`, can be the type of
+    /// an embedded field.
+    Embedded {
+        /// The file of `expr`.
+        file: usize,
+        /// The type as written.
+        expr: ExprId,
+        /// The type.
+        typ: TypeId,
+    },
+}
+
+/// Runs the checks that waited for the declarations: Go's
+/// `processDelayed`.
+pub fn process_delayed(check: &mut Checker<'_>) {
+    let mut next = 0;
+    while let Some(&action) = check.delayed.get(next) {
+        next += 1;
+        match action {
+            Delayed::VarType { file, expr, typ } => {
+                check.enter(file);
+                check_var_type(check, expr, typ);
+            }
+            Delayed::ValidType(obj) => valid_type(check, obj),
+            Delayed::MapKey { file, expr, key } => {
+                check.enter(file);
+                if !comparable(check.store, key) {
+                    let msg = format!("invalid map key type {}", type_text(check, key));
+                    error(check, span(check, expr), Code::IncomparableMapKey, msg);
+                }
+            }
+            Delayed::Embedded { file, expr, typ } => {
+                check.enter(file);
+                check_embedded(check, expr, typ);
+            }
+        }
+    }
+}
+
+/// Reports an interface that only a constraint can be where it is
+/// the type of a variable: what Go's `validVarType` does later.
+/// `comparable` is the one such interface of constant declarations.
+fn check_var_type(check: &mut Checker<'_>, expr: ExprId, typ: TypeId) {
+    let Some(under) = under(check.store, typ) else {
+        return;
+    };
+    let Type::Interface(_) = check.store.types.get(under) else {
+        return;
+    };
+    let Some(set) = type_set(check.store, under) else {
+        return;
+    };
+    if set.is_method_set() {
+        return;
+    }
+    let msg = format!(
+        "cannot use type {} outside a type constraint: interface is (or embeds) comparable",
+        type_text(check, typ)
+    );
+    soft_error(
+        check,
+        span(check, expr),
+        Code::MisplacedConstraintIface,
+        msg,
+    );
+}
+
+/// Reports a pointer, or a pointer to an interface, as the type of
+/// an embedded field: what Go's `structType` does later, when the
+/// type under the field's type can be asked for.
+fn check_embedded(check: &mut Checker<'_>, expr: ExprId, typ: TypeId) {
+    let (base, pointer) = deref(check.store, typ);
+    let under = under(check.store, base).map(|under| check.store.types.get(under));
+    let msg = match under {
+        Some(Type::Pointer(_)) => "embedded field type cannot be a pointer",
+        Some(Type::Interface(_)) if pointer => {
+            "embedded field type cannot be a pointer to an interface"
+        }
+        Some(_) | None => return,
+    };
+    error(
+        check,
+        span(check, expr),
+        Code::InvalidPtrEmbed,
+        msg.to_owned(),
+    );
+}

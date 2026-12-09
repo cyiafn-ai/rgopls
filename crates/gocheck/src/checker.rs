@@ -10,7 +10,8 @@ use gotypes::{ObjId, PkgId, Qualifier, ScopeId, Sizes, Store, TypeId, new_packag
 use crate::built::{Unchecked, built};
 use crate::code::Code;
 use crate::cycles::direct_cycles;
-use crate::decl::{cleanup, package_objects, process_delayed};
+use crate::decl::{cleanup, package_objects};
+use crate::delayed::{Delayed, process_delayed};
 use crate::info::FileInfo;
 use crate::initorder::{InitOrder, init_order};
 use crate::report::{Error, Span, at, error, span};
@@ -143,34 +144,6 @@ pub struct Env<'a> {
     /// Where every error is reported while the value that a constant
     /// inherits is checked: at the constant.
     pub errpos: Option<Pos>,
-}
-
-/// A check that waits until every declaration is checked: what Go
-/// passes to `later`.
-#[derive(Clone, Copy, Debug)]
-pub enum Delayed {
-    /// Whether `typ`, written as `expr` in `file`, can be the type of
-    /// a variable.
-    VarType {
-        /// The file of `expr`.
-        file: usize,
-        /// The type as written.
-        expr: ExprId,
-        /// The type.
-        typ: TypeId,
-    },
-    /// That the type which the object declares is not inside itself
-    /// in a way no value could be: Go's `validType`.
-    ValidType(ObjId),
-    /// Whether the keys of a map type can be compared.
-    MapKey {
-        /// The file of `expr`.
-        file: usize,
-        /// The type of the keys as written.
-        expr: ExprId,
-        /// The type of the keys.
-        key: TypeId,
-    },
 }
 
 /// The state of one check: Go's `Checker`.

@@ -2,18 +2,22 @@
 
 - `mod.rs` names the test modules.
 - `recorded.rs` compares the checker with Go's recorded answers:
-  `the_recorded_packages_agree` on the file of the gate,
-  `a_recorded_file_agrees` on the file that `GOCHECK_FIXTURES` names,
+  `the_recorded_packages_agree` and `the_random_packages_agree` on
+  the two files of the gate, `a_recorded_file_agrees` on the file
+  that `GOCHECK_FIXTURES` names,
   and `one_package_in_full`, which writes the unshortened answer for
   the package of `GOCHECK_ONE` and `GOCHECK_VERSION` to the file of
   `GOCHECK_OUT`, to be put beside Go's `-run` answer.
 - `render.rs` writes the answer of the checker as the recorder writes
-  Go's: `answer` gives the five parts of a record, or one of the
+  Go's: `answer` gives the six parts of a record, or one of the
   words below.
 - `ring.rs` is `names_ring`, the recorder's rule for the packages on
   which Go may never end.
-- `recorded.tsv` is what the recorder wrote with `-gate`: Go's answers
-  for 2,050 packages.
+- `recorded.tsv` is what the recorder wrote with `-gate hand`: Go's
+  answers for the 522 packages written by hand, each at two Go
+  versions. `random.tsv` is what it wrote with `-gate random`: 1,200
+  random packages. They are two files because one may not pass a
+  million bytes.
 - `deep.rs` tests nesting past one stack: parentheses, chains of
   operators, constants that refer to the next one, pointer types, and
   the deepest chain that is checked beside the first that is not.
@@ -27,23 +31,33 @@
 - `order.rs` reads the order of the values of the variables as a
   caller does: the steps across two files, one step for variables that
   share a value, and no step for a package without values.
+- `shapes.rs` tests what no record shows of struct and function
+  types: a function type keeps the scope of its parameters, and a
+  field belongs to the package that writes it.
 - `words.rs` tests what no record shows: the texts of `Unchecked`, the
-  reason for a package outside the slice, Go's number and name of each
-  `Mode`, and that many shallow constants are not counted as depth.
+  reason for a package outside the slice, that a package inside it is
+  not declined, Go's number and name of each `Mode`, and that many shallow constants are not counted as depth.
 
 A record is `check`, `v=` and the Go version, and one word per file
 (the source with `%xx` for every byte that is not a visible ASCII
-character). The answer is one word or five parts. The words are
+character). The answer is one word or six parts. The words are
 `unbuilt` for a package outside the slice, `endless` for one on which
 Go may never end (`names_ring` here says the same without checking),
 and `panic` where Go panicked, which is what `render.rs` writes for
-an answer that is `stuck`. Go's panic on a package that calls
-something named like a built-in function is recorded with `unbuilt`
-as a second answer, because nobody knows whether Go would have
-reached the call. The five parts have ` | ` between them: the errors (position, reach, code, soft or not, message), each
-expression that has a record (reach, mode, type, value), the
-identifiers that declare, the identifiers that use, and the scopes
-with their objects, followed by the order of the values of the
-variables (`init`, the variables, the place and the text of the
-value). A part over 64 bytes is its hash and its length,
-so a difference is found with `one_package_in_full`.
+an answer that is `stuck`. Go's panic on a package that has what the
+checker declines when it reaches it (a call of something named like
+a built-in function or of what may be a value of a function type, a
+tag that is no UTF-8) is recorded with `unbuilt` as a second answer,
+because nobody knows whether Go would have reached that place. The
+six parts have ` | ` between them: the errors (position, reach, code,
+soft or not, message), each expression that has a record (reach,
+mode, type, value), the identifiers that declare, the identifiers
+that use, the scopes with their objects, each followed by the scopes
+inside it (where it is, whether it is the scope of a function, its
+names, each with the place from which it is seen) and then the order of the values of the variables (`init`,
+the variables, the place and the text of the value), and last the
+fields that declare a variable without a name and the function types
+with their scopes. A variable is written with the number of its kind
+(`kind=4` is a parameter, 5 a result, 6 a field) and `embedded`. A
+part over 64 bytes is its hash and its length, so a difference is
+found with `one_package_in_full`.

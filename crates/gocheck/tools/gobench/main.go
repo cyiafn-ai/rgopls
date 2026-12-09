@@ -102,6 +102,36 @@ func typed(n int) string {
 	return src.String()
 }
 
+// shaped is a file of n declarations of eight kinds: three struct
+// types and a function type that refer to types before them, and four
+// variables of such types, two with a comparison or a conversion as
+// their value.
+func shaped(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		switch at % 8 {
+		case 0:
+			fmt.Fprintf(&src, "type S%d struct { a int; b string `json:\"b\"`; c *S%d }\n", at, at)
+		case 1:
+			fmt.Fprintf(&src, "type S%d struct { S%d; next *S%d; x, y float64 }\n", at, at-1, at)
+		case 2:
+			fmt.Fprintf(&src, "type F%d func(a, b int, rest ...string) (n int, err error)\n", at)
+		case 3:
+			fmt.Fprintf(&src, "type S%d struct { a [2]S%d; f F%d; _ int }\n", at, at-3, at-1)
+		case 4:
+			fmt.Fprintf(&src, "var v%d S%d\n", at, at-3)
+		case 5:
+			fmt.Fprintf(&src, "var w%d = v%d == v%d\n", at, at-1, at-1)
+		case 6:
+			fmt.Fprintf(&src, "var f%d func(S%d, S%d) (S%d, error)\n", at, at-6, at-5, at-3)
+		default:
+			fmt.Fprintf(&src, "var c%d = (func(int, int, ...string) (int, error))(F%d(nil))\n", at, at-5)
+		}
+	}
+	return src.String()
+}
+
 // variables is a file of n variables of eight kinds that refer to
 // variables before them and after them.
 func variables(n int) string {
@@ -234,4 +264,5 @@ func main() {
 	timed("check/files", files...)
 	timed("check/vars", variables(count))
 	timed("check/types", typed(count))
+	timed("check/shapes", shaped(count))
 }
