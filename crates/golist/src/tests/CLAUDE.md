@@ -11,8 +11,8 @@ recorded.
   of its first line, which also has GO111MODULE. GOPATH is the
   directory `gopath` among the files. `limited` runs a test under a
   time limit, for every test of the crate that walks or matches: a
-  mistake there may be a loop without end. Its four tests compare
-  `list` with the three files of seeds and, when `GOLIST_FIXTURES`
+  mistake there may be a loop without end. Its five tests compare
+  `list` with the four files of seeds and, when `GOLIST_FIXTURES`
   names a file, with the records of that file. The mode of a record
   has GOWORK after `,work=` where the recorder set it.
 - `edges.rs` tests what no record shows: that `Disk` gives what `Memory`
@@ -31,6 +31,10 @@ recorded.
   with two entries, the entries of GOPATH that the `go` command
   refuses, a `go.mod` file in the directory for temporary files, and a
   package of GOROOT that imports a path with a version.
+- `named.rs` tests what no record shows of Go files on the command
+  line: a NUL byte at the top of a file, which stops the `go` command
+  only with modules, a link named as a Go file, and that the entries
+  of GOPATH count with modules too.
 - `workspace.rs` tests what no record shows of a workspace: the order
   of `Listing::modules` and the place `Owner::Main` holds, which file
   each setting of GOWORK names, a `go.work` file above GOROOT, a
@@ -41,9 +45,11 @@ recorded.
   packages that the recorder gives the `go` command as GOROOT,
   `seeds.tsv`, Go's answers for the seeds of `seeds.txt`,
   `outside.tsv`, the ones for the seeds without modules of
-  `outside.txt`, and `work.tsv`, the ones for the seeds with a
-  `go.work` file of `work.txt`. They are three files because the gate
-  takes no file over a megabyte into a test. Never edit one: record
+  `outside.txt`, `work.tsv`, the ones for the seeds with a
+  `go.work` file of `work.txt`, and `files.tsv`, the ones for the
+  seeds with Go files on the command line of `files.txt`. They are
+  four files because the gate takes no file over a megabyte into a
+  test. Never edit one: record
   it again. A
   change to `goroot.txtar` changes every answer. The packages under
   `odd` there are for the listing without modules: `vendor`

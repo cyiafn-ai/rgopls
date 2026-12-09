@@ -9,17 +9,18 @@ use super::checks::no_go_text;
 use super::files::Files;
 use super::gomod::Module;
 use super::gopathmode;
-use super::load::load_import;
+use super::load::{load_import, load_named};
 use super::loader::{Import, Loaded, Loader};
 use super::modinfo::{Required, describe_all};
+use super::named::{Asked, first_walk, not_go};
 use super::needs::{NeedsGo, Step};
 use super::order::{deps_of, has_open_cycle, is_cyclic, is_set, mark, post_order};
 use super::package::{Build, Compiled, ErrorId, Loading, Mapped, Package, PackageError, PackageId};
 use super::print::{Owners, write_package};
 use super::recompile::{TestSet, no_copy_of_a_cycle};
 use super::request::Request;
-use super::resolve::{resolve, resolve_tests};
-use super::roots::{MatchFault, Matched, matches};
+use super::resolve::{Graph, resolve, resolve_tests};
+use super::roots::{self, MatchFault, Matched};
 use super::session::Session;
 use super::variants::add_tests;
 
@@ -70,21 +71,19 @@ impl Listing {
 /// The reason why only the `go` command can answer.
 pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, NeedsGo> {
     let mut session = Session::new(files, request)?;
-    let (matches, graph) = if session.mains.is_empty() {
-        (gopathmode::matches(&session)?, None)
-    } else {
-        let matches = matches(&mut session)?;
-        let asked: Vec<Box<str>> = matches
-            .iter()
-            .flat_map(|matched| matched.packages.iter().cloned())
-            .collect();
-        let graph = resolve(&mut session, &asked)?;
-        (matches, Some(graph))
-    };
+    if let Asked::NotGo(name) = &session.asked {
+        return Ok(not_go(name));
+    }
+    let Start { matches, graph } = Start::find(&mut session)?;
+    let is_named = matches!(session.asked, Asked::Files(_));
     let mut loader = Loader::new(&mut session, graph.as_ref());
     let mut roots = Roots::default();
     for matched in &matches {
         roots.load(&mut loader, matched)?;
+    }
+    if is_named {
+        let id = load_named(&mut loader)?;
+        roots.add(id);
     }
     if request.tests {
         roots.add_tests(&mut loader)?;
@@ -129,6 +128,34 @@ pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, Needs
         required,
         warnings: roots.warnings,
     })
+}
+
+/// Where the second walk starts.
+struct Start {
+    /// What the patterns of the command line name. Go files there are
+    /// no patterns.
+    matches: Vec<Matched>,
+    /// What the first walk found, or `None` without modules.
+    graph: Option<Graph>,
+}
+
+impl Start {
+    /// Finds what the command line of `session` names, and with
+    /// modules walks the imports from there for the first time.
+    fn find<F: Files>(session: &mut Session<'_, F>) -> Step<Self> {
+        let (mut matches, mut graph) = (Vec::new(), None);
+        if matches!(session.asked, Asked::Files(_)) {
+            graph = first_walk(session)?;
+        } else if session.mains.is_empty() {
+            matches = gopathmode::matches(session)?;
+        } else {
+            matches = roots::matches(session)?;
+            let packages = matches.iter().flat_map(|matched| &matched.packages);
+            let asked: Vec<Box<str>> = packages.cloned().collect();
+            graph = Some(resolve(session, &asked, session.request.tests)?);
+        }
+        Ok(Self { matches, graph })
+    }
 }
 
 /// What `go list` does once the packages are loaded: the build that

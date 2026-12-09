@@ -716,9 +716,6 @@ package a
 ==== m example.com/... declined=the pattern example.com/...
 -- a.go --
 package a
-==== m a.go declined=the pattern a.go
--- a.go --
-package a
 ==== . ./... declined=no go.mod file
 -- /x.go --
 package x
@@ -3927,3 +3924,16 @@ import _ "example.com/m/sub"
 -- sub/a.swig --
 -- sub/a_test.go --
 package sub
+==== m .
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/nosuch v1.0.0
+-- a.go --
+package a
+-- a_test.go --
+package a
+
+import _ "example.com/nosuch/p"

@@ -27,7 +27,10 @@ directory for a build is cheap and done in `import.rs` on those answers.
 - `gofile.rs` reads the start of a Go file with the parser: the package
   name, the imports, the `#cgo` lines above `import "C"`, and for a file
   that imports `embed` the patterns of its `//go:embed` lines. It is the
-  second half of Go's `readGoInfo`.
+  second half of Go's `readGoInfo`. `Raw` is what the module loader's
+  reader makes of the same start, and `Raw::read` is that reader for
+  one file whatever its build: Go's `ReadImports` as `ScanFiles` calls
+  it.
 - `scan.rs` is `Scanned`, everything one file says whatever the build,
   and how an entry that is no regular file is told from a file.
   `Scanned::scan_with_comments` also finds the import comment, for a
@@ -44,7 +47,10 @@ directory for a build is cheap and done in `import.rs` on those answers.
   choice between the two ways the `go` command has of reading a
   directory. `Reading` adds whether import comments count, which they
   do only outside modules (`Package::import_outside_modules`, Go's
-  `ImportComment` mode).
+  `ImportComment` mode), and whether every file counts whatever build
+  it is for (`Package::import_named`, Go's `UseAllFiles`). The files
+  come in the order they are given, which for named files is the
+  order of the command line.
 - `tests/` compares with Go's recorded answers.
 
 ## Invariants

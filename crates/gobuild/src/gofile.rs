@@ -16,7 +16,7 @@ use gosyntax::token::Token;
 use gounicode::{lossy, trim_space};
 
 use super::importcomment;
-use super::read::GoHeader;
+use super::read::{GoHeader, go_header};
 
 /// Where something is in a file, as Go reports it: after the `//line`
 /// directives of the file are applied.
@@ -73,6 +73,17 @@ pub struct Raw {
 }
 
 impl Raw {
+    /// What the reader takes the Go file `source` to import, whatever
+    /// build the file is for: Go's `ReadImports` as the module loader
+    /// calls it for a file named on a command line. There is `None`
+    /// for a file it refuses, which is one with a NUL byte where the
+    /// reader gets to it.
+    #[must_use]
+    pub fn read(source: &[u8]) -> Option<Self> {
+        let header = go_header(source).ok()?;
+        Some(Self::of(&header)).filter(|raw| !raw.nul)
+    }
+
     fn of(header: &GoHeader<'_>) -> Self {
         let unquoted = |literal: &&[u8]| unquote_bytes(literal).ok().map(Box::from);
         Self {

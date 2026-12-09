@@ -11,10 +11,11 @@
 // of its own, so an answer does not depend on the Go that is installed
 // and the test can hold the whole standard library in memory.
 //
-// With -seeds and the name of a file of seeds, seeds or outside, it
-// records the seeds of that file alone, which is what the gate compares
-// on: see ../../CLAUDE.md. Otherwise it also edits the seeds of both at
-// random until it has -n inputs.
+// With -seeds and the name of a file of seeds, which is seeds, outside,
+// work or files, it records the seeds of that file alone, which is what
+// the gate compares on: see ../../CLAUDE.md. Otherwise it also edits
+// the seeds of all four at random until it has -n inputs, or with -base
+// the seeds of one.
 package main
 
 import (
@@ -41,9 +42,9 @@ import (
 )
 
 var (
-	seedsOnly  = flag.String("seeds", "", "record the seeds of this file alone: seeds, outside or work")
+	seedsOnly  = flag.String("seeds", "", "record the seeds of this file alone: seeds, outside, work or files")
 	count      = flag.Int("n", 20000, "how many inputs to record")
-	baseOnly   = flag.String("base", "", "edit the seeds of this file alone: seeds, outside or work")
+	baseOnly   = flag.String("base", "", "edit the seeds of this file alone: seeds, outside, work or files")
 	seed       = flag.Int64("seed", 1, "the seed of the random edits")
 	workers    = flag.Int("j", runtime.NumCPU(), "how many go commands run at once")
 	gorootFile = flag.String("goroot", "../../src/tests/testdata/goroot.txtar", "the made-up GOROOT")
@@ -314,11 +315,16 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 		args = append(args, "-tags="+in.tags)
 	}
 	args = append(args, "--")
+	var arguments []string
 	for _, pattern := range in.patterns {
-		args = append(args, strings.ReplaceAll(pattern, filepath.Join(*work, "k0"), root))
+		arguments = append(arguments, strings.ReplaceAll(pattern, filepath.Join(*work, "k0"), root))
 	}
-	command := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), args...)
+	command := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), append(args, arguments...)...)
 	command.Dir = filepath.Join(root, in.cwd)
+	// Go files on the command line are no patterns. The go command
+	// looks at them before it looks for a module.
+	kind := named(command.Dir, arguments)
+	readsModule := kind == namedNone || kind == namedFiles
 	gowork := strings.ReplaceAll(in.gowork, filepath.Join(*work, "k0"), root)
 	workFile := workFileOf(gowork, command.Dir, goroot)
 	if in.mode == "off" {
@@ -326,11 +332,11 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 		workFile = ""
 	}
 	isOutside := workFile == "" && withoutModules(in.mode, command.Dir)
-	if workFile == "" && in.mode == "on" && !hasModule(command.Dir) {
+	if readsModule && workFile == "" && in.mode == "on" && !hasModule(command.Dir) {
 		// The go command has an answer for some patterns even so.
 		return "needs go: no go.mod file"
 	}
-	if isOutside {
+	if isOutside && kind == namedNone {
 		if why := leftByPattern(in, root, goroot); why != "" {
 			return "needs go: " + why
 		}
@@ -365,9 +371,13 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 	asked := modules.count(filepath.Base(root))
 	err := command.Run()
 	wentOut := modules.count(filepath.Base(root)) > asked
+	checkNamed(kind, err != nil, stderr.String(), in)
 	if err != nil {
 		if _, isExit := err.(*exec.ExitError); !isExit {
 			check(err)
+		}
+		if kind == namedStop {
+			return "needs go: " + filesStop
 		}
 		if isOutside && strings.Contains(stderr.String(), "fatal error: stack overflow") {
 			return endless(*seedsOnly != "")
@@ -376,34 +386,59 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 			return workAnswer(workFile, "", stderr.String(), true, *seedsOnly != "")
 		}
 		why := reason(stderr.String())
-		if (why == stops || why == vendors) && isUnpruned(command.Dir) {
+		switch {
+		case (why == stops || why == vendors || why == filesStop) && isUnpruned(command.Dir):
 			why = unpruned
+		case why == filesStop && usesVendor(command.Dir):
+			// rgopls looks at the module before it reads the files.
+			why = vendors
 		}
 		return "needs go: " + why
 	}
+	if kind == namedNotGo {
+		return canonical(wentOut, stderr.String(), stdout.Bytes(), cache)
+	}
+	listing := canonical(wentOut, stderr.String(), stdout.Bytes(), cache)
+	answer := settled(in, root, goroot, command.Dir, workFile, isOutside, stdout.Bytes(), listing, wentOut)
+	if kind == namedFiles {
+		dir := filepath.Dir(arguments[0])
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(command.Dir, dir)
+		}
+		return placed(answer, dir, root, goroot, *seedsOnly != "")
+	}
+	return answer
+}
+
+// settled is the answer for an input that the go command listed as
+// listing says: the listing, or why rgopls leaves the input to the go
+// command even so. The go command ran in dir, with the go.work file
+// workFile or with none, and isOutside says that it ran without
+// modules.
+func settled(in input, root, goroot, dir, workFile string, isOutside bool, stdout []byte, listing string, wentOut bool) string {
 	// Without modules the go command does not read the go.mod file, and
 	// with a go.work file it has other rules for one.
 	hasMain := !isOutside && workFile == ""
-	if hasMain && isUnpruned(command.Dir) {
+	if hasMain && isUnpruned(dir) {
 		return "needs go: " + unpruned
 	}
-	if hasMain && usesVendor(command.Dir) {
+	if hasMain && usesVendor(dir) {
 		return "needs go: " + vendors
 	}
-	answer := canonical(wentOut, stderr.String(), stdout.Bytes(), cache)
+	answer := listing
 	if workFile != "" && answer != dropped {
 		return workAnswer(workFile, answer, "", false, *seedsOnly != "")
 	}
 	if isOutside && answer != dropped {
 		// rgopls gives the reason that it meets first.
 		var reasons []string
-		if listsGopath(stdout.Bytes(), root, goroot) {
+		if listsGopath(stdout, root, goroot) {
 			reasons = append(reasons, "needs go: "+inGopath)
 		}
-		if splitsComment(in, stdout.Bytes(), root) {
+		if splitsComment(in, stdout, root) {
 			reasons = append(reasons, "needs go: "+splitComment)
 		}
-		if losesImport(in, stdout.Bytes(), goroot) {
+		if losesImport(in, stdout, goroot) {
 			reasons = append(reasons, "needs go: "+lost)
 		}
 		if len(reasons) > 1 && *seedsOnly != "" {
@@ -483,6 +518,9 @@ func reason(stderr string) string {
 	if strings.Contains(stderr, "missing module declaration") || strings.Contains(stderr, "invalid module path") ||
 		strings.Contains(stderr, "malformed module path") {
 		return "the module path"
+	}
+	if stopsOverScan(stderr) {
+		return filesStop
 	}
 	// What stops the go command after it has read go.mod is one reason
 	// for rgopls: the go command meets these in an order of its own.
@@ -669,10 +707,13 @@ func canonical(wentOut bool, stderr string, stdout []byte, cache string) string 
 				declined = "needs go: SWIG files in " + path
 			case strings.Contains(err, " //go:debug"):
 				declined = "needs go: a //go:debug line in " + path
-			case strings.HasPrefix(err, "# ") && len(p.CgoFiles) > 0:
-				// The cgo tool refused the package. rgopls says of
-				// such a package only that the go command makes its
-				// compiled files, so there is nothing to compare.
+			case strings.HasPrefix(err, "# ") && len(p.CgoFiles) > 0,
+				strings.Contains(err, `exec: "gfortran"`) && len(p.CgoFiles) > 0:
+				// The cgo tool or a compiler it needs refused the
+				// package, or the machine has no Fortran compiler for
+				// its Fortran files. rgopls says of such a package
+				// only that the go command makes its compiled files,
+				// so there is nothing to compare.
 				declined = dropped
 			}
 		}

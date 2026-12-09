@@ -183,10 +183,14 @@ fn imports_of<F: Files>(
 }
 
 /// The first walk: resolves `roots` and everything they import, and
-/// with `-test` what their tests import.
-pub fn resolve<F: Files>(session: &mut Session<'_, F>, roots: &[Box<str>]) -> Step<Graph> {
+/// with `with_tests` what their tests import.
+pub fn resolve<F: Files>(
+    session: &mut Session<'_, F>,
+    roots: &[Box<str>],
+    with_tests: bool,
+) -> Step<Graph> {
     let mut graph = Graph::default();
-    let tested: HashSet<&str> = if session.request.tests {
+    let tested: HashSet<&str> = if with_tests {
         roots.iter().map(|root| &**root).collect()
     } else {
         HashSet::new()

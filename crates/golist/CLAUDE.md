@@ -33,14 +33,16 @@ There is no third outcome: no listing is a guess.
 - `tools/gofixtures/` is a Go program that records what `go list`
   answers. `main.go` runs the `go` command on each input and writes the
   answer down, `seeds.go` reads the seeds from `seeds.txt`, for the
-  ones without modules `outside.txt` and for the ones with a `go.work`
-  file `work.txt`, `modcache.go` adds to a seed what a download leaves
+  ones without modules `outside.txt`, for the ones with a `go.work`
+  file `work.txt` and for the ones that name Go files `files.txt`,
+  `modcache.go` adds to a seed what a download leaves
   in the module cache and the lines of `go.sum`, `mutate.go` makes new
   inputs by editing the seeds at random, `mutatemod.go` has the edits
   of `go.mod`, `go.sum` and the module cache, `mutatework.go` the
   edits of a workspace, `gopath.go` knows where this crate leaves a
-  listing without modules to the `go` command, and `work.go` where it
-  leaves a workspace to it. It is its own Go module. Nothing in the
+  listing without modules to the `go` command, `work.go` where it
+  leaves a workspace to it, and `named.go` what the `go` command makes
+  of Go files on its command line. It is its own Go module. Nothing in the
   gate builds it.
 - `tools/gobench/` times the `go` command on the case of the benchmark.
   It is its own Go module.
@@ -58,7 +60,8 @@ One main module with the modules it requires, or the modules of a
 workspace that require nothing, and the standard library. The
 patterns are directories and import paths, with or without `...`
 below a directory. A directory of the module cache is a pattern too:
-gopls asks that way for the package of a file of a dependency.
+gopls asks that way for the package of a file of a dependency. Go
+files in place of patterns make one package, see below.
 
 A required module is read from the module cache
 (`Request::module_cache`), and only from there. The lookup of an
@@ -107,6 +110,22 @@ package that no module has, for which the `go` command says in which
 module's directory to run `go get`. The `toolchain` line of a module
 is passed over in a workspace, and a module without a go line is
 printed without a Go version.
+
+Go files as the arguments, `go list a.go b.go`, make one package
+named `command-line-arguments` (`COMMAND_LINE`) out of exactly those
+files, whatever their names and build constraints say. gopls asks
+that way for a file that no package of its workspace has. The
+arguments are Go files when one of them ends in `.go` and is a file,
+and then all of them have to be files of one directory, written with
+the same directory. With modules the roots of the first walk are
+what the files and the test files among them import, and the tests
+of those roots are not walked, with `-test` or without. The
+package is in no module, and for the rules of `internal` directories
+it stands where its directory stands in the main modules. With
+`-test` its test files make the three test packages. An argument
+that does not end in `.go` among Go files is answered as the `go`
+command answers it, with one package that has an error and nothing
+else, before any `go.mod` file is read.
 
 With `Request::tests`, the flag `-test`, every package of the command
 line that has test files is listed with the packages that test it: the
@@ -184,8 +203,17 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   other directory,
 - a `go` or `toolchain` line that makes the `go` command switch
   toolchains or rewrite the file,
-- the patterns `all`, `std`, `cmd`, `tool` and `work`, a pattern with
-  `...` that is no directory, and a Go file named as a pattern,
+- the patterns `all`, `std`, `cmd`, `tool` and `work`, and a pattern
+  with `...` that is no directory,
+- Go files on the command line that stop the `go` command
+  (`NeedsGo::FilesStop`): a file that is not there or is a directory,
+  files of two directories, a NUL byte where the module loader reads
+  the imports, and no file left once the files that import `C`
+  without cgo are set aside. Go files in a directory of GOROOT or
+  GOPATH (`NeedsGo::InGopath`, with modules too): while the `go`
+  command loads them the package has the import path of the
+  directory. And a file that imports `command-line-arguments`
+  (`NeedsGo::Pattern`), which is another package of that name,
 - a package that would be built and has a `//go:debug` line or SWIG
   files: the build checks or runs a tool. With `-test` that holds for
   such a line in a test file too,
@@ -206,9 +234,9 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
 - a file or directory that cannot be read.
 
 Still to come, by the number of loads of gopls's marker tests that
-each would answer (see "The loads of gopls"): Go files as patterns,
-the `godebug` directive and `//go:debug` lines, workspaces whose
-modules require modules, `replace`.
+each would answer (see "The loads of gopls"): the `godebug` directive
+and `//go:debug` lines, workspaces whose modules require modules,
+`replace`.
 Then patterns with `...` without modules, packages of GOPATH, main
 modules older than go 1.17, the lax parser for the `go.mod` file of a
 dependency, the errors for a missing `go.sum` line in Go's words,
@@ -225,15 +253,15 @@ through the benchmark's `json` form, in the same directory and for the
 same build. `go summary` then counts. The head of its `main.go` has
 the commands.
 
-On 2026-12-09 gopls v0.24.0 ran the `go` command 3,601 times for the
-408 marker tests, 471 of them loads. No load has an overlay, and every
+On 2026-12-09 gopls v0.24.0 ran the `go` command about 3,600 times
+for the 408 marker tests, 471 of them loads. No load has an overlay, and every
 one runs with GO111MODULE `auto`. The patterns are a directory with
 `/...` and `builtin` in 294 loads, which is a module or a workspace,
 `./` and `builtin` in 147, which is a folder without `go.mod`, a
 directory in 13, import paths in 12 and a Go file in 5. This crate
-answers 451 as the `go` command does, where it answered 439 before
-workspaces and 291 before listings without modules. It leaves 19 to
-the `go` command: 5 for a Go file as a pattern, 4 for a workspace
+answers 456 as the `go` command does, where it answered 451 before
+Go files as arguments, 439 before workspaces and 291 before listings
+without modules. It leaves 14 to the `go` command: 4 for a workspace
 whose modules have requirements, 4 for `replace`, three of them in a
 module of a workspace, 5 for a `godebug` directive or a `//go:debug`
 line, two of them in `go.work`, and 1 for requirements under an old
@@ -263,9 +291,11 @@ A seed that this crate leaves to the `go` command says so in
 `seeds.txt` with the reason, and the recorder checks that the `go`
 command agrees where it refuses the same input.
 
-On 2026-12-09 all 337 seeds agreed, 237 of `seeds.txt`, 32 of
-`outside.txt` and 68 of `work.txt`, and 39,999 edited seeds of each of
-the first two random seeds, byte for byte. 46,198 of those 79,998 ask
+On 2026-12-09 all 414 seeds agreed, 237 of `seeds.txt`, 32 of
+`outside.txt`, 68 of `work.txt` and 77 of `files.txt`, and 39,999
+edited seeds of each of the first two random seeds, byte for byte.
+The counts that follow are from before Go files as arguments, see
+the end of this paragraph for those. 46,198 of those 79,998 ask
 for tests and 15,824 have a workspace. This crate and the `go` command
 both answer 60,065, and 6,229 of them in a workspace: 1,784 list
 packages of two or more main modules, and 711 name the module to `cd`
@@ -277,7 +307,13 @@ recorder", and for the rest see "The read-ahead of the `go` command"
 and "Races and a crash of the `go` command". 26,000 more records start
 from the seeds of `work.txt` alone, 6,000 of the first random seed and
 20,000 of the second: 23,313 workspaces, 9,336 answered by both, 2,887
-of them with packages of two or more main modules.
+of them with packages of two or more main modules. With Go files as
+arguments 99,992 edited seeds agreed in three recordings: 39,996 and
+19,999 that start from the seeds of `files.txt` (`-base files`, the
+first and third random seed) and 39,997 from all seeds (the second).
+36,136 of them list the package of the command line, 6,703 with its
+test packages, 5,170 are the answer for an argument that is no Go
+file, and in 10,685 the Go files stop the `go` command.
 `tools/std.sh` lists a module that imports the whole standard library
 of Go 1.27, and every package of that library with its tests, on the
 real GOROOT: 2,659 packages, 3,515,446 bytes of JSON, equal.
@@ -290,12 +326,14 @@ workspace: the one of the benchmark gave 227 packages from its own
 directory and from the directory of its second module, equal.
 
 After adding a seed, record the gate's files again, and never edit
-them. There are three, because the gate takes no file over a megabyte
+them. There are four, because the gate takes no file over a megabyte
 into a test: the seeds of `seeds.txt`, the ones without modules of
-`outside.txt` and the ones with a `go.work` file of `work.txt`. A
-seed is the start of random edits whichever file it is in, and
-`-base work` makes every edited input start from a seed of that file,
-which is how to look hard at one kind.
+`outside.txt`, the ones with a `go.work` file of `work.txt` and the
+ones that name Go files of `files.txt`. `seeds.tsv` is at 926,000
+bytes, so a new seed goes into one of the others. A seed is the
+start of random edits whichever file it is in, and `-base work` or
+`-base files` makes every edited input start from a seed of that
+file, which is how to look hard at one kind.
 
 ```sh
 (cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds seeds \
@@ -304,6 +342,8 @@ which is how to look hard at one kind.
     > ../../src/tests/testdata/outside.tsv)
 (cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds work \
     > ../../src/tests/testdata/work.tsv)
+(cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds files \
+    > ../../src/tests/testdata/files.tsv)
 ```
 
 The counts in `src/tests/mod.rs` then change with them. To find the seed
@@ -398,6 +438,32 @@ line, a file in any module, GOWORK, the working directory, patterns
 that name a module by its directory or path, and a `vendor` directory
 beside `go.work`. An import of an edited file names a package of
 another module of the workspace one time in three.
+
+### Go files in the recorder
+
+`named.go` says what the `go` command makes of its arguments
+(`named`): patterns, the answer for an argument that is no Go file,
+a stop before any `go.mod` file is read, or the package of the
+files. `checkNamed` holds the `go` command to it, so a rule that is
+wrong there stops the recording and does not write a wrong record.
+The order of the reasons is the order of the `go` command, and
+`src/named.rs` keeps it: the arguments, then the modules, where a
+`go.mod` file that names one module at two versions stops, then the
+imports of the files, where a NUL byte or no file left stops
+(`scanStops`), then the walk, and only then the place of the files:
+`placed` gives the reason for a directory of GOROOT or GOPATH to an
+input that the `go` command answers. Where the `go` command fails,
+the reason for the files yields to requirements under an old go line
+and to a `vendor` directory, which this crate finds first.
+
+`editFiles` in `mutate.go` puts Go files in place of the patterns of
+an edited seed, and an edit of the patterns keeps arguments that are
+files three times in four. A seed without `declined=` is a start of
+edits, so none of its arguments may be one that the recorder has no
+rule for once an edit takes the Go files away. `a.go/...` beside a
+Go file was such an argument: alone it is a pattern with `...` that
+is no directory, which this crate leaves to the `go` command with
+modules and the recorder cannot tell. The seed names `a.go.x` now.
 
 ### Races and a crash of the `go` command
 
@@ -567,6 +633,27 @@ requirement code asked for the one module of a workspace, which has
 no requirements, and a default go line that both sides of a
 comparison share.
 
+Go files as arguments got two rounds on 2026-12-09, 101 breaks of
+the code they added here and in `gobuild`. Of the first 72, 61
+compiled, and the 62 seeds of then let 19 pass, 9 of which a
+recording of 40,000 caught. Sixteen seeds came from the rounds, one
+of them in `seeds.txt`, among them the
+order of the roots in a workspace, `-tags=cgo` without cgo, a module
+named `Command-Line-Arguments`, the tests of the roots that are not
+walked, with a module that would be downloaded behind them, a
+requirement written twice, a module at two versions, a file named
+once by its name and once by its whole path, two arguments that are
+no Go files, a nested module of a workspace whose root is the
+directory, test files beside the named one, and a file of GOROOT
+below a `go.mod` file that stops. The second round took the 9, the
+survivors and the 11 that had not compiled, rewritten: all 29
+compiled and 3 passed. Two gave the last seed. What still passes
+changes no answer: `"."` for `""` where both mean the root of a
+module, and a filter that keeps everything.
+
+A recording made after the rounds found the Fortran files of
+"Differences from Go". 60,000 records before it had not.
+
 ## Benchmark
 
 ```sh
@@ -585,9 +672,11 @@ gopls lists such a folder, with `GO111MODULE=auto` and the patterns
 `./ builtin`: 224 packages. The fourth is a workspace of two modules,
 the first case with one more import and the module it names, listed as
 gopls lists a workspace, with `GOWORK=auto` and the patterns
-`<module>/...` for each module and `builtin`: 227 packages. On
-2026-12-09, lowest median of five or six runs of each, ten for the
-fourth:
+`<module>/...` for each module and `builtin`: 227 packages. The fifth
+is one file of the first case named by its whole path, as gopls asks
+for a file that no package has: 190 packages. On 2026-12-09, lowest
+median of five or six runs of each, ten for the fourth, seven for the
+fifth:
 
 | | this crate | `go list`, caches warm |
 | --- | --- | --- |
@@ -595,10 +684,12 @@ fourth:
 | time, with requirements | 44.3 ms | 68.9 ms |
 | time, no module | 45.3 ms | 114.6 ms |
 | time, workspace | 44.3 ms | 68.2 ms |
+| time, a Go file | 40.6 ms | 74.6 ms |
 | peak memory, no requirements | 7.5 MB | 31.1 MB |
 | peak memory, with requirements | 6.8 MB | 28.9 MB |
 | peak memory, no module | 7.4 MB | 28.8 MB |
 | peak memory, workspace | 7.7 MB | 31.9 MB |
+| peak memory, a Go file | 6.9 MB | 28.9 MB |
 
 The machine was slower that day than the day before, when the first
 case took 38.8 ms: the code of the day before, built again and timed
@@ -635,6 +726,17 @@ first, 178.4 against 178.3 for the second and 249.2 against 249.4
 for the third. `tools/gobench` and the benchmark both take GOWORK
 from the environment, and `tools/module.sh` takes it too and says
 `off` where it is not set.
+
+The fifth row was timed after Go files as arguments were built, in
+turns with the first case, which took 51.4 ms here and 86.4 ms with
+the `go` command on a slower machine. Six of the seven runs for a
+file were between 46.7 and 47.9 ms here and between 75.1 and 79.3 ms
+with the `go` command. Its peak memory is read from `/proc` for both.
+A file costs 178.7 million instructions. The other cases cost what
+they did, counted against the code before: 210.96 million
+instructions against 210.92 million for the first, 178.76 against
+178.71 for the second, 249.80 against 249.46 for the third and
+210.93 against 210.86 for the fourth.
 
 This crate starts from nothing each time: it lists every directory and
 reads every file whole, and the test files a second time for their
@@ -679,6 +781,11 @@ between two listings, are the next steps.
   with `<cgo>` files and no error. A caller has to run the `go`
   command for a load in which a package outside GOROOT has
   `Compiled::Cgo`. One load of gopls's marker tests is of this kind.
+  The same holds for the compilers: Go 1.27 compiles the C, C++ and
+  Fortran files of a cgo package for `-compiled`
+  (`cgoCompileActor` in `cmd/go/internal/work`), so a file that does
+  not compile, or Fortran files on a machine without `gfortran`, give
+  the package an error too. The recorder drops such a record.
 - The `go` command writes a `.info` file of the module cache again
   when it is not written as it would write it. Nothing is written
   here: such a file is left to the `go` command.

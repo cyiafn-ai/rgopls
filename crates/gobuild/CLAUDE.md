@@ -12,10 +12,14 @@ The crate answers three questions. `Context::match_file` is Go's
 the lists `go list` prints, its imports, its embed patterns and its
 first error, and `Package::import_outside_modules` is the same with
 import comments, for a directory that no module holds.
+`Package::import_named` is the same for Go files named on a command
+line, which count whatever build they are for.
 `DirImports::scan` is Go's `ScanDir`: what does the module loader of
 the `go` command take this directory to import. That is a
 third reader with rules of its own, and it runs before the other two:
 the packages it finds are the ones an import can resolve to later.
+`Raw::read` is that reader for one file, which is how it reads a file
+named on a command line.
 Which module a directory belongs to and what its imports resolve to are
 not decided here.
 
@@ -202,5 +206,6 @@ cost another 1%.
 - The tags a constraint mentions are not collected. Go fills
   `Package.AllTags` with them, which `go list` does not print and gopls
   does not read.
-- `UseAllFiles` is left out. Nothing in the `go` command or gopls sets
-  it.
+- `UseAllFiles` is there for `go/build` alone (`Reading::all_files`),
+  as far as the `go` command uses it: for the Go files of a command
+  line. The index never reads that way.

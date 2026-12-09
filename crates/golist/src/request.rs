@@ -1,7 +1,7 @@
 //! What a listing is asked for.
 
 use gobuild::Context;
-use gopath::join;
+use gopath::{clean, is_abs, join};
 
 /// The Go installation a listing is made for.
 #[derive(Clone, Copy, Debug)]
@@ -49,13 +49,14 @@ pub struct Request<'a> {
     /// GOWORK.
     pub work: WorkFile<'a>,
     /// The directories of GOPATH, absolute paths. They are looked at
-    /// only in a listing without modules.
+    /// in a listing without modules, and for Go files on the command
+    /// line.
     pub gopath: &'a [&'a str],
     /// The module cache, GOMODCACHE, an absolute and clean path.
     pub module_cache: &'a str,
     /// The working directory, an absolute and clean path.
     pub dir: &'a str,
-    /// The patterns.
+    /// The patterns, or the Go files that make one package.
     pub patterns: &'a [&'a str],
     /// Whether the tests of the packages that match are listed too:
     /// the flag `-test`.
@@ -63,6 +64,16 @@ pub struct Request<'a> {
 }
 
 impl Request<'_> {
+    /// The absolute path of a path that may be relative to the working
+    /// directory.
+    pub(crate) fn absolute(&self, path: &str) -> String {
+        if is_abs(path) {
+            clean(path)
+        } else {
+            join(self.dir, path)
+        }
+    }
+
     /// The directory of the standard library.
     pub(crate) fn goroot_src(&self) -> String {
         join(self.toolchain.goroot, "src")
