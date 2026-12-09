@@ -85,15 +85,102 @@ pub fn dir(path: &str) -> String {
     )
 }
 
+/// The extension of `path`: Go's `filepath.Ext`, what the last element
+/// has from its last dot on, and nothing when it has no dot.
+#[must_use]
+pub fn ext(path: &str) -> &str {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    name.rfind('.')
+        .and_then(|dot| name.get(dot..))
+        .unwrap_or_default()
+}
+
 /// Whether `path` starts at the root: Go's `IsAbs`.
 #[must_use]
 pub fn is_abs(path: &str) -> bool {
     path.starts_with('/')
 }
 
+/// A directory that many names are joined to, as `join` joins each.
+/// The directory is cleaned once, and a plain name, the usual case of
+/// a file in the directory, is put behind it as it is.
+#[derive(Clone, Debug)]
+pub struct Base<'a> {
+    /// The directory as it was given.
+    dir: &'a str,
+    /// The clean directory with a slash behind it, if the directory
+    /// starts at the root: behind another, a name is not always what
+    /// follows the slash.
+    prefix: Option<String>,
+}
+
+impl<'a> Base<'a> {
+    /// The directory `dir`.
+    #[must_use]
+    pub fn new(dir: &'a str) -> Self {
+        let prefix = is_abs(dir).then(|| {
+            let mut prefix = clean(dir);
+            if prefix != "/" {
+                prefix.push('/');
+            }
+            prefix
+        });
+        Self { dir, prefix }
+    }
+
+    /// The directory and `name` joined: what `join` makes of the two.
+    #[must_use]
+    pub fn join(&self, name: &str) -> String {
+        let plain = !name.is_empty() && !name.contains('/') && name != "." && name != "..";
+        match &self.prefix {
+            Some(prefix) if plain => {
+                let mut joined = String::with_capacity(prefix.len() + name.len());
+                joined.push_str(prefix);
+                joined.push_str(name);
+                joined
+            }
+            Some(_) | None => join(self.dir, name),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{clean, is_abs, join};
+    use super::{Base, clean, ext, is_abs, join};
+
+    #[test]
+    fn a_name_joined_to_a_base_is_the_two_joined() {
+        let dirs = [
+            "", ".", "/", "//", "/a", "/a/", "/a/../b", "a", "a/b/", "..", "/a/./b//",
+        ];
+        let names = [
+            "", ".", "..", "x.go", "..x", "x/y", "/x", "x/", "../x", "...", "a b",
+        ];
+        for dir in dirs {
+            let base = Base::new(dir);
+            for name in names {
+                assert_eq!(base.join(name), join(dir, name), "{dir:?} {name:?}");
+            }
+        }
+    }
+
+    /// `exttests` of Go's `path_test.go`, and a name of dots alone.
+    const EXTENSIONS: [[&str; 2]; 7] = [
+        ["path.go", ".go"],
+        ["path.pb.go", ".go"],
+        ["a.dir/b", ""],
+        ["a.dir/b.go", ".go"],
+        ["a.dir/", ""],
+        ["", ""],
+        ["a/..", "."],
+    ];
+
+    #[test]
+    fn the_extension_is_what_follows_the_last_dot_of_the_last_element() {
+        for [path, wanted] in EXTENSIONS {
+            assert_eq!(ext(path), wanted, "{path}");
+        }
+    }
 
     /// `cleantests` of Go's `path_test.go`: a path and its clean form.
     const CLEANED: [[&str; 2]; 37] = [

@@ -578,11 +578,12 @@ it is `diagnoseChangedViews` (`round.rs`).
   is not built yet`.
 - `initialize` reads the capabilities named above, the settings and
   the folders from its parameters and nothing else.
-- A view is built up to a load that fails or lists nothing. Where
+- A view is built up to a load that fails or lists no package that
+  was asked for. Where
   gopls goes further, the server logs with type 1 that it does not,
   and carries on as if nothing were there:
   `rgopls: packages that the go command lists are not built yet` for
-  a list that holds anything, `rgopls: views made for open files are
+  a load with a package that was asked for, `rgopls: views made for open files are
   not built yet` when gopls would choose other views than the folders
   have because of an open file (a file for another system, one in a
   module below the folder's, one that no view of a workspace builds),

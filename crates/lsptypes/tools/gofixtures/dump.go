@@ -60,6 +60,24 @@ func (s *schema) answerStream(root string, text []byte) string {
 	return strings.Join(lines, "\n")
 }
 
+// answerFirst decodes text as go/packages decodes what `go env -json`
+// prints: the first value alone, with the Decode of a json.Decoder,
+// which does not ask More first.
+func (s *schema) answerFirst(root string, text []byte) string {
+	t, ok := s.roots[root]
+	if !ok {
+		panic("no root " + root)
+	}
+	v := reflect.New(t)
+	if err := json.NewDecoder(bytes.NewReader(text)).Decode(v.Interface()); err != nil {
+		return "E " + err.Error()
+	}
+	var out strings.Builder
+	out.WriteString("V ")
+	s.dump(&out, v.Elem())
+	return out.String()
+}
+
 // dump writes v so that two values are written the same exactly when
 // no Go code can tell them apart: a nil slice is not an empty one, and
 // a field of a struct is left out when it is the zero value. A time is

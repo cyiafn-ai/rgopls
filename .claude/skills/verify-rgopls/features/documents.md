@@ -45,6 +45,13 @@ gopls does when the command then fails to list the packages.
   that error at the line that names the module, severity 1, source
   `go list`. The work on the folder ends with `Finished loading
   packages.`.
+- What `go list` prints is read as gopls reads it. Text that is no
+  package fails the load with `JSON decoding failed: <why>`, a
+  package without an import path with `package missing import path:
+  &{<the package>}`, and a list in which no package was asked for
+  with `packages.Load error: no packages returned`. For a list with a
+  package that was asked for rgopls says `rgopls: packages that the go
+  command lists are not built yet`, where gopls goes on.
 - In a folder with a view, `textDocument/didOpen`, `didChange`,
   `didSave` and `didClose` are answered `null`, and the view is
   diagnosed after each: with a `diagnosticsDelay` above zero rgopls
@@ -173,6 +180,14 @@ $C capture "$RUN" documents-retuned-clear -- sh -c ': > target/verify-answers/as
 $C capture "$RUN" documents-retuned -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/retuned.jsonl target/release/rgopls"
 $C capture "$RUN" documents-retuned-asked -- cat target/verify-answers/asked
 $C capture "$RUN" documents-same-retuned -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/retuned.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" documents-listed-junk -- sh -c "printf 'junk\n' > target/verify-answers/listing && LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/listed.jsonl target/release/rgopls"
+$C capture "$RUN" documents-same-listed-junk -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/listed.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" documents-listed-unasked -- sh -c "printf '{\"ImportPath\":\"example.com/verify\",\"DepOnly\":true}\n' > target/verify-answers/listing && LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/listed.jsonl target/release/rgopls"
+$C capture "$RUN" documents-same-listed-unasked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/listed.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" documents-listed-nameless -- sh -c "printf '{\"Name\":\"lost\"}\n' > target/verify-answers/listing && LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/listed.jsonl target/release/rgopls"
+$C capture "$RUN" documents-same-listed-nameless -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/listed.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" documents-listed-asked -- sh -c "printf '{\"ImportPath\":\"example.com/verify\",\"Name\":\"verify\"}\n' > target/verify-answers/listing && LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/listed.jsonl target/release/rgopls"
+$C capture "$RUN" documents-listed-clear -- sh -c ': > target/verify-answers/listing'
 $C capture "$RUN" documents-relative -- env LSP_SERVER_PATH=target/verify-go $V/scripts/lsp.sh $V/sessions/folders.jsonl target/release/rgopls
 $C capture "$RUN" documents-no-path -- sh -c "cd target/verify-go && LSP_SERVER_PATH= ../../$V/scripts/lsp.sh ../../$V/sessions/folders.jsonl ../release/rgopls"
 $C capture "$RUN" documents-here -- sh -c "cd target/verify-go && LSP_SERVER_PATH=: ../../$V/scripts/lsp.sh ../../$V/sessions/folders.jsonl ../release/rgopls"
@@ -342,6 +357,31 @@ $C capture "$RUN" documents-same-moved -- env LSP_SERVER_PATH=target/verify-none
   asks nothing: more lines would be wrong.
 - Expected for `same-retuned`: exit code 0 and one line, `same: 29
   lines, the last is "exit code 0"`.
+- Expected for `listed-junk`: exit code 0 and 9 lines. After `Created
+  View (#1)`: the log message of type 1 `go/packages.Load #1: JSON
+  decoding failed: invalid character 'j' looking for beginning of
+  value` with `packages=0`, the log message `initial workspace load
+  failed: packages.Load error: JSON decoding failed: ...`, the
+  diagnostics of `go.mod` with that error, `Finished loading
+  packages.`, `Shutdown session` and `null` for id 2.
+- Expected for `listed-unasked`: exit code 0 and 9 lines, the same but
+  that the log message is `go/packages.Load #1` of type 3 without an
+  error and the error after it is `packages.Load error: no packages
+  returned`.
+- Expected for `listed-nameless`: exit code 0 and 9 lines, the same
+  as `listed-junk` but that the error is `package missing import path:
+  \u0026{ImportPath: Dir: Name:lost Target: Export: GoFiles:[]` and so
+  on for every member, with `Module:\u003cnil\u003e` and
+  `DepsErrors:[]}` at its end.
+- Expected for `listed-asked`: exit code 0 and 10 lines: those of
+  `listed-unasked` with the log message of type 1 `rgopls: packages
+  that the go command lists are not built yet` before the log message
+  of the load.
+- Expected for `same-listed-junk`, `same-listed-unasked` and
+  `same-listed-nameless`: exit code 0 and one line, `same: 10 lines,
+  the last is "exit code 0"`.
+- Expected for `listed-clear`: exit code 0. The file `listing` is
+  empty again, so the fake `go` lists nothing for a later drive.
 - Expected for `no-path`: exit code 0 and the 14 lines of `folders`:
   an empty `PATH` names no directory, also when the working directory
   has a `go` command.
@@ -406,6 +446,15 @@ folders views and then lists no packages.
   writes each start to the file `asked` beside itself. `module`
   empties that file, and `same-views` adds the lines of two more
   servers.
+- `scripts/go-answers.sh` lists what the file `listing` beside it
+  holds, when it holds anything, and then answers the question for
+  the compiler too. The `listed` drives write that file and
+  `listed-clear` empties it: with a `listing` left behind, the `views`
+  drives of a second pass would not fail their loads.
+- A package without an import path that has a module is printed with
+  the address of the module, which is another one in every run of
+  gopls and always `0xc000000000` in rgopls. A `same` drive with such
+  a package is `different` in that address alone.
 - The session `goenv.jsonl` names the folder `/tmp`, which is on every
   machine, because the `go` command runs in the folder. With a `go`
   that answers it would make a view of `/tmp`: the drives use it with

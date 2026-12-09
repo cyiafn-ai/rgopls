@@ -50,10 +50,10 @@ LSPTYPES_GO_FIXTURES=/tmp/lsptypes.tsv cargo test --release -p lsptypes fixtures
 
 The test passes without the variable, so the gate does not need Go for
 it. `-records N` writes N parameter sets for each of the 78 types, and
-as many streams for each of the two types that are read off one, and
-`-seed S` makes other ones. On 2026-12-09, with the types of
-`go list`, every answer agreed for 48,000 records of seed 1 and
-320,000 of seed 7. On 2026-12-08 every answer agreed for 42,000
+as many streams for each of the three types that are read off one,
+each read whole and for its first value alone, and `-seed S` makes
+other ones. On 2026-12-09, with the types of `go list`, every answer
+agreed for 50,400 records of seed 1 and 336,000 of seed 7. On 2026-12-08 every answer agreed for 42,000
 records of seed 1 and 210,000 of seed 7, and with the five types of
 answers for 225,000 of seed 11. Of the 210,000, 117,567 are
 values compared field by field, 92,146 errors compared by their text,
@@ -62,7 +62,8 @@ and 287 inputs on which gopls panics.
 `src/tests/seeds.tsv` is the part of that in the gate. To add a case,
 append a line with the name of a type, a space and the parameters to a
 file and run `go run . -answer < file`, then add its output to the
-seeds. A plus sign after the name of the type asks for a stream. When
+seeds. A plus sign after the name of the type asks for a stream, an
+exclamation mark for the first value of one. When
 a deliberate break of the code survives the gate, find or
 write an input that catches it and add it there.
 

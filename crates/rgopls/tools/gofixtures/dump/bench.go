@@ -2,7 +2,11 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 
+	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/gopls/internal/cache"
 	"golang.org/x/tools/gopls/rgoplsstopwatch"
 )
@@ -46,10 +50,55 @@ func benchCases() []benchCase {
 	}
 }
 
-// bench times the choice of the views of each case and prints the lines
-// of the stopwatch.
+// benchListing is what go list prints for count packages of one
+// module: package i has five files and imports the eight packages
+// before it. It is the listing of examples/load.rs.
+func benchListing(count int) string {
+	const files = `"f0.go","f1.go","f2.go","f3.go","f4.go"`
+	const module = `{"Path":"m","Main":true,"Dir":"/w","GoMod":"/w/go.mod","GoVersion":"1.27"}`
+	var b strings.Builder
+	for i := range count {
+		var imports []string
+		for to := max(i-8, 0); to < i; to++ {
+			imports = append(imports, fmt.Sprintf(`"m/p%d"`, to))
+		}
+		fmt.Fprintf(&b, `{"ImportPath":"m/p%d","Dir":"/w/p%d","Name":"p%d","GoFiles":[%s],"CompiledGoFiles":[%s],"Imports":[%s],"Module":%s}`+"\n",
+			i, i, i, files, files, strings.Join(imports, ","), module)
+	}
+	return b.String()
+}
+
+// benchLoad times packages.Load, as gopls calls it, against a go
+// command that prints a listing of count packages.
+func benchLoad(home string, count int) {
+	file := filepath.Join(home, fmt.Sprintf("listing%d", count))
+	must(os.WriteFile(file, []byte(benchListing(count)), 0o644))
+	script := "#!/bin/sh\ncase \"$*\" in\n*ReleaseTags*) echo '[go1.1 go1.27]' ;;\n" +
+		"*GOARCH*) echo 'amd64 gc' ;;\n*) exec /bin/cat " + file + " ;;\nesac\n"
+	must(os.WriteFile(filepath.Join(home, "go.new"), []byte(script), 0o755))
+	must(os.Rename(filepath.Join(home, "go.new"), filepath.Join(home, "go")))
+	cfg := loadConfig("/tmp", []string{"PATH=" + home})
+	rgoplsstopwatch.Report(fmt.Sprintf("load/%d", count), func() int {
+		pkgs, err := packages.Load(cfg, "./...")
+		must(err)
+		reached := 0
+		packages.Visit(pkgs, nil, func(*packages.Package) { reached++ })
+		return reached
+	})
+}
+
+// bench times the choice of the views of each case and a load of
+// packages, and prints the lines of the stopwatch.
 func bench() {
 	for _, c := range benchCases() {
 		rgoplsstopwatch.Report("views/"+c.name, cache.RgoplsSelecting(c.c))
+	}
+	home, err := os.MkdirTemp("", "rgopls-loadbench")
+	must(err)
+	defer os.RemoveAll(home)
+	// The process looks for the go command in its own PATH.
+	must(os.Setenv("PATH", home))
+	for _, count := range []int{0, 200} {
+		benchLoad(home, count)
 	}
 }

@@ -3,11 +3,14 @@
 
 use std::ffi::OsString;
 use std::fs;
+use std::io;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use super::invoke::listed;
 use super::overlay::Overlaid;
-use super::{FIELDS, Request, Unsaved, list, listed};
+use super::roots::Roots;
+use super::{FIELDS, Loaded, Request, Unsaved, list};
 use crate::gocommand::{Failure, Ran, Surroundings};
 
 /// A `go` command that answers the three questions of a load with
@@ -22,8 +25,14 @@ fn script(tags: &str, sizes: &str, packages: &str) -> String {
 const TAGS: &str = "printf '[go1.1 go1.27]\\n'";
 const SIZES: &str = "printf 'amd64 gc\\n'";
 
-/// What a load lists, as text, or why it failed.
+/// The name of the first package a load lists, or nothing when it
+/// lists none, or why it failed.
 type Listed = Result<String, String>;
+
+/// A shell command that lists one package with `name` as its name.
+fn named(name: &str) -> String {
+    format!(r#"printf '{{"ImportPath":"x","Name":"%s"}}' {name}"#)
+}
 
 /// What a load of `./` and `builtin` comes to with the `go` command
 /// `script`, the build flags `flags` and the variable `EXTRA` set for
@@ -46,7 +55,8 @@ fn loaded(script: &str, flags: &[&str]) -> (Listed, Vec<String>) {
         tell: Some(&tell),
         now: || UNIX_EPOCH + Duration::from_secs(5),
     };
-    let listed = list(&request).map(|out| String::from_utf8(out).unwrap());
+    let first = |loaded: Loaded| loaded.packages.first().map(|package| package.name.clone());
+    let listed = list(&request).map(|loaded| first(loaded).unwrap_or_default());
     // A directory that stays behind fails no test.
     let _removed = fs::remove_dir_all(bin);
     (listed, told.into_inner().unwrap())
@@ -54,9 +64,9 @@ fn loaded(script: &str, flags: &[&str]) -> (Listed, Vec<String>) {
 
 #[test]
 fn a_load_asks_for_the_packages_as_gopls_does() {
-    // The command prints what it was started with.
-    let echo = "printf '%s' \"$PWD|$*|$GO111MODULE|$EXTRA\"";
-    let (listed, told) = loaded(&script(TAGS, SIZES, echo), &["-tags=x", "-mod=mod"]);
+    // The command names its package by what it was started with.
+    let echo = named(r#""$PWD|$*|$GO111MODULE|$EXTRA""#);
+    let (listed, told) = loaded(&script(TAGS, SIZES, &echo), &["-tags=x", "-mod=mod"]);
     let flags = "-compiled=true -test=true -export=false -deps=true -find=false -buildvcs=false";
     // The build flags come twice: the runner puts them first, and the
     // list of arguments has them again.
@@ -82,7 +92,7 @@ fn a_load_asks_for_the_packages_as_gopls_does() {
 
 #[test]
 fn an_older_go_command_is_asked_in_its_words() {
-    let echo = "printf '%s' \"$*\"";
+    let echo = named(r#""$*""#);
     let flags = "-compiled=true -test=true -export=false -deps=true -find=false -buildvcs=false";
     let cases = [
         ("[go1.18]", format!("list -e -json {flags} -- ./ builtin")),
@@ -101,7 +111,7 @@ fn an_older_go_command_is_asked_in_its_words() {
     ];
     for (tags, wanted) in cases {
         let tags = format!("printf '{tags}\\n'");
-        let (listed, _) = loaded(&script(&tags, SIZES, echo), &[]);
+        let (listed, _) = loaded(&script(&tags, SIZES, &echo), &[]);
         assert_eq!(listed, Ok(wanted), "{tags}");
     }
 }
@@ -138,8 +148,8 @@ fn the_first_failure_of_a_load_is_its_error_and_the_sizes_come_first() {
         ),
         // Only the first two words of the sizes count.
         (
-            script(TAGS, "echo ' wasm\tgccgo x'", "echo listed"),
-            Ok("listed\n".to_owned()),
+            script(TAGS, "echo ' wasm\tgccgo x'", &named("listed")),
+            Ok("listed".to_owned()),
         ),
     ];
     for (script, wanted) in cases {
@@ -147,26 +157,89 @@ fn the_first_failure_of_a_load_is_its_error_and_the_sizes_come_first() {
     }
 }
 
-#[test]
-fn a_load_without_a_go_command_says_so() {
-    let host = Surroundings::new([(OsString::from("PATH"), OsString::from("/nowhere"))]);
-    let request = Request {
-        host: &host,
+/// A load of `query` in `/tmp` on `host`, with nothing else set.
+fn plain(host: &Surroundings, query: &[String]) -> Result<Loaded, String> {
+    list(&Request {
+        host,
         dir: "/tmp",
         env: &[],
         build_flags: &[],
-        query: &[],
+        query,
         unsaved: &[],
         tell: None,
         now: SystemTime::now,
-    };
+    })
+}
+
+#[test]
+fn a_load_without_a_go_command_says_so() {
+    let host = Surroundings::new([(OsString::from("PATH"), OsString::from("/nowhere"))]);
     let missing = r#"exec: "go": executable file not found in $PATH"#;
     assert_eq!(
-        list(&request),
+        plain(&host, &[]).map(|loaded| loaded.packages),
         Err(format!(
             "err: go command required, not found: {missing}: stderr: "
         ))
     );
+}
+
+/// What a load of `./...` in `/tmp` comes to for a server that runs
+/// in `/srv`, with a `go` command that prints `env` for the Go
+/// environment and `packages` for the packages.
+fn listed_from(env: &str, packages: &str) -> Result<Loaded, String> {
+    let said = |error: io::Error| error.to_string();
+    let bin = recorded::scratch("load").map_err(said)?;
+    let answers = format!(
+        "case \"$1\" in\nenv) printf '%s' '{env}' ;;\n*) printf '%s' '{packages}' ;;\nesac"
+    );
+    recorded::program(&bin.join("go"), &script(TAGS, SIZES, &answers)).map_err(said)?;
+    let path = (OsString::from("PATH"), bin.clone().into_os_string());
+    let host = Surroundings::new([path]).within("/srv".into());
+    let loaded = plain(&host, &["./...".to_owned()]);
+    // A directory that stays behind fails no test.
+    let _removed = fs::remove_dir_all(bin);
+    loaded
+}
+
+#[test]
+fn a_gopath_that_is_not_absolute_starts_where_the_server_runs() {
+    // Go's `filepath.Abs` starts at the working directory of the
+    // process, not at the directory of the load.
+    let env = r#"{"GOMOD":"","GOPATH":"rel"}"#;
+    let ids = |dir: &str| {
+        let absent = format!(r#"{{"ImportPath":"{dir}","Error":{{"Err":"no Go files"}}}}"#);
+        let loaded = listed_from(env, &absent).unwrap();
+        let ids = loaded.packages.into_iter().map(|package| package.id);
+        ids.collect::<Vec<String>>()
+    };
+    assert_eq!(ids("/srv/rel/src/k"), ["k"]);
+    assert_eq!(ids("/tmp/rel/src/k"), ["/tmp/rel/src/k"]);
+}
+
+#[test]
+fn an_empty_gopath_has_no_directory() {
+    // Go's `filepath.SplitList` makes no directory of nothing.
+    let as_it_is = |dir: &str| Ok(dir.to_owned());
+    assert_eq!(Roots::of_gopath("", &as_it_is), Ok(Roots::default()));
+}
+
+#[test]
+fn a_directory_that_is_not_absolute_is_the_error_of_the_load() {
+    // go/packages ends the process there.
+    let listed = listed_from("{}", r#"{"ImportPath":"x","Dir":"rel"}"#);
+    assert_eq!(
+        listed.map(|loaded| loaded.packages),
+        Err("internal error: go list returned non-absolute Package.Dir: rel".to_owned())
+    );
+}
+
+#[test]
+fn an_error_of_a_dependency_that_is_null_is_left_out() {
+    // gopls dies of such a list.
+    let packages = r#"{"ImportPath":"x","DepsErrors":[null,{"Err":"e"}]}"#;
+    let listed = listed_from("{}", packages).unwrap();
+    let errors = listed.packages[0].deps_errors.iter();
+    assert_eq!(errors.map(|error| &*error.err).collect::<Vec<_>>(), ["e"]);
 }
 
 /// A run of `go list` that ended with the exit code 1 after it wrote
@@ -272,8 +345,9 @@ fn a_failed_list_is_read_as_go_packages_reads_it() {
 fn a_failed_list_of_a_go_file_is_an_answer() {
     assert_eq!(listed(ended("{}", "boom"), true), Ok(b"{}".to_vec()));
     // Any argument that ends like a Go file counts, also a flag.
-    let (listed, _) = loaded(&script(TAGS, SIZES, "echo listed; exit 1"), &["-tags=a.go"]);
-    assert_eq!(listed, Ok("listed\n".to_owned()));
+    let fails = format!("{}; exit 1", named("listed"));
+    let (listed, _) = loaded(&script(TAGS, SIZES, &fails), &["-tags=a.go"]);
+    assert_eq!(listed, Ok("listed".to_owned()));
 }
 
 #[test]

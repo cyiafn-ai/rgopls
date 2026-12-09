@@ -4,9 +4,15 @@
   workspace, on three workspaces held in memory. `dump/bench.go` in the
   `tools/gofixtures` directory of the crate has the same cases for
   gopls's `selectViewDefs`, and `record.sh bench` runs it.
+- `load.rs` times `load::list`, a load of packages, against a shell
+  script in place of the `go` command that prints a list held in a
+  file: no package, which is what the three starts of the command
+  cost, and 200 packages. `dump/bench.go` times `packages.Load` of
+  go/packages, as gopls calls it, against the same script.
 
 ```sh
 cargo run --release -p rgopls --example views
+cargo run --release -p rgopls --example load
 crates/rgopls/tools/gofixtures/record.sh bench
 ```
 
@@ -18,3 +24,11 @@ URI, so a read costs the same kind of work in each.
 Lowest medians of three runs on 2026-12-08, in microseconds for one
 choice, rgopls against gopls v0.24.0: `views/work` 10 against 27,
 `views/module50` 164 against 556, `views/ports` 49 against 341.
+
+Lowest medians of five runs on 2026-12-09, in milliseconds for one
+load, rgopls against go/packages of gopls v0.24.0: `load/0` 2.6
+against 3.0, `load/200` 3.7 against 4.4. Starting the script three
+times is all of `load/0`, so the 200 packages cost 1.1 against 1.4.
+The runs swing by a third on a busy machine. Read in the process, a
+real list of 242 packages (`go list` of `net/http`, 258 KB) takes
+2.1 ms, three fifths of it the decoding in `lsptypes`.

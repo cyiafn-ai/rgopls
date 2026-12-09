@@ -327,16 +327,20 @@ func (s *schema) records(out *strings.Builder, count int, seed uint64) {
 				text.WriteString(cut)
 			}
 			s.record(out, name+"+", text.String())
+			s.record(out, name+"!", text.String())
 		}
 	}
 }
 
 // record writes one input and Go's answer for it. A root with a plus
-// sign after its name is read off a stream.
+// sign after its name is read off a stream, and one with an
+// exclamation mark is the first value of a stream.
 func (s *schema) record(out *strings.Builder, root, params string) {
 	answer := ""
 	if name, isStream := strings.CutSuffix(root, "+"); isStream {
 		answer = s.answerStream(name, []byte(params))
+	} else if name, isFirst := strings.CutSuffix(root, "!"); isFirst {
+		answer = s.answerFirst(name, []byte(params))
 	} else {
 		answer = s.answer(root, []byte(params))
 	}
