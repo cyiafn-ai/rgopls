@@ -19,9 +19,11 @@
 //
 //	GOTOOLCHAIN=go1.27.0 go run . -gate types > ../../src/tests/recorded.tsv
 //	GOTOOLCHAIN=go1.27.0 go run . -gate members > ../../src/tests/members.tsv
+//	GOTOOLCHAIN=go1.27.0 go run . -gate generics > ../../src/tests/generics.tsv
 //
-// record the two smaller files that the gate compares with, which are
-// one run in two parts: the second has the records of members.go. And
+// record the three smaller files that the gate compares with, which are
+// one run in three parts: the second has the records of members.go and
+// the third those of generics.go. And
 //
 //	GOTOOLCHAIN=go1.27.0 go run . -run 'text basic:2 slice'
 //
@@ -49,9 +51,24 @@ type recorder struct {
 	// members makes the random programs of types with fields and
 	// methods to look up.
 	members *rand.Rand
-	// part is the part of the run that is written: types, members, or
-	// all of it where it is empty.
+	// generics makes the random programs of instances.
+	generics *rand.Rand
+	// part is the part of the run that is written: types, members,
+	// generics, or all of it where it is empty.
 	part string
+	// instances says that the records of instances are being written.
+	instances bool
+}
+
+// section is the part of the run that a record of what belongs to.
+func (r *recorder) section(what string) string {
+	switch {
+	case r.instances:
+		return "generics"
+	case memberKinds[what]:
+		return "members"
+	}
+	return "types"
 }
 
 // memberKinds are the records of the members part.
@@ -116,7 +133,7 @@ func number(text string) int {
 // answer that answer gives for them.
 func (r *recorder) record(what string, program []string, answer func(string, []string) string) {
 	input := what + " " + strings.Join(program, " ")
-	if r.part != "" && (r.part == "members") != memberKinds[what] {
+	if r.part != "" && r.part != r.section(what) {
 		return
 	}
 	if answer := answer(what, program); answer != skipped {
@@ -136,7 +153,7 @@ func (r *recorder) types(program []string) {
 func main() {
 	count := flag.Int("n", 100000, "how many random programs")
 	seed := flag.Uint64("seed", 1, "the seed of the random programs")
-	gate := flag.String("gate", "", "record this part of the small run of the gate: types or members")
+	gate := flag.String("gate", "", "record this part of the small run of the gate: types, members or generics")
 	one := flag.String("run", "", "print the answer of this record and stop")
 	flag.Parse()
 	if what, program, ok := strings.Cut(*one, " "); ok {
@@ -158,15 +175,21 @@ func main() {
 			answer = observeMset
 		case "missing":
 			answer = observeMissing
+		case "inst":
+			answer = observeInst
 		}
 		fmt.Println(answer(what, strings.Fields(program)))
 		return
 	}
+	// The gate takes fewer programs of instances, which have long
+	// answers, so that its file stays under a megabyte.
+	generic := *count
 	if *gate != "" {
-		*count = 1500
+		*count, generic = 1500, 960
 	}
 	r := &recorder{out: bufio.NewWriter(os.Stdout), part: *gate, random: rand.New(rand.NewPCG(*seed, 27)),
-		sizes: rand.New(rand.NewPCG(*seed, 28)), members: rand.New(rand.NewPCG(*seed, 29))}
+		sizes: rand.New(rand.NewPCG(*seed, 28)), members: rand.New(rand.NewPCG(*seed, 29)),
+		generics: rand.New(rand.NewPCG(*seed, 30))}
 	defer r.out.Flush()
 	for _, program := range fixed() {
 		r.types(program)
@@ -179,6 +202,7 @@ func main() {
 	}
 	r.fixedSizes()
 	r.fixedMembers()
+	r.fixedGenerics()
 	for _, program := range fixedScopes {
 		r.record("scopes", strings.Fields(program), scopes)
 	}
@@ -188,6 +212,12 @@ func main() {
 		}
 		if i%4 == 1 {
 			r.members3(r.memberType(1 + r.members.IntN(4)))
+		}
+		if i%4 == 2 && i < generic {
+			r.instance(newGen(r.generics).program())
+		}
+		if i%8 == 3 && i < generic {
+			r.instancePair(newGen(r.generics).pair())
 		}
 		if i%8 == 7 {
 			r.record("scopes", r.scopeProgram(), scopes)

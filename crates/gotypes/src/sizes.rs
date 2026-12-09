@@ -2,12 +2,25 @@
 //! `gccgosizes.go`.
 
 use crate::basic::{Basic, Info};
+use crate::compare::{Compare, In};
 use crate::declare::{name, path};
 use crate::id::{ObjId, TypeId};
 use crate::predicates::is_type_param;
 use crate::store::Store;
 use crate::types::{Len, Type};
-use crate::under::{as_named, under};
+use crate::under::as_named;
+
+/// The underlying type of the declared type `typ`, and whether Go
+/// panics when it asks for it.
+///
+/// It is a call of its own so that the types that are not declared,
+/// which are most, do not pay for the room it needs.
+#[inline(never)]
+fn behind(store: &Store, typ: TypeId) -> (Option<TypeId>, bool) {
+    let cx = Compare::new(store);
+    let under = cx.under(In::plain(typ));
+    (under.map(|under| under.typ), cx.broken())
+}
 
 /// An architecture with the size of a word and the largest alignment.
 type Arch = (&'static str, i64, i64);
@@ -221,6 +234,14 @@ impl Sizes {
         typ.map_or(Room::NONE, |typ| self.room(store, typ))
     }
 
+    /// The room of a declared type that stands for no type: a word for
+    /// one without an underlying type, and none where Go panics for an
+    /// instance that it cannot expand.
+    #[cold]
+    fn unknown(self, broken: bool) -> Room {
+        if broken { Room::NONE } else { self.one_word() }
+    }
+
     fn room(self, store: &Store, typ: TypeId) -> Room {
         let node = store.types.get(typ);
         // Only a type that is declared needs a look for what it stands
@@ -230,8 +251,9 @@ impl Sizes {
             if is_type_param(store, typ) {
                 return Room::NONE;
             }
-            let Some(under) = under(store, typ) else {
-                return self.one_word();
+            let (under, broken) = behind(store, typ);
+            let Some(under) = under else {
+                return self.unknown(broken);
             };
             store.types.get(under)
         } else {

@@ -13,7 +13,7 @@ use crate::{
 
 /// The text of a type set, as Go's `_TypeSet.String` with words for its
 /// two signs.
-fn set_text(machine: &Machine, set: &TypeSet) -> String {
+pub fn set_text(machine: &Machine, set: &TypeSet) -> String {
     let store = &machine.store;
     if set.is_empty() {
         return "none".to_owned();

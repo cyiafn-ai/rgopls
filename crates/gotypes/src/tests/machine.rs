@@ -2,9 +2,12 @@
 
 use recorded::unescape;
 
-use super::words;
+use std::collections::HashMap;
+
+use super::{generic, words};
 use crate::{
-    Array, Basic, Chan, ChanDir, Len, Map, ObjId, ObjKind, PkgId, Store, Type, TypeId, new_package,
+    Array, Basic, Chan, ChanDir, CtxId, Len, Map, ObjId, ObjKind, PkgId, Store, Type, TypeId,
+    new_context, new_package,
 };
 
 /// What a program has on its stack.
@@ -27,6 +30,10 @@ pub struct Machine {
     pub pkgs: [PkgId; 5],
     /// The stack.
     pub stack: Vec<Item>,
+    /// What a word kept by number.
+    pub kept: HashMap<usize, Item>,
+    /// The contexts a word names by number, after no context.
+    pub ctxts: [Option<CtxId>; 4],
 }
 
 /// A word, split at its colons.
@@ -65,10 +72,16 @@ impl Machine {
             new_package(&mut store, "sync/atomic", "atomic"),
             new_package(&mut store, "internal/runtime/atomic", "atomic"),
         ];
+        let mut ctxts = [None; 4];
+        for ctxt in ctxts.iter_mut().skip(1) {
+            *ctxt = new_context(&mut store);
+        }
         Self {
             store,
             pkgs,
             stack: Vec::new(),
+            kept: HashMap::new(),
+            ctxts,
         }
     }
 
@@ -170,6 +183,7 @@ impl Machine {
                 words::declared(self, name, word).map(typ)
             }
             "implicit" | "settparams" => words::marked(self, name, word),
+            "keep" | "load" | "inst" => generic::word(self, name, word),
             _ => words::other(self, name),
         }
     }

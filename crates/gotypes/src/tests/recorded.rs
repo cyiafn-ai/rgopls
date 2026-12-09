@@ -7,10 +7,10 @@ use gosyntax::literal::quote;
 use gosyntax::token::is_exported;
 
 use super::machine::{Item, Machine};
-use super::{members, scopes, sets, sizes};
+use super::{generic, members, scopes, sets, sizes};
 use crate::{
-    Basic, ObjId, ObjKind, Qualifier, Type, TypeId, TypeParam, full_name, id, is_alias, name,
-    object_string, path, type_string, unalias, under,
+    Basic, ObjId, ObjKind, Qualifier, Type, TypeId, TypeParam, expand, full_name, id, instance_of,
+    is_alias, name, object_string, path, type_string, unalias, under,
 };
 
 /// Go's answers for the programs of the gate, but for the fields and
@@ -20,6 +20,9 @@ const RECORDED: &[u8] = include_bytes!("recorded.tsv");
 /// Go's answers for the programs of the gate that ask for the fields
 /// and methods of types.
 const MEMBERS: &[u8] = include_bytes!("members.tsv");
+
+/// Go's answers for the programs of the gate that make instances.
+const GENERICS: &[u8] = include_bytes!("generics.tsv");
 
 /// The text of an object or a type, with full paths and as package 1
 /// sees it.
@@ -79,6 +82,13 @@ fn more_of_kind(machine: &Machine, typ: TypeId) -> Option<String> {
     let pools = store.types.pools();
     let node = store.types.get(typ);
     Some(if let Type::Named(at) = node {
+        // An instance has the methods of what it was made from.
+        let orig = instance_of(store, typ).map(|instance| store.types.get(instance.orig));
+        let at = if let Some(Type::Named(orig)) = orig {
+            orig
+        } else {
+            at
+        };
         let methods = store.types.named(at)?.methods.of(&pools.objs);
         let names: Vec<&str> = methods.iter().map(|&method| name(store, method)).collect();
         format!(" methods={}{}", methods.len(), spaced(&names))
@@ -119,6 +129,9 @@ fn observe(machine: &Machine, what: &str, item: Item) -> Option<String> {
         Item::Obj(obj) => more_of_object(machine, obj),
         Item::Type(None) => None,
         Item::Type(Some(typ)) => {
+            if generic::fails(machine, typ) {
+                return None;
+            }
             let kind = more_of_kind(machine, typ)?;
             let under = under(&machine.store, typ).map_or_else(
                 || "<nil>".to_owned(),
@@ -126,6 +139,22 @@ fn observe(machine: &Machine, what: &str, item: Item) -> Option<String> {
             );
             Some(format!("under={under}{kind}"))
         }
+    }
+}
+
+/// What is observed of the result `top` of `program`. `None` where Go
+/// panics.
+fn observed(machine: &mut Machine, what: &str, program: &str, top: Option<Item>) -> Option<String> {
+    match (what, top?) {
+        ("same", top) => sets::of_pair(machine, top),
+        ("missing", top) => members::of_missing(machine, top),
+        (_, Item::Type(None)) => Some("nil".to_owned()),
+        ("set", Item::Type(Some(typ))) => sets::of_type(machine, typ),
+        ("size", Item::Type(Some(typ))) => Some(sizes::of_type(machine, typ)),
+        ("look", Item::Type(Some(typ))) => Some(members::of_look(machine, typ, program)),
+        ("mset", Item::Type(Some(typ))) => Some(members::of_mset(machine, typ, program)),
+        ("inst", Item::Type(Some(typ))) => generic::of_inst(machine, typ),
+        (_, item) => observe(machine, what, item),
     }
 }
 
@@ -141,16 +170,16 @@ fn answer(input: &[u8]) -> String {
     }
     let mut machine = Machine::new();
     let top = machine.run(program);
-    let answer = match (what, top) {
-        (_, None) => None,
-        ("same", Some(top)) => sets::of_pair(&mut machine, top),
-        ("missing", Some(top)) => members::of_missing(&mut machine, top),
-        (_, Some(Item::Type(None))) => Some("nil".to_owned()),
-        ("set", Some(Item::Type(Some(typ)))) => sets::of_type(&machine, typ),
-        ("size", Some(Item::Type(Some(typ)))) => Some(sizes::of_type(&machine, typ)),
-        ("look", Some(Item::Type(Some(typ)))) => Some(members::of_look(&machine, typ, program)),
-        ("mset", Some(Item::Type(Some(typ)))) => Some(members::of_mset(&mut machine, typ, program)),
-        (_, Some(item)) => observe(&machine, what, item),
+    let below = machine.stack.last().copied();
+    // Go expands an instance when it asks for what is in it. Here the
+    // question is asked again after what it needed is expanded.
+    let answer = loop {
+        machine.stack.extend(below);
+        let answer = observed(&mut machine, what, program, top);
+        let Some(wanted) = machine.store.instances.take_wanted() else {
+            break answer;
+        };
+        expand(&mut machine.store, wanted);
     };
     let answer = answer.unwrap_or_else(|| "panic".to_owned());
     recorded::shorten(answer)
@@ -170,6 +199,12 @@ fn the_recorded_answers_of_the_gate_agree() {
 fn the_recorded_members_of_the_gate_agree() {
     let count = recorded::compare_within(LIMIT, MEMBERS, answer).unwrap();
     assert!(count > 1500, "only {count} records");
+}
+
+#[test]
+fn the_recorded_instances_of_the_gate_agree() {
+    let count = recorded::compare_within(LIMIT, GENERICS, answer).unwrap();
+    assert!(count > 1800, "only {count} records");
 }
 
 #[test]

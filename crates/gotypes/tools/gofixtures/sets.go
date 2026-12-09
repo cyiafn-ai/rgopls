@@ -116,7 +116,7 @@ func observeSame(_ string, program []string) (answer string) {
 			answer = "panic"
 			// Go substitutes in the whole of a generic function type
 			// before it compares, and panics for what it never gets to.
-			if strings.Contains(string(debug.Stack()), "go/types.(*subster)") {
+			if comparedGeneric(string(debug.Stack())) {
 				answer = skipped
 			}
 		}
@@ -130,4 +130,18 @@ func observeSame(_ string, program []string) (answer string) {
 	}
 	return fmt.Sprintf("%t %t %t max=%s", types.Identical(x, y), types.Identical(y, x),
 		types.IdenticalIgnoreTags(x, y), max)
+}
+
+// comparedGeneric reports whether the stack of a panic shows Go
+// substituting in a generic function type to compare it with another.
+func comparedGeneric(stack string) bool {
+	_, after, found := strings.Cut(stack, "go/types.(*Checker).subst(")
+	for found {
+		lines := strings.SplitN(after, "\n", 4)
+		if len(lines) > 2 && strings.HasPrefix(lines[2], "go/types.(*comparer).identical(") {
+			return true
+		}
+		_, after, found = strings.Cut(after, "go/types.(*Checker).subst(")
+	}
+	return false
 }

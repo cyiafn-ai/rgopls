@@ -4,14 +4,18 @@
 //! Everything a type check makes is in a [`Store`] and is named by a
 //! 4-byte id. See the `CLAUDE.md` of the crate for the design.
 
+mod arena;
 mod basic;
 mod compare;
 mod construct;
 mod declare;
 mod embedded;
+mod expand;
 mod id;
 mod identical;
 mod ids;
+mod instance;
+mod instantiate;
 mod lookup;
 mod methodset;
 mod missing;
@@ -26,14 +30,18 @@ mod scope;
 mod selection;
 mod sizes;
 mod store;
+mod subst;
 mod terms;
 #[cfg(test)]
 mod tests;
+mod tparams;
+mod typehash;
 mod types;
 mod typeset;
 mod typestring;
 mod under;
 
+pub use arena::{Pools, Types};
 pub use basic::{Basic, Info};
 pub use compare::{Env, In};
 pub use construct::{
@@ -43,12 +51,15 @@ pub use construct::{
 pub use declare::{
     id, innermost, insert, lookup_parent, name, names, new_package, new_scope, path,
 };
+pub use expand::{expand, settled};
 pub use id::{
-    AliasRef, ConstRef, IfaceRef, List, NamedRef, ObjId, PkgId, ScopeId, SigRef, TypeId, append,
-    extend,
+    AliasRef, ConstRef, CtxId, IfaceRef, InstRef, List, NamedRef, ObjId, PkgId, ScopeId, SigRef,
+    TypeId, append, extend,
 };
 pub use identical::{identical, identical_ignore_tags};
 pub use ids::{same_id, same_pkg};
+pub use instance::{Instance, Instances};
+pub use instantiate::{instance_of, instantiate, new_context};
 pub use lookup::{Lookup, lookup_field_or_method};
 pub use methodset::{MethodSet, method_set};
 pub use missing::{Missing, Why, missing_method};
@@ -66,9 +77,10 @@ pub use selection::{Selection, SelectionKind, lookup_selection, selection_string
 pub use sizes::Sizes;
 pub use store::{Store, Universe};
 pub use terms::{Terms, Typed};
+pub use tparams::type_params;
 pub use types::{
-    Alias, Array, Chan, ChanDir, Interface, Len, Map, Named, Pools, Signature, Struct, Term, Type,
-    TypeParam, Types,
+    Alias, Array, Chan, ChanDir, Interface, Len, Map, Named, Signature, Struct, Term, Type,
+    TypeParam,
 };
 pub use typeset::{Method, TypeSet, type_set};
 pub use typestring::{Qualifier, type_string, write_signature, write_type, write_type_params};

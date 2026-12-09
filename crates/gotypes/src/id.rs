@@ -85,6 +85,15 @@ id!(
     /// [`Objects`](crate::Objects).
     ConstRef
 );
+id!(
+    /// What a defined type was instantiated from, in the table of an
+    /// [`Instances`](crate::Instances).
+    InstRef
+);
+id!(
+    /// A context of an [`Instances`](crate::Instances): Go's `*Context`.
+    CtxId
+);
 
 /// A run of items in a pool: what Go has a slice for. 8 bytes.
 #[derive(Debug)]

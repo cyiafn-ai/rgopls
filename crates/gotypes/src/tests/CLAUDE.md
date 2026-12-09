@@ -31,13 +31,21 @@
   method that has no type yet and only remembers whether its receiver
   is a pointer, which a checker makes and Go's API cannot, and
   `missing_method` asked with what is no interface.
+- `generic.rs` is the words that make instances (`keep`, `load`,
+  `inst`) and says what is observed of a type for `inst`.
+- `instances.rs` tests instances where the records do not reach: 34
+  type arguments of which no two may have one hash, a type inside
+  itself that has none, an instance that is found again and makes no
+  type, an expansion 100 and 101 deep, an instance that failed, and
+  which of two contexts is asked first.
 - `recorded.rs` says what is observed of a result and compares it with
   Go's answers.
 - `recorded.tsv` is what the recorder wrote with `-gate types`, and
   `members.tsv` what it wrote with `-gate members`: the records of
-  `look`, `mset` and `missing` of the same run. They are two files
-  because one would be over the megabyte that a file read into a test
-  may have.
+  `look`, `mset` and `missing` of the same run. `generics.tsv` is
+  what it wrote with `-gate generics`: the programs of the same run
+  that make instances. They are three files because one would be over
+  the megabyte that a file read into a test may have.
 - `text.rs` tests what Go's API cannot make or the records do not
   reach: a type nested 100,000 deep, a type inside itself or inside any
   type around it, an empty union, many names, the places names start
@@ -102,6 +110,27 @@ both are the same). The recorder reaches `missingMethod` by
 records `!` for a top that is no interface, which only `missingMethod`
 can be asked with and panics for.
 
+`keep:3` keeps what is on top as number 3 and leaves it there, and
+`load:3` puts it there again. `inst:2:1` takes two type arguments and
+the generic type below them and puts the instance there, found by
+context 1 of three that a program has, or by a new one for 0. A
+program that makes an instance is recorded as `text`, `more`, `set`
+and `size`, and as `inst`: the text of the type, what it was made
+from with the numbers of type arguments and type parameters
+(` of=G args=1 params=1`, and for an alias its right-hand side), then
+what is in its underlying type, each field, parameter and method as
+`{var x int recv=T from var x P}` with the receiver a method has and
+the object it was copied from, and the type set of an interface. For
+a defined type ` back=2` says after how many defined types behind
+first fields, pointers and elements the type itself comes again, up to
+6, or -1. ` one=true` says that the type below the top is the same
+type as the top, not only an identical one: a context gave the first
+instance again. The programs of two types are recorded as `same` and
+`inst`.
+
+The answers are compared after `expand`ing what a question left
+wanted, as often as it takes, which is what `settled` does.
+
 Go refuses two things that the programs of members avoid: a defined
 type over a defined type (`NewNamed` panics) and a method of another
 package than its type (`AddMethod` asserts it).
@@ -110,5 +139,13 @@ A new function gets a word in the recorder (`types.go` or `scopes.go`
 under the crate's `tools/gofixtures`) and in `machine.rs`, `words.rs`
 or `scopes.rs`. A break of the sources that no test catches gets a
 program in `written`, `fixedScopes`, `writtenSets`, `writtenPairs`, `writtenSizes`,
-`writtenMembers`, `writtenMissing` or `builtMembers` of the recorder,
-and the gate's files are recorded again.
+`writtenMembers`, `writtenMissing`, `builtMembers`, `writtenGenerics`
+or `writtenGenericPairs` of the recorder, and the gate's files are
+recorded again.
+
+A word that keeps what it reads on the stack is easy to get wrong:
+seven handwritten programs of two function types left a type
+parameter below the second, so they compared the wrong two types and
+no break of the comparison failed them, and two more ended in the
+recorder's machine and recorded a panic that was not Go's. Read Go's
+answer for a new program before trusting it.

@@ -7,7 +7,7 @@ use super::machine::{Item, Machine, Word};
 use crate::{
     ObjId, ObjKind, Object, Signature, Term, Type, TypeId, VarKind, add_method, insert, new_alias,
     new_interface, new_named, new_signature, new_struct, new_type_param, set_constraint,
-    set_type_params, set_underlying, under,
+    set_type_params, set_underlying, settled, under,
 };
 
 /// Whether an object is a variable.
@@ -159,7 +159,7 @@ pub fn declared(machine: &mut Machine, name: &str, word: &Word<'_>) -> Option<Ty
         }
         _ => {
             let typ = machine.some_type()?;
-            under(&machine.store, typ)
+            settled(&mut machine.store, |store| under(store, typ))
         }
     }
 }

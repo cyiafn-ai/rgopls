@@ -77,7 +77,7 @@ func strukt(pkg *types.Package) *types.Struct {
 func mixed(pkg *types.Package, last types.Type) *types.Struct {
 	return record(pkg, [8]types.Type{types.Typ[types.Bool], types.Typ[types.Int64], types.Typ[types.String],
 		types.NewSlice(intType), types.NewArray(types.Typ[types.Int32], 4), types.NewPointer(intType),
-		types.Universe.Lookup("any").Type(), last})
+		anyType, last})
 }
 
 var methodNames = [...]string{"m0", "m1", "m2", "m3", "m4"}
@@ -239,7 +239,7 @@ func writing() {
 
 // generic is the function type func[S ~[]E, E any](s S) E.
 func generic(pkg *types.Package) *types.Signature {
-	elem := types.NewTypeParam(types.NewTypeName(token.NoPos, pkg, "E", nil), types.Universe.Lookup("any").Type())
+	elem := types.NewTypeParam(types.NewTypeName(token.NoPos, pkg, "E", nil), anyType)
 	union := types.NewUnion([]*types.Term{types.NewTerm(true, types.NewSlice(elem))})
 	slices := types.NewTypeParam(types.NewTypeName(token.NoPos, pkg, "S", nil), union)
 	params, results := types.NewTuple(param("s", slices)), types.NewTuple(param("", elem))
@@ -273,12 +273,6 @@ func comparing() {
 		{"same/interface", iface(), iface()},
 		{"same/generic", generic(pkg), generic(pkg)},
 		{"same/deep", deep(), deep()},
-	}
-	one := func(yes bool) int {
-		if yes {
-			return 1
-		}
-		return 0
 	}
 	for _, c := range cases {
 		stopwatch.Report(c.name, func() int { return one(types.Identical(c.x, c.y)) })
@@ -325,6 +319,14 @@ func measuring() {
 	})
 }
 
+// one is 1 for yes.
+func one(yes bool) int {
+	if yes {
+		return 1
+	}
+	return 0
+}
+
 func holding() {
 	names := texts("name", many)
 	before := stopwatch.Heap()
@@ -339,6 +341,11 @@ func holding() {
 	stopwatch.Weigh("held/signature", stopwatch.Heap()-before, len(signatures))
 	runtime.KeepAlive(signatures)
 	runtime.KeepAlive(names)
+	before = stopwatch.Heap()
+	made, ctxt := instances(many, false)
+	stopwatch.Weigh("held/instance", stopwatch.Heap()-before, len(made))
+	runtime.KeepAlive(made)
+	runtime.KeepAlive(ctxt)
 }
 
 func main() {
@@ -350,4 +357,5 @@ func main() {
 	comparing()
 	measuring()
 	selecting()
+	instantiating()
 }

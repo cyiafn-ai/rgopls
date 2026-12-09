@@ -20,20 +20,23 @@ and the diagnostics print them, so the texts are held to Go's own.
   recorded of a type set, the predicates and two types that are
   compared, `sizes.go` what is recorded of the size of a type and makes
   the programs for it, `members.go` what is recorded of the fields
-  and methods of a type and makes the programs for them, `programs.go`
-  makes the programs, the ones written by hand first, and `pairs.go`
-  makes those of two types and of type sets. It is its own Go module.
-  Nothing in the gate builds it.
+  and methods of a type and makes the programs for them,
+  `generics.go` what is recorded of an instance and makes the programs
+  for them, `programs.go` makes the programs, the ones written by hand
+  first, and `pairs.go` makes those of two types and of type sets. It
+  is its own Go module. Nothing in the gate builds it.
 - `tools/gobench/` is the benchmark again, for Go's `go/types`:
-  `main.go` is the program and `members.go` its cases of fields and
-  methods. It is its own Go module.
+  `main.go` is the program, `members.go` its cases of fields and
+  methods and `generics.go` its cases of instances. It is its own Go
+  module.
 
 ## Checking against Go
 
 Of Go's own tests only `TestIsAlias` runs without the checker. It is
 ported in `src/tests/alias.rs`. The gate compares with Go's recorded
-answers for 7,939 observations, in `src/tests/recorded.tsv` and
-`src/tests/members.tsv`, without needing Go. After a change, compare
+answers for 9,926 observations, in `src/tests/recorded.tsv`,
+`src/tests/members.tsv` and `src/tests/generics.tsv`, without needing
+Go. After a change, compare
 on a large recorded file too:
 
 ```sh
@@ -42,15 +45,21 @@ GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -n 300000 > /tmp/gotypes
 GOTYPES_FIXTURES=/tmp/gotypes.tsv cargo test --release -p gotypes recorded
 ```
 
-That takes Go ten seconds and the comparison four. `-seed` picks other
+That takes Go twenty seconds and the comparison as long. `-seed` picks other
 programs, and `-run "same basic:2 basic:3"` prints Go's answer for one
-record. After changing the recorder, record the gate's files again,
-which are the two parts of one run:
+record, with what Go panicked for on standard error when
+`GOFIXTURES_WHY` is set. After changing the recorder, record the
+gate's files again, which are the three parts of one run:
 
 ```sh
 GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate types > ../../src/tests/recorded.tsv
 GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate members > ../../src/tests/members.tsv
+GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate generics > ../../src/tests/generics.tsv
 ```
+
+`generics.tsv` has the first 960 of the 1,500 random programs of
+instances that a gate run makes, which keeps it under the megabyte
+that a file read into a test may have.
 
 The flag lets `sets.go` and `members.go` reach by `//go:linkname` the
 predicates, the type set and the checker's `missingMethod`, which
@@ -95,9 +104,25 @@ defined types that ends in two which embed each other, a type with 40
 methods, and two types embedded side by side that share 39, 29, 30 and
 31 methods.
 
+Instances and the substitution that makes them came on 2026-12-09:
+all 2,933,175 answers agree for seeds 1 and 2, and 225,310 of them are
+what an instance is made of. A program of instances gets its own
+random numbers, and is recorded as `text`, `more`, `set` and `size`
+too, and two of them as `same`. Every recording also has 79 programs
+and 77 pairs written by hand. What the comparison found were Go's
+rules more than mistakes: Go never counts the type arguments of a
+defined type, a context tells two generic types of one text apart,
+mutual types of one package come back to one type and of two packages
+do not, and Go asserts while it hashes that no generic function type
+is inside another. `src/CLAUDE.md` lists them. The last one that
+differed was in the recorder: Go panics when it compares two generic
+function types inside the type arguments of two instances, which is
+left out as it is outside instances.
+
 The recorder leaves out a `set` and a `size` of something that is no
-type, and a `same` where Go panics inside its substitution, which is
-not here.
+type, and a `same` or an `inst` where Go panics while it compares two
+generic function types of which one has a type parameter without a
+constraint.
 
 ## Benchmark
 
@@ -113,7 +138,7 @@ must print the same work.
 Lowest medians of three runs each on 2026-12-08, in nanoseconds, on a
 shared machine where numbers moved by up to a half between runs. The
 cases that make something make 1,000 of it, and the lookups look 1,000
-names up. The two `held` lines are bytes.
+names up. The three `held` lines are bytes.
 
 | case | Rust | Go 1.27 | Go / Rust |
 | --- | ---: | ---: | ---: |
@@ -161,6 +186,12 @@ names up. The two `held` lines are bytes.
 | `missing/none` | 127 | 289 | 2.3 |
 | `missing/promoted` | 499 | 2,932 | 5.9 |
 | `missing/all` | 88 | 111 | 1.3 |
+| `held/instance` | 67,182,592 | 103,904,104 | 1.5 |
+| `inst/make` | 361,106 | 3,730,924 | 10.3 |
+| `inst/func` | 244,395 | 2,475,370 | 10.1 |
+| `inst/found` | 35 | 516 | 14.7 |
+| `inst/identical` | 9 | 18 | 2.0 |
+| `inst/text` | 61 | 302 | 5.0 |
 
 The `same` cases compare two types that were made the same way and are
 identical: a struct of eight fields, `func(a int, b string) (bool,
@@ -192,6 +223,49 @@ found, the method sets how many methods they have, and `missing` 1
 where a method is missing. Their rows are from the run for them, in
 which the cases above were measured again against a build of the
 commit before.
+
+The `inst` cases use `G[P any]`, a struct of a `P`, a `[]P`, a
+`map[string]P`, a `*G[P]` and four `int`, and
+`func[P any](a P, b []P) P`. `inst/make` makes 1,000 instances of `G`
+in one context, each with an array type of its own length for an
+argument, and asks each for its underlying type. `inst/func` does that
+with the function type. `inst/found` asks the context for an instance
+it has, `inst/identical` compares two instances of `G[int]` from two
+contexts, and `inst/text` writes one. `held/instance` is the memory of
+100,000 instances made as in `inst/make`. Both programs print how many
+they made, 1 for found and identical, and the length of the text.
+Their rows are from the run for instances on 2026-12-09.
+
+What bounds an instance: making one is a hash of the generic type
+and the argument, a lookup in the table of the context, a `Named` and
+an entry, and expanding it is the substitution, which copies the
+struct, four of its eight fields and the three types that name `P`,
+and finds the instance itself for `*G[P]`. That is 360 ns for both. Go writes the
+instance as a text to find it, takes a lock for the expansion and
+allocates each piece. Finding an instance again is the hash and one
+comparison of the arguments. Two instances are compared by their
+generic types and arguments without looking into them, in both. One
+of the 100,000 instances holds 670 bytes here and 1,040 in Go, most of
+it the struct and its fields.
+
+In that run the older cases were measured against a build of the
+commit before, three times over. They read between 9 in 100 faster
+and 13 in 100 slower, and a few read slower each time:
+`comparable/struct` by 16 to 20 in 100, `lookup/parent`, `same/deep`
+and two of the texts by 5 to 13. Counted with callgrind, six of
+them run between 0.1 and 2.3 in 100 more instructions than before
+(`comparable/struct` 2.3, `same/deep` 1.9, the text of a defined type
+1.4, `lookup/parent` 0.7, the text of a struct 0.5, `same/struct`
+0.1), so most of what the clock shows is where the code lies in the
+program, as it was for `comparable/struct` in the run before. A first
+version was slower for real: every size, lookup
+and text of a type took 16 to 61 instructions more for each call,
+because `Compare::new` and the new arms for instances were put into
+the callers. `Compare::open` now returns at once for a defined type
+that is read plainly, an instance without an underlying type is
+handled in a function marked cold, and what the text of a type writes
+in brackets is a function of its own. The text of a defined type
+without brackets costs 15 instructions more than before, of 1,100.
 
 What bounds them: a lookup in the type itself is the search for the
 `Name` of the text and one comparison of two numbers for each field or
@@ -357,3 +431,35 @@ found by the search that the lookup has. 9 programs for the recorder
 and 3 unit tests were added, the program with the deep field got
 indices that are not all 0, and the recorder now records the panic for
 a missing method that is asked of what is no interface.
+
+For instances, 397 one-line breaks of the lines that were added or
+changed in twelve files of `src/` (instance, typehash, subst,
+instantiate, expand, tparams, compare, identical, typestring, sizes,
+predicates and construct) were run on 2026-12-09: 186 fail a test, 7
+of them by running out of time, 204 do not compile, and 7 pass. The 7
+change no answer:
+
+- 4 are a branch that no id of this store reaches: a defined type or
+  an instance without an entry.
+- 1 gives every second context a number that is not used.
+- 1 asks the last type parameter of a function type where the first
+  is asked whether the function type is the one being instantiated.
+  They are all replaced or none is.
+- 1 lets the count of running expansions fall by two, which moves
+  where the limit of 100 is met and nothing else.
+
+The 7 that run out of time leave an instance wanted for ever, so
+`settled` asks again without end.
+
+The first run had 125 of 474 that passed and the second 73 of 418.
+What they showed to be unneeded is gone: clearing the context of an
+instance after it is expanded, a count before every list in the hash
+(only a tuple needs one), marks between the kinds of type in the hash
+(the kind is hashed), a parameter of `new_signature`, an arm for a
+method without a function type, and three copies of one function in
+`Subst`. Some 30 programs and pairs for the recorder and 6 unit
+tests were added, and the recorder now observes the receiver of a method, the
+object a copy was made from, whether a type inside itself comes back
+to one type (`back=`), and whether a context gave the same instance
+twice (`one=`). Two breaks survived because handwritten programs were
+wrong, which `src/tests/CLAUDE.md` tells.
