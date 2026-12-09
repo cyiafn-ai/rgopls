@@ -469,10 +469,14 @@ func (r *recorder) fixedMembers() {
 func (r *recorder) members3(program []string) {
 	r.record("look", program, observeLook)
 	r.record("mset", program, observeMset)
-	r.record("missing", append(program, r.iface(1)...), observeMissing)
+	lacking := append(program, r.iface(1)...)
+	r.record("missing", lacking, observeMissing)
 	implementer := r.methodful(1, 1+r.members.IntN(3))
 	if r.members.IntN(3) == 0 {
 		implementer = append(implementer, "pointer")
 	}
-	r.record("missing", append(implementer, r.iface(1)...), observeMissing)
+	having := append(implementer, r.iface(1)...)
+	r.record("missing", having, observeMissing)
+	r.implementing(lacking)
+	r.implementing(having)
 }

@@ -81,10 +81,10 @@ fn takes_rest(store: &Store, signature: Signature) -> bool {
     let Some(typ) = last.and_then(|&last| store.objects.get(last)?.typ) else {
         return false;
     };
-    let terms = specific(&mut Compare::new(store), In::plain(typ));
-    let types = terms.map_or_else(
+    let set = specific(&mut Compare::new(store), In::plain(typ));
+    let types = set.map_or_else(
         || vec![typ],
-        |terms| terms.terms().iter().map(|term| term.at.typ).collect(),
+        |set| set.terms.terms().iter().map(|term| term.at.typ).collect(),
     );
     let mut found = None;
     for typ in types {

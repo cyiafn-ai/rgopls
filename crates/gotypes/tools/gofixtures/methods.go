@@ -183,13 +183,17 @@ func (r *recorder) methodful3(i int) {
 	r.record("meth", instance, observeMethods)
 	r.record("look", instance, observeLook)
 	r.record("mset", instance, observeMset)
-	r.record("missing", append(instance, g.wanting(1)...), observeMissing)
+	wanting := append(instance, g.wanting(1)...)
+	r.record("missing", wanting, observeMissing)
+	r.implementing(wanting)
 	g = newGen(r.methods)
 	g.methodful = true
 	embedding := g.embedding()
 	r.record("look", embedding, observeLook)
 	r.record("mset", embedding, observeMset)
-	r.record("missing", append(embedding, g.wanting(1)...), observeMissing)
+	wanting = append(embedding, g.wanting(1)...)
+	r.record("missing", wanting, observeMissing)
+	r.implementing(wanting)
 }
 
 const (

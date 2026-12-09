@@ -28,7 +28,10 @@
 - `under.rs` is `under`, `unalias`, `as_named` and `as_defined`,
   which ask a `Compare` for a type that is read without a
   substitution.
-- `typestring.rs` is the text of a type: Go's `typestring.go`.
+- `typestring.rs` is the text of a type: Go's `typestring.go`, with
+  the two ways its error messages write a function type.
+- `typesteps.rs` is `Step`, a piece of the work of that writer, and
+  what each kind of type plans.
 - `tparams.rs` is `type_params`, the type parameters of a type, and
   the order in which Go writes a list of them with their constraints,
   which the text and the hash share.
@@ -49,9 +52,11 @@
   `comparer`.
 - `predicates.rs` is the predicates of Go's `predicates.go`:
   `comparable`, `has_nil`, `default_type`, `max_type` and the tests of
-  what kind a type is.
+  what kind a type is, and for the crate `specific`, the type set
+  whose terms a question about a type parameter goes through.
 - `objstring.rs` is the text of an object and `is_alias`: Go's
-  `ObjectString`.
+  `ObjectString`, and `func_string`, how an error message writes a
+  method.
 - `sizes.rs` is `Sizes`, the size and the alignment of a type and the
   offsets of fields for a compiler and an architecture: Go's
   `sizes.go`, `gcsizes.go` and `gccgosizes.go`.
@@ -77,9 +82,19 @@
   it: Go's `instanceHash` and the hashing mode of its type writer.
 - `subst.rs` is `Subst`, which puts types in place of type parameters
   and makes the new types: Go's `subst.go`.
-- `instantiate.rs` is `instantiate`, `new_context` and `instance_of`:
-  Go's `Instantiate` without validation, `Checker.instance` and the
-  lookup and update of a `Context`.
+- `instantiate.rs` is `instantiate`, `instantiate_checked` with
+  `Refused`, `new_context` and `instance_of`: Go's `Instantiate`
+  without and with validation, `Checker.verify`, `Checker.instance`
+  and the lookup and update of a `Context`.
+- `implements.rs` is `implements`, `satisfies`, `assertable_to` and
+  what the checker asks with a cause, `unmet` with `Unmet` and
+  `assertion_lacks`: Go's `Implements`, `Satisfies`, `AssertableTo`,
+  `Checker.implements` and `Checker.assertableTo`.
+- `causes.rs` is `unmet_cause` and `missing_cause`, the texts of Go's
+  errors for an `Unmet` and for a method that is missing.
+- `commonunder.rs` is `common_under` and `NoCommon`: Go's
+  `commonUnder`, the underlying type that all types of a type set
+  share.
 - `expand.rs` is `expand`, which gives an instance its underlying
   type, and `settled` and `fulfil`, which ask a question again after
   making what it needed: Go's `Named.Underlying` for an instance.
@@ -152,9 +167,15 @@ which Go's own constructors cannot make but `Types::set` can.
 
 Go's writer has two modes more. The one that hashes a type for a
 `Context` (`ctxt`, `tpSubscripts`, no parameter names) is
-`typehash.rs`, which makes a number and no text. `pkgInfo`, which Go's
-own error messages turn on to name the package of an unexported field,
-is not here.
+`typehash.rs`, which makes a number and no text. The other is how an
+error message writes the two methods of "have" and "want":
+`write_bare_signature` leaves the names of parameters out
+(`Step::Param` writes a name only where names are written), and
+without a qualifier it writes full paths and puts
+` /* package path */ ` after the type of the first field that is not
+exported, Go's `pkgInfo`. Only one field is marked, the outermost
+first one, and `Mark` is the three states of that: none to mark, the
+next one, and a field without a package, where Go panics.
 
 ## A type under a substitution
 
@@ -397,6 +418,39 @@ instance made only some, Go panics for each. The places say both: a
 list that is shorter than the generic type's and all made, or a list
 of the declared methods, which mark failure.
 
+## What implements what
+
+`implements::check` is Go's `Checker.implements`, in its order,
+because the order decides the cause: something invalid implements
+anything, what is no interface is implemented by nothing, the
+interface of every type by everything, an interface without types
+implements every interface, then the methods, then the terms, then
+`comparable`. Its answer is `Unmet`, six reasons that are a few
+words each, so a question that only wants yes or no allocates
+nothing. `unmet_cause` makes Go's text for one when a diagnostic is
+written, and `missing_cause` the part in parentheses for a method.
+`Implements` and `Satisfies` are that question after two tests of
+their own, and `AssertableTo` is the question the other way round.
+The checker asks its type assertions through `assertion_lacks`,
+Go's older `Checker.assertableTo`, which only looks at methods.
+
+The texts follow the qualifier they are given, as Go's follow the
+checker's. Two things are written with full paths whatever it is:
+the terms after "missing in", which Go prints with their own
+`String`, and the methods of "have" and "want" when their texts are
+the same without packages.
+
+`common_under` goes through the terms of the type set of a type
+parameter, or the type itself for another type. `NoCommon` keeps the
+two types that differ, and `text` is Go's error.
+
+`instantiate_checked` counts the type arguments, then puts them in
+place in the constraint of each type parameter and asks `check`
+whether the argument satisfies it, through `settled`, because the
+constraint with the arguments in place can be a new instance. The
+first argument that does not is the answer, as `Refused::Argument`
+with what `unmet_cause` needs for Go's text.
+
 ## Differences from Go
 
 - Where Go panics a constructor returns `None` or `false`:
@@ -483,6 +537,20 @@ of the declared methods, which mark failure.
   has a type parameter without a constraint, also inside the type
   arguments of two instances. The recorder leaves those out, as it
   does outside instances.
+- `implements`, `satisfies` and `assertable_to` take any type where
+  Go's take an `*Interface`. What is no interface is implemented by
+  nothing and can be asserted to nothing.
+- A cause is `None` where Go panics making the text, and the
+  question itself still answers: Go's functions without a cause do
+  too. `assertion_lacks` asked of what is no interface lacks nothing,
+  where the checker's function panics.
+- The message of Go 1.20 for a type that is comparable only as the
+  specification has it since then needs the Go version of a checker
+  and is not here, nor is the condition that `commonUnder` takes for
+  each type.
+- `lacking` always asks for a missing method as of a type. Go asks a
+  type assertion as of a value in an interface, which differs only
+  for an interface, and those are answered before.
 
 ## Go facts that the code keeps
 
@@ -542,14 +610,25 @@ of the declared methods, which mark failure.
   without a function type or without a receiver.
 - `AddMethod` asserts that the type is no instance.
 - `SelectionString` panics for a method without a receiver.
+- A defined type without an underlying type is not the invalid type:
+  `implements` goes on with it and finds a method missing, and it has
+  no shared underlying type.
+- The interface of every type is not asked what implements it, so a
+  type whose type set Go panics for implements it.
+- A struct, or a pointer to one, that embeds the invalid type at any
+  depth lacks no method.
+- A term with a tilde stays in a type set only for a type that is its
+  own underlying type. `~N` of a defined type takes no type, so a
+  type parameter over it has no specific type.
+- `Instantiate` counts the type arguments only when it validates, and
+  writes the generic type with its type parameters in that error.
+- With a cause Go panics where it does not without: the text of a
+  type without an underlying type that is no interface, and the
+  package of a field without one.
 
 ## Not here yet
 
-Validation in `instantiate`, with the
-questions of `instantiate.go` it asks (`implements`, `AssertableTo`,
-`Satisfies`), core types (`commonUnder`), unification and inference,
-and the checker, which also has the text that says why a method is
-missing. Go's `sizes_test.go` checks sources
-and is ported with the checker. `Identical` with a `Context`, and
-the `ignoreInvalids` mode of the comparer that unification uses, come
-with those.
+Unification and inference, and the checker. Go's `sizes_test.go`
+checks sources and is ported with the checker. `Identical` with a
+`Context`, and the `ignoreInvalids` mode of the comparer that
+unification uses, come with those.

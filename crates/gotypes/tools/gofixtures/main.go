@@ -21,10 +21,12 @@
 //	GOTOOLCHAIN=go1.27.0 go run . -gate members > ../../src/tests/members.tsv
 //	GOTOOLCHAIN=go1.27.0 go run . -gate generics > ../../src/tests/generics.tsv
 //	GOTOOLCHAIN=go1.27.0 go run . -gate methods > ../../src/tests/methods.tsv
+//	GOTOOLCHAIN=go1.27.0 go run . -gate implements > ../../src/tests/implements.tsv
 //
-// record the four smaller files that the gate compares with, which are
-// one run in four parts: the second has the records of members.go, the
-// third those of generics.go and the fourth those of methods.go. And
+// record the five smaller files that the gate compares with, which are
+// one run in five parts: the second has the records of members.go, the
+// third those of generics.go, the fourth those of methods.go and the
+// fifth those of implements.go. And
 //
 //	GOTOOLCHAIN=go1.27.0 go run . -run 'text basic:2 slice'
 //
@@ -55,18 +57,26 @@ type recorder struct {
 	// generics makes the random programs of instances.
 	generics *rand.Rand
 	// part is the part of the run that is written: types, members,
-	// generics, methods, or all of it where it is empty.
+	// generics, methods, implements, or all of it where it is empty.
 	part string
 	// methods makes the random programs of generic types with methods.
 	methods *rand.Rand
 	// within is the part that the records being written belong to
 	// whatever they observe: generics or methods, or none.
 	within string
+	// bounds makes the random constraints and what is held against
+	// them.
+	bounds *rand.Rand
+	// quiet leaves the records of the implements part out, which the
+	// gate takes of its first rounds only.
+	quiet bool
 }
 
 // section is the part of the run that a record of what belongs to.
 func (r *recorder) section(what string) string {
 	switch {
+	case implKinds[what]:
+		return "implements"
 	case r.within != "":
 		return r.within
 	case memberKinds[what]:
@@ -137,7 +147,7 @@ func number(text string) int {
 // answer that answer gives for them.
 func (r *recorder) record(what string, program []string, answer func(string, []string) string) {
 	input := what + " " + strings.Join(program, " ")
-	if r.part != "" && r.part != r.section(what) {
+	if r.part != "" && r.part != r.section(what) || r.quiet && implKinds[what] {
 		return
 	}
 	if answer := answer(what, program); answer != skipped {
@@ -152,12 +162,13 @@ func (r *recorder) types(program []string) {
 	}
 	r.record("set", program, observeSet)
 	r.record("size", program, observeSize)
+	r.record("core", program, observeCore)
 }
 
 func main() {
 	count := flag.Int("n", 100000, "how many random programs")
 	seed := flag.Uint64("seed", 1, "the seed of the random programs")
-	gate := flag.String("gate", "", "record this part of the small run of the gate: types, members, generics or methods")
+	gate := flag.String("gate", "", "record this part of the small run of the gate: types, members, generics, methods or implements")
 	one := flag.String("run", "", "print the answer of this record and stop")
 	flag.Parse()
 	if what, program, ok := strings.Cut(*one, " "); ok {
@@ -183,19 +194,28 @@ func main() {
 			answer = observeInst
 		case "meth":
 			answer = observeMethods
+		case "impl", "sat":
+			answer = observeImpl
+		case "assert":
+			answer = observeAssert
+		case "core":
+			answer = observeCore
+		case "valid":
+			answer = observeValid
 		}
 		fmt.Println(answer(what, strings.Fields(program)))
 		return
 	}
 	// The gate takes fewer programs of instances and of their methods,
 	// which are long, so that each file stays under a megabyte.
-	generic, methodful := *count, *count
+	generic, methodful, bounded := *count, *count, *count
 	if *gate != "" {
-		*count, generic, methodful = 1500, 960, 720
+		*count, generic, methodful, bounded = 1500, 960, 720, 220
 	}
 	r := &recorder{out: bufio.NewWriter(os.Stdout), part: *gate, random: rand.New(rand.NewPCG(*seed, 27)),
 		sizes: rand.New(rand.NewPCG(*seed, 28)), members: rand.New(rand.NewPCG(*seed, 29)),
-		generics: rand.New(rand.NewPCG(*seed, 30)), methods: rand.New(rand.NewPCG(*seed, 31))}
+		generics: rand.New(rand.NewPCG(*seed, 30)), methods: rand.New(rand.NewPCG(*seed, 31)),
+		bounds: rand.New(rand.NewPCG(*seed, 32))}
 	defer r.out.Flush()
 	for _, program := range fixed() {
 		r.types(program)
@@ -210,6 +230,7 @@ func main() {
 	r.fixedMembers()
 	r.fixedGenerics()
 	r.fixedMethods()
+	r.fixedImplements()
 	for _, program := range fixedScopes {
 		r.record("scopes", strings.Fields(program), scopes)
 	}
@@ -228,6 +249,10 @@ func main() {
 		}
 		if i%4 == 0 && i < methodful {
 			r.methodful3(i / 4)
+		}
+		r.quiet = i >= bounded
+		if i%2 == 1 && !r.quiet {
+			r.bounded()
 		}
 		if i%8 == 7 {
 			r.record("scopes", r.scopeProgram(), scopes)

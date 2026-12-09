@@ -1,5 +1,7 @@
 //! What kind of type a type is: Go's `predicates.go` without `Identical`.
 
+use std::borrow::Cow;
+
 use crate::basic::{Basic, Info};
 use crate::compare::{Compare, In};
 use crate::id::TypeId;
@@ -7,6 +9,7 @@ use crate::nesting::Nesting;
 use crate::store::Store;
 use crate::terms::Terms;
 use crate::types::Type;
+use crate::typeset::{TOP, TypeSet};
 use crate::under::{as_named, unalias, under};
 
 /// Whether `typ` is not the invalid type, as Go's `isValid`.
@@ -29,11 +32,11 @@ pub fn is_basic(store: &Store, typ: TypeId, info: Info) -> bool {
 /// Go's `allNumeric`.
 #[must_use]
 pub fn all_basic(store: &Store, typ: TypeId, info: Info) -> bool {
-    let terms = specific(&mut Compare::new(store), In::plain(typ));
-    terms.map_or_else(
+    let set = specific(&mut Compare::new(store), In::plain(typ));
+    set.map_or_else(
         || is_basic(store, typ, info),
-        |terms| {
-            let terms = terms.terms();
+        |set| {
+            let terms = set.terms.terms();
             !terms.is_empty() && terms.iter().all(|term| is_basic(store, term.at.typ, info))
         },
     )
@@ -160,22 +163,26 @@ pub fn has_nil(store: &Store, typ: TypeId) -> bool {
     nil_in(&mut Compare::new(store), In::plain(typ))
 }
 
-/// The terms of the type set of a type parameter, and none for another
-/// type: what Go's `typeset` goes through. Every type is no term.
-pub fn specific(cx: &mut Compare<'_>, at: In) -> Option<Terms> {
+/// The type set of a type parameter, whose terms Go's `typeset` goes
+/// through, and none for another type. Every type is no term. A set
+/// that the store keeps is read where it is.
+pub fn specific<'s>(cx: &mut Compare<'s>, at: In) -> Option<Cow<'s, TypeSet>> {
     if !cx.is_type_param(at) {
         return None;
     }
     let interface = cx.interface(at);
-    Some(interface.map_or(Terms::All, |(interface, env)| {
-        cx.interface_set(interface, env).terms.clone()
+    Some(interface.map_or(Cow::Borrowed(&TOP), |(interface, env)| {
+        cx.interface_set(interface, env)
     }))
 }
 
-/// Whether every type of a type set that is not every type is
-/// comparable, as Go's `_TypeSet.IsComparable` goes on.
-fn terms_comparable(cx: &mut Compare<'_>, terms: &Terms, seen: &mut Nesting<In>) -> bool {
-    let terms = terms.terms();
+/// Whether every type of a type set is comparable, as Go's
+/// `_TypeSet.IsComparable`.
+pub fn set_comparable(cx: &mut Compare<'_>, set: &TypeSet, seen: &mut Nesting<In>) -> bool {
+    if set.terms.is_all() {
+        return set.comparable;
+    }
+    let terms = set.terms.terms();
     !terms.is_empty()
         && terms
             .iter()
@@ -218,11 +225,7 @@ pub fn comparable_type(
                 return true;
             }
             let set = cx.interface_set(interface, under.env);
-            if set.terms.is_all() {
-                set.comparable
-            } else {
-                terms_comparable(cx, &set.terms, seen)
-            }
+            set_comparable(cx, &set, seen)
         }
         Type::Slice(_)
         | Type::Map(_)
@@ -236,16 +239,13 @@ pub fn comparable_type(
 }
 
 /// Whether nil is a value of every type of the terms of a type
-/// parameter. Of a term without a tilde Go asks the underlying type.
+/// parameter. Go asks the underlying type of a term without a tilde,
+/// and a term with one is of a type that is its own.
 fn nil_in_each(cx: &mut Compare<'_>, terms: &Terms) -> bool {
     let terms = terms.terms();
     !terms.is_empty()
         && terms.iter().all(|term| {
-            let typ = if term.tilde {
-                Some(cx.open(term.at))
-            } else {
-                cx.under(term.at)
-            };
+            let typ = cx.under(term.at);
             typ.is_some_and(|typ| nil_in(cx, typ))
         })
 }
@@ -260,7 +260,7 @@ pub fn nil_in(cx: &mut Compare<'_>, at: In) -> bool {
         Type::Slice(_) | Type::Pointer(_) | Type::Signature(_) | Type::Map(_) | Type::Chan(_) => {
             true
         }
-        Type::Interface(_) => specific(cx, at).is_none_or(|terms| nil_in_each(cx, &terms)),
+        Type::Interface(_) => specific(cx, at).is_none_or(|set| nil_in_each(cx, &set.terms)),
         Type::Array(_)
         | Type::Tuple(_)
         | Type::Struct(_)

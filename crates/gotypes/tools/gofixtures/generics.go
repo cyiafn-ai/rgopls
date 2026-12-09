@@ -763,6 +763,7 @@ func (r *recorder) instance(program []string) {
 	r.types(program)
 	r.record("inst", program, observeInst)
 	r.within = ""
+	r.validated(program)
 }
 
 // instancePair records the comparison of the two types a program

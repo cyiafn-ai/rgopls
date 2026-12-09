@@ -359,4 +359,5 @@ func main() {
 	selecting()
 	instantiating()
 	selectingMethods()
+	implementing()
 }
