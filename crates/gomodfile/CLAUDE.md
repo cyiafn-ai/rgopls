@@ -13,6 +13,16 @@ read the directives off the tree, check them, and rewrite its tokens.
 A `File` also has the three edits gopls makes, `drop_require`,
 `add_replace` and `set_require`, and `cleanup`.
 
+`File::parse` is Go's `Parse` with no version fixer, which is how
+gopls reads a file. The `go` command reads the `go.mod` file of a main
+module with a fixer of its own, and that changes one thing for a file
+whose versions are all written in full: a `retract` directive needs a
+`module` directive, and its versions must have the major version of
+the module path. `File::parse_main` reads a file that way, for
+`crates/golist`. The recorder of this crate cannot hold it, since the
+fixer is the `go` command's: the recorder of `golist` does, with the
+seeds of its `lines.txt`.
+
 - `Cargo.toml` inherits everything from the workspace. `gosyntax` quotes
   and unquotes strings as Go does, `gounicode` says which characters are
   printable or white space, `gosemver` completes a version, `txtar` is

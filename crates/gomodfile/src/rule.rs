@@ -5,6 +5,7 @@ use gounicode::trim_space;
 use crate::amend::{self, Conflict, ModuleAt, Requirement};
 use crate::collect::{self, Kind};
 use crate::fault::ParseErrors;
+use crate::replace::has_asked_retract;
 use crate::tree::{FileSyntax, LineId, Text};
 
 /// A directive with one value: the module path of `module`, the version
@@ -122,6 +123,30 @@ impl File {
     /// Go's message at the start of its line.
     pub fn parse(name: &str, data: &[u8]) -> Result<Self, ParseErrors> {
         collect::read(name, data, Kind::Mod).map(|rules| rules.found)
+    }
+
+    /// Reads the `go.mod` file of a main module as the `go` command
+    /// reads it for a build: as [`Self::parse`], and then with every
+    /// `retract` directive held to the module path. Such a directive
+    /// needs a `module` directive, and a version of it that is written
+    /// in full must have the major version that the module path ends
+    /// in. The `go` command asks a server about any other version, see
+    /// [`Self::asks_about_retract`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::parse`], with the errors of the `retract` directives
+    /// after the others.
+    pub fn parse_main(name: &str, data: &[u8]) -> Result<Self, ParseErrors> {
+        collect::read_main(name, data).map(|rules| rules.found)
+    }
+
+    /// Whether a `retract` directive names a version that is not
+    /// written in full. The `go` command that reads the file for a
+    /// build asks a server what version that is.
+    #[must_use]
+    pub fn asks_about_retract(&self) -> bool {
+        has_asked_retract(self)
     }
 
     /// Why the module is deprecated, as Go's `Module.Deprecated`: the

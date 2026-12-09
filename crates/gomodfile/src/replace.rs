@@ -6,8 +6,8 @@ use std::path::MAIN_SEPARATOR;
 use gosyntax::literal::quote_bytes;
 
 use crate::collect::{Reason, Rules, Site, Verb};
-use crate::modpath::path_major;
-use crate::rule::{ModVersion, Replace, Retract};
+use crate::modpath::{InvalidVersion, canonical_version, check_path_major, path_major};
+use crate::rule::{File, ModVersion, Replace, Retract};
 use crate::tree::{Run, Text};
 use crate::word::is_directory_path;
 
@@ -122,4 +122,82 @@ fn mark(rules: &Rules, rest: &mut Run, mark: &[u8], missing: &str) -> Result<(),
     }
     *rest = rest.skip(1);
     Ok(())
+}
+
+/// The version that the `go` command looks at where the `go.mod` file
+/// of the module at `path` says `version`: for a module of `gopkg.in`,
+/// what follows `-gopkgin-`, a form from before modules. It is `None`
+/// for a version that is no text.
+fn looked_at<'a>(path: &[u8], version: &'a [u8]) -> Option<&'a str> {
+    let version = str::from_utf8(version).ok()?;
+    let old_form = path
+        .starts_with(b"gopkg.in/")
+        .then(|| version.split_once("-gopkgin-"));
+    Some(old_form.flatten().map_or(version, |(_, rest)| rest))
+}
+
+/// Whether `version` is written in full. The `go` command that reads a
+/// `go.mod` file for a build asks a server what any other version is.
+fn is_full(version: &str) -> bool {
+    !version.is_empty() && canonical_version(version) == version
+}
+
+/// Why the `go` command refuses `version` of a `retract` directive of
+/// the module at `module`: Go's `fixVersion` for a version that it
+/// asks no server about.
+fn refused(rules: &Rules, module: Text, version: Text) -> Result<(), Reason> {
+    let path = rules.found.syntax.text(module);
+    let written = rules.found.syntax.text(version);
+    let looked = looked_at(path, written);
+    let fail = |invalid: InvalidVersion| Reason {
+        directive: rules.directive(Verb::Retract, module),
+        message: invalid.to_string(),
+    };
+    let Some(major) = path_major(path) else {
+        return Err(fail(InvalidVersion {
+            version: looked.map_or(written, str::as_bytes).into(),
+            reason: format!("malformed module path {}", quote_bytes(path)).into(),
+        }));
+    };
+    match looked {
+        Some(version) if is_full(version) => check_path_major(version, major).map_err(fail),
+        Some(_) | None => Ok(()),
+    }
+}
+
+/// Go's `fixRetract` with the version fixer of the `go` command, which
+/// reads the `go.mod` file of a main module that way: a `retract`
+/// directive needs a module path, and its versions must have the major
+/// version of that path. A version that the fixer would ask a server
+/// about is passed over, see [`has_asked_retract`].
+pub fn fix_retracts(rules: &mut Rules) {
+    let module = rules.found.module.map(|module| module.value);
+    let module = module.unwrap_or_default();
+    for at in 0..rules.found.retracts.len() {
+        let Some(&Retract { low, high, syntax }) = rules.found.retracts.get(at) else {
+            return;
+        };
+        let Some(start) = rules.found.syntax.line(syntax).map(|line| line.start) else {
+            continue;
+        };
+        if rules.found.syntax.text(module).is_empty() {
+            let message = "no module directive found, so retract cannot be used";
+            rules.fail(start, &Reason::plain(message));
+            return;
+        }
+        let checked = refused(rules, module, low).and_then(|()| refused(rules, module, high));
+        if let Err(reason) = checked {
+            rules.fail(start, &reason);
+        }
+    }
+}
+
+/// Whether a `retract` directive of `file` names a version that the
+/// `go` command asks a server about before it goes on.
+pub fn has_asked_retract(file: &File) -> bool {
+    let path = file.module.map(|module| file.syntax.text(module.value));
+    let path = path.unwrap_or_default();
+    let is_asked = |version: Text| !looked_at(path, file.syntax.text(version)).is_some_and(is_full);
+    let mut retracts = file.retracts.iter();
+    retracts.any(|retract| is_asked(retract.low) || is_asked(retract.high))
 }

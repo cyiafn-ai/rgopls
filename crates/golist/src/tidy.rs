@@ -23,13 +23,15 @@ use super::resolve::Graph;
 use super::session::Session;
 
 /// The packages that Go's pattern `all` names: those of the main module
-/// that were found, what they import, and with `-test` what the tests
-/// of the packages of the command line, `roots`, import where those
-/// are in the main module.
-fn in_all<'g>(graph: &'g Graph, roots: &[Box<str>]) -> HashSet<&'g str> {
+/// that were found, the packages of its `tool` lines, `tools`, that
+/// were found, what they import, and with `-test` what the tests of
+/// the packages of the command line, `roots`, import where those are
+/// in the main module.
+fn in_all<'g>(graph: &'g Graph, roots: &[Box<str>], tools: &'g [Box<str>]) -> HashSet<&'g str> {
     let is_of_main = |owner: Owner| matches!(owner, Owner::Main(_));
     let of_main = graph.owners().filter(|(_, owner)| is_of_main(*owner));
     let mut pending: Vec<&str> = of_main.map(|(path, _)| path).collect();
+    pending.extend(tools.iter().map(|path| &**path));
     for root in roots.iter().filter(|root| is_of_main(graph.owner(root))) {
         let tested = graph.edges(root).into_iter();
         pending.extend(tested.flat_map(|edges| edges.test_imports.iter().map(|path| &**path)));
@@ -52,7 +54,11 @@ fn checked<F: Files>(
     graph: &Graph,
     roots: &[Box<str>],
 ) -> Step<Vec<Release>> {
-    let all = in_all(graph, roots);
+    let tools = session
+        .mains
+        .single()
+        .map_or(&[][..], |module| &module.tools);
+    let all = in_all(graph, roots, tools);
     let named = roots.iter().map(|root| &**root);
     let mut places: Vec<usize> = all
         .into_iter()

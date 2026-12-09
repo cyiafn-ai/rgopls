@@ -58,11 +58,18 @@ The steps:
 - `gomod.rs` is `Module`, a main module, and reads the `go.mod` file
   of the one above the working directory, with the modules it requires
   (`Root`, which keeps the place of its line, because a workspace
-  reads them in the order of the file) and its `replace` lines. It
-  declines what the module asks
-  for that is not done here. `unplaced` finds a required module that
-  the module cache has no place for and no `replace` line stands in
-  for.
+  reads them in the order of the file), its `replace` lines, the
+  packages of its `tool` lines (`tools`, which refuses a path as the
+  `go` command does) and its `ignore` lines. It reads the file as
+  the `go` command reads the one of a main module
+  (`gomodfile::File::parse_main`) and declines what the module asks
+  for that is not done here (`unhandled`). `unplaced` finds a
+  required module that the module cache has no place for and no
+  `replace` line stands in for.
+- `ignore.rs` is `Ignores`, the `ignore` lines of one `go.mod` file
+  as Go's `search.IgnorePatterns` holds them, and `hides`, which
+  says whether a pattern with `...` passes over a directory of the
+  module.
 - `replace.rs` is the `replace` lines that put a directory in the
   place of a module: `Line`, one line as its file has it, `lines`,
   Go's `toReplaceMap` for one file, and `Replacements`, the lines of
@@ -88,7 +95,9 @@ The steps:
 - `roots.rs` turns patterns into packages: Go's `MatchDirs` and its
   resolving of a directory to an import path, over every main module
   and, for a directory of the module cache, over the modules the build
-  takes (`path_in_cache`).
+  takes (`path_in_cache`). A walk leaves out what the `ignore` lines
+  of one main module hide (`Walk::home`, the last main module whose
+  directory the pattern starts in).
 - `resolve.rs` is the first walk, Go's module loader, and `lookup`,
   which the second walk asks what an import resolves to.
 - `locate.rs` finds the package of one import path for the first walk:
@@ -129,7 +138,8 @@ The steps:
 - `tidy.rs` is what comes after the first walk. For one main module
   it decides whether the `go` command would want `go.mod` changed,
   and stops there: Go's `updatePrunedRoots`, and the graph that
-  `keepSums` reads. A main module older than Go 1.17 is held to
+  `keepSums` reads. The packages of its `tool` lines count as its
+  imports where they are loaded (`in_all`). A main module older than Go 1.17 is held to
   Go's `updateUnprunedRoots` instead: a package may come from a
   module that `go.mod` does not name, and `check_imports` gives a
   package of the main module Go's error for one import from such a

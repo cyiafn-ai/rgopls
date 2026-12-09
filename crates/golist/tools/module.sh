@@ -6,7 +6,8 @@
 #
 #	crates/golist/tools/module.sh <directory> <patterns>
 #
-# It prints the number of packages when the two are equal byte for byte.
+# It prints the number of packages when the two are equal byte for byte,
+# and why this crate leaves the listing to the go command where it does.
 # The go command gets an empty build cache, and the files it and the
 # cgo tool write there are named <testmain> and <cgo> on both sides.
 # The two listings stay in the directory for temporary files, and their
@@ -27,8 +28,12 @@ cached="$work/cache/[0-9a-f]{2}/[0-9a-f]+-d"
 	-export=false -deps=true -find=false -pgo=off -- "$@") |
 	sed -E -e "/\"GoFiles\": \[/{n;s#$cached#\\\\u003ctestmain\\\\u003e#;}" \
 		-e "s#$cached#\\\\u003ccgo\\\\u003e#" > "$work/go.json"
-(cd "$repo" && cargo run --quiet --release -p golist --example bench -- \
-	json "$goroot" "$dir" "$@") > "$work/rust.json"
+if ! (cd "$repo" && cargo run --quiet --release -p golist --example bench -- \
+	json "$goroot" "$dir" "$@") > "$work/rust.json" 2> "$work/rust.err"; then
+	echo "left to the go command, which lists $(grep -c '^{' "$work/go.json") packages: $(head -c 300 "$work/rust.err" | tr '\n' ' ')"
+	exit 1
+fi
+cat "$work/rust.err" >&2
 if cmp -s "$work/go.json" "$work/rust.json"; then
 	echo "equal: $(grep -c '^{' "$work/go.json") packages, $(wc -c < "$work/go.json") bytes"
 else

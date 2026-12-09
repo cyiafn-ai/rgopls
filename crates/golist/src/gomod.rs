@@ -9,6 +9,7 @@ use gopath::join;
 
 use super::files::Files;
 use super::godebug::{is_known_to, stops_over};
+use super::ignore::Ignores;
 use super::modcache::{Release, has_place, is_full};
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
@@ -64,6 +65,11 @@ pub struct Module {
     /// Its `replace` lines, each for a module or a version of one
     /// that no line before it is for.
     pub replaces: Vec<Line>,
+    /// The packages of its `tool` lines. The pattern `all` names them
+    /// with the packages of the module.
+    pub tools: Vec<Box<str>>,
+    /// Its `ignore` lines.
+    pub ignores: Ignores,
 }
 
 impl Module {
@@ -137,14 +143,26 @@ pub fn above<F: Files>(
 /// The verb of the first directive that the loader does not handle.
 /// A `replace` line has rules of its own, see `replace.rs`.
 pub fn unhandled(file: &File) -> Option<&'static str> {
-    [
-        ("exclude", file.excludes.is_empty()),
-        ("retract", file.retracts.is_empty()),
-        ("tool", file.tools.is_empty()),
-        ("ignore", file.ignores.is_empty()),
-    ]
-    .into_iter()
-    .find_map(|(verb, is_absent)| (!is_absent).then_some(verb))
+    if !file.excludes.is_empty() {
+        return Some("exclude");
+    }
+    file.asks_about_retract().then_some("retract")
+}
+
+/// The packages of the `tool` lines of `file`, or `None` where a line
+/// names what is no import path: Go's `module.CheckImportPath`, over
+/// which the `go` command stops.
+pub fn tools(file: &File) -> Option<Vec<Box<str>>> {
+    let paths = file.tools.iter().map(|line| {
+        let path = str::from_utf8(file.syntax.text(line.value)).ok()?;
+        check_import_path(path).is_ok().then(|| path.into())
+    });
+    paths.collect()
+}
+
+/// The `ignore` lines of `file`.
+pub fn ignores(file: &File) -> Ignores {
+    Ignores::new(file.ignores.iter().map(|line| file.syntax.text(line.value)))
 }
 
 /// A text of a `go.mod` file as a string.
@@ -259,7 +277,7 @@ fn parse(request: &Request<'_>, name: &str, data: &[u8]) -> Step<File> {
     } else {
         name
     };
-    File::parse(shown, data).map_err(|errors| NeedsGo::GoMod(errors.to_string().into()))
+    File::parse_main(shown, data).map_err(|errors| NeedsGo::GoMod(errors.to_string().into()))
 }
 
 /// Reads the `go.mod` file of the module in `root`, the main module of
@@ -305,6 +323,7 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str)
     if !stops_first && check_import_path(path).is_err() {
         return Err(NeedsGo::ModulePath);
     }
+    let tools = tools(&file).ok_or(NeedsGo::Stops)?;
     if file.toolchain.is_some() && !is_kept(toolchain, go_version) {
         return Err(NeedsGo::Stops);
     }
@@ -316,6 +335,8 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str)
         roots,
         toolchain: file.toolchain.is_some().then(|| toolchain.into()),
         replaces: replaces.taken,
+        tools,
+        ignores: ignores(&file),
     };
     Ok(Alone {
         module,

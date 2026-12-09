@@ -81,7 +81,7 @@ func workSum(work string) string {
 var workFatal = []string{
 	"error loading go.work", "errors parsing go.work", "reading go.work", "listed in go.work file",
 	"appears multiple times in workspace", " requires go >= ", "malformed module path",
-	"conflicting replacements", "used for two different module paths",
+	"conflicting replacements", "used for two different module paths", "malformed tool path",
 }
 
 // workFileOf returns the go.work file of the go command that runs in dir
