@@ -1,7 +1,7 @@
 //! What every step of a listing shares: the request, the main modules
 //! and the directories read so far.
 
-use gobuild::{Flavour, Package};
+use gobuild::{Flavour, Package, Scanned};
 use gopath::{is_abs, join};
 
 use super::files::{Files, Kind};
@@ -9,6 +9,7 @@ use super::gomod::Module;
 use super::gopathmode::sources;
 use super::mains::{Mains, find};
 use super::modules::Modules;
+use super::named::{Asked, asked};
 use super::needs::{NeedsGo, Step};
 use super::paths::{has_path_prefix, in_dir, parent, relative, trim_path_prefix};
 use super::request::Request;
@@ -21,6 +22,8 @@ pub struct Session<'a, F> {
     pub request: &'a Request<'a>,
     /// The directories read so far.
     pub tree: Tree<'a, F>,
+    /// What the command line asks for.
+    pub asked: Asked,
     /// The main modules, none for a listing without modules.
     pub mains: Mains,
     /// The modules that the main module requires.
@@ -44,23 +47,12 @@ impl<'a, F: Files> Session<'a, F> {
     /// Starts a listing: finds the main module of the request.
     pub(crate) fn new(files: &'a F, request: &'a Request<'a>) -> Step<Self> {
         let mut tree = Tree::new(files, request.module_cache);
-        let go_files = request
-            .patterns
-            .iter()
-            .filter(|pattern| pattern.strip_suffix(".go").is_some());
-        for pattern in go_files {
-            // Go files named on the command line make a package of
-            // their own, whatever the module is.
-            let path = if is_abs(pattern) {
-                gopath::clean(pattern)
-            } else {
-                join(request.dir, pattern)
-            };
-            if tree.is_file(&path)? {
-                return Err(NeedsGo::Pattern((*pattern).into()));
-            }
-        }
-        let mains = find(&mut tree, request)?;
+        let asked = asked(&mut tree, request)?;
+        let mains = match &asked {
+            // The `go` command answers before it looks for a module.
+            Asked::NotGo(_) => Mains::default(),
+            Asked::Patterns | Asked::Files(_) => find(&mut tree, request)?,
+        };
         let gopath_src = if mains.is_empty() {
             tree.read_comments();
             sources(request)?
@@ -70,6 +62,7 @@ impl<'a, F: Files> Session<'a, F> {
         Ok(Self {
             request,
             tree,
+            asked,
             modules: Modules::new(mains.single()),
             mains,
             goroot_src: request.goroot_src(),
@@ -82,16 +75,6 @@ impl<'a, F: Files> Session<'a, F> {
     /// a workspace that gets this far has no module that requires one.
     pub(crate) fn main(&self) -> Step<&Module> {
         self.mains.single().ok_or(NeedsGo::Internal)
-    }
-
-    /// The absolute path of a path that may be relative to the working
-    /// directory.
-    pub(crate) fn absolute(&self, path: &str) -> String {
-        if is_abs(path) {
-            gopath::clean(path)
-        } else {
-            join(self.request.dir, path)
-        }
     }
 
     /// Go's `base.ShortPath`: `path` as seen from the working directory
@@ -195,6 +178,24 @@ impl<'a, F: Files> Session<'a, F> {
             dir,
             &scanned.scanned,
         )))
+    }
+
+    /// What the Go files of the command line hold as a package, or
+    /// `None` where their directory is gone: Go's `ImportDir` over a
+    /// directory that shows only those files, in the order of the
+    /// command line. A name that is no source file of a package is not
+    /// shown.
+    pub(crate) fn import_named(&mut self) -> Step<Option<Package>> {
+        let Asked::Files(named) = &self.asked else {
+            return Err(NeedsGo::Internal);
+        };
+        let Some(scanned) = self.tree.scan(&named.dir)? else {
+            return Ok(None);
+        };
+        let shown = |name: &str| scanned.scanned.iter().find(|file| *file.name == *name);
+        let files: Vec<&Scanned> = named.names.iter().filter_map(|name| shown(name)).collect();
+        let context = self.request.context;
+        Ok(Some(Package::import_named(context, &named.dir, &files)))
     }
 
     /// Whether something is at `path`.

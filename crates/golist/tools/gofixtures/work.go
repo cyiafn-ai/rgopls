@@ -137,6 +137,9 @@ func workAnswer(work, answer, stderr string, failed, isSeed bool) string {
 				stop = workStops
 			}
 		}
+		if stopsOverScan(stderr) {
+			stop = filesStop
+		}
 		reasons = append([]string{stop}, reasons...)
 	}
 	if len(reasons) == 0 {

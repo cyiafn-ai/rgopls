@@ -716,9 +716,6 @@ package a
 ==== m example.com/... declined=the pattern example.com/...
 -- a.go --
 package a
-==== m a.go declined=the pattern a.go
--- a.go --
-package a
 ==== . ./... declined=no go.mod file
 -- /x.go --
 package x

@@ -57,7 +57,7 @@ enum Resolved {
 /// Go's `resolveLocalPackage`: the import path of the package in the
 /// directory `dir`.
 fn resolve_local<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<Resolved> {
-    let abs = session.absolute(dir);
+    let abs = session.request.absolute(dir);
     match session.import(&abs, Some(Flavour::Build))? {
         None if !session.exists(&abs)? => {
             let reason = if session.tree.is_under_file(&abs)? {
@@ -164,7 +164,7 @@ fn match_dirs<F: Files>(session: &mut Session<'_, F>, matched: &mut Matched) -> 
     let pattern = matched.pattern.text.clone();
     let wild = pattern.find("...").unwrap_or(pattern.len());
     let head = pattern.get(..wild.saturating_add(3)).unwrap_or(&pattern);
-    let prefix_dir = session.absolute(parent(&clean(head)));
+    let prefix_dir = session.request.absolute(parent(&clean(head)));
     let nearest = above(&mut session.tree, &prefix_dir, "go.mod", "")?;
     let is_ours = nearest.is_some_and(|root| session.mains.of_root(&root).is_some());
     let is_cached = |session: &mut Session<'_, F>| -> Step<bool> {
@@ -191,7 +191,7 @@ fn match_dirs<F: Files>(session: &mut Session<'_, F>, matched: &mut Matched) -> 
         .get(..wild)
         .and_then(|before| before.rsplit_once('/'))
         .map_or("", |(dir, _)| if dir.is_empty() { "/" } else { dir });
-    let top_abs = session.absolute(top);
+    let top_abs = session.request.absolute(top);
     let roots = session.mains.modules.iter().map(|module| &*module.root);
     if !roots.clone().any(|root| in_dir(&top_abs, root).is_some()) {
         let plural = if session.mains.modules.len() > 1 {
@@ -221,7 +221,7 @@ fn walk<F: Files>(
     top: &str,
 ) -> Step<Vec<String>> {
     let shown_top = clean(top);
-    let top_abs = session.absolute(&shown_top);
+    let top_abs = session.request.absolute(&shown_top);
     if !session.tree.is_dir(&top_abs)? {
         let is_blocked = session.exists(&top_abs)? || session.tree.is_under_file(&top_abs)?;
         let reason = if is_blocked {
@@ -241,7 +241,7 @@ fn walk<F: Files>(
         if is_hidden || name.starts_with('_') || name == "testdata" {
             continue;
         }
-        let abs = session.absolute(&shown);
+        let abs = session.request.absolute(&shown);
         if !is_top && session.tree.is_file(&join(&abs, "go.mod"))? {
             continue;
         }

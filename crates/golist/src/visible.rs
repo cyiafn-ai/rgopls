@@ -39,8 +39,8 @@ fn dir_above(package: &Package, at: usize) -> Option<&str> {
 /// Go's `disallowInternal`: the error for `importer` importing
 /// `package`, if `package` is internal to a tree that `importer` is not
 /// in.
-fn disallow_internal(importer: &Package, loading: &Loading) -> Option<String> {
-    let package = &loading.public;
+fn disallow_internal(parent: &Loading, loading: &Loading) -> Option<String> {
+    let (importer, package) = (&parent.public, &loading.public);
     let from = &*importer.import_path;
     let path = &*package.import_path;
     if package.error.is_some() {
@@ -59,6 +59,8 @@ fn disallow_internal(importer: &Package, loading: &Loading) -> Option<String> {
     } else if has_path_prefix(from, fips) {
         has_path_prefix(path, "crypto/internal")
     } else if package.module != Owner::None {
+        // The Go files of a command line import as their directory.
+        let from = parent.named_at.as_deref().unwrap_or(from);
         has_path_prefix(from, path.get(..at.saturating_sub(1)).unwrap_or_default())
     } else {
         dir_above(package, at)
@@ -92,7 +94,7 @@ pub fn refuse_importer(
     let package = &loading.public;
     let importer = &parent.public;
     let barred = (!allows_bridge)
-        .then(|| disallow_internal(importer, loading))
+        .then(|| disallow_internal(parent, loading))
         .flatten()
         .or_else(|| disallow_vendor(importer, package, written));
     if barred.is_some() {

@@ -126,6 +126,17 @@ impl<'s, 'a, F: Files> Loader<'s, 'a, F> {
         self.packages.get_mut(id.0).ok_or(NeedsGo::Internal)
     }
 
+    /// What the directory `dir` of the package `id` holds as a
+    /// package, or `None` where it is gone: Go's `ImportDir`. Of the
+    /// package of the Go files of the command line it is those files.
+    pub(crate) fn import(&mut self, id: PackageId, dir: &str) -> Step<Option<gobuild::Package>> {
+        if self.package(id)?.named_at.is_some() {
+            self.session.import_named()
+        } else {
+            self.session.import(dir, None)
+        }
+    }
+
     /// Adds a package with the import path `path` in the directory
     /// `dir`.
     pub(crate) fn add(&mut self, path: &str, dir: Box<str>) -> PackageId {

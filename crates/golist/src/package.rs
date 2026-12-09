@@ -132,6 +132,10 @@ pub struct Loading {
     pub standard: bool,
     /// Whether the import path names a directory.
     pub local: bool,
+    /// For the package of the Go files of a command line, the import
+    /// path that their directory has in the main modules, `.` where it
+    /// has none: what Go's `CmdlineFiles` makes of the importer.
+    pub named_at: Option<Box<str>>,
     /// What the `go` command makes of the package when it builds it,
     /// before it compiles anything.
     pub build: Build,

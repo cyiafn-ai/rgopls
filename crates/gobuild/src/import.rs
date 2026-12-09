@@ -58,6 +58,9 @@ struct Importing<'a> {
     /// Whether the import comments of the package clauses are read:
     /// Go's `ImportComment`.
     reads_comments: bool,
+    /// Whether every file counts whatever its name and its build
+    /// constraint say: Go's `UseAllFiles`.
+    takes_all: bool,
     package: Package,
     /// The file that gave the package its name.
     first_file: &'a str,
@@ -128,7 +131,7 @@ impl<'a> Importing<'a> {
     /// Whether `go/build` takes `file`.
     fn judge_build(&mut self, file: &'a Scanned) -> Verdict<'a> {
         let name = &*file.name;
-        if !self.context.good_os_arch_file(name) {
+        if !self.takes_all && !self.context.good_os_arch_file(name) {
             return Verdict::Ignored;
         }
         let is_go = file.kind == Kind::Go;
@@ -144,7 +147,9 @@ impl<'a> Importing<'a> {
         };
         match &top.header.constraint {
             Ok(None) => Verdict::Source(Some(top)),
-            Ok(Some(constraint)) if self.context.eval(constraint) => Verdict::Source(Some(top)),
+            Ok(Some(constraint)) if self.takes_all || self.context.eval(constraint) => {
+                Verdict::Source(Some(top))
+            }
             Err(wrong) if is_go => {
                 self.bad_text(name, wrong_go_build(name, wrong));
                 Verdict::Skip
@@ -386,15 +391,22 @@ pub struct Reading {
     /// Whether the import comments of the package clauses are read too,
     /// as `go/build` reads them for the `go` command outside modules.
     pub comments: bool,
+    /// Whether every file counts whatever its name and its build
+    /// constraint say, as for files named on a command line: Go's
+    /// `UseAllFiles`. A wrong `//go:build` line is an error all the
+    /// same. Only `go/build` has it.
+    pub all_files: bool,
 }
 
 /// What the directory `dir` holds as a package in the build `context`,
-/// where `files` are its source files in the order of their names.
+/// where `files` are its source files in the order Go meets them: the
+/// order of their names for a directory.
 pub fn import(context: &Context, reading: Reading, dir: &str, files: &[&Scanned]) -> Package {
     let mut importing = Importing {
         context,
         flavour: reading.flavour,
         reads_comments: reading.comments,
+        takes_all: reading.all_files,
         package: Package {
             dir: dir.into(),
             name: "".into(),

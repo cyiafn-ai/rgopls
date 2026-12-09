@@ -65,7 +65,7 @@ pub fn matches<F: Files>(session: &Session<'_, F>) -> Step<Vec<Matched>> {
             return Err(NeedsGo::Pattern(pattern.text));
         }
         if pattern.is_local() {
-            outside(session, &session.absolute(&pattern.text))?;
+            outside(session, &session.request.absolute(&pattern.text))?;
         }
         Ok(Matched {
             packages: vec![pattern.text.clone()],

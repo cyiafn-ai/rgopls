@@ -69,6 +69,16 @@ impl Module {
         once(go).chain(toolchain).collect()
     }
 
+    /// Whether the module requires one module at two versions. Its
+    /// `go.mod` file would have to change then, and the `go` command
+    /// stops once it has read it. It goes on where the module only
+    /// requires itself.
+    pub(crate) fn requires_two_versions(&self) -> bool {
+        let releases = || self.roots.iter().map(|root| &root.release);
+        let mut pairs = releases().zip(releases().skip(1));
+        pairs.any(|(one, next)| one.path == next.path && one.version != next.version)
+    }
+
     /// The path of its `go.mod` file.
     #[must_use]
     pub fn go_mod(&self) -> String {

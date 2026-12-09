@@ -52,6 +52,13 @@ var (
 		"./testdata", "./_h/...", "nosuch", "./a.go", "./a.go/...", "./data/...", "$/x@v1",
 		"./sub/../sub", "$M", "$G/src/fmt", "./../m", "x/y", "fmt/", "vendor/golang.org/x/net/idna",
 	}
+	// goFiles are arguments that name Go files, or look as if they did.
+	goFiles = []string{
+		"a.go", "a.go", "b.go", "c.go", "a_test.go", "x_test.go", "./a.go", "./b.go", "sub/a.go", "./sub/a.go",
+		"sub/b.go", "$M/a.go", "$M/b.go", "$M/sub/a.go", "../a.go", "../m/a.go", "a_linux.go", "a_windows.go",
+		"_a.go", ".a.go", "A.go", "nosuch.go", "a.txt", "./...", "-a.go", "a b.go", "sub/deep/a.go", "x/a.go",
+		"internal/x/a.go", "$G/src/fmt/print.go", "$R/gopath/src/x/y/y.go", "$R/out/x.go", "testdata/a.go",
+	}
 	modes    = []string{"on", "auto", "auto", "off"}
 	systems  = [][2]string{{"linux", "amd64"}, {"linux", "amd64"}, {"windows", "amd64"}, {"darwin", "arm64"}, {"js", "wasm"}, {"linux", "arm"}}
 	tagLists = []string{"", "", "foo", "foo,bar"}
@@ -169,6 +176,11 @@ func mutate(random *rand.Rand, in input) input {
 				in.files[at].content = goSource(random, n)
 			}
 		case 7:
+			if hasGoFile(in.patterns) && random.Intn(4) > 0 {
+				// An input that names Go files mostly keeps doing so.
+				editFiles(random, &in)
+				continue
+			}
 			in.patterns = nil
 			for range random.Intn(4) {
 				in.patterns = append(in.patterns, n.pattern(random))
@@ -219,6 +231,29 @@ func mutate(random *rand.Rand, in input) input {
 	return dedup(in)
 }
 
+// hasGoFile reports whether an argument looks like a Go file.
+func hasGoFile(arguments []string) bool {
+	return slices.ContainsFunc(arguments, func(argument string) bool { return strings.HasSuffix(argument, ".go") })
+}
+
+// editFiles changes the arguments of an input that names Go files: one
+// more, one less, or another in the place of one.
+func editFiles(random *rand.Rand, in *input) {
+	root := *work + "/k0"
+	argument := strings.NewReplacer("$M", root+"/m", "$G", *work+"/goroot", "$R", root).Replace(pick(random, goFiles))
+	at := random.Intn(len(in.patterns))
+	switch random.Intn(4) {
+	case 0:
+		if len(in.patterns) > 1 {
+			in.patterns = slices.Delete(in.patterns, at, at+1)
+		}
+	case 1:
+		in.patterns[at] = argument
+	default:
+		in.patterns = slices.Insert(in.patterns, at, argument)
+	}
+}
+
 // dedup keeps the last of the files with one path, and no file under a
 // path that is a file, so that the tree can be written.
 func dedup(in input) input {
@@ -255,14 +290,6 @@ func dedup(in input) input {
 			if pattern == "odd/nov" {
 				in.patterns[i] = "odd/ver"
 			}
-		}
-	}
-	// A pattern that names a Go file asks for another kind of listing.
-	in.declined = ""
-	for _, pattern := range in.patterns {
-		_, isFile := last[path.Join(in.cwd, pattern)]
-		if isFile && strings.HasSuffix(pattern, ".go") && in.declined == "" {
-			in.declined = "the pattern " + pattern
 		}
 	}
 	return in

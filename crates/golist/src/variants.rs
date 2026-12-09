@@ -365,7 +365,7 @@ fn import_tests<F: Files>(loader: &mut Loader<'_, '_, F>, set: &TestSet) -> Step
 pub fn add_tests<F: Files>(loader: &mut Loader<'_, '_, F>, tested: PackageId) -> Step<TestSet> {
     let package = &loader.package(tested)?.public;
     let (dir, path) = (package.dir.clone(), package.import_path.clone());
-    let built = loader.session.import(&dir, None)?;
+    let built = loader.import(tested, &dir)?;
     let built = built.ok_or(NeedsGo::Internal)?;
     loader.stack.push(format!("{path} (test)").into());
     let inner = follow(loader, tested, &built, Part::Test)?;

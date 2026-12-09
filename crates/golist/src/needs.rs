@@ -76,6 +76,11 @@ pub enum NeedsGo {
     ModulePath,
     /// A pattern that is not handled yet. It holds the pattern.
     Pattern(Box<str>),
+    /// The command line names Go files, and the `go` command stops over
+    /// them: one that is not there or is a directory, files of two
+    /// directories, a NUL byte, or no file left for the build once the
+    /// ones that import `C` are gone without cgo.
+    FilesStop,
     /// An entry that is neither a file nor a directory. It holds the
     /// path.
     Irregular(Box<str>),
@@ -163,6 +168,7 @@ impl Display for NeedsGo {
             Self::NewerGo => f.write_str("go.mod asks for a newer Go"),
             Self::ModulePath => f.write_str("the module path"),
             Self::Pattern(pattern) => write!(f, "the pattern {pattern}"),
+            Self::FilesStop => f.write_str("Go files on the command line stop the go command"),
             Self::Irregular(path) => write!(f, "{path} is no file and no directory"),
             Self::Unreadable(text) => write!(f, "cannot read {text}"),
             Self::Stops => f.write_str("go.mod, go.sum or the module cache stops the go command"),

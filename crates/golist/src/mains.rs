@@ -2,6 +2,8 @@
 //! directory, or the modules that a `go.work` file names. Go's
 //! `modload.Init` and what `loadModFile` makes of it.
 
+use gopath::join;
+
 use super::files::Files;
 use super::gomod::{Module, above, read};
 use super::needs::{NeedsGo, Step};
@@ -55,6 +57,25 @@ impl Mains {
     /// The place of the module whose directory is `root`.
     pub(crate) fn of_root(&self, root: &str) -> Option<usize> {
         self.modules.iter().position(|module| &*module.root == root)
+    }
+
+    /// Go's `DirImportPath`: the import path of the directory `dir` in
+    /// the main modules, or `.` where none has it. The module whose
+    /// directory it is comes first, then of the modules above it the
+    /// one with the greatest path.
+    pub(crate) fn dir_import_path(&self, dir: &str) -> String {
+        if let Some(module) = self.modules.iter().find(|module| *module.root == *dir) {
+            return module.path.to_string();
+        }
+        let above = self.modules.iter().filter_map(|module| {
+            let rest = in_dir(dir, &module.root)?;
+            Some((&module.path, rest))
+        });
+        let Some((path, rest)) = above.max_by_key(|(path, _)| *path) else {
+            return ".".into();
+        };
+        let vendored = rest.strip_prefix("vendor/");
+        vendored.map_or_else(|| join(path, rest), String::from)
     }
 
     /// Go's words for where a directory has to be.
