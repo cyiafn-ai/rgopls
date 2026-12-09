@@ -7,7 +7,6 @@ use gobuild::{Context, Raw};
 use gopath::join;
 
 use super::files::Files;
-use super::gomod::Module;
 use super::gopathmode::sources;
 use super::list::Listing;
 use super::needs::{NeedsGo, Step};
@@ -16,6 +15,7 @@ use super::paths::{base, in_dir};
 use super::request::Request;
 use super::resolve::{Graph, resolve};
 use super::session::Session;
+use super::tidy::check_lines;
 use super::tree::Tree;
 
 /// The import path of the package that the `go` command makes of the
@@ -148,11 +148,8 @@ pub fn first_walk<F: Files>(session: &mut Session<'_, F>) -> Step<Option<Graph>>
     let graph = if session.mains.is_empty() {
         None
     } else {
-        let alone = session.mains.single();
-        if alone.is_some_and(Module::requires_two_versions) {
-            // The `go` command reads the files once it has the modules.
-            return Err(NeedsGo::Stops);
-        }
+        // The `go` command reads the files once it has the modules.
+        check_lines(session)?;
         let roots = named.imports(&session.tree, session.request.context)?;
         Some(resolve(session, &roots, false)?)
     };

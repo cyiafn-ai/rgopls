@@ -78,14 +78,22 @@ impl Module {
         once(go).chain(toolchain).collect()
     }
 
-    /// Whether the module requires one module at two versions. Its
-    /// `go.mod` file would have to change then, and the `go` command
-    /// stops once it has read it. It goes on where the module only
-    /// requires itself.
-    pub(crate) fn requires_two_versions(&self) -> bool {
+    /// Whether a `require` line names the module itself or a module
+    /// that the line before it names too: Go's `hasRedundantRoot`.
+    /// The `go` command then looks at once whether the file needs a
+    /// change, where it else looks after the packages are found.
+    pub(crate) fn has_redundant_root(&self) -> bool {
         let releases = || self.roots.iter().map(|root| &root.release);
         let mut pairs = releases().zip(releases().skip(1));
-        pairs.any(|(one, next)| one.path == next.path && one.version != next.version)
+        releases().any(|release| release.path == self.path)
+            || pairs.any(|(one, next)| one.path == next.path)
+    }
+
+    /// Whether the module is written for a Go whose modules name every
+    /// module they build with: Go's pruning. Below a module for an
+    /// older Go the `go` command reads every `go.mod` file.
+    pub(crate) fn is_pruned(&self) -> bool {
+        compare(&self.go_version, FIRST_PRUNED_GO) != Ordering::Less
     }
 
     /// The path of its `go.mod` file.
@@ -285,23 +293,17 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str)
         return Err(NeedsGo::Replacement(dir));
     }
     let roots = roots(&file, &data)?;
-    let is_unpruned = !roots.is_empty() && compare(go_version, FIRST_PRUNED_GO) == Ordering::Less;
     let settings = file.godebugs.iter();
     let settings = settings.map(|line| (file.syntax.text(line.key), file.syntax.text(line.value)));
     // The `go` command stops over a wrong `godebug` line and over two
     // directories for one module before it checks the module path. A
-    // `godebug` line that is fine changes nothing of a listing. A stop
-    // yields to requirements under an old go line, which are a reason
-    // of their own.
+    // `godebug` line that is fine changes nothing of a listing.
     let stops_first = replaces.clash || stops_over(settings, local);
-    if stops_first && !is_unpruned {
+    if stops_first {
         return Err(NeedsGo::Stops);
     }
     if !stops_first && check_import_path(path).is_err() {
         return Err(NeedsGo::ModulePath);
-    }
-    if is_unpruned {
-        return Err(NeedsGo::Unpruned);
     }
     if file.toolchain.is_some() && !is_kept(toolchain, go_version) {
         return Err(NeedsGo::Stops);

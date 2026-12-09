@@ -247,9 +247,22 @@ func workAnswer(work, answer, stderr string, failed bool, saw seen, isSeed bool)
 
 // lacked reports whether the go command, with no server to ask, said in
 // output that it could not get a file of a module: rgopls leaves a
-// listing with such an error to it.
-func lacked(output string) bool {
-	return strings.Contains(output, "module lookup disabled by GOPROXY=off") || strings.Contains(output, "reading file://")
+// listing with such an error to it. With GOPROXY off the go command
+// says so. With the directory proxy for a proxy its words depend on
+// what is in the way: a file that is not there, a directory in the
+// place of the file, which JSON quotes in the error of a package, or
+// a file in the place of a directory above it. A path below proxy
+// alone says nothing: the go command may run there.
+func lacked(output, proxy string) bool {
+	for _, said := range []string{
+		"module lookup disabled by GOPROXY=off", "reading file://", `read \"file://`,
+	} {
+		if strings.Contains(output, said) {
+			return true
+		}
+	}
+	blocked := regexp.MustCompile(`@v[^\s:"]*: open ` + regexp.QuoteMeta(proxy+"/"))
+	return blocked.MatchString(output)
 }
 
 // offers says whether the proxy directory of an input has the go.mod

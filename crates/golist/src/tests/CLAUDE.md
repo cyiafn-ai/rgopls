@@ -57,8 +57,10 @@ recorded.
   `go.work` file of `work.txt`, `files.tsv`, the ones for the
   seeds with Go files on the command line of `files.txt`,
   `godebug.tsv`, the ones for the seeds with `godebug` lines and
-  `//go:debug` lines of `godebug.txt`, and `replace.tsv`, the ones
-  for the seeds with `replace` lines of `replace.txt`. They are six
+  `//go:debug` lines of `godebug.txt`, `replace.tsv`, the ones
+  for the seeds with `replace` lines of `replace.txt`, and
+  `unpruned.tsv`, the ones for the seeds with requirements under a
+  go line older than 1.17 of `unpruned.txt`. They are seven
   files because
   the gate takes no file over a megabyte into a test.
   `godebugs.tsv` is what the `go` command of Go 1.27 says of every

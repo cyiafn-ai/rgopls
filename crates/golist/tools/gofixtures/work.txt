@@ -4263,3 +4263,79 @@ module example.com/x
 go 1.99
 -- /mc/example.com/x@v1.0.0/x.go --
 package x
+==== m $R/m/... $R/b/... builtin proxy=dir
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/b v0.0.1
+-- a.go --
+package a
+
+import _ "example.com/b"
+-- /b/go.mod --
+module example.com/b
+
+go 1.22
+
+require example.com/m v0.0.1
+-- /b/b.go --
+package b
+
+import "example.com/m/sub"
+-- /proxy/example.com/b/@v/v0.0.1.mod/x --
+x
+-- /proxy/example.com/m/@v/v0.0.1.mod/x --
+x
+==== m $R/m/... $R/c/... builtin proxy=dir
+-- /go.work --
+go 1.22
+
+use ./m
+use ./c
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/b v0.0.1
+-- a.go --
+package a
+
+import _ "example.com/b"
+-- /c/go.mod --
+module example.com/c
+
+go 1.22
+-- /c/c.go --
+package c
+-- /proxy/example.com/b --
+a file where a directory should be
+==== m $R/m/... $R/b/... builtin proxy=off
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.16
+
+require example.com/nosuch v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/b"
+-- /b/go.mod --
+module example.com/b
+
+go 1.16
+-- /b/b.go --
+package b

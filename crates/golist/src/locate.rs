@@ -4,7 +4,10 @@
 //! requires are asked first, each module whose path starts the import
 //! path. Only when none of them has the package is the graph of all
 //! `go.mod` files read, and the modules it selects are asked. In a
-//! workspace that is every module but the main ones.
+//! workspace that is every module but the main ones. A main module
+//! older than Go 1.17 has the graph from the start, so the modules it
+//! selects are asked at once, and one that the main module does not
+//! name can make an import ambiguous.
 
 use std::cmp::Ordering;
 use std::rc::Rc;
@@ -17,7 +20,7 @@ use super::gomod::Module;
 use super::modcache::Release;
 use super::modgraph::Graph as ModuleGraph;
 use super::modpath::{check_import_path, is_module_path};
-use super::modules::{Trouble, fetch, graph as module_graph, summary};
+use super::modules::{Trouble, fetch, graph as module_graph, graph_first, summary};
 use super::needs::{NeedsGo, Step};
 use super::package::Owner;
 use super::paths::{is_local_import, is_standard_import_path};
@@ -306,7 +309,8 @@ fn held<F: Files>(session: &mut Session<'_, F>, hit: Hit) -> Step<Found> {
 
 /// Go's `importFromModules`: where the package `path` is. The main
 /// modules and the modules they require are asked first. Only when none
-/// of them has the package is the graph of all `go.mod` files read.
+/// of them has the package is the graph of all `go.mod` files read,
+/// unless the `go` command has read it before any package.
 /// There is `None` for a package that no module has, where the words
 /// of Go's error name the module that imports it: [`missing_text`]
 /// has them once the walk is done.
@@ -321,7 +325,7 @@ pub fn locate<F: Files>(session: &mut Session<'_, F>, path: &str) -> Step<Option
         return Ok(Some(Found::refused(text)));
     }
     let standard = session.standard_dir(path)?;
-    let mut graph: Option<Rc<ModuleGraph>> = None;
+    let mut graph: Option<Rc<ModuleGraph>> = graph_first(session)?;
     loop {
         let mut search = match search(session, path, graph.as_deref())? {
             Ok(search) => search,

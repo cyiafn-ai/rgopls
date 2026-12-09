@@ -93,10 +93,6 @@ pub enum NeedsGo {
     /// of the file. One reason covers them all, because the `go`
     /// command meets them in an order of its own.
     Stops,
-    /// The `go.mod` file requires modules and is written for a Go older
-    /// than 1.17, which reads the `go.mod` file of every module below
-    /// those. That is not done yet.
-    Unpruned,
     /// A requirement of the `go.mod` file that the `go` command first
     /// asks a server about: a version that is not written in full, or a
     /// module path that no server has. It holds the module path.
@@ -179,7 +175,6 @@ impl Display for NeedsGo {
             Self::Irregular(path) => write!(f, "{path} is no file and no directory"),
             Self::Unreadable(text) => write!(f, "cannot read {text}"),
             Self::Stops => f.write_str("go.mod, go.sum or the module cache stops the go command"),
-            Self::Unpruned => f.write_str("requirements in a module older than go 1.17"),
             Self::Requirement(path) => write!(f, "the requirement of {path} in go.mod"),
             Self::Replacement(dir) => write!(f, "the replacement directory {dir}"),
             Self::ModuleCache(path) => write!(f, "{path} in the module cache"),
