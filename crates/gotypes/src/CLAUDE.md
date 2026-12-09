@@ -12,6 +12,8 @@
   that live in side tables (`Signature`, `Interface`, `Named`,
   `Alias`).
 - `arena.rs` is `Types`, the arena of the types with its pools.
+  `struct_of` adds a struct type without asking whether two fields
+  have one name, for a checker that has refused such fields itself.
 - `object.rs` is `Object`, what a name is declared as, its `ObjKind`,
   and `Objects`, the arena with the values of constants. A constant is
   made before the checker knows its value, which `set_value` gives it.
@@ -60,8 +62,9 @@
   comparison is inside, `of_elements`, the kinds of type that are
   made of element types alone, `matching_fields` and `same_origin`.
 - `predicates.rs` is the predicates of Go's `predicates.go`:
-  `comparable`, `has_nil`, `default_type`, `max_type` and the tests of
-  what kind a type is, and for the crate `specific`, the type set
+  `comparable`, `incomparable_field` (the field that Go's error for
+  a struct names), `has_nil`, `default_type`, `max_type` and the tests
+  of what kind a type is, and for the crate `specific`, the type set
   whose terms a question about a type parameter goes through.
 - `objstring.rs` is the text of an object and `is_alias`: Go's
   `ObjectString`, and `func_string`, how an error message writes a
@@ -813,7 +816,10 @@ not there.
   before the first slice passes, whatever it is, and a string counts as
   `[]byte`.
 - The types `comparable` has seen are never taken off its list, so a
-  type met a second time is comparable where it is.
+  type met a second time is comparable where it is. A checker meets
+  a struct that holds itself before it refuses it, and
+  `incomparable_field` passes the struct by like Go: of `type T
+  struct { a T; f func() }` it names `func()`.
 - `has_nil` and `all_basic` take the underlying type of a term only
   where the term has no tilde.
 - A defined type over a pointer has the fields of what the pointer

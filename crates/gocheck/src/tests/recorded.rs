@@ -3,8 +3,12 @@
 
 use super::render::answer;
 
-/// Go's answers for the packages of the gate.
+/// Go's answers for the packages of the gate that are written by
+/// hand.
 const RECORDED: &[u8] = include_bytes!("recorded.tsv");
+
+/// Go's answers for the random packages of the gate.
+const RANDOM: &[u8] = include_bytes!("random.tsv");
 
 /// The answer for the record `input`: the word `check`, the Go version
 /// and one word for each file, as the recorder shortens it.
@@ -29,6 +33,12 @@ fn the_recorded_packages_agree() {
 }
 
 #[test]
+fn the_random_packages_agree() {
+    let count = recorded::compare_among(RANDOM, observed).unwrap();
+    assert_eq!(count, 1200);
+}
+
+#[test]
 fn a_recorded_file_agrees() {
     recorded::compare_file_among("GOCHECK_FIXTURES", observed).unwrap();
 }
@@ -43,6 +53,6 @@ fn one_package_in_full() {
     };
     let version = std::env::var("GOCHECK_VERSION").unwrap_or_default();
     let texts: Vec<Vec<u8>> = source.split(' ').filter_map(recorded::unescape).collect();
-    let parts = answer(&version, texts).unwrap_or_else(|unbuilt| [(); 5].map(|()| unbuilt.clone()));
+    let parts = answer(&version, texts).unwrap_or_else(|unbuilt| [(); 6].map(|()| unbuilt.clone()));
     std::fs::write(out, parts.join("\n--\n")).unwrap();
 }

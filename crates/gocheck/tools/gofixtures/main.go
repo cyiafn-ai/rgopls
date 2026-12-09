@@ -7,13 +7,15 @@
 // package: its source with every byte that is not a visible ASCII
 // character, the percent sign and the colon written as % and two
 // hexadecimal digits. The answer is "unbuilt" for a package outside
-// what the Rust checker checks, or five parts with " | " between them:
+// what the Rust checker checks, or six parts with " | " between them:
 // the errors, what is recorded for each expression, the identifiers
-// that declare, the identifiers that use, and the scopes. A part over
-// 64 bytes is written as its hash and its length.
+// that declare, the identifiers that use, the scopes, and the objects
+// without a name. A part over 64 bytes is written as its hash and its
+// length.
 //
 //	go run . -n 300000 > /tmp/gocheck.tsv
-//	go run . -gate > ../../src/tests/recorded.tsv
+//	go run . -gate hand > ../../src/tests/recorded.tsv
+//	go run . -gate random > ../../src/tests/random.tsv
 //	go run . -run "check v= package%20p"
 package main
 
@@ -91,7 +93,7 @@ func record(out *bufio.Writer, version string, sources []string) {
 func main() {
 	count := flag.Int("n", 100000, "how many random packages")
 	seed := flag.Uint64("seed", 1, "the seed of the random packages")
-	gate := flag.Bool("gate", false, "record the small run of the gate")
+	gate := flag.String("gate", "", "record a file of the gate: hand or random")
 	one := flag.String("run", "", "print the answer of this record and stop")
 	flag.Parse()
 	if what, program, ok := strings.Cut(*one, " "); ok {
@@ -101,15 +103,20 @@ func main() {
 	}
 	out := bufio.NewWriter(os.Stdout)
 	defer out.Flush()
-	for _, sources := range written() {
-		for _, version := range []string{"", "go1.12"} {
-			record(out, version, sources)
+	if *gate != "random" {
+		for _, sources := range written() {
+			for _, version := range []string{"", "go1.12"} {
+				record(out, version, sources)
+			}
 		}
 	}
 	g := &generator{random: rand.New(rand.NewPCG(*seed, 41))}
-	if *gate {
+	switch *gate {
+	case "hand":
+		return
+	case "random":
 		*count = 1200
-	} else {
+	default:
 		g.corpus = fromGo()
 	}
 	for range *count {

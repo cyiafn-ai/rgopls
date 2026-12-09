@@ -13,7 +13,7 @@ use crate::names::Name;
 use crate::object::{Object, VarKind};
 use crate::predicates::specific;
 use crate::store::Store;
-use crate::types::{Alias, Interface, Named, Signature, Struct, Type, TypeParam};
+use crate::types::{Alias, Interface, Named, Signature, Type, TypeParam};
 use crate::under::{as_named, constraint_interface, unalias, under};
 
 /// Whether two of `fields` that are not blank have one id, which Go's
@@ -36,20 +36,7 @@ pub fn new_struct(store: &mut Store, fields: &[ObjId], tags: &[Name]) -> Option<
     if repeats(store, fields)? || tags.len() > fields.len() {
         return None;
     }
-    let pools = store.types.pools_mut();
-    let fields = append(&mut pools.objs, fields);
-    let tags = if tags.iter().all(|&tag| tag == Name::EMPTY) {
-        0
-    } else {
-        let mut all = tags.to_vec();
-        all.resize(fields.len(), Name::EMPTY);
-        let list = append(&mut pools.tags, &all);
-        list.first()
-            .checked_add(1)
-            .filter(|_| !list.is_empty())
-            .unwrap_or_default()
-    };
-    Some(store.types.push(Type::Struct(Struct { fields, tags })))
+    Some(store.types.struct_of(fields, tags))
 }
 
 /// Gives each type parameter of `list` its place in the list, as Go's

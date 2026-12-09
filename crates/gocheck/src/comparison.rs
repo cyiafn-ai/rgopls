@@ -3,7 +3,8 @@
 use goconstant::{compare, make_bool};
 use gosyntax::token::Token;
 use gotypes::{
-    Basic, Info, Type, TypeId, all_basic, comparable, default_type, has_nil, is_valid, under,
+    Basic, Info, Type, TypeId, all_basic, comparable, default_type, has_nil, incomparable_field,
+    is_valid, under,
 };
 
 use crate::assign::assignable_to;
@@ -45,6 +46,12 @@ fn incomparable_cause(check: &Checker<'_>, typ: TypeId) -> String {
             format!("{} can only be compared to nil", kind_of(check, typ))
         }
         Some(Type::Array(_)) => format!("{} cannot be compared", type_text(check, typ)),
+        Some(Type::Struct(_)) => incomparable_field(store, typ).map_or_else(String::new, |field| {
+            format!(
+                "struct containing {} cannot be compared",
+                type_text(check, field)
+            )
+        }),
         Some(_) | None => String::new(),
     }
 }

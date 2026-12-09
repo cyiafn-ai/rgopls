@@ -1,21 +1,22 @@
 //! Checking the declarations of the package scope: Go's
-//! `packageObjects`, `objDecl`, `constDecl`, `varDecl` and `typeDecl`,
-//! and the checks that wait for them.
+//! `packageObjects`, `objDecl`, `constDecl`, `varDecl`, `typeDecl` and
+//! `cleanup`.
 
 use goconstant::make_int64;
 use gosyntax::ast::{ExprId, Pos};
 use gotypes::{
-    Basic, Info, ObjId, Type, TypeId, comparable, declare_alias, declare_named, is_basic, is_valid,
-    set_rhs, settle_declared, type_set, under,
+    Basic, Info, ObjId, TypeId, declare_alias, declare_named, is_basic, is_valid, set_rhs,
+    settle_declared, under,
 };
 
 use crate::assign::{init_const, init_var, init_vars, new_target};
-use crate::checker::{Checker, Declares, Delayed};
+use crate::checker::{Checker, Declares};
 use crate::code::Code;
-use crate::cycles::{valid_cycle, valid_type};
+use crate::cycles::valid_cycle;
+use crate::delayed::Delayed;
 use crate::expr::expr;
 use crate::operand::{Operand, type_text};
-use crate::report::{at, error, soft_error, span};
+use crate::report::{at, error, span};
 use crate::typexpr::{type_expr, var_type};
 use crate::version::Since;
 
@@ -222,61 +223,10 @@ fn const_decl(
     init_const(check, obj, &mut x);
 }
 
-/// Runs the checks that waited for the declarations: Go's
-/// `processDelayed`.
-pub fn process_delayed(check: &mut Checker<'_>) {
-    let mut next = 0;
-    while let Some(&action) = check.delayed.get(next) {
-        next += 1;
-        match action {
-            Delayed::VarType { file, expr, typ } => {
-                check.enter(file);
-                check_var_type(check, expr, typ);
-            }
-            Delayed::ValidType(obj) => valid_type(check, obj),
-            Delayed::MapKey { file, expr, key } => {
-                check.enter(file);
-                if !comparable(check.store, key) {
-                    let msg = format!("invalid map key type {}", type_text(check, key));
-                    error(check, span(check, expr), Code::IncomparableMapKey, msg);
-                }
-            }
-        }
-    }
-}
-
 /// Finds what every type of the declarations stands for, which the
 /// declarations left open until it was asked: Go's `cleanup`.
 pub fn cleanup(check: &mut Checker<'_>) {
     for &typ in &check.declared {
         settle_declared(check.store, typ);
     }
-}
-
-/// Reports an interface that only a constraint can be where it is
-/// the type of a variable: what Go's `validVarType` does later.
-/// `comparable` is the one such interface of constant declarations.
-fn check_var_type(check: &mut Checker<'_>, expr: ExprId, typ: TypeId) {
-    let Some(under) = under(check.store, typ) else {
-        return;
-    };
-    let Type::Interface(_) = check.store.types.get(under) else {
-        return;
-    };
-    let Some(set) = type_set(check.store, under) else {
-        return;
-    };
-    if set.is_method_set() {
-        return;
-    }
-    let msg = format!(
-        "cannot use type {} outside a type constraint: interface is (or embeds) comparable",
-        type_text(check, typ)
-    );
-    soft_error(
-        check,
-        span(check, expr),
-        Code::MisplacedConstraintIface,
-        msg,
-    );
 }

@@ -69,7 +69,9 @@ pub fn same_pkg(store: &Store, a: Option<PkgId>, b: Option<PkgId>) -> bool {
 
 /// The objects that were met, to tell when one has the id of an earlier
 /// one: Go's `objset`.
+#[derive(Debug)]
 pub struct Ids {
+    /// The ids so far.
     keys: Nesting<[Name; 2]>,
     /// Whether a name had a dot. Only then can two keys be one id.
     dotted: bool,
