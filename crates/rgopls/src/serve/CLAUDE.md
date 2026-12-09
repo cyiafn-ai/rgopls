@@ -170,7 +170,10 @@ files.
   that is a cancellation.
 - `shutdown` logs `Shutdown session`, and before that `server shutdown
   without initialization` if `initialized` never came. A second
-  `shutdown` logs nothing.
+  `shutdown` logs nothing. While the editor has yet to make the token
+  for the error of a load, the first `shutdown` waits for it and
+  starts that work first (`status::settle`): gopls waits for the
+  diagnosis that asked, which holds on to its view.
 - `exit` has no answer, also as a call. The program ends with 0 after
   `shutdown` and with 1 otherwise.
 - The program ends with 0 when its input ends between two messages or

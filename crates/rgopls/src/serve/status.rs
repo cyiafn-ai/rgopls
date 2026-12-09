@@ -48,9 +48,10 @@ impl Status {
 }
 
 /// Takes in the answer of the editor to the question for a token, if
-/// there is one, and returns who asked. Nothing is returned while the
-/// status waits for an answer or when no question is open.
-fn answered<W: Write>(server: &mut Server<W>) -> Option<(u32, u64)> {
+/// there is one within `time`, and returns who asked. Nothing is
+/// returned while the status waits for an answer or when no question
+/// is open.
+fn answered<W: Write>(server: &mut Server<W>, time: Duration) -> Option<(u32, u64)> {
     let (asked, view, change) = match mem::take(&mut server.status) {
         Status::Asked {
             asked,
@@ -62,7 +63,7 @@ fn answered<W: Write>(server: &mut Server<W>) -> Option<(u32, u64)> {
             return None;
         }
     };
-    let started = asked.settle(&server.link, Duration::ZERO);
+    let started = asked.settle(&server.link, time);
     if let Some(Started::Asked(asked)) = started {
         server.status = Status::Asked {
             asked,
@@ -84,7 +85,15 @@ fn answered<W: Write>(server: &mut Server<W>) -> Option<(u32, u64)> {
 /// starts the work if so. A diagnosis that was given up meanwhile
 /// would not look.
 pub fn poll<W: Write>(server: &mut Server<W>) {
-    answered(server);
+    answered(server, Duration::ZERO);
+}
+
+/// Waits until the editor has answered the question for a token, if
+/// one is open, and starts the work: the diagnosis that asked holds on
+/// to its view until then, and gopls waits for it when the session
+/// ends. An editor that is gone has answered.
+pub fn settle<W: Write>(server: &mut Server<W>) {
+    answered(server, Duration::MAX);
 }
 
 /// Tells the user of `error`, why the view at `place` has no
@@ -106,7 +115,7 @@ pub fn update<W: Write>(
     };
     let me = (id, change);
     if matches!(server.status, Status::Asked { .. }) {
-        match answered(server) {
+        match answered(server, Duration::ZERO) {
             None => return false,
             // The work has started with the error of who asked.
             Some(asker) if asker == me => return true,

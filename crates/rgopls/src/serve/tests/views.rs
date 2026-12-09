@@ -9,7 +9,7 @@ use std::{env, fs, thread};
 
 use json::Value;
 
-use super::sessions::{LIMIT, SILENCE, Session, framed, request, take};
+use super::sessions::{LIMIT, SILENCE, Session, done, framed, request, take};
 
 /// An editor that announces nothing.
 const INITIALIZE: &str =
@@ -257,18 +257,26 @@ fn answering() -> (PathBuf, String) {
 /// `folder` and the settings `wishes`, the members of an object, and
 /// returns it with what it sends until the folder has its view.
 fn viewed(root: &Path, folder: &str, wishes: &str) -> (Session, Vec<String>) {
+    let session = started(root, folder, wishes, "{}");
+    let got = until(&session, LOADED);
+    (session, got)
+}
+
+/// Starts a server with the `go` command of `root` for the one folder
+/// `folder`, the settings `wishes` and an editor that can do what
+/// `capabilities` says.
+fn started(root: &Path, folder: &str, wishes: &str, capabilities: &str) -> Session {
     let initialize = format!(
         concat!(
             r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"workspaceFolders":"#,
-            r#"[{{"uri":"file://{}","name":"f"}}],"initializationOptions":{{{}}},"capabilities":{{}}}}}}"#,
+            r#"[{{"uri":"file://{}","name":"f"}}],"initializationOptions":{{{}}},"capabilities":{}}}}}"#,
         ),
-        folder, wishes
+        folder, wishes, capabilities
     );
     let session = Session::start_in(Some(root.into()));
     assert_eq!(session.step(framed(&initialize), 1).len(), 1);
     session.step(framed(&request(None, "initialized")), 0);
-    let got = until(&session, LOADED);
-    (session, got)
+    session
 }
 
 /// What the server says of the files of a folder that the setting
@@ -391,6 +399,74 @@ fn what_is_not_built_of_open_files_is_said() {
         assert_eq!(session.end(true).code, 0);
         let holds = |mark: &str| got.iter().any(|body| body.contains(mark));
         assert_eq!(MARKS.map(holds), want, "{wishes} {text}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// The call that asks an editor to make a token.
+const CREATE: &str = "window/workDoneProgress/create";
+
+/// Starts a server whose `go` command lists no packages for an editor
+/// that shows progress, with the settings `wishes`, opens a file, and
+/// returns the session when the server has asked for the token to
+/// show the error of the load under: its second call.
+fn asked_for_a_token(root: &Path, folder: &str, wishes: &str) -> Session {
+    let reports = r#"{"window":{"workDoneProgress":true}}"#;
+    let session = started(root, folder, wishes, reports);
+    until(&session, CREATE);
+    session.step(done(1), 0);
+    until(&session, LOADED);
+    session.step(framed(&open(folder)), 0);
+    until(&session, CREATE);
+    session
+}
+
+/// gopls tells the user of the error of a load before it says what
+/// the error means for the open files, however long the editor takes
+/// to make the token. A session that ends meanwhile waits for the
+/// token too, and a diagnosis that was given up meanwhile still
+/// leaves the error told.
+#[test]
+fn an_editor_that_is_slow_to_make_a_token_is_waited_for() {
+    const BEGUN: &str = r#""kind":"begin","title":"Error loading workspace""#;
+    const NOW: &str = r#""diagnosticsDelay":"0s""#;
+    const ON_SAVE: &str = r#""diagnosticsDelay":"0s","diagnosticsTrigger":"Save""#;
+    let (root, path) = answering();
+    let shutdown = request(Some(5), "shutdown");
+    let changed = format!(
+        concat!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":"#,
+            r#"{{"uri":"file://{}/a.go","version":2}},"contentChanges":[{{"text":"package b\n"}}]}}}}"#,
+        ),
+        path
+    );
+    let cancel = concat!(
+        r#"{"jsonrpc":"2.0","id":5,"method":"window/workDoneProgress/cancel","#,
+        r#""params":{"token":"none"}}"#,
+    );
+    // The settings, what the editor sends before it makes the token
+    // and after, and what the start of the work comes before.
+    let cases = [
+        (NOW, "", "", r#""source":"go list""#),
+        (NOW, &*shutdown, "", "Shutdown session"),
+        (ON_SAVE, &*changed, cancel, r#""id":5"#),
+    ];
+    for (wishes, before, after, follows) in cases {
+        let mut session = asked_for_a_token(&root, &path, wishes);
+        // Time for a server that does not wait to go on.
+        for step in [before, "", after] {
+            if step.is_empty() {
+                thread::sleep(Duration::from_millis(50));
+                session.step(done(2), 0);
+            } else {
+                session.step(framed(step), 0);
+            }
+        }
+        let got = until(&session, follows);
+        let at = |mark: &str| got.iter().position(|body| body.contains(mark));
+        let (begun, followed) = (at(BEGUN), at(follows));
+        assert!(begun.is_some() && begun < followed, "{before} {got:?}");
+        assert_eq!(session.end(true).code, 0);
     }
     fs::remove_dir_all(root).unwrap();
 }
