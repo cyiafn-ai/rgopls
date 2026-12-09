@@ -57,7 +57,7 @@ fn files(mut rest: &[u8], dir: &str) -> Vec<Scanned> {
         };
         let (data, after) = rest.split_at(length);
         rest = after;
-        scanned.extend(Scanned::scan(name, || Ok(data)));
+        scanned.extend(Scanned::scan_with_comments(name, || Ok(data)));
     }
     // A directory is read in the order of its names.
     scanned.sort_by(|a, b| a.name.cmp(&b.name));
@@ -81,7 +81,7 @@ fn files_on_disk(dir: &str) -> Vec<Scanned> {
             format!("open {dir}/{name}: {reason}").into()
         };
         scanned.extend(match fs::metadata(&path) {
-            Ok(_) => Scanned::scan(name, || fs::read(&path).map_err(text)),
+            Ok(_) => Scanned::scan_with_comments(name, || fs::read(&path).map_err(text)),
             Err(error) => Scanned::irregular(name, text(error)),
         });
     }
@@ -111,6 +111,9 @@ fn dump(package: &Package) -> String {
         quote(&package.name),
         package.binary_only
     );
+    if let Some(comment) = &package.import_comment {
+        writeln!(text, "ImportComment={}", quote_bytes(comment)).unwrap();
+    }
     for list in List::ALL {
         let names: Vec<String> = package.listed(list).map(quote).collect();
         if !names.is_empty() {
@@ -149,11 +152,6 @@ fn dump(package: &Package) -> String {
 fn import_answer(input: &[u8]) -> String {
     let mut rest = input;
     let (flavour, context_line) = line(&mut rest).split_once(' ').unwrap();
-    let flavour = match flavour {
-        "build" => Flavour::Build,
-        "index" => Flavour::Index,
-        other => panic!("{other} is no flavour"),
-    };
     let dir = line(&mut rest);
     let scanned = if rest == b"@disk" {
         files_on_disk(dir)
@@ -161,6 +159,12 @@ fn import_answer(input: &[u8]) -> String {
         files(rest, dir)
     };
     let context = context(context_line);
+    let flavour = match flavour {
+        "build" => Flavour::Build,
+        "index" => Flavour::Index,
+        "comments" => return dump(&Package::import_outside_modules(&context, dir, &scanned)),
+        other => panic!("{other} is no flavour"),
+    };
     let package = Package::import(&context, flavour, dir, &scanned);
     let scan = DirImports::scan(&context, flavour, dir, &scanned);
     format!("{}{}", dump(&package), dump_scan(scan))
@@ -168,7 +172,7 @@ fn import_answer(input: &[u8]) -> String {
 
 #[test]
 fn packages_agree_with_go_on_the_seeds() {
-    assert_eq!(compare(IMPORT_SEEDS, import_answer), Ok(2560));
+    assert_eq!(compare(IMPORT_SEEDS, import_answer), Ok(2680));
 }
 
 #[test]
@@ -209,6 +213,18 @@ fn a_file_that_cannot_be_opened_stops_the_reader_and_counts_for_the_index() {
         DirImports::scan(&context, Flavour::Index, "/d", &scanned),
         Ok(indexed)
     );
+}
+
+#[test]
+fn an_import_comment_is_read_only_when_asked() {
+    // Finding it is a second pass over the comments above the package
+    // clause, which a listing with modules has no use for.
+    let source = b"// Doc.\n\npackage p // import \"x/y\"\n";
+    let comment = |scanned: Scanned| scanned.top.unwrap().go.unwrap().import_comment;
+    let plain = Scanned::scan("a.go", || Ok(source)).unwrap();
+    assert_eq!(comment(plain), None);
+    let asked = Scanned::scan_with_comments("a.go", || Ok(source)).unwrap();
+    assert_eq!(comment(asked).as_deref(), Some(&b"\"x/y\""[..]));
 }
 
 #[test]

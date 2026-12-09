@@ -30,14 +30,21 @@ directory for a build is cheap and done in `import.rs` on those answers.
   second half of Go's `readGoInfo`.
 - `scan.rs` is `Scanned`, everything one file says whatever the build,
   and how an entry that is no regular file is told from a file.
+  `Scanned::scan_with_comments` also finds the import comment, for a
+  directory outside modules.
 - `scandir.rs` is `DirImports::scan`, Go's `ScanDir`: what the module
   loader takes a directory to import, in the same two flavours.
 - `cgo.rs` checks `#cgo` lines: Go's `saveCgo`, without the flags.
 - `package.rs` is `Package`, what can be wrong with one, `Fault`, and
   Go's position of a place in one of its files.
+- `importcomment.rs` finds the import comment on the line of the package
+  clause (`package p // import "path"`): Go's `findImportComment`, by
+  bytes as Go does it.
 - `import.rs` is `Package::import`, Go's `ImportDir`, and `Flavour`, the
   choice between the two ways the `go` command has of reading a
-  directory.
+  directory. `Reading` adds whether import comments count, which they
+  do only outside modules (`Package::import_outside_modules`, Go's
+  `ImportComment` mode).
 - `tests/` compares with Go's recorded answers.
 
 ## Invariants
@@ -73,6 +80,10 @@ directory for a build is cheap and done in `import.rs` on those answers.
   that is no regular file, where `go/build` and the index fail to open
   it: `Unread::Irregular`. The index flavour of `ScanDir` counts every
   file it could not read as a file without imports.
+- The import comment is looked for only by `scan_with_comments`. Go
+  finds it for every file, and looking cost a listing with modules
+  3.4% of its instructions for an answer nobody reads there.
+  `Package::import_outside_modules` needs files scanned that way.
 - The reader reads one byte more after a `/` that starts no comment,
   before it stops. A NUL byte there is not seen by anyone.
 - The two flavours differ in these ways only, each marked in `import.rs`:

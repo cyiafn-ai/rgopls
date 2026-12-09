@@ -1,0 +1,298 @@
+The seeds of the recorder without modules: GO111MODULE is auto with no
+go.mod file above the working directory, or off. The head of seeds.txt
+says how a seed is written. The made-up GOROOT has the packages under
+odd for these seeds: vendor directories, a vendor directory without Go
+files, a path with a version, imports that are nowhere, and import
+comments. The last seed asks for the same packages with modules.
+
+==== m ./ builtin mode=auto test
+-- a.go --
+package a
+
+import (
+	"fmt"
+	"strings"
+)
+
+var _ = fmt.Sprint(strings.ToUpper("x"))
+-- a_test.go --
+package a
+
+import "testing"
+
+func TestA(t *testing.T) {}
+-- x_test.go --
+package a_test
+
+import (
+	"os"
+	"testing"
+)
+
+func TestX(t *testing.T) { _ = os.Args }
+==== m . builtin mode=auto
+-- a.txt --
+no Go files here
+==== m $M $M/sub ./sub mode=auto
+-- a.go --
+package a
+-- sub/sub.go --
+package sub
+==== m . mode=auto test
+-- a.go --
+package a
+
+import (
+	"./sub"
+	"../m/sub"
+	"./other"
+	"./nosuch"
+)
+-- a_test.go --
+package a
+
+import "./tested"
+-- sub/sub.go --
+package sub // import "x/sub"
+
+import "fmt"
+-- other/other.go --
+package other // import "./other"
+-- tested/tested.go --
+package tested
+
+import ".."
+==== m . ./sub mode=off
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.go --
+package a
+
+import (
+	"example.com/m/sub"
+	"internal/abi"
+	"./internal/x"
+	"golang.org/x/net/idna"
+	"vendor/golang.org/x/net/idna"
+	"net"
+	"x/v2/y"
+)
+-- sub/sub.go --
+package sub
+-- internal/x/x.go --
+package x
+
+import "../../sub/internal/y"
+-- sub/internal/y/y.go --
+package y
+==== m ./sub/../sub ./sub fmt/ mode=auto
+-- a.go --
+package a
+-- sub/sub.go --
+package sub
+
+import (
+	"fmt/"
+	"./deep/"
+	"os//exec"
+	"./../sub/deep"
+)
+-- sub/deep/deep.go --
+package deep
+==== m/a!b . ./é ../c ../c/../c/ mode=auto test
+-- a!b/a.go --
+package main
+
+import "./é"
+
+func main() {}
+-- a!b/é/e.go --
+package e
+
+/*
+int x;
+*/
+import "C"
+-- a!b/é/e_test.go --
+package e
+
+import (
+	"testing"
+	"../../c"
+)
+-- c/c.go --
+package c
+
+import "."
+-- c/vendor/v/v.go --
+package v
+-- c/c2.go --
+package c
+
+import (
+	"v"
+	"./vendor/v"
+	"mod/x"
+	"a@v1"
+)
+==== m/sub . .. mode=auto cgo
+-- one.go --
+package p // import "a"
+-- sub/a.go --
+package sub // import "a/b"
+-- sub/b.go --
+package sub // import "a/c"
+-- sub/c.go --
+package sub // import a/b
+==== m . net cmd/hello vendor/golang.org/x/net/idna nosuch mode=auto test old
+-- a.go --
+package a // import "."
+
+import "net"
+-- b.go --
+package a /* import "." */
+==== m ./... mode=auto declined=the pattern ./...
+-- a.go --
+package a
+==== m . all mode=off declined=the pattern all
+-- a.go --
+package a
+==== m . mode=auto declined=a package of GOPATH, or a directory in GOPATH or GOROOT
+-- a.go --
+package a
+
+import "x/y"
+-- /gopath/src/x/y/y.go --
+package y
+==== m ../gopath/src/x/y mode=auto declined=a package of GOPATH, or a directory in GOPATH or GOROOT
+-- a.go --
+package a
+-- /gopath/src/x/y/y.go --
+package y
+==== m . mode=auto declined=a package of GOPATH, or a directory in GOPATH or GOROOT
+-- a.go --
+package a
+
+import "../../goroot/src/fmt"
+==== m $G/src/fmt mode=off declined=a package of GOPATH, or a directory in GOPATH or GOROOT
+-- a.go --
+package a
+==== m . mode=auto
+-- a.go --
+package a
+
+import "x/z"
+-- /gopath/src/x/y/y.go --
+package y
+-- /gopath/src/x/z --
+a file
+==== m/sub . mode=auto test
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- sub/a.go --
+package sub
+
+import "example.com/m/other"
+-- other/other.go --
+package other
+==== m odd odd/testdata/t odd/ver vendor/nogo mode=off test
+-- a.go --
+package a
+==== m . odd mode=auto
+-- a.go --
+package a
+
+import (
+	"net/"
+	"odd/"
+)
+==== m odd/vendor/inner odd mode=auto
+-- a.go --
+package a
+==== m odd/claimed mode=off
+-- a.go --
+package a
+==== m odd/claimed odd/vendor/claims mode=off declined=an import comment that one of two paths to its package meets
+-- a.go --
+package a
+==== m odd/vendor/claims odd/claimed mode=auto declined=an import comment that one of two paths to its package meets
+-- a.go --
+package a
+==== m odd/nov mode=auto declined=the versioned import nosuch/v2/x without modules
+-- a.go --
+package a
+==== m odd/lost mode=auto declined=a package of GOROOT that imports what is nowhere
+-- a.go --
+package a
+==== m odd odd/lost odd/ver odd/nov odd/claimed odd/vendor/claims
+-- a.go --
+package a
+==== m ./sub mode=auto
+-- sub/sub.go --
+package sub
+
+import "./deep/"
+-- sub/deep/deep.go --
+package deep
+
+import "."
+==== m ./sub mode=auto
+-- sub/sub.go --
+package sub
+
+import "./deep"
+-- sub/deep/deep.go --
+package deep
+
+import "."
+==== m ./sub mode=off test
+-- sub/sub.go --
+package sub
+
+import "./p/"
+-- sub/p/p.go --
+package p
+
+import "../q"
+-- sub/q/q.go --
+package q
+
+import "../r"
+-- sub/r/r.go --
+package r
+
+import (
+	"../q"
+	"../p"
+)
+==== m odd/user mode=off test
+-- a.go --
+package a
+==== m . mode=auto
+-- a.go --
+package a
+
+import (
+	"./sub"
+	"../m/sub"
+)
+-- sub/sub.go --
+package sub // import "./sub"
+-- sub/other.go --
+package other
+==== m ./sub mode=auto
+-- sub/sub.go --
+package sub
+
+import "./deep/"
+-- sub/deep/deep.go --
+package deep
+
+import (
+	"+x"
+	"."
+)

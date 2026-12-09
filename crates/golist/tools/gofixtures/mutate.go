@@ -3,6 +3,7 @@ package main
 import (
 	"math/rand"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -19,8 +20,11 @@ var (
 		"", "", "sub", "sub", "sub/deep", "internal/x", "sub/internal/y", "vendor/v", "sub/vendor/v",
 		"testdata", "_h", ".d", "cmd/c", "x", "y", "SUB", "a.go", "data", "data/more",
 	}
-	packageNames = []string{"a", "a", "a", "main", "a_test", "x", "documentation", "_", "sub"}
-	importPaths  = []string{
+	packageNames = []string{
+		"a", "a", "a", "main", "a_test", "x", "documentation", "_", "sub",
+		`a // import "x/y"`, `a /* import "." */`, `a // import "example.com/m"`, `a // import x`,
+	}
+	importPaths = []string{
 		"fmt", "os", "net", "unsafe", "C", "embed", "errors", "testing", "runtime", "runtime/cgo",
 		"syscall", "sync", "strings", "internal/abi", "cmd/hello", "cmd/internal/greet",
 		"golang.org/x/net/idna", "vendor/golang.org/x/net/idna", "testing/internal/testdeps",
@@ -29,6 +33,7 @@ var (
 		"$/sub/vendor/v", "$/x", "$/y", "$/cmd/c", "$/nosuch", "$/SUB", "$/testdata", "$/data",
 		"", ".", "./x", "../x", "/abs", "a@v1", "mod/x", "std", "all", "appengine", "example.org/other",
 		"Example.com/m", "$/sub/", "$//sub", "a b",
+		"./sub", "./sub", "./internal/x", "../m/sub", "./sub/", "..", "fmt/", "x/y", "x/v2/y",
 	}
 	lines = []string{
 		"//go:build linux", "//go:build !linux", "//go:build ignore", "// +build windows",
@@ -45,7 +50,9 @@ var (
 		"../...", "./nosuch", "$M/sub", "$M/...", "./.../deep", "./s...", "sub", "./vendor/...",
 		"./internal/...", "unsafe", "./cmd/...", "net", "os", "errors", "./sub/", "$/nosuch",
 		"./testdata", "./_h/...", "nosuch", "./a.go", "./a.go/...", "./data/...", "$/x@v1",
+		"./sub/../sub", "$M", "$G/src/fmt", "./../m", "x/y", "fmt/", "vendor/golang.org/x/net/idna",
 	}
+	modes    = []string{"on", "auto", "auto", "off"}
 	systems  = [][2]string{{"linux", "amd64"}, {"linux", "amd64"}, {"windows", "amd64"}, {"darwin", "arm64"}, {"js", "wasm"}, {"linux", "arm"}}
 	tagLists = []string{"", "", "foo", "foo,bar"}
 	modules  = []string{"example.com/m", "example.com/m", "m", "example.com/m/v2", "fmt", "errors/x"}
@@ -134,9 +141,13 @@ func mutate(random *rand.Rand, in input) input {
 		at := random.Intn(len(in.files))
 		chosen := in.files[at]
 		isRoot := chosen.path == "m/go.mod"
-		switch random.Intn(14) {
+		switch random.Intn(15) {
 		case 0, 1, 2:
 			name := path.Join("m", pick(random, dirNames), pick(random, fileNames))
+			if random.Intn(40) == 0 {
+				// A package of GOPATH, which counts without modules.
+				name = "gopath/src/x/y/y.go"
+			}
 			if name == "m/go.mod" || strings.HasPrefix(name, "m/vendor/") {
 				continue
 			}
@@ -175,6 +186,23 @@ func mutate(random *rand.Rand, in input) input {
 			}
 		case 11:
 			in.cgo = random.Intn(3) == 0
+		case 12:
+			// GO111MODULE, and with auto half of the time no go.mod
+			// file, which is the go command without modules.
+			in.mode = pick(random, modes)
+			if in.mode == "auto" && random.Intn(2) == 0 {
+				in.files = slices.DeleteFunc(in.files, func(f file) bool { return f.path == "m/go.mod" })
+				if len(in.files) == 0 {
+					in.files = []file{{"m/a.go", "package a\n"}}
+				}
+			}
+			for i, pattern := range in.patterns {
+				// Without modules rgopls leaves a pattern with dots
+				// to the go command, so most of them go.
+				if rest, isWild := strings.CutSuffix(pattern, "/..."); isWild && in.mode != "on" && random.Intn(4) > 0 {
+					in.patterns[i] = rest
+				}
+			}
 		default:
 			editModules(random, &in, n)
 		}
@@ -213,6 +241,17 @@ func dedup(in input) input {
 	}
 	if !hasCwd {
 		in.cwd = "m"
+	}
+	// Without modules rgopls leaves a package of GOROOT that imports a
+	// path with a version to the go command, and says which path. Only
+	// seeds ask for that package, so that the recorder need not know
+	// the reason.
+	if in.mode != "on" {
+		for i, pattern := range in.patterns {
+			if pattern == "odd/nov" {
+				in.patterns[i] = "odd/ver"
+			}
+		}
 	}
 	// A pattern that names a Go file asks for another kind of listing.
 	in.declined = ""

@@ -10,8 +10,40 @@ use std::fmt::{self, Display, Formatter};
 /// `go` command instead.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NeedsGo {
-    /// No `go.mod` is in the working directory or above it.
+    /// No `go.mod` is in the working directory or above it, or the one
+    /// that is there is in `/tmp`, where the `go` command passes over
+    /// it.
     NoModule,
+    /// A listing without modules names something that is in GOROOT or
+    /// in a directory of GOPATH by its directory, or asks for a package
+    /// that a directory of GOPATH has.
+    InGopath,
+    /// A listing without modules has an import path with an element
+    /// such as `v2` that no directory of GOROOT has. The `go` command
+    /// then looks for `go.mod` files that leave the element out. It
+    /// holds the path.
+    Versioned(Box<str>),
+    /// A listing without modules has a package of GOROOT that imports
+    /// a package that is nowhere. The error of the `go` command names
+    /// the `vendor` directories above the importer that asked first,
+    /// and which that is follows from its read-ahead.
+    Lost,
+    /// A listing without modules has a directory with an import
+    /// comment that is imported by two paths, and the comment allows
+    /// one of them. The `go` command reports the directory for the
+    /// path it reads first, and which that is follows from its
+    /// read-ahead.
+    ImportComment,
+    /// A listing without modules has an import cycle through a package
+    /// that is imported by a path that is not clean. The `go` command
+    /// gives the package the error of the path in place of the one of
+    /// the cycle, and its build then follows the cycle until it has no
+    /// stack left.
+    EndlessBuild,
+    /// GOPATH has an entry that the `go` command refuses or warns
+    /// about: one that is no absolute path, or GOROOT. It holds the
+    /// entry.
+    GopathEntry(Box<str>),
     /// A `go.work` file is in the working directory or above it.
     Workspace,
     /// The module is inside GOROOT.
@@ -92,6 +124,18 @@ impl Display for NeedsGo {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoModule => f.write_str("no go.mod file"),
+            Self::InGopath => {
+                f.write_str("a package of GOPATH, or a directory in GOPATH or GOROOT")
+            }
+            Self::Versioned(path) => write!(f, "the versioned import {path} without modules"),
+            Self::Lost => f.write_str("a package of GOROOT that imports what is nowhere"),
+            Self::ImportComment => {
+                f.write_str("an import comment that one of two paths to its package meets")
+            }
+            Self::EndlessBuild => {
+                f.write_str("an import cycle that the build of the go command never leaves")
+            }
+            Self::GopathEntry(entry) => write!(f, "the GOPATH entry {entry}"),
             Self::Workspace => f.write_str("a go.work file"),
             Self::InGoroot => f.write_str("a module inside GOROOT"),
             Self::InModuleCache => f.write_str("a module inside the module cache"),

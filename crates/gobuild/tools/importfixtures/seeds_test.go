@@ -32,6 +32,7 @@ var recAlphabet = []string{
 	"\x00", "\xef\xbb\xbf", "//go:embed ", "//line ", ":10", ":3:4", "x.go", "/abs/y.go",
 	"//go:binary-only-package\n", "\r", ";", "p", "q", ".", "_", " ", "\t", `\`, "\xff", "var x int\n",
 	"func f() {}\n", "cgo", "go1.21", "amd64", "nocallback f", "-I. ", "-DX=1 ", "é",
+	" // import \"x/y\"\n", " /* import \"x/y\" */", "// import ", "\"x/z\"",
 }
 
 func recf(name, data string) recFile {
@@ -40,6 +41,30 @@ func recf(name, data string) recFile {
 
 // The directories the records start from.
 var recDirs = [][]recFile{
+	// Import comments, which go/build reads when asked: one path, two
+	// paths, no path, an empty one, and files that are not asked.
+	{recf("a.go", "package p // import \"x/y\"\n"), recf("b.go", "package p /* import \"x/y\" */\n")},
+	{
+		recf("a.go", "package p // import \"x/y\"\n"), recf("b.go", "package p // import `x/z`\n"),
+		recf("c.go", "package p // import \"x/w\"\n"),
+	},
+	{recf("a.go", "package p // import x/y\n"), recf("b.go", "package p // import \"x/y\"\n")},
+	{recf("a.go", "package p // import \"\"\n"), recf("b.go", "package p // import \"x/y\"\n"), recf("c.go", "package p // import 'z'\n")},
+	{
+		recf("a.go", "package p\n"), recf("a_test.go", "package p // import \"x/t\"\n"),
+		recf("x_test.go", "package p_test // import \"x/u\"\n"),
+		recf("d.go", "package documentation // import \"x/d\"\n"),
+		recf("i.go", "//go:build ignore\n\npackage p // import \"x/i\"\n"),
+		recf("x_windows.go", "package p // import \"x/w\"\n"),
+	},
+	{recf("a.go", "package p // import \"x/y\"\n\nimport (\n"), recf("b.go", "package q // import \"x/z\"\n")},
+	{recf("a.go", "// Doc.\n\n/* More. */ package p // /* a */ import \"x\\xffy\"\n"), recf("b.go", "package p // import \"x\"\n")},
+	// An empty path after a path, and a comment that is no path in a
+	// test that uses cgo: the first thing wrong with a file is its error.
+	{recf("a.go", "package p // import \"x\"\n"), recf("b.go", "package p // import \"\"\n")},
+	{recf("a.go", "package p\n"), recf("a_test.go", "package p // import x\n\nimport \"C\"\n")},
+	// A carriage return before the package clause, which is space.
+	{recf("a.go", "// Doc.\r\n\r\npackage p /* import \"x/y\" */\r\n")},
 	// Nothing, and nothing for Go.
 	{},
 	{recf("doc.txt", "text\n"), recf("_a.go", "package a\n"), recf(".a.go", "package a\n")},

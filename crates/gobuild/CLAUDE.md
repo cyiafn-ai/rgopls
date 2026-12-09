@@ -10,8 +10,10 @@ The crate answers three questions. `Context::match_file` is Go's
 `MatchFile`: is this file part of the build. `Package::import` is Go's
 `ImportDir`: what package does this directory hold, with its files on
 the lists `go list` prints, its imports, its embed patterns and its
-first error. `DirImports::scan` is Go's `ScanDir`: what does the module
-loader of the `go` command take this directory to import. That is a
+first error, and `Package::import_outside_modules` is the same with
+import comments, for a directory that no module holds.
+`DirImports::scan` is Go's `ScanDir`: what does the module loader of
+the `go` command take this directory to import. That is a
 third reader with rules of its own, and it runs before the other two:
 the packages it finds are the ones an import can resolve to later.
 Which module a directory belongs to and what its imports resolve to are
@@ -30,8 +32,8 @@ not decided here.
 - `tools/gofixtures/` is a Go program that records what `MatchFile`
   answers: `main.go` is the program and `seeds.go` the inputs it starts
   from. It is its own Go module. Nothing in the gate builds it.
-- `tools/importfixtures/` records what Go makes of a directory, in both
-  flavours: `record_test.go` is the recorder, `seeds_test.go` the
+- `tools/importfixtures/` records what Go makes of a directory, in
+  every flavour: `record_test.go` is the recorder, `seeds_test.go` the
   directories it starts from, `scan_seeds_test.go` the directories and
   builds that show the module loader's reader, and `record.sh` runs
   them.
@@ -73,8 +75,14 @@ count of 200,000 gives a quarter more records, from the directories of
 tree as it is on disk, and the test reads the same directories.
 `RGOPLS_SEED` picks other edits. On 2026-12-08 all 750,000 answers of
 three runs agreed, and all 8,214 for the 1,369 directories of the Go
-1.27 source tree. A second run has twice found differences that the first
-had not, so run a new seed after a change.
+1.27 source tree. Since 2026-12-09 there is a third flavour, `comments`,
+which is go/build with import comments, the way the go command reads a
+directory outside modules. All 750,006 answers of three runs agreed, a
+third of them of that flavour. The gate's file has that flavour only
+for the directories where it answers something else than `build`,
+because a file a test includes may not pass a megabyte. A second run
+has twice found differences that the first had not, so run a new seed
+after a change.
 
 The recorder runs as root, which can open every file. What Go does with
 a file it may not open is therefore not recorded, and a test in

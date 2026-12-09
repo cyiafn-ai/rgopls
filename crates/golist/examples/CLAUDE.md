@@ -9,6 +9,10 @@
   the one GOMODCACHE names, or `go/pkg/mod` under the home directory.
   The crate's `CLAUDE.md` says how to run them.
 
-The build is fixed: linux on amd64 with cgo and the tags the Go 1.27
-toolchain sets there. For another build, ask the `go` command for its
-tags with `go list -f '{{join context.ToolTags ","}}' unsafe`.
+The build is linux on amd64 with cgo and the tags the Go 1.27
+toolchain sets there, unless `BENCH_GOOS`, `BENCH_GOARCH`, `BENCH_CGO`
+and `BENCH_TOOL_TAGS` name another. For the tags of another build, ask
+the `go` command with `go list -f '{{join context.ToolTags " "}}'
+unsafe`. `GO111MODULE` and `GOPATH` are read from the environment as
+the `go` command reads them, which is how `tools/markerloads` asks for
+a load that gopls asked the `go` command for.

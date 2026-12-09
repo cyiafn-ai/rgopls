@@ -12,7 +12,7 @@ use super::modcache::{Release, has_place};
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
 use super::paths::{in_dir, parent, relative};
-use super::request::Request;
+use super::request::{ModuleMode, Request};
 use super::tree::Tree;
 
 /// The first Go that knows toolchain lines: Go's `GoStrictVersion`.
@@ -240,14 +240,31 @@ fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str) -> 
     })
 }
 
+/// Where the `go` command passes over a `go.mod` file: the directory
+/// for temporary files, as far as it is known here. The command asks
+/// TMPDIR, which a request does not have.
+const TEMP_DIR: &str = "/tmp";
+
 /// Finds and reads the main module of a request, as the `go` command
-/// does when it starts.
-pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Module> {
+/// does when it starts: Go's `modload.Init`. There is `None` where the
+/// command works without modules.
+pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Option<Module>> {
+    if request.modules == ModuleMode::Off {
+        return Ok(None);
+    }
     let goroot = request.toolchain.goroot;
     if above(tree, request.dir, "go.work", goroot)?.is_some() {
         return Err(NeedsGo::Workspace);
     }
-    let root = above(tree, request.dir, "go.mod", "")?.ok_or(NeedsGo::NoModule)?;
+    let Some(root) = above(tree, request.dir, "go.mod", "")? else {
+        return match request.modules {
+            ModuleMode::Auto => Ok(None),
+            ModuleMode::On | ModuleMode::Off => Err(NeedsGo::NoModule),
+        };
+    };
+    if *root == *TEMP_DIR {
+        return Err(NeedsGo::NoModule);
+    }
     if in_dir(&root, goroot).is_some() {
         return Err(NeedsGo::InGoroot);
     }
@@ -257,7 +274,7 @@ pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Mod
         // requires it.
         return Err(NeedsGo::InModuleCache);
     }
-    read(tree, request, &root)
+    read(tree, request, &root).map(Some)
 }
 
 #[cfg(test)]

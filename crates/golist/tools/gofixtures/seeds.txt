@@ -5,14 +5,17 @@ The seeds of the recorder. A seed starts with a line
 and goes on with the files of a txtar archive. A file is in the module
 directory m unless its path starts with a slash, which puts it beside m.
 A path that ends in a slash is a directory. Without a go.mod file the
-module is example.com/m with go 1.27. Files beside m under /mc are the
+module is example.com/m with go 1.27, unless the seed has the option
+mode=auto or mode=off, which is GO111MODULE: such a seed has the go.mod
+files it spells and no other. Files beside m under /gopath are in the
+one directory of GOPATH. Files beside m under /mc are the
 module cache: /mc/<module>@<version>/ holds the files of a module, and
 the recorder adds what the go command keeps beside them under
 /mc/cache/download and the go.sum file of m, so that a seed spells no
 hash. A go.sum file that a seed has is kept, and a hash written h1:?
 in it becomes the true one. A seed that names a file of
 /mc/cache/download as a directory goes without that file. The options are goos=, goarch=,
-tags=, cgo, old, test, and last on the line declined=<the reason rgopls
+tags=, mode=, cgo, old, test, and last on the line declined=<the reason rgopls
 gives for leaving the seed to the go command>. $M in a pattern is the
 module directory, $C the module cache and $G the made-up GOROOT. $C
 stands for the module cache in a reason too.
@@ -3917,3 +3920,17 @@ require example.com/x v1.5.0
 package z
 -- /mc/example.com/x@v1.0.0/x.go --
 package x
+==== m ./... test cgo
+-- sub/a.swig --
+-- sub/x_test.go --
+package a
+
+import _ "example.com/m/nosuch"
+==== m ./... cgo
+-- a.go --
+package a
+
+import _ "example.com/m/sub"
+-- sub/a.swig --
+-- sub/a_test.go --
+package sub

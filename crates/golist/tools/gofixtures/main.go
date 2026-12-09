@@ -11,9 +11,10 @@
 // of its own, so an answer does not depend on the Go that is installed
 // and the test can hold the whole standard library in memory.
 //
-// With -seeds it records the seeds alone, which is what the gate compares
-// on: see ../../CLAUDE.md. Otherwise it also edits the seeds at random
-// until it has -n inputs.
+// With -seeds and the name of a file of seeds, seeds or outside, it
+// records the seeds of that file alone, which is what the gate compares
+// on: see ../../CLAUDE.md. Otherwise it also edits the seeds of both at
+// random until it has -n inputs.
 package main
 
 import (
@@ -40,7 +41,7 @@ import (
 )
 
 var (
-	seedsOnly  = flag.Bool("seeds", false, "record the seeds alone")
+	seedsOnly  = flag.String("seeds", "", "record the seeds of this file alone: seeds or outside")
 	count      = flag.Int("n", 20000, "how many inputs to record")
 	seed       = flag.Int64("seed", 1, "the seed of the random edits")
 	workers    = flag.Int("j", runtime.NumCPU(), "how many go commands run at once")
@@ -68,8 +69,11 @@ type input struct {
 	tags         string
 	// old says that the files were written long ago, which lets the go
 	// command read their directories through its index.
-	old      bool
-	tests    bool
+	old   bool
+	tests bool
+	// mode is GO111MODULE: on, which is how the go command takes a
+	// variable that is not set, auto or off.
+	mode     string
 	cwd      string
 	patterns []string
 	files    []file
@@ -90,7 +94,8 @@ func (in input) String() string {
 	}
 	head := []string{
 		in.goos, in.goarch, flag(in.cgo, "cgo", "nocgo"), flag(in.tags == "", "-", in.tags),
-		toolTags(in.goos, in.goarch), flag(in.old, "old", "new"), flag(in.tests, "test", "notest"), in.cwd,
+		toolTags(in.goos, in.goarch), flag(in.old, "old", "new"), flag(in.tests, "test", "notest"),
+		in.mode, in.cwd,
 	}
 	text.WriteString(strings.Join(append(head, in.patterns...), "\t"))
 	text.WriteString("\n")
@@ -165,8 +170,8 @@ func main() {
 	writeGoroot(goroot)
 
 	random := rand.New(rand.NewSource(*seed))
-	inputs := seeds()
-	if !*seedsOnly {
+	inputs := seeds(*seedsOnly)
+	if *seedsOnly == "" {
 		var base []input
 		for _, in := range inputs {
 			if in.declined == "" {
@@ -206,7 +211,7 @@ func main() {
 	defer out.Flush()
 	for i, in := range inputs {
 		if answers[i] == dropped {
-			if *seedsOnly {
+			if *seedsOnly != "" {
 				check(fmt.Errorf("the cgo tool refuses a seed:\n%s", in))
 			}
 			continue
@@ -305,6 +310,16 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 	}
 	command := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), args...)
 	command.Dir = filepath.Join(root, in.cwd)
+	isOutside := withoutModules(in.mode, command.Dir)
+	if in.mode == "on" && !hasModule(command.Dir) {
+		// The go command has an answer for some patterns even so.
+		return "needs go: no go.mod file"
+	}
+	if isOutside {
+		if why := leftByPattern(in, root, goroot); why != "" {
+			return "needs go: " + why
+		}
+	}
 	cgo := "0"
 	if in.cgo {
 		cgo = "1"
@@ -319,10 +334,13 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 		"GOROOT=" + goroot, "GOTOOLCHAIN=local", "GOFLAGS=", "GOENV=off",
 		"GOPROXY=" + modules.url + filepath.Base(root),
 		"GOSUMDB=off", "GOOS=" + in.goos, "GOARCH=" + in.goarch, "CGO_ENABLED=" + cgo,
-		"GOPATH=" + filepath.Join(*work, "gopath"), "GOCACHE=" + cache,
+		"GOPATH=" + filepath.Join(root, "gopath"), "GOCACHE=" + cache,
 		"GOMODCACHE=" + filepath.Join(root, "mc"),
 		"HOME=" + filepath.Join(*work, "home"), "PATH=" + os.Getenv("PATH"),
 		"PWD=" + command.Dir,
+	}
+	if in.mode != "on" {
+		command.Env = append(command.Env, "GO111MODULE="+in.mode)
 	}
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
@@ -333,20 +351,43 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 		if _, isExit := err.(*exec.ExitError); !isExit {
 			check(err)
 		}
+		if isOutside && strings.Contains(stderr.String(), "fatal error: stack overflow") {
+			return endless(*seedsOnly != "")
+		}
 		why := reason(stderr.String())
 		if (why == stops || why == vendors) && isUnpruned(command.Dir) {
 			why = unpruned
 		}
 		return "needs go: " + why
 	}
-	if isUnpruned(command.Dir) {
+	// Without modules the go command does not read the go.mod file.
+	if !isOutside && isUnpruned(command.Dir) {
 		return "needs go: " + unpruned
 	}
-	if usesVendor(command.Dir) {
+	if !isOutside && usesVendor(command.Dir) {
 		return "needs go: " + vendors
 	}
 	answer := canonical(wentOut, stderr.String(), stdout.Bytes(), cache)
-	if !wentOut && !*seedsOnly && answer != dropped && lacksInfo(in.files) {
+	if isOutside && answer != dropped {
+		// rgopls gives the reason that it meets first.
+		var reasons []string
+		if listsGopath(stdout.Bytes(), root, goroot) {
+			reasons = append(reasons, "needs go: "+inGopath)
+		}
+		if splitsComment(in, stdout.Bytes(), root) {
+			reasons = append(reasons, "needs go: "+splitComment)
+		}
+		if losesImport(in, stdout.Bytes(), goroot) {
+			reasons = append(reasons, "needs go: "+lost)
+		}
+		if len(reasons) > 1 && *seedsOnly != "" {
+			check(fmt.Errorf("a seed with two reasons, of which the gate knows one:\n%s", in))
+		}
+		if len(reasons) > 0 {
+			return strings.Join(reasons, "\nor\n")
+		}
+	}
+	if !wentOut && *seedsOnly == "" && answer != dropped && lacksInfo(in.files) {
 		answer += "\nor\n" + downloads
 	}
 	return answer

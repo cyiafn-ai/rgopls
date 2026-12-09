@@ -12,6 +12,18 @@ pub struct Toolchain<'a> {
     pub version: &'a str,
 }
 
+/// Whether the `go` command works with modules: GO111MODULE.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModuleMode {
+    /// `on`, or not set: always.
+    On,
+    /// `auto`: where a `go.mod` or `go.work` file is in the working
+    /// directory or above it.
+    Auto,
+    /// `off`: never.
+    Off,
+}
+
 /// One call of `go list`, as gopls makes it: with `-e`, `-deps`,
 /// `-compiled` and the fields gopls reads.
 #[derive(Clone, Copy, Debug)]
@@ -20,6 +32,11 @@ pub struct Request<'a> {
     pub toolchain: Toolchain<'a>,
     /// What the build is for.
     pub context: &'a Context,
+    /// GO111MODULE.
+    pub modules: ModuleMode,
+    /// The directories of GOPATH, absolute paths. They are looked at
+    /// only in a listing without modules.
+    pub gopath: &'a [&'a str],
     /// The module cache, GOMODCACHE, an absolute and clean path.
     pub module_cache: &'a str,
     /// The working directory, an absolute and clean path.

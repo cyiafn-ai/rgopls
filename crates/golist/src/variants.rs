@@ -89,6 +89,14 @@ fn follow<F: Files>(
         followed.raw.push(path.into());
         followed.resolved.push(resolved);
     }
+    // Go names the packages in the place of the paths that the files
+    // have. The two differ for a path that names a directory.
+    let public = &mut loader.package(tested)?.public;
+    let written = match part {
+        Part::XTest => &mut public.xtest_imports,
+        Part::Test | Part::Package => &mut public.test_imports,
+    };
+    written.clone_from(&followed.resolved);
     if has_simd(loader.session.request.context, &followed.resolved) {
         let import = Import {
             path: SIMD_BRIDGE,

@@ -79,8 +79,9 @@ pub struct Loaded {
 pub struct Loader<'s, 'a, F> {
     /// The listing this is part of.
     pub session: &'s mut Session<'a, F>,
-    /// What the first walk found.
-    pub graph: &'s Graph,
+    /// What the first walk found, or `None` for a listing without
+    /// modules, which has no first walk.
+    pub graph: Option<&'s Graph>,
     /// The packages.
     pub packages: Vec<Loading>,
     /// The errors.
@@ -95,7 +96,7 @@ pub struct Loader<'s, 'a, F> {
 
 impl<'s, 'a, F: Files> Loader<'s, 'a, F> {
     /// A loader with nothing loaded.
-    pub(crate) fn new(session: &'s mut Session<'a, F>, graph: &'s Graph) -> Self {
+    pub(crate) fn new(session: &'s mut Session<'a, F>, graph: Option<&'s Graph>) -> Self {
         Self {
             session,
             graph,

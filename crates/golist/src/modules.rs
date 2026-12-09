@@ -96,12 +96,16 @@ pub struct Modules {
 }
 
 impl Modules {
-    /// The modules of the main module `module`. What it says of Go
-    /// counts as a requirement of the modules `go` and `toolchain`.
-    pub(crate) fn new(module: &Module) -> Self {
+    /// The modules of the main module `module`, or none for a listing
+    /// without modules. What the main module says of Go counts as a
+    /// requirement of the modules `go` and `toolchain`.
+    pub(crate) fn new(module: Option<&Module>) -> Self {
         let mut highest: HashMap<Box<str>, Box<str>> = HashMap::new();
-        let required = module.roots.iter().map(|root| root.release.clone());
-        for release in required.chain(module.go_roots()) {
+        let required = module.into_iter().flat_map(|module| {
+            let roots = module.roots.iter().map(|root| root.release.clone());
+            roots.chain(module.go_roots())
+        });
+        for release in required {
             // The roots are sorted, so the last of a path is the highest.
             highest.insert(release.path, release.version);
         }
@@ -165,7 +169,7 @@ fn read_sums<F: Files>(session: &mut Session<'_, F>) -> Step<()> {
     if session.modules.sums.is_some() {
         return Ok(());
     }
-    let name = join(&session.module.root, "go.sum");
+    let name = join(&session.main()?.root, "go.sum");
     let sums = match session.tree.kind(&name)? {
         Some(Kind::File) => Sums::parse(&session.tree.read(&name)?)?,
         Some(Kind::Dir | Kind::Other) => return Err(NeedsGo::Stops),
@@ -383,12 +387,8 @@ pub fn path_in_cache<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<
             .filter(is_package)
             .map(|below| join(&release.path, below)))
     };
-    let roots: Vec<Release> = session
-        .module
-        .roots
-        .iter()
-        .map(|root| root.release.clone())
-        .collect();
+    let roots = session.main()?.roots.iter();
+    let roots: Vec<Release> = roots.map(|root| root.release.clone()).collect();
     // Go passes over a root that the file requires at a higher version
     // as well. Such a file stops it in any case.
     for root in &roots {

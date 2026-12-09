@@ -52,7 +52,7 @@ fn describe<F: Files>(
         return Err(NeedsGo::ModuleCache(name.into()));
     };
     let read = summary(session, release)?.ok().ok_or(NeedsGo::Internal)?;
-    let roots = session.module.roots.iter();
+    let roots = session.main()?.roots.iter();
     let mut lines = roots.filter(|root| root.release.path == release.path);
     let sums = session.modules.sums();
     let shown = |version: &str| sums.recorded(&release.path, version).unwrap_or_default();

@@ -14,6 +14,7 @@ use gobuild::{DirImports, ScanFault};
 use gopath::join;
 
 use super::files::Files;
+use super::gopathmode;
 use super::locate::locate;
 use super::modpath::check_import_path;
 use super::needs::Step;
@@ -206,16 +207,21 @@ pub fn resolve<F: Files>(session: &mut Session<'_, F>, roots: &[Box<str>]) -> St
     Ok(graph)
 }
 
-/// Go's `modload.Lookup`: what the import `path` of the package
-/// `parent` resolves to after the first walk.
+/// What the import `path` of the package `parent`, or of the command
+/// line, resolves to: after the first walk Go's `modload.Lookup` over
+/// what it found, `graph`, and without modules a search of GOROOT and
+/// GOPATH.
 pub fn lookup<F: Files>(
     session: &mut Session<'_, F>,
-    graph: &Graph,
-    parent: Option<&str>,
+    graph: Option<&Graph>,
+    parent: Option<&Loading>,
     path: &str,
 ) -> Step<Lookup> {
-    let resolved = match parent {
-        Some(parent) => std_vendor(session, parent, path)?,
+    let Some(graph) = graph else {
+        return gopathmode::lookup(session, parent, path);
+    };
+    let resolved = match parent.filter(|parent| parent.standard) {
+        Some(parent) => std_vendor(session, &parent.public.import_path, path)?,
         None => path.into(),
     };
     if let Some(found) = graph.found.get(resolved.as_str()) {
@@ -243,23 +249,37 @@ pub fn lookup<F: Files>(
 /// of the packages they name, sorted and each once.
 pub fn resolve_tests<F: Files>(
     session: &mut Session<'_, F>,
-    graph: &Graph,
+    graph: Option<&Graph>,
     package: &mut Loading,
 ) -> Step<()> {
-    let parent = package.standard.then(|| package.public.import_path.clone());
-    for written in [
-        &mut package.public.test_imports,
-        &mut package.public.xtest_imports,
-    ] {
-        let mut paths = BTreeSet::new();
-        for path in take(written) {
-            let found = lookup(session, graph, parent.as_deref(), &path)?;
-            let is_refused = found.found.refusal.is_some();
-            paths.insert(if is_refused { path } else { found.path });
-        }
-        *written = paths.into_iter().collect();
-    }
+    let tests = take(&mut package.public.test_imports);
+    let xtests = take(&mut package.public.xtest_imports);
+    package.public.test_imports = resolved(session, graph, package, tests)?;
+    package.public.xtest_imports = resolved(session, graph, package, xtests)?;
     Ok(())
+}
+
+/// The imports `written` of the tests of `package` as the paths of the
+/// packages they name, sorted and each once.
+fn resolved<F: Files>(
+    session: &mut Session<'_, F>,
+    graph: Option<&Graph>,
+    package: &Loading,
+    written: Vec<Box<str>>,
+) -> Step<Vec<Box<str>>> {
+    let mut paths = BTreeSet::new();
+    for path in written {
+        if graph.is_none() {
+            // Without modules a path that names a directory stays as
+            // it is written.
+            paths.insert(gopathmode::resolve_import_path(session, package, &path)?.into());
+            continue;
+        }
+        let found = lookup(session, graph, Some(package), &path)?;
+        let is_refused = found.found.refusal.is_some();
+        paths.insert(if is_refused { path } else { found.path });
+    }
+    Ok(paths.into_iter().collect())
 }
 
 impl Graph {

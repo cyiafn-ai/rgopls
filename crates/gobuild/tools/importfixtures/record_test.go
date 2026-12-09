@@ -58,9 +58,15 @@ func TestRgoplsRecord(t *testing.T) {
 	records := 0
 	recordIn := func(dir, context string, files []recFile) {
 		recWrite(t, dir, files)
-		for _, flavour := range []string{"build", "index"} {
+		for _, flavour := range recFlavours {
+			answer := recAnswer(flavour, context, dir)
+			if count == 0 && flavour == "comments" && answer == recPlain(context, dir) {
+				// The gate's file may not grow past a megabyte, so it
+				// leaves out the directories whose comments say nothing.
+				continue
+			}
 			input := flavour + " " + context + "\n" + dir + "\n" + recEncode(files)
-			fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(input), strconv.Quote(recAnswer(flavour, context, dir)))
+			fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(input), strconv.Quote(answer))
 			records++
 		}
 	}
@@ -71,7 +77,7 @@ func TestRgoplsRecord(t *testing.T) {
 				return err
 			}
 			for _, context := range recContexts[:3] {
-				for _, flavour := range []string{"build", "index"} {
+				for _, flavour := range recFlavours {
 					input := flavour + " " + context + "\n" + dir + "\n@disk"
 					fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(input), strconv.Quote(recAnswer(flavour, context, dir)))
 					records++
@@ -189,10 +195,27 @@ func recContext(line string) build.Context {
 	return context
 }
 
+// recFlavours are the ways a directory is read: by go/build, by go/build
+// with the import comments, and through the module index.
+var recFlavours = []string{"build", "comments", "index"}
+
+// recPlain is the package go/build makes of the directory dir when it
+// does not ask for import comments.
+func recPlain(contextLine, dir string) string {
+	context := recContext(contextLine)
+	return recDump(context.ImportDir(dir, 0))
+}
+
 // recAnswer is what Go makes of the directory dir, read the way flavour
 // says: the package, and then what the module loader finds it to import.
 func recAnswer(flavour, contextLine, dir string) string {
 	context := recContext(contextLine)
+	if flavour == "comments" {
+		// Outside modules the go command reads a directory with go/build
+		// and asks for the import comments. The module loader does not
+		// run there.
+		return recDump(context.ImportDir(dir, build.ImportComment))
+	}
 	if flavour == "build" {
 		// The go command reads a directory with ImportDir and mode 0 in
 		// module mode.
@@ -247,6 +270,9 @@ func recLossy(text string) string {
 func recDump(p *build.Package, err error) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Name=%q BinaryOnly=%v\n", recLossy(p.Name), p.BinaryOnly)
+	if p.ImportComment != "" {
+		fmt.Fprintf(&b, "ImportComment=%q\n", p.ImportComment)
+	}
 	lists := []struct {
 		name  string
 		files []string

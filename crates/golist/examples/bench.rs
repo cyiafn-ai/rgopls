@@ -11,8 +11,13 @@
 //! with the `go` command by hand.
 //!
 //! The build is linux on amd64 with cgo and the tags that the Go 1.27
-//! toolchain sets there. `tools/gobench` times the `go` command on the
-//! same arguments, with the same output.
+//! toolchain sets there, unless `BENCH_GOOS`, `BENCH_GOARCH`,
+//! `BENCH_CGO` (`true` or `false`) and `BENCH_TOOL_TAGS` (tags with
+//! spaces between) say otherwise. `GO111MODULE`, `GOPATH` and
+//! `GOMODCACHE` are read as the `go` command reads them, so that
+//! `tools/markerloads` can ask for the load that gopls asked the `go`
+//! command for. `tools/gobench` times the `go` command on the same
+//! arguments, with the same output.
 
 use std::env;
 use std::error::Error;
@@ -20,7 +25,7 @@ use std::fs;
 use std::io::{self, Write as _};
 
 use gobuild::Context;
-use golist::{Disk, Request, Toolchain, list};
+use golist::{Disk, ModuleMode, Request, Toolchain, list};
 
 /// The tags that the Go 1.27 toolchain sets on linux/amd64.
 const TOOL_TAGS: [&str; 8] = [
@@ -49,16 +54,23 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let version = version(goroot)?;
     let minor = version.split('.').nth(1).unwrap_or_default();
+    let setting = |name: &str, default: &str| env::var(name).unwrap_or_else(|_| default.to_owned());
+    let tool_tags = env::var("BENCH_TOOL_TAGS").map_or_else(
+        |_| TOOL_TAGS.into_iter().map(Box::from).collect(),
+        |tags| tags.split_whitespace().map(Box::from).collect(),
+    );
     let context = Context {
-        goos: "linux".into(),
-        goarch: "amd64".into(),
+        goos: setting("BENCH_GOOS", "linux").into(),
+        goarch: setting("BENCH_GOARCH", "amd64").into(),
         compiler: "gc".into(),
-        cgo_enabled: true,
+        cgo_enabled: setting("BENCH_CGO", "true") == "true",
         release: minor.parse()?,
         build_tags: Vec::new(),
-        tool_tags: TOOL_TAGS.into_iter().map(Box::from).collect(),
+        tool_tags,
     };
     let patterns: Vec<&str> = patterns.iter().map(String::as_str).collect();
+    let gopath = setting("GOPATH", "");
+    let gopath: Vec<&str> = gopath.split(':').collect();
     let module_cache = env::var("GOMODCACHE")
         .or_else(|_| env::var("HOME").map(|home| format!("{home}/go/pkg/mod")))?;
     let request = Request {
@@ -67,6 +79,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             version: &version,
         },
         context: &context,
+        modules: match setting("GO111MODULE", "").as_str() {
+            "auto" => ModuleMode::Auto,
+            "off" => ModuleMode::Off,
+            _ => ModuleMode::On,
+        },
+        gopath: &gopath,
         module_cache: &module_cache,
         dir,
         patterns: &patterns,

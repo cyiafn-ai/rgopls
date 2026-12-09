@@ -31,18 +31,23 @@ There is no third outcome: no listing is a guess.
 - `examples/` holds the benchmark, which also prints a listing.
 - `tools/gofixtures/` is a Go program that records what `go list`
   answers. `main.go` runs the `go` command on each input and writes the
-  answer down, `seeds.go` reads the seeds from `seeds.txt`,
-  `modcache.go` adds to a seed what a download leaves in the module
-  cache and the lines of `go.sum`, `mutate.go` makes new inputs by
-  editing the seeds at random, and `mutatemod.go` has the edits of
-  `go.mod`, `go.sum` and the module cache. It is its own Go module.
-  Nothing in the gate builds it.
+  answer down, `seeds.go` reads the seeds from `seeds.txt` and, for
+  the ones without modules, `outside.txt`, `modcache.go` adds to a
+  seed what a download leaves in the module cache and the lines of
+  `go.sum`, `mutate.go` makes new inputs by editing the seeds at
+  random, `mutatemod.go` has the edits of `go.mod`, `go.sum` and the
+  module cache, and `gopath.go` knows where this crate leaves a
+  listing without modules to the `go` command. It is its own Go
+  module. Nothing in the gate builds it.
 - `tools/gobench/` times the `go` command on the case of the benchmark.
   It is its own Go module.
 - `tools/module.sh` compares a listing of a module on this machine
   with the `go` command's, on the real GOROOT and module cache.
 - `tools/std.sh` makes a module that imports the real standard library
   and hands it to `module.sh`.
+- `tools/markerloads/` stands in for the `go` command while gopls runs
+  the marker tests and counts the loads this crate answers, see "The
+  loads of gopls". It is its own Go module.
 
 ## What is done here
 
@@ -64,6 +69,22 @@ is in. Cgo packages are listed: the Go files that the
 `cgo` tool would write are named `<cgo>` in `CompiledGoFiles`, because
 only the tool can make them. `Package::compiled` says so in a type.
 
+Without a module the `go` command works as it did before modules,
+which it calls GOPATH mode: where GO111MODULE is `off`, or `auto` and
+no `go.mod` or `go.work` file is above the working directory
+(`Request::modules`, a `ModuleMode`). gopls loads every folder without
+a `go.mod` file that way, with the patterns `./` and `builtin`.
+`Listing::module` is `None` then. A directory is a package named
+after its path, `_/home/me/dir`, every other import is looked for in
+GOROOT, and the directories are read with their import comments
+(`package p // import "path"`). Done here: a directory outside GOROOT
+and GOPATH and import paths of GOROOT as patterns, imports by a
+relative path, the `vendor` directories of GOROOT, the errors for a
+package that is nowhere, an absolute import, an import path that is
+not clean and an import comment that names another path, and all of
+`-test`. `Request::gopath` has the entries of GOPATH, which the error
+for a missing package names.
+
 With `Request::tests`, the flag `-test`, every package of the command
 line that has test files is listed with the packages that test it: the
 package with its test files (`p [p.test]`), the package of its external
@@ -79,7 +100,19 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
 
 - a `go.mod` with any directive but `module`, `go`, `toolchain` and
   `require`, a `go.work` file, a module inside GOROOT or inside the
-  module cache, no module at all,
+  module cache, no module where GO111MODULE is `on` or not set, and a
+  `go.mod` file directly in `/tmp`, which the `go` command passes
+  over when that is its directory for temporary files,
+- without modules: a package that a directory of GOPATH has, and a
+  directory inside GOROOT or GOPATH as a pattern or an import
+  (`NeedsGo::InGopath`), an entry of GOPATH that is relative or is
+  GOROOT, any pattern with `...` and the patterns below, and a package
+  of GOROOT that imports a path with a version element such as `/v2`
+  that is no directory there (`NeedsGo::Versioned`),
+- without modules, what the `go` command answers in one of two ways
+  or not at all, see "Races and a crash of the `go` command":
+  `NeedsGo::Lost`, `NeedsGo::ImportComment` and
+  `NeedsGo::EndlessBuild`,
 - requirements in a module whose go line is older than 1.17. There
   the `go` command reads every `go.mod` file before anything else and
   keeps other rules for what `go.mod` must name,
@@ -130,10 +163,37 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   else that is no file and no directory,
 - a file or directory that cannot be read.
 
-Still to come, in this order: `replace`, main modules older than go
-1.17, the lax parser for the `go.mod` file of a dependency, the errors
-for a missing `go.sum` line in Go's words, patterns with `...` over
-the modules of the build, `go.work` and `vendor/modules.txt`.
+Still to come, by the number of loads of gopls's marker tests that
+each would answer (see "The loads of gopls"): `go.work`, Go files as
+patterns, the `godebug` directive and `//go:debug` lines, `replace`.
+Then patterns with `...` without modules, packages of GOPATH, main
+modules older than go 1.17, the lax parser for the `go.mod` file of a
+dependency, the errors for a missing `go.sum` line in Go's words,
+patterns with `...` over the modules of the build and
+`vendor/modules.txt`.
+
+## The loads of gopls
+
+What to build next is measured, not guessed. `tools/markerloads` is a
+Go program that is put on the `PATH` under the name `go` while the
+reference gopls runs the marker tests. It writes every call down,
+hands it to the real `go` command, and for a load also asks this crate
+through the benchmark's `json` form, in the same directory and for the
+same build. `go summary` then counts. The head of its `main.go` has
+the commands.
+
+On 2026-12-09 gopls v0.24.0 ran the `go` command 3,607 times for the
+408 marker tests, 471 of them loads. No load has an overlay, and every
+one runs with GO111MODULE `auto`. The patterns are a directory with
+`/...` and `builtin` in 294 loads, which is a module or a workspace,
+`./` and `builtin` in 147, which is a folder without `go.mod`, a
+directory in 13, import paths in 12 and a Go file in 5. This crate
+answers 439 as the `go` command does, where it answered 291 before
+listings without modules. It leaves 31 to the `go` command: 21 for a
+`go.work` file, 5 for a Go file as a pattern, 3 for a `godebug`
+directive or a `//go:debug` line, 1 for requirements under an old go
+line and 1 for `replace`. One load differs: a cgo file that the `cgo`
+tool refuses, see "Differences from Go".
 
 ## Checking against Go
 
@@ -158,15 +218,16 @@ A seed that this crate leaves to the `go` command says so in
 `seeds.txt` with the reason, and the recorder checks that the `go`
 command agrees where it refuses the same input.
 
-On 2026-12-09 all 236 seeds agreed, and with the 235 of them that
-were there before the last, 19,998 edited seeds of the first random
-seed and 39,997 of the second, byte for byte. 14,875 of those have
-requirements, and 34,860 ask for tests. This crate and the `go`
-command both answer 50,511: 7,907 with requirements, 2,667 that list a
-package of a required module, 10,172 that list a package built for a
-test. Both leave 9,484 to the `go` command for the same reason, and
-411 records hold two answers, see "The read-ahead of the `go`
-command". `tools/std.sh` lists a module that imports the whole
+On 2026-12-09 all 270 seeds agreed, 238 of `seeds.txt` and 32 of
+`outside.txt`, and 19,998 edited seeds of the first random seed and
+39,999 of the second, byte for byte. 13,444 of those have
+requirements, 35,715 ask for tests and 9,571 run without modules.
+This crate and the `go` command both answer 50,067: 7,452 with
+requirements, 2,604 that list a package of a required module, 10,174
+that list a package built for a test and 7,940 without modules. Both
+leave 9,930 to the `go` command for the same reason, and 630 records
+hold two answers, half of them without modules, see "The read-ahead
+of the `go` command" and "Races and a crash of the `go` command". `tools/std.sh` lists a module that imports the whole
 standard library of Go 1.27, and every package of that library with
 its tests, on the real GOROOT: 2,659 packages, 3,515,446 bytes of
 JSON, equal. `tools/module.sh <directory> <patterns>` does the same
@@ -175,14 +236,20 @@ that requires `golang.org/x/mod`, `x/text` and `x/tools` gave 181 and
 201 packages for two sets of patterns, and one with two package names
 in its directory 266 and 286, equal.
 
-After adding a seed, record the gate's file again, and never edit it:
+After adding a seed, record the gate's files again, and never edit
+them. There are two, because the gate takes no file over a megabyte
+into a test: the seeds of `seeds.txt`, and the ones without modules of
+`outside.txt`. A seed is the start of random edits whichever file it
+is in.
 
 ```sh
-(cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds \
+(cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds seeds \
     > ../../src/tests/testdata/seeds.tsv)
+(cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds outside \
+    > ../../src/tests/testdata/outside.tsv)
 ```
 
-The count in `src/tests/mod.rs` then changes with it. To find the seed
+The counts in `src/tests/mod.rs` then change with them. To find the seed
 for a break of the code that the seeds let pass, run a large file with
 `RECORDED_SHORTEST=<file>` set: `crates/recorded` then keeps the
 shortest input that fails.
@@ -244,6 +311,50 @@ difference. A `//go:debug` line shows in Go's answer only when its
 setting is wrong, so a seed that is not declined has no line with a
 valid setting, not even in a file that the build ignores. An edit can
 bring the file back.
+
+### Races and a crash of the `go` command
+
+Without modules the `go` command has three more answers that are no
+answer. This crate leaves each to it, and the recorder has a rule for
+each in `gopath.go`.
+
+`NeedsGo::Lost`. A package of GOROOT imports a path that neither
+GOROOT nor GOPATH has. The error names the `vendor` directories above
+the package that asked, and the `go` command keeps one answer for a
+path, the one of whoever asked first. Its read-ahead asks in
+goroutines, so with two importers the text is one of two. The linker's
+imports count: a program for `arm` imports `math` without a line that
+says so. The rule is `losesImport`.
+
+`NeedsGo::ImportComment`. A directory is read with its import comment,
+and the `go` command keeps one reading for a directory. Where two
+written paths lead to one directory and the comment refuses one of
+them alone, the package has the error or not by which path read first.
+`Expected::same_for` in `src/gopathmode.rs` finds it on the second
+path. A directory that fails to read for another reason is no such
+case, because that error wins either way. The rule is `splitsComment`.
+
+`NeedsGo::EndlessBuild`. The `go` command gives a package that is
+imported by a path that is not clean the error `non-canonical import
+path`, and it does so in place of an error the package already has.
+When that was the error of an import cycle, the package is in a cycle
+and no longer says so. The build (`CompileAction` in
+`cmd/go/internal/work`) follows the imports of every package but the
+ones with the error of a cycle and remembers a package only when it
+returns, so it never returns: `fatal error: stack overflow`, in Go
+1.27. `has_open_cycle` in `src/order.rs` walks as the build does and
+finds a cycle among packages without that error. With a module the
+`go` command refuses a path that is not clean before it loads the
+package, so the walk is made without modules only. The recorder sees
+the crash and writes the reason (`endless`). It has no listing then,
+so for an edited seed it also takes each of the other reasons without
+modules, which this crate may meet first.
+
+For an input without modules the recorder joins every reason that
+holds with `or`, as it does for the read-ahead: `leftByPattern` for a
+pattern, `listsGopath`, `splitsComment` and `losesImport` for what the
+listing shows. A seed has one answer, and the recorder refuses a seed
+with two reasons.
 
 ## Deliberate breaks
 
@@ -335,6 +446,22 @@ seed it starts from, so a new seed is worth a new recording. Five
 recordings of 60,000 in a row each found one or two, all in packages
 that do not build. The next recording is likely to find another.
 
+Listings without modules got three rounds on 2026-12-09, 130 breaks
+of the code they added in this crate and in `gobuild`, of which 107
+compiled. The seeds of then let 14 pass. Two were real. A local import
+skipped the lookup of the `vendor` directories, which the `go` command
+makes for the test imports of a package of GOROOT that is not loaded
+for its tests, so `./inner` there is `odd/vendor/./inner`. And the
+check for SWIG files and `//go:debug` lines ran after the check for a
+package without Go files, where the build of the `go` command runs
+its tools first: a package with SWIG files and test files alone that
+another package imports has SWIG run, and this crate answered with
+`no non-test Go files`. That one is as old as the crate and was in a
+listing with modules too. 60,000 edited seeds met it once. Twelve
+seeds came from the rounds. What still passes changes no answer: a
+`//` comment skipped to its end or one past it, a word of an import
+comment that may be empty, and checks that a later step repeats.
+
 ## Benchmark
 
 ```sh
@@ -347,15 +474,20 @@ The first case is a module of three files that imports `net/http`,
 with a test file that imports `net/http/httptest`, listed with `-test`
 as gopls asks: 223 packages. The second is a module of two files that
 requires `golang.org/x/mod`, `x/text` and `x/tools` and has them in the
-module cache: 181 packages, 27 of them from the cache. On 2026-12-09,
-lowest median of five or six runs of each:
+module cache: 181 packages, 27 of them from the cache. The third is
+the three files of the first in a folder without `go.mod`, listed as
+gopls lists such a folder, with `GO111MODULE=auto` and the patterns
+`./ builtin`: 224 packages. On 2026-12-09, lowest median of five or
+six runs of each:
 
 | | this crate | `go list`, caches warm |
 | --- | --- | --- |
 | time, no requirements | 47.7 ms | 72.9 ms |
 | time, with requirements | 44.3 ms | 68.9 ms |
+| time, no module | 45.3 ms | 114.6 ms |
 | peak memory, no requirements | 7.5 MB | 31.1 MB |
 | peak memory, with requirements | 6.8 MB | 28.9 MB |
+| peak memory, no module | 7.4 MB | 28.8 MB |
 
 The machine was slower that day than the day before, when the first
 case took 38.8 ms: the code of the day before, built again and timed
@@ -366,6 +498,21 @@ case is 176.6 million. Peak memory here is the highest `VmHWM` read
 from `/proc` while the listing ran, which can miss the last
 millisecond, and for the `go` command the one the system reports. The
 code of the day before reads 7.3 MB for the first case the same way.
+
+The third row was timed later that day on a quieter machine, when the
+first case took 40.8 ms here and 70.3 ms with the `go` command. So a
+folder without a module costs a tenth more than a module here, since
+every directory of GOROOT is read as `go/build` reads it and with its
+import comments, and the `go` command takes two thirds longer than for
+a module, since without modules it reads an import with `go/build`
+and not through its index (`loadPackageData`). The first case costs
+what it did before listings without modules: 40.8 ms against 42.1 ms
+for the code before, timed in turns, and 209.1 million instructions
+against 208.8 million. The second case is 176.9 million against
+176.8 million. The `go` command does not switch toolchains without a
+module, so `GOTOOLCHAIN=go1.27.0 go list` in such a folder is the Go
+of the machine. `tools/gobench` is right all the same, because
+`go run` puts the toolchain it switched to first on the `PATH`.
 
 This crate starts from nothing each time: it lists every directory and
 reads every file whole, and the test files a second time for their
@@ -393,9 +540,22 @@ between two listings, are the next steps.
   sides the same way.
 - A path is text with `/`. Windows paths are not done.
 - The environment is not read. `Request` and `gobuild::Context` hold
-  what GOOS, GOARCH, CGO_ENABLED, `-tags`, GOROOT and GOMODCACHE would
-  say. GOFLAGS, GOWORK and GOTOOLCHAIN are taken as not set, so a
-  caller whose environment sets them has to run the `go` command.
+  what GOOS, GOARCH, CGO_ENABLED, `-tags`, GOROOT, GOMODCACHE,
+  GO111MODULE and GOPATH would say. GOFLAGS, GOWORK and GOTOOLCHAIN
+  are taken as not set, so a caller whose environment sets them has
+  to run the `go` command. gopls sets `GOWORK=off` for some loads,
+  and the `go` command then passes over a `go.work` file that this
+  crate stops at.
+- The `go` command passes over a `go.mod` file directly in its
+  directory for temporary files. That directory is taken to be `/tmp`
+  here (`TEMP_DIR`), and a module there is left to the `go` command.
+- The `cgo` tool can refuse a file, as for `import foo "C"`. The `go`
+  command then gives the package the tool's words as its error and
+  takes the compiled files from every package that imports it. This
+  crate cannot know what the tool would say and lists the package
+  with `<cgo>` files and no error. A caller has to run the `go`
+  command for a load in which a package outside GOROOT has
+  `Compiled::Cgo`. One load of gopls's marker tests is of this kind.
   GOPROXY and GOSUMDB do not matter, because whatever would be
   downloaded is left to the `go` command.
 - The `go` command writes a `.info` file of the module cache again

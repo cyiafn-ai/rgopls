@@ -202,8 +202,8 @@ fn write_import_map(out: &mut String, map: &[Mapped]) {
 /// The modules that the packages of a listing are in.
 #[derive(Clone, Copy, Debug)]
 pub struct Owners<'a> {
-    /// The main module.
-    pub main: &'a Module,
+    /// The main module, where the listing has one.
+    pub main: Option<&'a Module>,
     /// The modules of the module cache.
     pub required: &'a [Required],
 }
@@ -223,9 +223,9 @@ where
         Owner::Required(place) => owners.required.get(place),
         Owner::None | Owner::Main => None,
     };
-    if package.module == Owner::Main {
+    if let (Owner::Main, Some(main)) = (package.module, owners.main) {
         object.name("Module");
-        write_module(object.out, owners.main);
+        write_module(object.out, main);
     } else if let Some(required) = required {
         object.name("Module");
         write_required(object.out, required);

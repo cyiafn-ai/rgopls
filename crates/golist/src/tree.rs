@@ -83,6 +83,9 @@ pub struct Tree<'f, F> {
     /// The module cache. The `go` command reads a module there through
     /// an index that it keeps for good, whenever the files were written.
     module_cache: &'f str,
+    /// Whether a scan reads import comments, which a listing without
+    /// modules needs and no other.
+    reads_comments: bool,
 }
 
 /// Whether an error says that nothing is there.
@@ -95,8 +98,14 @@ fn unreadable(path: &str, error: &io::Error) -> NeedsGo {
     NeedsGo::Unreadable(format!("{path}: {error}").into())
 }
 
-/// Reads the source files among the `entries` of the directory `path`.
-fn scan_files<F: Files>(files: &F, path: &str, entries: &[Entry]) -> Step<Vec<Scanned>> {
+/// Reads the source files among the `entries` of the directory `path`,
+/// with their import comments where `comments` says so.
+fn scan_files<F: Files>(
+    files: &F,
+    path: &str,
+    entries: &[Entry],
+    comments: bool,
+) -> Step<Vec<Scanned>> {
     if let Some(odd) = entries.iter().find(|entry| entry.kind == Kind::Other) {
         return Err(NeedsGo::Irregular(join(path, &odd.name).into()));
     }
@@ -109,9 +118,14 @@ fn scan_files<F: Files>(files: &F, path: &str, entries: &[Entry]) -> Step<Vec<Sc
         })
     };
     let names = entries.iter().filter(|entry| entry.kind == Kind::File);
-    let scanned = names
-        .filter_map(|entry| Scanned::scan(&entry.name, || read(&entry.name)))
-        .collect();
+    let scan = |entry: &Entry| {
+        if comments {
+            Scanned::scan_with_comments(&entry.name, || read(&entry.name))
+        } else {
+            Scanned::scan(&entry.name, || read(&entry.name))
+        }
+    };
+    let scanned = names.filter_map(scan).collect();
     failed.into_inner().map_or(Ok(scanned), Err)
 }
 
@@ -124,7 +138,14 @@ impl<'f, F: Files> Tree<'f, F> {
             known: HashMap::new(),
             dirs: Vec::new(),
             module_cache,
+            reads_comments: false,
         }
+    }
+
+    /// Makes every scan from now on read import comments. A listing
+    /// without modules asks for it before it scans a directory.
+    pub(crate) const fn read_comments(&mut self) {
+        self.reads_comments = true;
     }
 
     /// The directory `path`, read now or before, or `None` where there
@@ -162,12 +183,12 @@ impl<'f, F: Files> Tree<'f, F> {
         let Some(id) = self.open(path)? else {
             return Ok(None);
         };
-        let files = self.files;
+        let (files, comments) = (self.files, self.reads_comments);
         let Some(dir) = self.dirs.get_mut(id.0) else {
             return Ok(None);
         };
         if !dir.is_scanned {
-            dir.scanned = scan_files(files, path, &dir.entries)?;
+            dir.scanned = scan_files(files, path, &dir.entries, comments)?;
             dir.is_scanned = true;
         }
         Ok(Some(dir))

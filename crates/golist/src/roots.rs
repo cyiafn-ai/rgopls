@@ -76,7 +76,7 @@ fn resolve_local<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<Reso
         }
         None | Some(_) => {}
     }
-    if let Some(rest) = in_dir(&abs, &session.module.root)
+    if let Some(rest) = in_dir(&abs, &session.main()?.root)
         && !rest.contains('@')
     {
         return resolve_in_module(session, &abs);
@@ -105,22 +105,22 @@ fn resolve_local<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<Reso
 
 /// The import path of the directory `abs` of the main module.
 fn resolve_in_module<F: Files>(session: &mut Session<'_, F>, abs: &str) -> Step<Resolved> {
-    let suffix = trim_path_prefix(abs, &session.module.root);
+    let suffix = trim_path_prefix(abs, &session.main()?.root);
     if suffix.is_empty() {
-        return Ok(Resolved::Package(session.module.path.to_string()));
+        return Ok(Resolved::Package(session.main()?.path.to_string()));
     }
     if suffix.starts_with("vendor/") {
         return Ok(Resolved::Fault(MatchFault::Other(
             format!("without -mod=vendor, directory {abs} has no package path").into(),
         )));
     }
-    let package = format!("{}/{suffix}", session.module.path);
+    let package = format!("{}/{suffix}", session.main()?.path);
     Ok(match session.dir_in_module(&package)? {
         Some(found) if found.has_go => Resolved::Package(package),
         Some(_) | None => Resolved::Fault(MatchFault::Other(
             format!(
                 "main module ({}) does not contain package {package}",
-                session.module.path
+                session.main()?.path
             )
             .into(),
         )),
@@ -150,7 +150,7 @@ fn match_dirs<F: Files>(session: &mut Session<'_, F>, matched: &mut Matched) -> 
     let wild = pattern.find("...").unwrap_or(pattern.len());
     let head = pattern.get(..wild.saturating_add(3)).unwrap_or(&pattern);
     let prefix_dir = session.absolute(parent(&clean(head)));
-    let is_ours = module_root_of(session, &prefix_dir)?.as_deref() == Some(&*session.module.root);
+    let is_ours = module_root_of(session, &prefix_dir)?.as_deref() == Some(&*session.main()?.root);
     if !is_ours
         && in_dir(&prefix_dir, &session.goroot_src).is_none()
         && path_in_cache(session, &prefix_dir)?.is_none()
@@ -174,10 +174,10 @@ fn match_dirs<F: Files>(session: &mut Session<'_, F>, matched: &mut Matched) -> 
         .and_then(|before| before.rsplit_once('/'))
         .map_or("", |(dir, _)| if dir.is_empty() { "/" } else { dir });
     let top_abs = session.absolute(top);
-    if in_dir(&top_abs, &session.module.root).is_none() {
+    if in_dir(&top_abs, &session.main()?.root).is_none() {
         matched.fail_with(format!(
             "directory {top_abs} is outside module root ({})",
-            session.module.root
+            session.main()?.root
         ));
     }
     let wanted = Walk {

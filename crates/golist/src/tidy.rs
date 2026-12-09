@@ -90,9 +90,10 @@ pub fn check_requirements<F: Files>(
     }
     // Without the graph, a version is higher than a requirement only
     // where the file requires one module twice.
-    let main = &session.module.path;
-    let of_go = session.module.go_roots();
-    let roots = session.module.roots.iter().map(|root| &root.release);
+    let module = session.main()?;
+    let main = &module.path;
+    let of_go = module.go_roots();
+    let roots = module.roots.iter().map(|root| &root.release);
     for root in roots.chain(&of_go).filter(|root| root.path != *main) {
         let selected = match &modules {
             Some(modules) => modules.selected(&root.path),

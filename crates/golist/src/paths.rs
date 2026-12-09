@@ -41,9 +41,16 @@ pub fn parent(path: &str) -> &str {
     }
 }
 
-/// The last element of `path`.
+/// The last element of `path`, whatever slashes follow it: Go's
+/// `path.Base`.
 pub fn base(path: &str) -> &str {
-    path.rsplit_once('/').map_or(path, |(_, name)| name)
+    let named = path.trim_end_matches('/');
+    match named.rsplit_once('/') {
+        _ if path.is_empty() => ".",
+        _ if named.is_empty() => "/",
+        Some((_, name)) => name,
+        None => named,
+    }
 }
 
 /// Whether an import path names a directory: Go's `build.IsLocalImport`.
@@ -87,7 +94,7 @@ pub fn relative(from: &str, target: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{has_path_prefix, in_dir, parent, relative, trim_path_prefix};
+    use super::{base, has_path_prefix, in_dir, parent, relative, trim_path_prefix};
 
     #[test]
     fn a_prefix_ends_where_an_element_ends() {
@@ -118,6 +125,16 @@ mod tests {
         assert_eq!(in_dir("/ab", "/a"), None, "not under");
         assert_eq!(parent("/a/b"), "/a", "a directory");
         assert_eq!(parent("/a"), "/", "the root");
+        // Answers of Go's `path.Base`.
+        for (path, wanted) in [
+            ("a/b", "b"),
+            ("a/b//", "b"),
+            ("b", "b"),
+            ("", "."),
+            ("//", "/"),
+        ] {
+            assert_eq!(base(path), wanted, "{path}");
+        }
     }
 
     #[test]

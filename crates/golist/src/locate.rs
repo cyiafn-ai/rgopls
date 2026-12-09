@@ -54,10 +54,10 @@ struct Hit {
 
 impl Hit {
     /// The line of Go's `AmbiguousImportError` for this place. The main
-    /// module of `session` has no version to show.
-    fn line<F: Files>(&self, session: &Session<'_, F>) -> String {
+    /// module, whose path is `main`, has no version to show.
+    fn line(&self, main: &str) -> String {
         self.release.as_ref().map_or_else(
-            || format!("{} ({})", session.module.path, self.dir),
+            || format!("{main} ({})", self.dir),
             |release| format!("{} {} ({})", release.path, release.version, self.dir),
         )
     }
@@ -134,7 +134,7 @@ fn search<F: Files>(
     let mut search = Search::default();
     let mut prefix = path;
     loop {
-        let asked = if prefix == &*session.module.path {
+        let asked = if prefix == &*session.main()?.path {
             search.ask_main(session, path)?
         } else {
             let version = match graph {
@@ -175,14 +175,15 @@ fn owed<F: Files>(session: &mut Session<'_, F>, trouble: Trouble) -> Found {
 }
 
 /// The error for a package that no module has.
-fn missing<F: Files>(session: &Session<'_, F>, path: &str) -> String {
+fn missing<F: Files>(session: &Session<'_, F>, path: &str) -> Step<String> {
     if is_standard_import_path(path) {
-        return format!(
+        return Ok(format!(
             "package {path} is not in std ({})",
             join(&session.goroot_src, path)
-        );
+        ));
     }
-    session.module.build_mod_reason.as_deref().map_or_else(
+    let reason = session.main()?.build_mod_reason.as_deref();
+    Ok(reason.map_or_else(
         || format!("no required module provides package {path}; to add it:\n\tgo get {path}"),
         |reason| {
             format!(
@@ -190,7 +191,7 @@ fn missing<F: Files>(session: &Session<'_, F>, path: &str) -> String {
                  import lookup disabled by -mod=readonly\n\t({reason})"
             )
         },
-    )
+    ))
 }
 
 /// The package that the one place `hit` holds. The `go` command reads
@@ -237,7 +238,8 @@ pub fn locate<F: Files>(session: &mut Session<'_, F>, path: &str) -> Step<Found>
         if places > 1 {
             // Go names the shortest module path first, and the standard
             // library, which has no module, last.
-            let lines = search.hits.iter().rev().map(|hit| hit.line(session));
+            let main = &session.main()?.path;
+            let lines = search.hits.iter().rev().map(|hit| hit.line(main));
             let standard = standard.iter().map(|dir| format!(" ({dir})"));
             let lines: Vec<String> = lines.chain(standard).collect();
             return Ok(Found::refused(format!(
@@ -258,7 +260,7 @@ pub fn locate<F: Files>(session: &mut Session<'_, F>, path: &str) -> Step<Found>
             return held(session, hit);
         }
         if graph.is_some() {
-            return Ok(Found::refused(missing(session, path)));
+            return Ok(Found::refused(missing(session, path)?));
         }
         let read = module_graph(session)?;
         if let Some(trouble) = read.trouble() {
