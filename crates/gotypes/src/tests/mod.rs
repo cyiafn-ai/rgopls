@@ -69,6 +69,7 @@ mod generic;
 mod instances;
 mod machine;
 mod members;
+mod methods;
 mod recorded;
 mod same;
 mod scopes;

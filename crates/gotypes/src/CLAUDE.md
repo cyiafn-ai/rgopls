@@ -25,8 +25,9 @@
 - `construct.rs` is the constructors that check or change something:
   `new_struct`, `new_signature`, `new_interface`, `new_named`,
   `new_alias`, `new_type_param` and the setters.
-- `under.rs` is `under`, `unalias` and `as_named`, which ask a
-  `Compare` for a type that is read without a substitution.
+- `under.rs` is `under`, `unalias`, `as_named` and `as_defined`,
+  which ask a `Compare` for a type that is read without a
+  substitution.
 - `typestring.rs` is the text of a type: Go's `typestring.go`.
 - `tparams.rs` is `type_params`, the type parameters of a type, and
   the order in which Go writes a list of them with their constraints,
@@ -69,8 +70,9 @@
   `lookup_selection` and `selection_string`: Go's `selection.go`.
 - `methodset.rs` is `MethodSet` and `method_set`: Go's `methodset.go`.
 - `instance.rs` is `Instances`, what a store keeps about instances:
-  what each was made from, the contexts that find one again, and the
-  instance that a question needed expanded.
+  what each was made from, the contexts that find one again, and
+  `Need`, what a question needed of an instance that was not made
+  yet.
 - `typehash.rs` is the hash of an instance, by which a context finds
   it: Go's `instanceHash` and the hashing mode of its type writer.
 - `subst.rs` is `Subst`, which puts types in place of type parameters
@@ -79,8 +81,12 @@
   Go's `Instantiate` without validation, `Checker.instance` and the
   lookup and update of a `Context`.
 - `expand.rs` is `expand`, which gives an instance its underlying
-  type, and `settled`, which asks a question again after expanding
-  what it needed: Go's `Named.Underlying` for an instance.
+  type, and `settled` and `fulfil`, which ask a question again after
+  making what it needed: Go's `Named.Underlying` for an instance.
+- `methods.rs` is the methods of a defined type: `num_methods` and
+  `expand_method`, which makes a method of an instance, and for the
+  crate `listed` and `search`, which read them for a question. Go's
+  `Named.NumMethods`, `Named.Method` and `expandMethod`.
 - `tests/` holds the comparison with Go and the unit tests.
 
 ## The store
@@ -276,11 +282,12 @@ by the texts of their ids at the end, as Go sorts them, and `by_id`
 compares the two names alone where both ids have one path, which they
 have unless unexported methods of two packages are in one set.
 
-`Walk::enter` tells defined types apart by their number. That is Go's
-`Identical` only without instances: two instances of one generic type
-with identical arguments are one type to Go and can be two numbers
-here. The lookup does not go through instances yet, and has to change
-this when it does.
+`Walk::enter` tells defined types apart by their id, and an instance
+also by `identical`: two instances of one generic type with identical
+arguments are one type to Go and can be two ids here, when two
+contexts made them. Only an instance pays for the comparison. Two
+generic types of two packages that embed each other need it to end
+the walk, because each instance on the way is a new type.
 
 ## Instances
 
@@ -349,6 +356,46 @@ parameters inside another.
 Expansions run inside each other, one for each instance that the one
 before needs, and `DEEPEST` stops them at 100 so that a type whose
 expansion never ends does not run out of stack.
+
+## Methods of instances
+
+Go makes a method of an instance when `Named.Method` first asks for
+it, and so does `expand_method`. The method is the one that the
+generic type declares, with the type arguments in place of the type
+parameters of its receiver, and with the instance or a pointer to it
+for a receiver: Go's `expandMethod`. It is always a new object that
+remembers the declared one. `num_methods` is the number of methods of
+the generic type.
+
+The list of methods of an instance is empty until one is made. Then
+it has a place for each method of the generic type. A place holds the
+object of the type's name while its method is not made, and the
+declared method where Go panics making it. Neither can be a method of
+the instance, so three states fit one `ObjId` and a `Named` stays as
+large as it was.
+
+A question cannot make a method. `methods::listed` and
+`methods::search` give it the declared method for one that is not
+made, and note what is wanted in the atomic number that also holds a
+wanted instance. `fulfil` makes what was wanted, and `settled` asks
+until nothing is. A lookup wants the one method it finds
+(`Need::Method`), as Go's `lookupMethod` makes one, so an instance
+whose methods are never selected makes none. A method set wants all
+methods of an instance (`Need::Methods`), as Go's asks for each, so
+it is asked once more for each instance in it, the first time only.
+The last need of a question is the one that is kept.
+
+A defined type that is no instance takes the short way in both: its
+list is read as it is, after one test of `inst`. `as_defined` reads
+the type once and hands out the `Named` where it is kept. An instance
+that has made all its methods has them in its own list, which
+`listed` hands out as it is.
+
+If the generic type gets a method after an instance made all of its
+own, the instance keeps those and Go panics for the new one. After an
+instance made only some, Go panics for each. The places say both: a
+list that is shorter than the generic type's and all made, or a list
+of the declared methods, which mark failure.
 
 ## Differences from Go
 
@@ -419,7 +466,17 @@ expansion never ends does not run out of stack.
   underlying type here. A type that expands without end ends Go's
   process.
 - An instance that failed stays failed. Go's is left half expanded
-  after the panic and may answer the next question.
+  after the panic and may answer the next question. The same holds
+  for a method that cannot be made, and for an interface whose type
+  set Go panics for, which Go leaves with the set of every type. The
+  recorder runs a program again after a panic, so that every question
+  is asked of types as they were made.
+- `expand_method` expands the instance first. Go only unpacks it,
+  and gives it its underlying type when that is asked for. Nothing
+  tells the two apart, because the expansion fails where a later
+  question would.
+- `selection_string` is `None` for a method without a function type
+  or without a receiver, where Go panics.
 - An instance keeps its context after it is expanded. Go drops it,
   which nothing can observe.
 - Go panics when it compares two generic function types of which one
@@ -469,13 +526,26 @@ expansion never ends does not run out of stack.
 - A type parameter of a function type that is used outside that
   function type is not replaced by the new one the function type gets.
 - Go panics for the type set of an interface that embeds a type
-  parameter each time it is asked for, so also on the second pass of
-  `settled`, which reads the kept set.
+  parameter, or an alias of one, the first time it is asked for, and
+  leaves the interface with the set of every type. Here the kept set
+  stays broken, also on the second pass of `settled`, which is what
+  Go answers for the types made anew.
+- `NumMethods` of an instance counts the methods of what it was made
+  from as they are kept. An instance of an instance is made from an
+  instance, whose list is empty until a method of it was asked for,
+  so it has no methods before that. `lookupMethod` reads that list
+  too, and panics for a place that is not made.
+- `expandMethod` puts the type arguments in only when they are as
+  many as the type parameters of the receiver. With another number,
+  or a receiver without type parameters, the method keeps its types
+  and still gets the instance for a receiver. It panics for a method
+  without a function type or without a receiver.
+- `AddMethod` asserts that the type is no instance.
+- `SelectionString` panics for a method without a receiver.
 
 ## Not here yet
 
-The methods of an instance and the lookup, method sets and missing
-methods through instances. Validation in `instantiate`, with the
+Validation in `instantiate`, with the
 questions of `instantiate.go` it asks (`implements`, `AssertableTo`,
 `Satisfies`), core types (`commonUnder`), unification and inference,
 and the checker, which also has the text that says why a method is

@@ -342,8 +342,8 @@ func holding() {
 	runtime.KeepAlive(signatures)
 	runtime.KeepAlive(names)
 	before = stopwatch.Heap()
-	made, ctxt := instances(many, false)
-	stopwatch.Weigh("held/instance", stopwatch.Heap()-before, len(made))
+	made, ctxt, work := instances(many, container, made)
+	stopwatch.Weigh("held/instance", stopwatch.Heap()-before, work)
 	runtime.KeepAlive(made)
 	runtime.KeepAlive(ctxt)
 }
@@ -358,4 +358,5 @@ func main() {
 	measuring()
 	selecting()
 	instantiating()
+	selectingMethods()
 }

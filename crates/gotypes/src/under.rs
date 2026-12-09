@@ -3,7 +3,7 @@
 use crate::compare::{Compare, In};
 use crate::id::{NamedRef, TypeId};
 use crate::store::Store;
-use crate::types::Type;
+use crate::types::{Named, Type};
 
 /// The type the alias chain of `typ` ends in, as Go's `Unalias`: `typ`
 /// itself when it is no alias.
@@ -20,6 +20,29 @@ pub fn as_named(store: &Store, typ: TypeId) -> Option<NamedRef> {
     } else {
         None
     }
+}
+
+/// `typ` without its aliases and the defined type that it is, if it is
+/// one. A type that is no alias is read once.
+pub fn as_defined(store: &Store, typ: TypeId) -> Option<(TypeId, &Named)> {
+    let node = store.types.get(typ);
+    if let Type::Named(at) = node {
+        return Some((typ, store.types.named_at(at)?));
+    }
+    if matches!(node, Type::Alias(_)) {
+        return behind_alias(store, typ);
+    }
+    None
+}
+
+/// [`as_defined`] for an alias.
+#[inline(never)]
+fn behind_alias(store: &Store, alias: TypeId) -> Option<(TypeId, &Named)> {
+    let plain = unalias(store, alias);
+    let Type::Named(at) = store.types.get(plain) else {
+        return None;
+    };
+    Some((plain, store.types.named_at(at)?))
 }
 
 /// The underlying type of `typ`, as Go's `Type.Underlying`. `None` for a

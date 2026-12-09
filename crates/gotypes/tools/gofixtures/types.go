@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 )
 
@@ -229,6 +230,12 @@ func run(program []string) (top any, m *machine) {
 				panic(err)
 			}
 			result = inst
+		case "method":
+			// method:1 asks the defined type on top for its method 1,
+			// which an instance makes then, and leaves the type.
+			t := m.typ()
+			types.Unalias(t).(*types.Named).Method(num(1))
+			result = t
 		case "dup":
 			result = m.stack[len(m.stack)-1]
 		case "pick":
@@ -237,6 +244,12 @@ func run(program []string) (top any, m *machine) {
 			a, b := m.pop(), m.pop()
 			m.stack = append(m.stack, a)
 			result = b
+		case "roll":
+			// roll:2 puts what is on top below the two under it.
+			top := m.pop()
+			at := len(m.stack) - num(1)
+			m.stack = slices.Insert(m.stack, at, top)
+			result = m.pop()
 		default:
 			panic("no word " + word)
 		}

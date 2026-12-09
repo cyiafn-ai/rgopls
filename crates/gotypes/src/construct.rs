@@ -236,13 +236,21 @@ pub fn set_underlying(store: &mut Store, named: TypeId, underlying: TypeId) -> b
 }
 
 /// Adds the method `method` to the defined type `named` unless it has one
-/// of that name, as Go's `Named.AddMethod`. `false` where Go panics:
-/// `named` is no defined type, or of another package than the method.
+/// of that name, as Go's `Named.AddMethod`.
+///
+/// `false` where Go panics: `named` is no defined type, an instance, or
+/// of another package than the method.
 pub fn add_method(store: &mut Store, named: TypeId, method: ObjId) -> bool {
     let Type::Named(at) = store.types.get(named) else {
         return false;
     };
-    let Some(Named { obj, methods, .. }) = store.types.named(at) else {
+    let Some(Named {
+        obj,
+        methods,
+        inst: None,
+        ..
+    }) = store.types.named(at)
+    else {
         return false;
     };
     let pkg = |obj| store.objects.get(obj)?.pkg;

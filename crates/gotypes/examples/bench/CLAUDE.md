@@ -21,3 +21,7 @@ group of cases.
   generic struct and of a generic function type, finding an instance
   again in a context, comparing two instances and writing one. `main.rs`
   prints with it the memory that 100,000 instances hold.
+- `methods.rs` has the cases named inst that ask for methods: making
+  1,000 instances of a generic struct with three methods and each of
+  their methods, selecting a method of an instance, its method set,
+  and the method of an interface that it lacks.

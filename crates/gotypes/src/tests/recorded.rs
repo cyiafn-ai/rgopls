@@ -9,7 +9,7 @@ use gosyntax::token::is_exported;
 use super::machine::{Item, Machine};
 use super::{generic, members, scopes, sets, sizes};
 use crate::{
-    Basic, ObjId, ObjKind, Qualifier, Type, TypeId, TypeParam, expand, full_name, id, instance_of,
+    Basic, ObjId, ObjKind, Qualifier, Type, TypeId, TypeParam, fulfil, full_name, id, instance_of,
     is_alias, name, object_string, path, type_string, unalias, under,
 };
 
@@ -23,6 +23,10 @@ const MEMBERS: &[u8] = include_bytes!("members.tsv");
 
 /// Go's answers for the programs of the gate that make instances.
 const GENERICS: &[u8] = include_bytes!("generics.tsv");
+
+/// Go's answers for the programs of the gate about the methods of
+/// instances.
+const METHODS: &[u8] = include_bytes!("methods.tsv");
 
 /// The text of an object or a type, with full paths and as package 1
 /// sees it.
@@ -154,6 +158,7 @@ fn observed(machine: &mut Machine, what: &str, program: &str, top: Option<Item>)
         ("look", Item::Type(Some(typ))) => Some(members::of_look(machine, typ, program)),
         ("mset", Item::Type(Some(typ))) => Some(members::of_mset(machine, typ, program)),
         ("inst", Item::Type(Some(typ))) => generic::of_inst(machine, typ),
+        ("meth", Item::Type(Some(typ))) => generic::of_meth(machine, typ),
         (_, item) => observe(machine, what, item),
     }
 }
@@ -171,15 +176,15 @@ fn answer(input: &[u8]) -> String {
     let mut machine = Machine::new();
     let top = machine.run(program);
     let below = machine.stack.last().copied();
-    // Go expands an instance when it asks for what is in it. Here the
-    // question is asked again after what it needed is expanded.
+    // Go expands an instance and makes its methods when it asks for
+    // them. Here the question is asked again after what it needed is
+    // made.
     let answer = loop {
         machine.stack.extend(below);
         let answer = observed(&mut machine, what, program, top);
-        let Some(wanted) = machine.store.instances.take_wanted() else {
+        if !fulfil(&mut machine.store) {
             break answer;
-        };
-        expand(&mut machine.store, wanted);
+        }
     };
     let answer = answer.unwrap_or_else(|| "panic".to_owned());
     recorded::shorten(answer)
@@ -205,6 +210,12 @@ fn the_recorded_members_of_the_gate_agree() {
 fn the_recorded_instances_of_the_gate_agree() {
     let count = recorded::compare_within(LIMIT, GENERICS, answer).unwrap();
     assert!(count > 1800, "only {count} records");
+}
+
+#[test]
+fn the_recorded_methods_of_the_gate_agree() {
+    let count = recorded::compare_within(LIMIT, METHODS, answer).unwrap();
+    assert!(count > 1200, "only {count} records");
 }
 
 #[test]

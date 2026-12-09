@@ -14,6 +14,7 @@
 
 mod generics;
 mod members;
+mod methods;
 mod sizes;
 
 use std::error::Error;
@@ -413,7 +414,9 @@ fn holding() -> Result<(), Box<dyn Error>> {
             .count();
         Some((store, work))
     })?;
-    held("held/instance", || generics::instances(MANY, false))
+    held("held/instance", || {
+        generics::instances(MANY, generics::container, generics::made)
+    })
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -425,5 +428,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     comparing()?;
     sizes::measuring()?;
     members::selecting()?;
-    generics::instantiating()
+    generics::instantiating()?;
+    methods::selecting()
 }

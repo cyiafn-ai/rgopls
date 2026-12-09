@@ -32,20 +32,27 @@
   is a pointer, which a checker makes and Go's API cannot, and
   `missing_method` asked with what is no interface.
 - `generic.rs` is the words that make instances (`keep`, `load`,
-  `inst`) and says what is observed of a type for `inst`.
+  `inst`, `method`) and says what is observed of a type for `inst`
+  and for `meth`.
 - `instances.rs` tests instances where the records do not reach: 34
   type arguments of which no two may have one hash, a type inside
   itself that has none, an instance that is found again and makes no
   type, an expansion 100 and 101 deep, an instance that failed, and
   which of two contexts is asked first.
+- `methods.rs` tests the methods of instances where the records do
+  not reach: a lookup makes the one method it finds, a method set is
+  asked once more for all methods of an instance, and a type that is
+  not defined has no methods.
 - `recorded.rs` says what is observed of a result and compares it with
   Go's answers.
 - `recorded.tsv` is what the recorder wrote with `-gate types`, and
   `members.tsv` what it wrote with `-gate members`: the records of
   `look`, `mset` and `missing` of the same run. `generics.tsv` is
   what it wrote with `-gate generics`: the programs of the same run
-  that make instances. They are three files because one would be over
-  the megabyte that a file read into a test may have.
+  that make instances. `methods.tsv` is what it wrote with
+  `-gate methods`: the programs of generic types with methods. They
+  are four files because one would be over the megabyte that a file
+  read into a test may have.
 - `text.rs` tests what Go's API cannot make or the records do not
   reach: a type nested 100,000 deep, a type inside itself or inside any
   type around it, an empty union, many names, the places names start
@@ -128,8 +135,29 @@ type as the top, not only an identical one: a context gave the first
 instance again. The programs of two types are recorded as `same` and
 `inst`.
 
-The answers are compared after `expand`ing what a question left
-wanted, as often as it takes, which is what `settled` does.
+`meth` records the methods of the defined type on top as
+`Named.NumMethods` and `Named.Method` give them, the last one first:
+`n=2`, then each method as an object with its receiver and the method
+it was made from, the numbers of type parameters of its receiver and
+of its own, its parameters and results the same way, and
+` again=true` when the method is the same object when it is asked for
+once more. `method:1` asks the defined type on top for its method 1
+in the middle of a program, which an instance makes then, and leaves
+the type. `roll:2` puts what is on top below the two under it, which
+is how a receiver gets below type parameters that were made after it.
+A program of methods is recorded as `meth`, `look` and `mset`, a
+struct that embeds its instances as `look` and `mset`, and each with
+an interface as `missing`.
+
+The answers are compared after making what a question left wanted,
+as often as it takes: `fulfil` after each answer, which is what
+`settled` does.
+
+After a panic the recorder runs the program again before it asks the
+next question of a `look`, `mset` or `missing`. Go's types can be
+half made after a panic: an interface keeps the set of every type
+once Go panicked for its type set, so the second lookup would find
+nothing where the first panicked. Here what failed stays failed.
 
 Go refuses two things that the programs of members avoid: a defined
 type over a defined type (`NewNamed` panics) and a method of another
@@ -139,9 +167,10 @@ A new function gets a word in the recorder (`types.go` or `scopes.go`
 under the crate's `tools/gofixtures`) and in `machine.rs`, `words.rs`
 or `scopes.rs`. A break of the sources that no test catches gets a
 program in `written`, `fixedScopes`, `writtenSets`, `writtenPairs`, `writtenSizes`,
-`writtenMembers`, `writtenMissing`, `builtMembers`, `writtenGenerics`
-or `writtenGenericPairs` of the recorder, and the gate's files are
-recorded again.
+`writtenMembers`, `writtenMissing`, `builtMembers`, `writtenGenerics`,
+`writtenGenericPairs`, `writtenMethods`, `writtenEmbedded` or
+`writtenWanting` of the recorder, and the gate's files are recorded
+again.
 
 A word that keeps what it reads on the stack is easy to get wrong:
 seven handwritten programs of two function types left a type

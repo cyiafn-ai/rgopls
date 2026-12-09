@@ -15,8 +15,9 @@ var layouts = [][2]string{{"gc", "amd64"}, {"gc", "386"}, {"gccgo", "arm"}, {"gc
 // try returns what ask answers, and ! where it panics.
 func try(ask func() string) (answer string) {
 	defer func() {
-		if recover() != nil {
+		if cause := recover(); cause != nil {
 			answer = "!"
+			explain(cause)
 		}
 	}()
 	return ask()

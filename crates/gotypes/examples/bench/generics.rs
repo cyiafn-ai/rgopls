@@ -14,7 +14,7 @@ use super::{COUNT, REFUSED, declares, package, record, type_param, var};
 
 /// The generic type `G[P any]` over a struct of eight fields: a `P`, a
 /// `[]P`, a `map[string]P`, a `*G[P]` and four `int`.
-fn container(store: &mut Store, pkg: PkgId) -> Option<TypeId> {
+pub fn container(store: &mut Store, pkg: PkgId) -> Option<TypeId> {
     let obj = declares(store, pkg, "G");
     let generic = new_named(store, obj, None, &[])?;
     let param = type_param(store, pkg, "P")?;
@@ -61,36 +61,49 @@ fn argument(store: &mut Store, len: usize) -> TypeId {
 
 /// The instance of `orig` with `targ` in `ctxt`, with its underlying
 /// type.
-fn expanded(store: &mut Store, ctxt: CtxId, orig: TypeId, targ: TypeId) -> Option<TypeId> {
+pub fn expanded(store: &mut Store, ctxt: CtxId, orig: TypeId, targ: TypeId) -> Option<TypeId> {
     let made = instantiate(store, Some(ctxt), orig, &[targ])?;
     settled(store, |store| under(store, made))?;
     Some(made)
 }
 
-/// A store with `count` instances of `G` or of the function type, each
-/// with a type argument of its own in one context, and how many it made.
-pub fn instances(count: usize, function_type: bool) -> Option<(Store, usize)> {
+/// Makes a generic type in a package.
+pub type Generic = fn(&mut Store, PkgId) -> Option<TypeId>;
+
+/// Asks an instance something and answers how much work that was.
+pub type Asked = fn(&mut Store, TypeId) -> usize;
+
+/// A store with `count` instances of the generic type that `orig`
+/// makes, each with a type argument of its own in one context and each
+/// asked what `asked` asks, and how much the instances answered.
+pub fn instances(count: usize, orig: Generic, asked: Asked) -> Option<(Store, usize)> {
     let (mut store, pkg, _) = package()?;
-    let orig = if function_type {
-        function(&mut store, pkg)?
-    } else {
-        container(&mut store, pkg)?
-    };
+    let orig = orig(&mut store, pkg)?;
     let ctxt = new_context(&mut store)?;
     let made = |len| {
         let targ = argument(&mut store, len);
-        expanded(&mut store, ctxt, orig, targ)
+        let made = expanded(&mut store, ctxt, orig, targ)?;
+        Some(asked(&mut store, made))
     };
-    let made = (0..count).filter_map(made).count();
-    Some((store, made))
+    let work = (0..count).filter_map(made).sum();
+    Some((store, work))
+}
+
+/// What an instance that is only made is asked: nothing more.
+pub const fn made(_: &mut Store, _: TypeId) -> usize {
+    1
 }
 
 /// The cases that make an instance, find one again, compare two and
 /// write one.
 pub fn instantiating() -> Result<(), Box<dyn Error>> {
     let work = |made: Option<(Store, usize)>| made.map_or(REFUSED, |(_, made)| made);
-    report("inst/make", || work(instances(black_box(COUNT), false)))?;
-    report("inst/func", || work(instances(black_box(COUNT), true)))?;
+    report("inst/make", || {
+        work(instances(black_box(COUNT), container, made))
+    })?;
+    report("inst/func", || {
+        work(instances(black_box(COUNT), function, made))
+    })?;
     let (mut store, pkg, _) = package().ok_or("the store is full")?;
     let orig = container(&mut store, pkg).ok_or("no generic type")?;
     let int = Basic::Int.id();

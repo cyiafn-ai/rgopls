@@ -17,6 +17,7 @@ mod ids;
 mod instance;
 mod instantiate;
 mod lookup;
+mod methods;
 mod methodset;
 mod missing;
 mod names;
@@ -51,16 +52,17 @@ pub use construct::{
 pub use declare::{
     id, innermost, insert, lookup_parent, name, names, new_package, new_scope, path,
 };
-pub use expand::{expand, settled};
+pub use expand::{expand, fulfil, settled};
 pub use id::{
     AliasRef, ConstRef, CtxId, IfaceRef, InstRef, List, NamedRef, ObjId, PkgId, ScopeId, SigRef,
     TypeId, append, extend,
 };
 pub use identical::{identical, identical_ignore_tags};
 pub use ids::{same_id, same_pkg};
-pub use instance::{Instance, Instances};
+pub use instance::{Instance, Instances, Need};
 pub use instantiate::{instance_of, instantiate, new_context};
 pub use lookup::{Lookup, lookup_field_or_method};
+pub use methods::{expand_method, num_methods};
 pub use methodset::{MethodSet, method_set};
 pub use missing::{Missing, Why, missing_method};
 pub use names::{BuildMix, Mix, Name, Names};

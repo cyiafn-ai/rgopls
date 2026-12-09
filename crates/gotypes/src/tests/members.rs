@@ -93,8 +93,11 @@ fn found(
                 object_string(store, obj, relative)
             );
             if let Some(selection) = lookup_selection(store, typ, addressable, wanted) {
+                let Some(selected) = selection_string(store, &selection, relative) else {
+                    return "!".to_owned();
+                };
                 text.push(' ');
-                text.push_str(&selection_string(store, &selection, relative));
+                text.push_str(&selected);
             }
             text
         }
@@ -130,14 +133,21 @@ fn set_text(machine: &Machine, typ: TypeId, names: &[String]) -> String {
     if cx.broken() {
         return "!".to_owned();
     }
-    let mut parts: Vec<String> = set
+    let texts: Option<Vec<String>> = set
         .selections()
         .iter()
         .map(|selection| {
-            let text = selection_string(store, selection, relative);
-            format!("{} {} {text}", way(&selection.index), selection.indirect)
+            let text = selection_string(store, selection, relative)?;
+            Some(format!(
+                "{} {} {text}",
+                way(&selection.index),
+                selection.indirect
+            ))
         })
         .collect();
+    let Some(mut parts) = texts else {
+        return "!".to_owned();
+    };
     for text in names {
         for (number, pkg) in askers(machine) {
             let Some(selection) = set.lookup(store, pkg, text) else {

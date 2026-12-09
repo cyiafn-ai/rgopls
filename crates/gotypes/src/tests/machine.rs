@@ -183,8 +183,8 @@ impl Machine {
                 words::declared(self, name, word).map(typ)
             }
             "implicit" | "settparams" => words::marked(self, name, word),
-            "keep" | "load" | "inst" => generic::word(self, name, word),
-            _ => words::other(self, name),
+            "keep" | "load" | "inst" | "method" => generic::word(self, name, word),
+            _ => words::other(self, name, word),
         }
     }
 

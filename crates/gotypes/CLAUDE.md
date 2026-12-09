@@ -22,21 +22,23 @@ and the diagnostics print them, so the texts are held to Go's own.
   the programs for it, `members.go` what is recorded of the fields
   and methods of a type and makes the programs for them,
   `generics.go` what is recorded of an instance and makes the programs
-  for them, `programs.go` makes the programs, the ones written by hand
+  for them, `methods.go` what is recorded of the methods of a defined
+  type and makes the programs of generic types with methods,
+  `programs.go` makes the programs, the ones written by hand
   first, and `pairs.go` makes those of two types and of type sets. It
   is its own Go module. Nothing in the gate builds it.
 - `tools/gobench/` is the benchmark again, for Go's `go/types`:
   `main.go` is the program, `members.go` its cases of fields and
-  methods and `generics.go` its cases of instances. It is its own Go
-  module.
+  methods, `generics.go` its cases of instances and `methods.go` its
+  cases of the methods of instances. It is its own Go module.
 
 ## Checking against Go
 
 Of Go's own tests only `TestIsAlias` runs without the checker. It is
 ported in `src/tests/alias.rs`. The gate compares with Go's recorded
-answers for 9,926 observations, in `src/tests/recorded.tsv`,
-`src/tests/members.tsv` and `src/tests/generics.tsv`, without needing
-Go. After a change, compare
+answers for 11,217 observations, in `src/tests/recorded.tsv`,
+`src/tests/members.tsv`, `src/tests/generics.tsv` and
+`src/tests/methods.tsv`, without needing Go. After a change, compare
 on a large recorded file too:
 
 ```sh
@@ -45,21 +47,24 @@ GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -n 300000 > /tmp/gotypes
 GOTYPES_FIXTURES=/tmp/gotypes.tsv cargo test --release -p gotypes recorded
 ```
 
-That takes Go twenty seconds and the comparison as long. `-seed` picks other
-programs, and `-run "same basic:2 basic:3"` prints Go's answer for one
-record, with what Go panicked for on standard error when
-`GOFIXTURES_WHY` is set. After changing the recorder, record the
-gate's files again, which are the three parts of one run:
+That takes Go eighty seconds and the comparison nearly as long. `-seed`
+picks other programs, and `-run "same basic:2 basic:3"` prints Go's
+answer for one record, with what Go panicked for on standard error
+when `GOFIXTURES_WHY` is set. After changing the recorder, record the
+gate's files again, which are the four parts of one run:
 
 ```sh
 GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate types > ../../src/tests/recorded.tsv
 GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate members > ../../src/tests/members.tsv
 GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate generics > ../../src/tests/generics.tsv
+GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate methods > ../../src/tests/methods.tsv
 ```
 
 `generics.tsv` has the first 960 of the 1,500 random programs of
-instances that a gate run makes, which keeps it under the megabyte
-that a file read into a test may have.
+instances that a gate run makes, and `methods.tsv` the programs of
+methods of its first 720 rounds, of which every fourth makes them.
+That keeps each under the megabyte that a file read into a test may
+have.
 
 The flag lets `sets.go` and `members.go` reach by `//go:linkname` the
 predicates, the type set and the checker's `missingMethod`, which
@@ -118,6 +123,24 @@ is inside another. `src/CLAUDE.md` lists them. The last one that
 differed was in the recorder: Go panics when it compares two generic
 function types inside the type arguments of two instances, which is
 left out as it is outside instances.
+
+The methods of instances came later that day, with the lookup, the
+method sets and the missing methods through them: all 3,921,809
+answers agree for seeds 1 and 2. 88,474 of them are the methods of a
+generic type or an instance as `Named.Method` makes them, and 900,160
+are lookups, method sets and missing methods of generic types with
+methods, their instances and structs that embed those. A program of
+methods gets its own random numbers. Every recording also has 26
+types written by hand, 8 structs that embed instances and 12 pairs of
+a type and an interface. The gate's file agreed but for 2 of 1,256
+at the first comparison: Go panics for the text of a selection whose
+method has no receiver, so `selection_string` is an `Option` now.
+The large file then had 81 of 1,960,855 that differed, and 1 for the
+second seed. Both were the recorder's: it asked a second question of
+an interface that Go had left half made when it panicked for the
+first, and it cut the name of a method with type parameters of its
+own at the wrong place. The recorder now runs a program again before
+the question that follows a panic.
 
 The recorder leaves out a `set` and a `size` of something that is no
 type, and a `same` or an `inst` where Go panics while it compares two
@@ -192,6 +215,10 @@ names up. The three `held` lines are bytes.
 | `inst/found` | 35 | 516 | 14.7 |
 | `inst/identical` | 9 | 18 | 2.0 |
 | `inst/text` | 61 | 302 | 5.0 |
+| `inst/methods` | 1,044,656 | 8,240,970 | 7.9 |
+| `inst/select` | 63 | 80 | 1.3 |
+| `inst/mset` | 228 | 2,699 | 11.8 |
+| `inst/missing` | 238 | 357 | 1.5 |
 
 The `same` cases compare two types that were made the same way and are
 identical: a struct of eight fields, `func(a int, b string) (bool,
@@ -235,6 +262,55 @@ contexts, and `inst/text` writes one. `held/instance` is the memory of
 100,000 instances made as in `inst/make`. Both programs print how many
 they made, 1 for found and identical, and the length of the text.
 Their rows are from the run for instances on 2026-12-09.
+
+The last four rows give `G` three methods, each declared as the
+checker declares it, with a type parameter `R` of its own and the
+receiver `G[R]` or `*G[R]`: `Get() R`, `Set(x R)` of the pointer and
+`Len() int`. `inst/methods` makes 1,000 instances as `inst/make` does
+and asks each for its three methods. The other three ask `*G[int]`,
+whose methods are made: `inst/select` looks up `Set`, `inst/mset` is
+its method set, and `inst/missing` asks which method of an interface
+of the three it lacks. Both programs print the 3,000 methods, the one
+index, the three methods of the set, and 0. Their rows are lowest
+medians of five runs on 2026-12-09, when the machine was slower than
+for the rows above: `inst/make` read 538,747 and 5,082,585 in the same
+runs, and `member/method` 53 and 91.
+
+What bounds them: a method of an instance is the substitution in its
+function type, a copy of the receiver and a copy of the function,
+160 to 170 ns here on top of the instance and 630 to 1,050 in Go
+over two runs, which allocates each and takes a lock. A lookup finds the name among the methods of
+the generic type and then reads the place of the instance, 12 ns more
+than in a type that is no instance. The method set of an instance
+first asks whether every place is made, which a type that is no
+instance does not need, so three methods take longer than five of
+`mset/named`. Go makes a map and a selection for each method.
+
+The cases of fields and methods above them were measured against a
+build of the commit before in the same runs, twice, and read between
+0.96 and 1.06 of it, but for `missing/all` at 1.12 both times (142 ns
+against 127). Counted with callgrind they run between 4.3 in 100
+fewer and 2.9 in 100 more instructions: a defined type that the walk
+enters is asked whether it is an instance, twice, which is 14
+instructions. `missing/all` runs the fewest of all against before and
+reads 2 in 100 slower in a second program, so its 12 are where the
+code lies.
+
+The first version read 3 to 24 in 100 slower in those cases, and the
+instruction counts did not show it, because the scratch program they
+were counted in was built without the link-time optimisation that the
+workspace builds with. Built like the workspace it showed 3 to 21 in
+100 more instructions. Four things had moved: `Wanted::is` was no
+longer put into the loop over the fields, because the lookup around
+it had grown (it is now two comparisons, with the rest in functions
+of their own); a method set called `Table::add` from two places, so
+it was no longer part of the loop (`methods::listed` now gives one
+list for both); a defined type was copied out of its arena where it
+is now read in place; and the path of an alias sat in the way of the
+common one. Count instructions in a program that has the `[profile.release]`
+of the workspace. The counts of the run for instances were taken
+again that way: between 2.5 in 100 fewer and 1.9 in 100 more than
+before it.
 
 What bounds an instance: making one is a hash of the generic type
 and the argument, a lookup in the table of the context, a `Named` and
@@ -463,3 +539,30 @@ object a copy was made from, whether a type inside itself comes back
 to one type (`back=`), and whether a context gave the same instance
 twice (`one=`). Two breaks survived because handwritten programs were
 wrong, which `src/tests/CLAUDE.md` tells.
+
+For the methods of instances, 119 one-line breaks of the lines that
+were added or changed in thirteen files of `src/` (methods, instance,
+expand, lookup, methodset, embedded, selection, construct, subst, id,
+under, compare and arena) were run the same day: 57 fail a test, 22
+of them by running out of time, 58 do not compile, and 4 pass. The 4
+change no answer:
+
+- 2 change how many defined types a walk keeps without memory of its
+  own.
+- 1 lets a walk go into an instance that is identical to one it was
+  in until it has met more than three defined types. It finds nothing
+  new there and ends later.
+- 1 puts what is wanted of an instance one bit higher in its number,
+  above the 32 bits of the instance either way.
+
+The 22 that run out of time leave a method wanted for ever, or never
+make it, so `settled` asks again without end.
+
+The first run had 7 of 89 that passed. One check they showed to be
+unneeded is gone (an index past the methods of the generic type,
+which the places answer). 8 programs for the recorder and 3 unit
+tests were added, and the recorder got the word `method`, which makes
+one method of an instance in the middle of a program. With it Go
+showed that an instance which has made all its methods keeps them
+when the generic type gets another, which the first version had
+wrong.

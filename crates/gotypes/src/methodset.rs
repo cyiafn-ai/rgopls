@@ -6,10 +6,11 @@ use crate::embedded::{Embedded, Members, Walk, members};
 use crate::id::{ObjId, PkgId, TypeId};
 use crate::ids::{Ids, by_id, id_against};
 use crate::lookup::{deref, embedded_type, has_ptr_recv};
+use crate::methods::listed;
 use crate::selection::{Selection, SelectionKind};
 use crate::store::Store;
 use crate::types::Type;
-use crate::under::as_named;
+use crate::under::{as_defined, as_named};
 
 /// The methods of a type, in the order of their ids as texts: Go's
 /// `MethodSet`.
@@ -135,13 +136,11 @@ fn gather(cx: &mut Compare<'_>, walk: &mut Walk, at: usize, table: &mut Table) {
         index,
         indirect,
     };
-    if let Some(named) = as_named(store, typ) {
-        if !walk.enter(named) {
+    if let Some((plain, named)) = as_defined(store, typ) {
+        if !walk.enter(store, (plain, named)) {
             return;
         }
-        let methods = store.types.named(named).map(|named| named.methods);
-        let methods = methods.map_or(&[][..], |methods| methods.of(&store.types.pools().objs));
-        for (index, &method) in (0..).zip(methods) {
+        for (index, &method) in (0..).zip(&*listed(cx, (plain, named))) {
             table.add(store, candidate(method, index, indirect), multiples);
         }
     }

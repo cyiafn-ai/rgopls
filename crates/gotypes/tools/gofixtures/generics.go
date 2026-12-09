@@ -21,14 +21,7 @@ func observeInst(_ string, program []string) (answer string) {
 			if comparedGeneric(string(debug.Stack())) {
 				answer = skipped
 			}
-			if os.Getenv("GOFIXTURES_WHY") != "" {
-				fmt.Fprintln(os.Stderr, cause)
-				for _, line := range strings.Split(string(debug.Stack()), "\n") {
-					if strings.Contains(line, "go/types.") {
-						fmt.Fprintln(os.Stderr, line)
-					}
-				}
-			}
+			explain(cause)
 		}
 	}()
 	top, m := run(program)
@@ -156,6 +149,10 @@ type gen struct {
 	// that is being made, which may only be named behind a pointer.
 	made []generic
 	self *generic
+	// methodful says that a generic defined type gets methods, and
+	// names are the names of the methods that were added.
+	methodful bool
+	names     []string
 }
 
 type generic struct {
@@ -426,6 +423,9 @@ func (g *gen) define(depth int) []string {
 		}
 		g.self = nil
 		program = append(program, "setunder")
+		if g.methodful && g.random.IntN(5) > 0 {
+			program = append(program, g.methods(at, count, depth, name[len("tname:"):len("tname:")+1])...)
+		}
 	}
 	g.params = g.params[:scope]
 	g.made = append(g.made, generic{at, count})
@@ -759,20 +759,20 @@ var writtenGenericPairs = []string{
 // instance records every observation of a program that leaves an
 // instance.
 func (r *recorder) instance(program []string) {
-	r.instances = true
+	r.within = "generics"
 	r.types(program)
 	r.record("inst", program, observeInst)
-	r.instances = false
+	r.within = ""
 }
 
 // instancePair records the comparison of the two types a program
 // leaves, and what the second is made of: a context may have found it
 // to be the first.
 func (r *recorder) instancePair(program []string) {
-	r.instances = true
+	r.within = "generics"
 	r.record("same", program, observeSame)
 	r.record("inst", program, observeInst)
-	r.instances = false
+	r.within = ""
 }
 
 // fixedGenerics records the programs of instances that every recording
@@ -783,5 +783,19 @@ func (r *recorder) fixedGenerics() {
 	}
 	for _, program := range writtenGenericPairs {
 		r.instancePair(strings.Fields(program))
+	}
+}
+
+// explain prints what Go panicked for and where in go/types, when the
+// environment asks for it with GOFIXTURES_WHY.
+func explain(cause any) {
+	if os.Getenv("GOFIXTURES_WHY") == "" {
+		return
+	}
+	fmt.Fprintln(os.Stderr, cause)
+	for _, line := range strings.Split(string(debug.Stack()), "\n") {
+		if strings.Contains(line, "go/types.") {
+			fmt.Fprintln(os.Stderr, line)
+		}
 	}
 }

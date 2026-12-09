@@ -31,6 +31,48 @@ func candidates(program []string) []string {
 // askers are the packages that ask for a name.
 var askers = []int{1, 2, 0}
 
+// fresh is a program that was run, and what it left, for an observer
+// that asks more than one question. After a panic Go's types can be
+// half made (an interface keeps the set of every type once Go panicked
+// for its type set), which nothing in Rust follows, so the question
+// after one that panicked is asked of the program run again.
+type fresh struct {
+	program []string
+	// pair says that the questions are about the two types on top.
+	pair  bool
+	top   any
+	under types.Type
+	m     *machine
+	stale bool
+}
+
+// run runs the program, again or for the first time.
+func (f *fresh) run() *fresh {
+	f.top, f.m = run(f.program)
+	if f.pair {
+		f.under = f.m.typ()
+	}
+	f.stale = false
+	return f
+}
+
+// ask returns what question answers for the type the program left and
+// its machine, and ! where it panics.
+func (f *fresh) ask(question func(types.Type, *machine) string) (answer string) {
+	if f.stale {
+		f.run()
+	}
+	defer func() {
+		if cause := recover(); cause != nil {
+			answer = "!"
+			f.stale = true
+			explain(cause)
+		}
+	}()
+	t, _ := f.top.(types.Type)
+	return question(t, f.m)
+}
+
 // observeLook runs a program and returns what LookupFieldOrMethod
 // finds in its result for each of candidates, as each of askers, of a
 // value without and with an address, and the selection that
@@ -41,17 +83,16 @@ func observeLook(_ string, program []string) (answer string) {
 			answer = "panic"
 		}
 	}()
-	top, m := run(program)
-	t, ok := top.(types.Type)
-	if !ok {
+	asked := (&fresh{program: program}).run()
+	if _, ok := asked.top.(types.Type); !ok {
 		return skipped
 	}
-	qf := types.RelativeTo(m.pkgs[1])
 	var parts []string
 	for _, name := range candidates(program) {
 		for _, asker := range askers {
 			for _, addressable := range []bool{false, true} {
-				found := try(func() string {
+				found := asked.ask(func(t types.Type, m *machine) string {
+					qf := types.RelativeTo(m.pkgs[1])
 					obj, index, indirect := types.LookupFieldOrMethod(t, addressable, m.pkgs[asker], name)
 					switch {
 					case obj != nil:
@@ -79,23 +120,21 @@ func observeLook(_ string, program []string) (answer string) {
 // methodSet returns the selections of the method set of a type, and
 // where its Lookup finds each of names.
 func methodSet(t types.Type, m *machine, names []string) string {
-	return try(func() string {
-		qf := types.RelativeTo(m.pkgs[1])
-		set := types.NewMethodSet(t)
-		var parts []string
-		for i := range set.Len() {
-			sel := set.At(i)
-			parts = append(parts, fmt.Sprint(sel.Index(), sel.Indirect(), " ", types.SelectionString(sel, qf)))
-		}
-		for _, name := range names {
-			for _, asker := range askers {
-				if sel := set.Lookup(m.pkgs[asker], name); sel != nil {
-					parts = append(parts, fmt.Sprintf("%s@%d=%s", escape(name), asker, sel.Obj().Id()))
-				}
+	qf := types.RelativeTo(m.pkgs[1])
+	set := types.NewMethodSet(t)
+	var parts []string
+	for i := range set.Len() {
+		sel := set.At(i)
+		parts = append(parts, fmt.Sprint(sel.Index(), sel.Indirect(), " ", types.SelectionString(sel, qf)))
+	}
+	for _, name := range names {
+		for _, asker := range askers {
+			if sel := set.Lookup(m.pkgs[asker], name); sel != nil {
+				parts = append(parts, fmt.Sprintf("%s@%d=%s", escape(name), asker, sel.Obj().Id()))
 			}
 		}
-		return strings.Join(parts, ";")
-	})
+	}
+	return strings.Join(parts, ";")
 }
 
 // observeMset runs a program and returns the method set of its result
@@ -106,13 +145,14 @@ func observeMset(_ string, program []string) (answer string) {
 			answer = "panic"
 		}
 	}()
-	top, m := run(program)
-	t, ok := top.(types.Type)
-	if !ok {
+	asked := (&fresh{program: program}).run()
+	if _, ok := asked.top.(types.Type); !ok {
 		return skipped
 	}
 	names := candidates(program)
-	return methodSet(t, m, names) + " | " + methodSet(types.NewPointer(t), m, names)
+	own := asked.ask(func(t types.Type, m *machine) string { return methodSet(t, m, names) })
+	behind := asked.ask(func(t types.Type, m *machine) string { return methodSet(types.NewPointer(t), m, names) })
+	return own + " | " + behind
 }
 
 // why names the reason of a missing method from the text that the
@@ -120,7 +160,12 @@ func observeMset(_ string, program []string) (answer string) {
 func why(cause string) string {
 	have := ""
 	if _, rest, ok := strings.Cut(cause, "have "); ok {
-		have, _, _ = strings.Cut(rest, "(")
+		// The name ends where the type parameters or the parameters of
+		// the method begin.
+		have = rest
+		if end := strings.IndexAny(rest, "[("); end >= 0 {
+			have = rest[:end]
+		}
 	}
 	switch {
 	case cause == "":
@@ -152,13 +197,16 @@ func observeMissing(_ string, program []string) (answer string) {
 			answer = "panic"
 		}
 	}()
-	top, m := run(program)
-	v := m.typ()
-	t, _ := top.(types.Type)
-	iface, isInterface := t.Underlying().(*types.Interface)
+	asked := (&fresh{program: program, pair: true}).run()
+	if _, ok := asked.top.(types.Type); !ok {
+		// Go panics for the underlying type of no type, whatever is asked.
+		return "panic"
+	}
 	var parts []string
 	for _, static := range []bool{false, true} {
-		parts = append(parts, try(func() string {
+		parts = append(parts, asked.ask(func(t types.Type, _ *machine) string {
+			v := asked.under
+			iface, isInterface := t.Underlying().(*types.Interface)
 			// MissingMethod is this call without the cause. It takes
 			// an interface only, where this panics for another type.
 			cause := ""
