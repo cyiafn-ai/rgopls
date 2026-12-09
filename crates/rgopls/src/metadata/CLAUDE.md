@@ -21,21 +21,28 @@ a file, and the server does not call it yet.
   packages, and `Pairs`, which makes one.
 - `cycles.rs` is `break_rings`, which takes the imports that close a
   ring from the packages that come into a graph.
+- `workspace.rs` is `workspace_packages`: which packages of a graph
+  are the user's own in a view, by its `Bounds`.
 - `replay.rs` builds the graphs of `graphs.tsv` and compares them with
   those of gopls. With `RGOPLS_GRAPHS=FILE` it does the same for the
   graphs `record.sh graphs` wrote. It is for Unix.
-- `graphs.tsv` is 95 records. A record is a line about the view (unit
+- `graphs.tsv` is 130 records. A record is a line about the view (unit
   separators between whether the load is of a standalone file, the
   folder, the module cache, the directory filters, the queries for
   whole modules with their modules, which packages go between the
-  loads, and whether the packages of the second load take the places
-  of those the graph has), then one or two loads as in `load/listed.tsv` with a line of
+  loads, whether the packages of the second load take the places of
+  those the graph has, the type of the view, whether its setting
+  `expandWorkspaceToModule` is off, the `go.mod` files of its modules,
+  the files that exist and the files that are open), then one or two
+  loads as in `load/listed.tsv` with a line of
   a record separator between, and after a tab the answer: for each load
   `L` and the error of the load, or a line `B` with the file of
   `builtin` and then `E` with an error, `M` with the error about
   modules and each module with its errors, or `ok`, and behind each step the graph: `G`, a line `P`
   for each package, `I` for each ID that is imported, `W` for each
-  package path and `F` for each file, with their packages. A record
+  package path and `F` for each file, with their packages, and a line
+  `S` with the workspace packages, each with the path gopls loads it
+  by. A record
   with two answers has both, with a line `or` between.
 
 ## What gopls does, and this copies
@@ -95,6 +102,25 @@ a file, and the server does not call it yet.
   `detected import cycle` if they have none. A package that was there
   before is never changed.
 
+- The workspace packages of a graph (`computeWorkspacePackagesLocked`)
+  are the packages gopls diagnoses after every change. A package with
+  an open Go file, or an open file for the compiler, is one. Else it
+  needs a file that is not below a directory `vendor` and that the
+  filters keep. In a view without modules (`GOPATH`, a directory on
+  its own, a driver), or with `expandWorkspaceToModule` off, one such
+  file is in the folder. In a view of modules the `go.mod` file of
+  its module is one of the view's. For a package without a module,
+  as the `go` command lists its own tree, that is the `go.mod` file
+  nearest to the first file the compiler gets, and without any the
+  package is not one. A module without a `go.mod` file has the empty
+  URI, which a view can hold.
+- A package of files named on a command line is a workspace package
+  only when it was loaded as a program of its own, has an open file,
+  and some file of it has no other package.
+- A package made for a test counts under the path of the package it
+  tests, when it is that package or its `_test` package. A package
+  made anew for the test of another is never one.
+
 ## Decisions
 
 - A graph keeps its packages in one list in the order of the IDs, and
@@ -114,6 +140,15 @@ a file, and the server does not call it yet.
 - The search for rings is Tarjan's, without recursion, and starts only
   from the packages that come: a graph has no ring, so every new ring
   has one of them.
+- `workspace_packages` asks the graph for the packages of each open
+  file and does not ask of every file of every package whether it is
+  open: an editor has few files open and a graph has thousands. The
+  graph gives every package of a file but those of files named on a
+  command line, which are few and are asked file by file. For a
+  package without an open file the first file that counts ends the
+  look, unless a file must be in the folder. With three files open
+  the choice among 200 packages of five files took 38 microseconds
+  the plain way and takes 15.
 
 ## Differences from gopls
 
@@ -141,8 +176,9 @@ a file, and the server does not call it yet.
 
 ## Proof
 
-20,094 recorded graphs and 100,049 recorded filter cases agree with
-gopls v0.24.0, besides the seeds. A third of the random graphs come
+20,128 recorded graphs, each with the workspace packages of a
+made-up view after every step, and 100,049 recorded filter cases
+agree with gopls v0.24.0, besides the seeds. A third of the random graphs come
 from loads against a `go` command without a module in the folder, so
 that a query keeps its path and the errors of modules show, a fifth
 are two loads of the same packages in two orders, which close rings,
@@ -155,7 +191,16 @@ package path counts or the earlier: gopls gives either. The search for
 rings starts from the packages that come or from all: that is speed
 alone. A standalone file counts when the compiler gets a file of it or
 when it has a Go file: go/packages gives every package with Go files
-some for the compiler, but for `unsafe`.
+some for the compiler, but for `unsafe`. 38 more breaks of
+`workspace.rs`: the seeds catch all, five of them since a seed was
+written for each.
+
+A load whose packages import each other in a cycle has several
+answers: go/packages walks a Go map there and drops the import it
+meets last, and one of the answers may show once in eight loads. The
+recorder builds such a graph 60 times and the record holds every
+answer it saw. Before it did, one of 20,126 records differed, for
+holding one answer only.
 
 Random graphs reach the errors of modules, rings between two loads
 and a package in place of another only because the generator aims at

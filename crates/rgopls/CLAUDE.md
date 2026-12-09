@@ -62,9 +62,12 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   `dump/listedrandom.go`), for
   `RGOPLS_LISTED=FILE cargo test --release -p rgopls listed_agree`.
   `record.sh graphs > FILE` records the package graphs gopls makes of
-  20,000 made-up loads, one or two to a graph (`dump/graphs.go`, with
+  20,000 made-up loads, one or two to a graph, and which of their
+  packages a made-up view takes for its workspace (`dump/graphs.go`, with
   the seeds in `dump/graphseeds.go` and the random ones in
-  `dump/graphrandom.go`), for
+  `dump/graphrandom.go`; a load whose packages import each other in a
+  cycle is built 60 times, because Go walks a map there and one answer
+  may show once in eight), for
   `RGOPLS_GRAPHS=FILE cargo test --release -p rgopls graphs_agree`,
   and `record.sh filters > FILE` what gopls's directory filters say of
   100,000 made-up cases, for

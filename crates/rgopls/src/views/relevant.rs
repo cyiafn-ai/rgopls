@@ -5,9 +5,9 @@ use std::borrow::Borrow;
 
 use protocol::uri_from_path;
 
-use super::define::find_root;
 use super::{
-    Build, Definition, Source, ViewType, Workspace, constraint_file, in_dir, kind_of, path,
+    Build, Definition, Source, ViewType, Workspace, constraint_file, find_root, in_dir, kind_of,
+    path,
 };
 use crate::kind::Kind;
 

@@ -213,6 +213,12 @@ impl Folder {
         }
     }
 
+    /// The path of the folder.
+    #[must_use]
+    pub fn dir(&self) -> &str {
+        &self.dir
+    }
+
     /// Whether the view leaves out the file at `path`, a cleaned
     /// path. A file that is not below the folder is never left out.
     #[must_use]

@@ -21,7 +21,7 @@ use crate::settings::Flag;
 /// `dir` up to a slash, and no path is cleaned or escaped again on the
 /// way up. That was two thirds of the work of finding the views of an
 /// open file.
-pub(super) fn find_root<S: Source>(source: &S, dir: &str, name: &str) -> String {
+pub fn find_root<S: Source>(source: &S, dir: &str, name: &str) -> String {
     const SCHEME: usize = "file://".len();
     let path = path(dir);
     if !path.starts_with('/') {

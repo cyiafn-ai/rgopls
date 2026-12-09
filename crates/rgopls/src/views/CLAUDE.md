@@ -17,6 +17,8 @@ one, because the server keeps each with its view.
   `selectViewDefs`.
 - `define.rs` is `defineView` and `findRootPattern`: the view of a
   folder, or of an open file that the views of its folder leave out.
+  `find_root` is also how `crate::metadata` finds the `go.mod` file of
+  a package that the `go` command lists without a module.
 - `modules.rs` is `goWorkModules` and `goModModules`: the `go.mod` files
   a view works on.
 - `relevant.rs` is `RelevantViews` and `matchingView`: the views a file

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"os"
@@ -44,6 +45,22 @@ type graphed struct {
 	// Whether the packages of the second load go into the graph in
 	// place of those it has.
 	replace bool
+	// The type of the view by gopls's name, GoMod if empty, and
+	// whether its setting expandWorkspaceToModule is off.
+	viewType string
+	narrow   bool
+	// The go.mod files of the modules of the view, the files that
+	// exist, and the files an editor has open. $WS is the directory
+	// of the loads and $CWD the one gopls runs in.
+	modFiles, exists, open []string
+}
+
+// kind is the type of the view of c.
+func (c graphed) kind() string {
+	if c.viewType == "" {
+		return "GoMod"
+	}
+	return c.viewType
 }
 
 // input is c as the input of a record: a line of what gopls's load
@@ -59,13 +76,18 @@ func (c graphed) input() string {
 		modules = append(modules, query+"="+module)
 	}
 	sort.Strings(modules)
-	replace := ""
+	replace, narrow := "", ""
 	if c.replace {
 		replace = "1"
 	}
+	if c.narrow {
+		narrow = "1"
+	}
+	list := func(words []string) string { return strings.Join(words, "\x1d") }
 	head := []string{
-		standalone, c.folder, c.gomodcache, strings.Join(c.filters, "\x1d"), strings.Join(modules, "\x1d"),
+		standalone, c.folder, c.gomodcache, list(c.filters), list(modules),
 		strconv.Itoa(c.drop[0]), strconv.Itoa(c.drop[1]), replace,
+		c.kind(), narrow, list(c.modFiles), list(c.exists), list(c.open),
 	}
 	return strings.Join(head, "\x1f") + "\n" + c.first.input() + "\n\x1e\n" + c.second.input()
 }
@@ -196,13 +218,38 @@ func (c graphed) step(home string, l listing, standalone, replace bool, g *metad
 	return g, said
 }
 
+// chosen is the workspace packages of the graph g in the view of c,
+// in the directory home, on a line: "S" and each ID with the path
+// gopls loads the package by, in the order of the IDs.
+func (c graphed) chosen(home string, g *metadata.Graph) string {
+	ws := filepath.Join(home, "ws")
+	here := func(words []string) []string {
+		placed := make([]string, len(words))
+		for i, word := range words {
+			placed[i] = strings.ReplaceAll(strings.ReplaceAll(word, workspace, ws), "$CWD", home)
+		}
+		return placed
+	}
+	view := cache.RgoplsView{
+		Dir: here([]string{c.folder})[0], GoModCache: here([]string{c.gomodcache})[0], Filters: c.filters,
+		Type: c.kind(), Narrow: c.narrow, ModFiles: here(c.modFiles), Files: here(c.exists), Open: here(c.open),
+	}
+	packages := cache.RgoplsWorkspacePackages(g, view)
+	line := "\nS"
+	for _, id := range sortedKeys(packages) {
+		line += " " + quotes([]string{string(id), string(packages[id])}) + ";"
+	}
+	return line
+}
+
 // answer is the graph of c after each of its steps, in the directory
 // home, which the process is in: after the first load, after a line
-// "D" with packages taken out, and after the second load.
+// "D" with packages taken out, and after the second load. Behind
+// each graph are its workspace packages.
 func (c graphed) answer(home string) string {
 	ws := filepath.Join(home, "ws")
 	g, said := c.step(home, c.first, c.standalone, false, &metadata.Graph{})
-	out := said + "\n" + graphText(g)
+	out := said + "\n" + graphText(g) + c.chosen(home, g)
 	if c.drop[0] > 0 {
 		gone := map[metadata.PackageID]*metadata.Package{}
 		for i, id := range sortedKeys(g.Packages) {
@@ -211,11 +258,11 @@ func (c graphed) answer(home string) string {
 			}
 		}
 		g = g.Update(gone)
-		out += "\nD\n" + graphText(g)
+		out += "\nD\n" + graphText(g) + c.chosen(home, g)
 	}
 	if len(c.second.query) > 0 {
 		g, said = c.step(home, c.second, false, c.replace, g)
-		out += "\n" + said + "\n" + graphText(g)
+		out += "\n" + said + "\n" + graphText(g) + c.chosen(home, g)
 	}
 	// A file without a directory is one of the directory the server
 	// runs in, which is home here.
@@ -256,6 +303,56 @@ func torn(home string, l listing) bool {
 	return slices.ContainsFunc(pkgs, visit)
 }
 
+// looped says whether the packages l lists have a cycle of imports
+// between two of them or more. go/packages drops the import that
+// closes a cycle in a walk over a Go map, so with two ways into the
+// cycle such a load has several answers, and one of them may show
+// only once in eight loads.
+func looped(l listing) bool {
+	imports := map[string][]string{}
+	replies := []reply{l.other}
+	for _, asked := range l.asked {
+		replies = append(replies, asked.reply)
+	}
+	for _, r := range replies {
+		dec := json.NewDecoder(strings.NewReader(r.out))
+		for dec.More() {
+			var pkg struct {
+				ImportPath string
+				Imports    []string
+			}
+			if dec.Decode(&pkg) != nil {
+				break
+			}
+			imports[pkg.ImportPath] = append(imports[pkg.ImportPath], pkg.Imports...)
+		}
+	}
+	// A package is 1 while the walk is below it and 2 after.
+	state := map[string]int{}
+	var closes func(id string) bool
+	closes = func(id string) bool {
+		state[id] = 1
+		for _, to := range imports[id] {
+			if to != id && (state[to] == 1 || state[to] == 0 && closes(to)) {
+				return true
+			}
+		}
+		state[id] = 2
+		return false
+	}
+	for id := range imports {
+		if state[id] == 0 && closes(id) {
+			return true
+		}
+	}
+	return false
+}
+
+// unsteady says whether a load of l may have several answers.
+func unsteady(home string, l listing) bool {
+	return l.sways || looped(l) || torn(home, l)
+}
+
 // recordGraphs writes the graphs gopls makes of the seeds and of n
 // cases more. A graph that is not the same three times over, or that
 // may differ, is built until no new answer has shown for a while:
@@ -273,12 +370,13 @@ func recordGraphs(out *bufio.Writer, n int) {
 	for i := 0; i < n; i++ {
 		cases = append(cases, randomGraphed(rng))
 	}
-	unsteady := 0
+	changing, tried := 0, 0
 	for _, c := range cases {
 		answers := []string{c.answer(home)}
 		tries := 2
-		if c.first.sways || c.second.sways || torn(home, c.first) || (len(c.second.query) > 0 && torn(home, c.second)) {
+		if unsteady(home, c.first) || (len(c.second.query) > 0 && unsteady(home, c.second)) {
 			tries = 60
+			tried++
 		}
 		for ; tries > 0; tries-- {
 			again := c.answer(home)
@@ -289,12 +387,12 @@ func recordGraphs(out *bufio.Writer, n int) {
 			}
 		}
 		if len(answers) > 1 {
-			unsteady++
+			changing++
 		}
 		slices.Sort(answers)
 		fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(c.input()), strconv.Quote(strings.Join(answers, "\nor\n")))
 	}
-	fmt.Fprintf(os.Stderr, "%d graphs with an answer that changes\n", unsteady)
+	fmt.Fprintf(os.Stderr, "%d graphs with an answer that changes, of %d that may\n", changing, tried)
 }
 
 // recordFilters writes what gopls's directory filters say of the

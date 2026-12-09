@@ -7,14 +7,17 @@ package cache
 // they answer.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/gopls/internal/cache/metadata"
+	"golang.org/x/tools/gopls/internal/file"
 	"golang.org/x/tools/gopls/internal/protocol"
 	"golang.org/x/tools/gopls/internal/settings"
+	"golang.org/x/tools/gopls/internal/util/immutable"
 )
 
 // RgoplsFilter is the function a view filters files with: the view of
@@ -26,6 +29,66 @@ func RgoplsFilter(dir, gomodcache string, filters []string) func(protocol.Docume
 	folder := &Folder{Dir: protocol.URIFromPath(dir), Options: options, Env: GoEnv{GOMODCACHE: gomodcache}}
 	view := &View{viewDefinition: &viewDefinition{folder: folder}}
 	return view.filterFunc()
+}
+
+// An RgoplsView is what the choice of the workspace packages reads of
+// a view and its snapshot.
+type RgoplsView struct {
+	// The folder, the module cache and the setting directoryFilters.
+	Dir, GoModCache string
+	Filters         []string
+	// gopls's name of the type of the view.
+	Type string
+	// Whether the setting expandWorkspaceToModule is off.
+	Narrow bool
+	// The go.mod files of the modules of the view, the files that
+	// exist, and the files an editor has open, by their paths.
+	ModFiles, Files, Open []string
+}
+
+// rgoplsViewTypes is the types of views by the names gopls logs.
+var rgoplsViewTypes = map[string]ViewType{
+	"GoPackagesDriver": GoPackagesDriverView, "GOPATH": GOPATHView, "GoMod": GoModView, "GoWork": GoWorkView, "AdHoc": AdHocView,
+}
+
+// RgoplsWorkspace makes the snapshot of a view v and returns the
+// choice of its workspace packages for a graph: gopls's
+// computeWorkspacePackagesLocked.
+func RgoplsWorkspace(v RgoplsView) func(g *metadata.Graph) immutable.Map[PackageID, PackagePath] {
+	options := settings.DefaultOptions()
+	options.DirectoryFilters = v.Filters
+	options.ExpandWorkspaceToModule = !v.Narrow
+	typ, ok := rgoplsViewTypes[v.Type]
+	if !ok {
+		panic("no view type " + v.Type)
+	}
+	folder := &Folder{Dir: protocol.URIFromPath(v.Dir), Options: options, Env: GoEnv{GOMODCACHE: v.GoModCache}}
+	def := &viewDefinition{folder: folder, typ: typ, workspaceModFiles: map[protocol.DocumentURI]struct{}{}}
+	for _, path := range v.ModFiles {
+		def.workspaceModFiles[protocol.URIFromPath(path)] = struct{}{}
+	}
+	disk := &rgoplsFS{files: map[string]string{}, overlays: map[protocol.DocumentURI]*overlay{}}
+	for _, path := range v.Files {
+		disk.files[path] = ""
+	}
+	s := &Snapshot{view: &View{viewDefinition: def, fs: newOverlayFS(disk)}, files: newFileMap()}
+	for _, path := range v.Open {
+		uri := protocol.URIFromPath(path)
+		s.files.set(uri, &overlay{uri: uri, kind: file.Go, version: 1})
+	}
+	return func(g *metadata.Graph) immutable.Map[PackageID, PackagePath] {
+		return computeWorkspacePackagesLocked(context.Background(), s, g)
+	}
+}
+
+// RgoplsWorkspacePackages is the workspace packages gopls chooses of
+// the graph g for a view v, by their IDs.
+func RgoplsWorkspacePackages(g *metadata.Graph, v RgoplsView) map[PackageID]PackagePath {
+	chosen := map[PackageID]PackagePath{}
+	for id, path := range RgoplsWorkspace(v)(g).All() {
+		chosen[id] = path
+	}
+	return chosen
 }
 
 // An RgoplsBuilt is what Snapshot.load makes of the packages of a
