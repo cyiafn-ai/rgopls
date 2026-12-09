@@ -37,6 +37,12 @@ pub enum Refusal {
     /// where the second walk asks for the package. There the listing is
     /// left to it.
     Sums,
+    /// The graph of a workspace has a `go.mod` file that the `go`
+    /// command cannot get, and the import needs the graph. The `go`
+    /// command gives the package the error of the graph, in words that
+    /// are not built here, and only where the second walk asks for the
+    /// package. There the listing is left to it.
+    Unreachable,
 }
 
 /// What the module loader found for an import path.

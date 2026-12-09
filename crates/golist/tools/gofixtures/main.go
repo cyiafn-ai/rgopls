@@ -82,7 +82,11 @@ type input struct {
 	mode string
 	// gowork is GOWORK where it is set: off, or the path of a go.work
 	// file.
-	gowork   string
+	gowork string
+	// goproxy is GOPROXY where the go command has no server to ask:
+	// off, or dir for the directory proxy beside the files. It counts
+	// for a workspace alone, as it does for rgopls.
+	goproxy  string
 	cwd      string
 	patterns []string
 	files    []file
@@ -104,7 +108,7 @@ func (in input) String() string {
 	head := []string{
 		in.goos, in.goarch, flag(in.cgo, "cgo", "nocgo"), flag(in.tags == "", "-", in.tags),
 		toolTags(in.goos, in.goarch), flag(in.old, "old", "new"), flag(in.tests, "test", "notest"),
-		in.mode + flag(in.gowork == "", "", ",work="+in.gowork), in.cwd,
+		in.mode + flag(in.gowork == "", "", ",work="+in.gowork) + flag(in.goproxy == "", "", ",proxy="+in.goproxy), in.cwd,
 	}
 	text.WriteString(strings.Join(append(head, in.patterns...), "\t"))
 	text.WriteString("\n")
@@ -360,9 +364,18 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 	// starts with nothing remembered.
 	cache := root + "-cache"
 	check(os.RemoveAll(cache))
+	// Without a workspace rgopls does not look at GOPROXY, so the go
+	// command keeps the proxy that counts what it is asked.
+	goproxy, isLocal := modules.url+filepath.Base(root), in.goproxy != "" && workFile != ""
+	if isLocal {
+		goproxy = "off"
+		if in.goproxy == "dir" {
+			goproxy = "file://" + filepath.Join(root, "proxy")
+		}
+	}
 	command.Env = []string{
 		"GOROOT=" + goroot, "GOTOOLCHAIN=local", "GOFLAGS=", "GOENV=off",
-		"GOPROXY=" + modules.url + filepath.Base(root),
+		"GOPROXY=" + goproxy,
 		"GOSUMDB=off", "GOOS=" + in.goos, "GOARCH=" + in.goarch, "CGO_ENABLED=" + cgo,
 		"GOPATH=" + filepath.Join(root, "gopath"), "GOCACHE=" + cache,
 		"GOMODCACHE=" + filepath.Join(root, "mc"),
@@ -379,8 +392,13 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 	command.Stdout, command.Stderr = &stdout, &stderr
 	asked := modules.count(filepath.Base(root))
 	sumsBefore := workSum(workFile)
+	cachedBefore := cachedFiles(root, isLocal)
 	err := command.Run()
 	wentOut := modules.count(filepath.Base(root)) > asked
+	if isLocal {
+		wentOut = lacked(stdout.String()+stderr.String()) || cachedFiles(root, isLocal) != cachedBefore ||
+			err != nil && in.goproxy == "dir" && offers(in.files)
+	}
 	saw := seen{
 		wentOut:   wentOut,
 		wroteSums: workFile != "" && workSum(workFile) != sumsBefore,

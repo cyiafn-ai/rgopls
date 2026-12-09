@@ -4,7 +4,7 @@
 
 use super::edges::{build, memory};
 use super::{Memory, limited};
-use crate::{Listing, ModuleMode, NeedsGo, Owner, Request, Toolchain, WorkFile, list};
+use crate::{Listing, ModuleMode, NeedsGo, Owner, Proxy, Request, Toolchain, WorkFile, list};
 
 /// A module that imports a package of the module `example.com/b`.
 const MODULE: &[u8] = b"-- a.go --\npackage a\n\nimport _ \"example.com/b/lib\"\n";
@@ -43,6 +43,7 @@ pub fn listed_by(
         work,
         gopath: &[],
         module_cache: "/r/mc",
+        proxy: Proxy::Servers,
         dir,
         patterns: &["./..."],
         tests: false,

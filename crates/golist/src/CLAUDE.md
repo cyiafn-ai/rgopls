@@ -9,8 +9,8 @@ The request and its answer:
 
 - `lib.rs` names what the crate exports.
 - `request.rs` is what a listing is asked for: `Request`,
-  `Toolchain`, `ModuleMode`, the setting of GO111MODULE, and
-  `WorkFile`, the setting of GOWORK.
+  `Toolchain`, `ModuleMode`, the setting of GO111MODULE, `WorkFile`,
+  the setting of GOWORK, and `Proxy`, what GOPROXY leaves to ask.
 - `files.rs` is the file system the loader reads through: the trait
   `Files` with `Folder`, `Entry` and `Kind`.
 - `disk.rs` is `Disk`, the file system of the machine. An entry that
@@ -57,7 +57,9 @@ The steps:
   main modules (`dir_import_path`, Go's `DirImportPath`).
 - `gomod.rs` is `Module`, a main module, and reads the `go.mod` file
   of the one above the working directory, with the modules it requires
-  (`Root`) and its `replace` lines. It declines what the module asks
+  (`Root`, which keeps the place of its line, because a workspace
+  reads them in the order of the file) and its `replace` lines. It
+  declines what the module asks
   for that is not done here. `unplaced` finds a required module that
   the module cache has no place for and no `replace` line stands in
   for.
@@ -109,10 +111,16 @@ The steps:
   is no main module says, read from the module cache (`in_cache`) or
   from a directory that replaces a module (`in_directory`): Go's
   `rawGoModSummary`. `summarise` is the reading itself, which
-  `replace.rs` asks when a line is read.
+  `replace.rs` asks when a line is read. `absent` says what a file
+  that the cache lacks is: a download, or in a workspace whose proxy
+  cannot have it `Trouble::Unreachable`, which the `go` command passes
+  over.
 - `modgraph.rs` reads the graph of all `go.mod` files and selects a
   version of each module: Go's `readModGraph`, with the second
-  reading that a workspace gets (`Reading::reload`).
+  reading that a workspace gets (`Reading::reload`). The first
+  trouble of the graph is found in Go's order: the main modules
+  sorted by path, and what a module of a workspace requires in the
+  order of its file (`Start::of`).
 - `tidy.rs` is what comes after the first walk. For one main module
   it decides whether the `go` command would want `go.mod` changed,
   and stops there: Go's `updatePrunedRoots`, and the graph that
@@ -130,7 +138,8 @@ The steps:
   a workspace, the hash of a `go.mod` file, and the checks against
   them.
 - `modcache.rs` is the layout of the module cache: `Release`, a module
-  at a version, where its files are, and the `.info` file.
+  at a version, where its files are in the cache and below a proxy
+  (`proxied`), and the `.info` file.
 - `loader.rs` is `Loader`, what the second walk has so far: packages,
   errors, the stack of imports, and Go's ways of giving a package its
   error.
@@ -263,9 +272,16 @@ Ports of small Go packages that the steps use:
   to show it. `lacks_sum` in `modules.rs` notes it (`Modules::owe`)
   and the listing is left to the `go` command when the walk is done,
   because the `go` command would write `go.work.sum`. A `go.mod` file
-  that is not in the module cache is the trouble of a workspace's
-  graph wherever it stands (`Graph::read`), since Go's order of the
-  main modules is not kept.
+  that the `go` command would download is the trouble of a
+  workspace's graph wherever it stands (`Graph::read`), since what
+  the download brings is unknown.
+- `Trouble::Unreachable` is no download. The `go` command fails to
+  get the file and goes on, so the graph keeps Go's order for its
+  first trouble, `check_workspace` passes over it, and only an import
+  that needs the graph and that the second walk asks for owes it
+  (`Refusal::Unreachable`, from `locate.rs` to `read.rs`). `absent` in
+  `summary.rs` is the one place that tells the two apart, and it
+  asks `Request::proxy` for a workspace alone.
 - In a workspace the reasons have an order: whatever stops the `go`
   command (`NeedsGo::WorkStops`), in `go.work` or in any module, comes
   before a reason of this crate. The recorder gives a workspace that

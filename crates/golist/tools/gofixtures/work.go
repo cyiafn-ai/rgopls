@@ -244,3 +244,48 @@ func workAnswer(work, answer, stderr string, failed bool, saw seen, isSeed bool)
 	}
 	return strings.Join(reasons, "\nor\n")
 }
+
+// lacked reports whether the go command, with no server to ask, said in
+// output that it could not get a file of a module: rgopls leaves a
+// listing with such an error to it.
+func lacked(output string) bool {
+	return strings.Contains(output, "module lookup disabled by GOPROXY=off") || strings.Contains(output, "reading file://")
+}
+
+// offers says whether the proxy directory of an input has the go.mod
+// file of a module that the module cache lacks. The go command may
+// have taken it and stopped over what it found, which leaves no trace:
+// it keeps no file whose hash is wrong. rgopls leaves the input to the
+// go command where it would take such a file, so where the go command
+// stops, a download is among the reasons.
+func offers(files []file) bool {
+	cached := map[string]bool{}
+	for _, f := range files {
+		cached[f.path] = true
+	}
+	for _, f := range files {
+		rest, isOffer := strings.CutPrefix(f.path, "proxy/")
+		if isOffer && strings.HasSuffix(rest, ".mod") && !cached["mc/cache/download/"+rest] {
+			return true
+		}
+	}
+	return false
+}
+
+// cachedFiles names the files of the module cache below root, for a
+// run with a directory as its proxy: the go command took a file from
+// the directory when the names change. Its lock files do not count,
+// nor do the directories it makes before it asks.
+func cachedFiles(root string, isLocal bool) string {
+	if !isLocal {
+		return ""
+	}
+	var names []string
+	_ = filepath.WalkDir(filepath.Join(root, "mc"), func(name string, entry os.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() && !strings.HasSuffix(name, ".lock") {
+			names = append(names, name)
+		}
+		return nil
+	})
+	return strings.Join(names, "\n")
+}

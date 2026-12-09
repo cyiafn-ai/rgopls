@@ -40,6 +40,10 @@ pub struct Root {
     /// Whether the line says `// indirect`: no package of the main
     /// module imports from the module.
     pub indirect: bool,
+    /// The place of its line among the `require` lines of the file,
+    /// from 0. The `go` command keeps that order for a module of a
+    /// workspace.
+    pub place: usize,
 }
 
 /// A main module.
@@ -163,7 +167,7 @@ pub fn is_spelled(written: &[u8], version: &str) -> bool {
 /// have, unless a directory replaces the module: [`unplaced`] finds
 /// that once the `replace` lines of all main modules are known.
 pub fn roots(file: &File, data: &[u8]) -> Step<Vec<Root>> {
-    let root = |require: &Require| {
+    let root = |(place, require): (usize, &Require)| {
         let path = text(file, require.module.path)?;
         let version = text(file, require.module.version)?;
         let line = file.syntax.line(require.syntax);
@@ -175,11 +179,13 @@ pub fn roots(file: &File, data: &[u8]) -> Step<Vec<Root>> {
         Ok(Root {
             release,
             indirect: require.indirect,
+            place,
         })
     };
     let mut roots = file
         .requires
         .iter()
+        .enumerate()
         .map(root)
         .collect::<Step<Vec<Root>>>()?;
     roots.sort_by(|one, other| {

@@ -9,7 +9,7 @@ use std::time::Duration;
 use gobuild::Context;
 use recorded::{compare_file_among, compare_within, within};
 
-use super::{Entry, Files, Folder, Kind, ModuleMode, Request, Toolchain, WorkFile, list};
+use super::{Entry, Files, Folder, Kind, ModuleMode, Proxy, Request, Toolchain, WorkFile, list};
 
 mod edges;
 mod godebug;
@@ -165,8 +165,12 @@ fn answer(input: &[u8]) -> String {
     // the record is in it.
     memory.add(&root, format!("-- {}/ --\n", words[8]).as_bytes(), false);
     let goroot = format!("{WORK}/goroot");
-    // The mode of a record is GO111MODULE, and GOWORK where it is set.
-    let (mode, gowork) = words[7].split_once(",work=").unwrap_or((words[7], ""));
+    // The mode of a record is GO111MODULE, then GOWORK where it is set,
+    // then GOPROXY where it is `off` or the directory `proxy` beside
+    // the files.
+    let (mode, goproxy) = words[7].split_once(",proxy=").unwrap_or((words[7], ""));
+    let (mode, gowork) = mode.split_once(",work=").unwrap_or((mode, ""));
+    let proxy_dir = format!("{root}/proxy");
     let request = Request {
         toolchain: Toolchain {
             goroot: &goroot,
@@ -185,6 +189,11 @@ fn answer(input: &[u8]) -> String {
         },
         gopath: &[&format!("{root}/gopath")],
         module_cache: &format!("{root}/mc"),
+        proxy: match goproxy {
+            "off" => Proxy::Off,
+            "dir" => Proxy::Dir(&proxy_dir),
+            _ => Proxy::Servers,
+        },
         dir: &gopath::join(&root, words[8]),
         patterns: &words[9..],
         tests: words[6] == "test",
@@ -207,7 +216,7 @@ fn listings_agree_with_go_on_the_seeds_without_modules() {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds_with_a_workspace() {
-    assert_eq!(compare_within(LIMIT, WORKSPACES, answer), Ok(131));
+    assert_eq!(compare_within(LIMIT, WORKSPACES, answer), Ok(150));
 }
 
 #[test]

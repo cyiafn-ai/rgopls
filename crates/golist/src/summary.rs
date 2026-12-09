@@ -10,9 +10,10 @@ use gover::compare;
 
 use super::files::Files;
 use super::gomod::{FIRST_PRUNED_GO, FIRST_STRICT_GO};
-use super::modcache::{Release, file, has_place};
+use super::modcache::{Release, file, has_place, proxied};
 use super::modules::{Trouble, go_mod_key, lacks_sum};
 use super::needs::{NeedsGo, Step};
+use super::request::Proxy;
 use super::session::Session;
 use super::sums::go_mod_hash;
 
@@ -41,6 +42,26 @@ impl Summary {
     }
 }
 
+/// What it means that the module cache lacks the `go.mod` file of
+/// `release`, or has one that the `go` command fetches anew: the `go`
+/// command downloads the file, or cannot. It cannot where GOPROXY is
+/// `off`, or is a directory without such a file. That is asked for a
+/// workspace alone, which is where the `go` command goes on without
+/// the file.
+fn absent<F: Files>(session: &mut Session<'_, F>, release: &Release) -> Step<Trouble> {
+    let is_lost = match session.request.proxy {
+        _ if !session.mains.is_workspace() => false,
+        Proxy::Servers => false,
+        Proxy::Off => true,
+        Proxy::Dir(dir) => !session.tree.is_file(&join(dir, &proxied(release, "mod")))?,
+    };
+    Ok(if is_lost {
+        Trouble::Unreachable
+    } else {
+        Trouble::Download
+    })
+}
+
 /// Reads the `go.mod` file of `release` from the module cache: Go's
 /// `rawGoModSummary` with the checks of `goModSummary` after it.
 pub fn in_cache<F: Files>(
@@ -53,11 +74,11 @@ pub fn in_cache<F: Files>(
         return Err(NeedsGo::ModuleCache(name.into()));
     }
     if !session.tree.is_file(&name)? {
-        return Ok(Err(Trouble::Download));
+        return Ok(Err(absent(session, release)?));
     }
     let data = session.tree.read(&name)?;
     if data.starts_with(OLD_PREFIX) {
-        return Ok(Err(Trouble::Download));
+        return Ok(Err(absent(session, release)?));
     }
     let version = go_mod_key(&release.version);
     if lacks_sum(session, &release.path, &version)? {

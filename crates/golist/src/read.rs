@@ -58,6 +58,10 @@ pub fn read<F: Files>(
             loader.session.modules.owe(Trouble::Sum);
             None
         }
+        Refusal::Unreachable => {
+            loader.session.modules.owe(Trouble::Unreachable);
+            None
+        }
     });
     let Some(dir) = found.dir else {
         let fault = refusal.flatten().unwrap_or_else(|| unresolved(&path));

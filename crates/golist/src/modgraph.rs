@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 use super::files::Files;
-use super::gomod::{FIRST_PRUNED_GO, Module};
+use super::gomod::{FIRST_PRUNED_GO, Module, Root};
 use super::modcache::Release;
 use super::modules::{Read, Trouble, summary};
 use super::needs::Step;
@@ -57,9 +57,15 @@ struct Start {
 }
 
 impl Start {
-    /// What the main module `module` asks.
-    fn of(module: &Module) -> Self {
-        let required = module.roots.iter().map(|root| root.release.clone());
+    /// What the main module `module` asks. Go's graph has what a module
+    /// of a workspace requires in the order of its `go.mod` file, and
+    /// what one main module requires sorted.
+    fn of(module: &Module, is_workspace: bool) -> Self {
+        let mut roots: Vec<&Root> = module.roots.iter().collect();
+        if is_workspace {
+            roots.sort_by_key(|root| root.place);
+        }
+        let required = roots.into_iter().map(|root| root.release.clone());
         let is_pruned = compare(&module.go_version, FIRST_PRUNED_GO) != Ordering::Less;
         Self {
             requires: required.chain(module.go_roots()).collect(),
@@ -228,17 +234,22 @@ impl Graph {
     /// written for a Go older than 1.17 every file there is.
     ///
     /// The trouble that is kept is the first one from the modules that
-    /// the main modules name. For a workspace Go's order is that of
-    /// the main modules sorted by their paths and of the lines of each
-    /// `go.mod` file, which is not kept here. It need not be. A file
-    /// that is not in the module cache is the trouble of a workspace
-    /// wherever it comes: the `go` command asks a server for it before
-    /// it looks for the first trouble. A missing hash leaves the
-    /// workspace to the `go` command as well, and the one trouble
-    /// that is left is a file for a newer Go.
+    /// the main modules name, in Go's order: the main modules sorted
+    /// by their paths, and the lines of each `go.mod` file. A file
+    /// that the `go` command would download is the trouble of a
+    /// workspace wherever it comes: the `go` command asks a server for
+    /// it before it looks for the first trouble. A missing hash leaves
+    /// the workspace to the `go` command as well. So the order tells
+    /// a file for a newer Go, which stops the `go` command, from a
+    /// file that it cannot get, which is the error of a package.
     pub(crate) fn read<F: Files>(session: &mut Session<'_, F>) -> Step<Self> {
         let mains = &session.mains;
-        let starts: Vec<Start> = mains.modules.iter().map(Start::of).collect();
+        // The roots of Go's graph are the main modules sorted by path.
+        let mut sorted: Vec<&Module> = mains.modules.iter().collect();
+        sorted.sort_by(|one, other| one.path.cmp(&other.path));
+        let is_workspace = mains.is_workspace();
+        let starts = sorted.into_iter();
+        let starts: Vec<Start> = starts.map(|main| Start::of(main, is_workspace)).collect();
         let paths = mains.modules.iter().map(|module| module.path.clone());
         let mut reading = Reading {
             mains: paths.collect(),
