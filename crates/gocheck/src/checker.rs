@@ -1,0 +1,401 @@
+//! The checker of one package: Go's `Checker`, its `checkFiles` and
+//! `initFiles`.
+
+use goconstant::Value;
+use gosyntax::ast::{ExprId, Id, Ident, Node, Pos, Tree};
+use gotypes::{ObjId, PkgId, Qualifier, ScopeId, Sizes, Store, TypeId, new_package};
+
+use crate::built::{Unchecked, built};
+use crate::code::Code;
+use crate::decl::{package_objects, process_delayed};
+use crate::info::FileInfo;
+use crate::initorder::init_order;
+use crate::report::{Error, Span, at, error, span};
+use crate::resolve::collect_objects;
+use crate::source::{Files, Source};
+use crate::version::{CURRENT, Lang, Since, asked, is_version, of_file, too_new};
+
+/// How a package is checked: Go's `types.Config`, as far as it is
+/// built.
+#[derive(Clone, Copy, Debug)]
+pub struct Config<'a> {
+    /// The Go version of the package, such as `go1.21`, or nothing for
+    /// the newest: Go's `Config.GoVersion`.
+    pub go_version: &'a str,
+    /// The sizes of the types of the target: Go's `Config.Sizes`.
+    pub sizes: Sizes,
+}
+
+impl Default for Config<'_> {
+    fn default() -> Self {
+        Self {
+            go_version: "",
+            sizes: Sizes::DEFAULT,
+        }
+    }
+}
+
+/// A package after the check: what Go's `Config.Check` returns and
+/// what it writes to its `Info`.
+#[derive(Debug)]
+pub struct Checked {
+    /// The package, in the store.
+    pub pkg: PkgId,
+    /// The errors, in the order Go reports them.
+    pub errors: Vec<Error>,
+    /// What was found in each file, in the order of the files.
+    pub files: Vec<FileInfo>,
+}
+
+/// The declaration of an object of the package scope: Go's `declInfo`.
+#[derive(Debug)]
+pub struct Decl {
+    /// The object.
+    pub obj: ObjId,
+    /// The file that declares it.
+    pub file: usize,
+    /// The type as written, if any.
+    pub typ: Option<ExprId>,
+    /// The value as written. A constant may inherit it.
+    pub init: Option<ExprId>,
+    /// Whether the constant inherits `typ` and `init` from the one
+    /// above it.
+    pub inherited: bool,
+    /// The place of the constant's spec in its declaration: what
+    /// `iota` is in its value.
+    pub iota: u32,
+    /// Whether the check of the object began. While it has no type
+    /// yet, it is on Go's path of the objects that are being checked.
+    pub on_path: bool,
+    /// The declarations that the value refers to, each as its number.
+    /// One may be listed more than once.
+    pub deps: Vec<u32>,
+}
+
+/// What the checker is in the middle of: Go's `environment`.
+#[derive(Clone, Debug)]
+pub struct Env<'a> {
+    /// The file that is checked.
+    pub file: usize,
+    /// Its name, text and tree.
+    pub source: Source<'a>,
+    /// The scope that names are looked up in.
+    pub scope: ScopeId,
+    /// What the Go version of the file allows.
+    pub lang: Lang,
+    /// The declaration whose value is checked.
+    pub decl: Option<usize>,
+    /// What `iota` is, inside a constant declaration.
+    pub iota: Option<Value>,
+    /// Where every error is reported while the value that a constant
+    /// inherits is checked: at the constant.
+    pub errpos: Option<Pos>,
+}
+
+/// A check that waits until every declaration is checked: what Go
+/// passes to `later`.
+#[derive(Clone, Copy, Debug)]
+pub enum Delayed {
+    /// Whether `typ`, written as `expr` in `file`, can be the type of
+    /// a variable.
+    VarType {
+        /// The file of `expr`.
+        file: usize,
+        /// The type as written.
+        expr: ExprId,
+        /// The type.
+        typ: TypeId,
+    },
+}
+
+/// The state of one check: Go's `Checker`.
+#[derive(Debug)]
+pub struct Checker<'a> {
+    /// The types, objects and scopes.
+    pub store: &'a mut Store,
+    /// How to check.
+    pub conf: Config<'a>,
+    /// The files, and the positions across them.
+    pub files: Files<'a>,
+    /// The package.
+    pub pkg: PkgId,
+    /// The scope of the package.
+    pub scope: ScopeId,
+    /// The files that have the name of the package.
+    pub members: Vec<usize>,
+    /// What each file allows.
+    pub langs: Vec<Lang>,
+    /// What is found in each file.
+    pub info: Vec<FileInfo>,
+    /// The errors so far.
+    pub errors: Vec<Error>,
+    /// The declarations of the package scope. The object of the
+    /// declaration `n` has the order `n + 1`.
+    pub decls: Vec<Decl>,
+    /// What the checker is in the middle of.
+    pub env: Env<'a>,
+    /// The checks that wait.
+    pub delayed: Vec<Delayed>,
+    /// Why the package is not checked after all.
+    pub unchecked: Option<Unchecked>,
+    /// How many steps that lead to themselves the checker is inside.
+    pub depth: u32,
+}
+
+impl<'a> Checker<'a> {
+    /// A checker of the package `pkg` of `sources`, of which `first`
+    /// is the first.
+    fn new(
+        store: &'a mut Store,
+        conf: Config<'a>,
+        pkg: PkgId,
+        (sources, first): (&'a [Source<'a>], Source<'a>),
+    ) -> Self {
+        let scope = store
+            .packages
+            .get(pkg)
+            .map_or(store.universe.scope, |pkg| pkg.scope);
+        Self {
+            store,
+            conf,
+            files: Files::new(sources),
+            pkg,
+            scope,
+            members: Vec::new(),
+            langs: vec![Lang::default(); sources.len()],
+            info: sources
+                .iter()
+                .map(|source| FileInfo::new(&source.parsed.tree))
+                .collect(),
+            errors: Vec::new(),
+            decls: Vec::new(),
+            env: Env {
+                file: 0,
+                source: first,
+                scope,
+                lang: Lang::default(),
+                decl: None,
+                iota: None,
+                errpos: None,
+            },
+            delayed: Vec::new(),
+            unchecked: None,
+            depth: 0,
+        }
+    }
+
+    /// The tree of the file that is checked.
+    pub const fn tree(&self) -> &'a Tree {
+        &self.env.source.parsed.tree
+    }
+
+    /// The text of the file that is checked.
+    pub const fn src(&self) -> &'a [u8] {
+        self.env.source.src
+    }
+
+    /// How the checker writes the package of a name in a message:
+    /// Go's `Checker.qualifier`.
+    pub const fn qualifier(&self) -> Qualifier {
+        Qualifier::Name(self.pkg)
+    }
+
+    /// What is found in the file that is checked.
+    pub fn found(&mut self) -> Option<&mut FileInfo> {
+        self.info.get_mut(self.env.file)
+    }
+
+    /// Goes on in the file `file`, outside every declaration.
+    pub fn enter(&mut self, file: usize) {
+        let Some(&source) = self.files.get(file) else {
+            return;
+        };
+        let scope = self.info.get(file).and_then(FileInfo::scope);
+        self.env = Env {
+            file,
+            source,
+            scope: scope.unwrap_or(self.scope),
+            lang: self.langs.get(file).copied().unwrap_or_default(),
+            decl: None,
+            iota: None,
+            errpos: None,
+        };
+    }
+
+    /// Gives up the check for the reason `why`. The checker goes on,
+    /// and its answer is dropped at the end.
+    pub fn decline(&mut self, why: Unchecked) {
+        self.unchecked.get_or_insert(why);
+    }
+
+    /// The name of the object `obj`.
+    pub fn name_of(&self, obj: ObjId) -> &str {
+        gotypes::name(self.store, obj)
+    }
+
+    /// The name of the package so far: nothing until a file gives one.
+    fn package_name(&self) -> &str {
+        let package = self.store.packages.get(self.pkg);
+        package.map_or("", |package| self.store.names.get(package.name))
+    }
+
+    /// Whether the Go version of the file has the language of `since`,
+    /// and Go's error at `at` for `what` if not: Go's `verifyVersionf`.
+    pub fn verify_version(&mut self, at: Span, since: Since, what: &str) -> bool {
+        let allowed = self.env.lang.allows(since);
+        if !allowed {
+            let msg = format!("{what} requires {} or later", since.name());
+            error(self, at, Code::UnsupportedFeature, msg);
+        }
+        allowed
+    }
+
+    /// Chooses the files of the package and the Go version of each:
+    /// Go's `initFiles`.
+    ///
+    /// The first file that has a name other than `_` names the
+    /// package, and a file of another name is left out. A file that
+    /// the parser gave up on has no name and stays in.
+    fn init_files(&mut self) {
+        for file in 0..self.files.len() {
+            self.enter(file);
+            let root = self.tree().file();
+            let name = root.name.map(|name| self.tree().get(name));
+            let written = name.map_or(&b""[..], |name| name.name(self.src()));
+            let written = std::str::from_utf8(written).unwrap_or_default();
+            if self.package_name().is_empty() {
+                self.name_package(written, root.name);
+                self.members.push(file);
+            } else if written == self.package_name() {
+                self.members.push(file);
+            } else {
+                let msg = format!(
+                    "package {written}; expected package {}",
+                    self.package_name()
+                );
+                error(
+                    self,
+                    at(self, root.package_pos),
+                    Code::MismatchedPkgName,
+                    msg,
+                );
+            }
+        }
+        self.init_versions();
+    }
+
+    /// Names the package `written`, as the file in hand does at
+    /// `name`. The name `_` is an error and names nothing.
+    fn name_package(&mut self, written: &str, name: Option<Id<Ident>>) {
+        if written != "_" {
+            if let Some(package) = self.store.packages.get_mut(self.pkg) {
+                package.name = self.store.names.intern(written);
+            }
+            return;
+        }
+        let at = name.map_or_else(|| at(self, Pos::NONE), |name| span(self, name));
+        let msg = "invalid package name _".to_owned();
+        error(self, at, Code::BlankPkgName, msg);
+    }
+
+    /// Reports a Go version that is newer than the checker and gives
+    /// each file its version: the second half of Go's `initFiles`.
+    fn init_versions(&mut self) {
+        let package = self.conf.go_version;
+        if is_version(package) && too_new(package) {
+            self.enter(0);
+            let lang = gover::version::lang(package);
+            let msg = format!(
+                "package requires newer Go version {lang} (application built with {CURRENT})"
+            );
+            error(self, span(self, Node::File), Code::TooNew, msg);
+        }
+        for file in self.members.clone() {
+            self.enter(file);
+            let asked = asked(self.tree(), self.src());
+            if is_version(&asked)
+                && too_new(&asked)
+                && let Some(name) = self.tree().file().name
+            {
+                let lang = gover::version::lang(&asked);
+                let msg = format!(
+                    "file requires newer Go version {lang} (application built with {CURRENT})"
+                );
+                error(self, span(self, name), Code::TooNew, msg);
+            }
+            let version = of_file(package, &asked);
+            if let Some(lang) = self.langs.get_mut(file) {
+                *lang = Lang::of(&version);
+            }
+            if let Some(info) = self.info.get_mut(file) {
+                info.set_version(version);
+            }
+        }
+    }
+
+    /// Ends the check: what is left pending becomes final and the
+    /// package is complete, as at the end of Go's `checkFiles`.
+    fn finish(mut self) -> Result<Checked, Unchecked> {
+        self.info.iter_mut().for_each(FileInfo::seal);
+        seal(self.store, self.pkg, self.conf.go_version)?;
+        self.unchecked.map_or(
+            Ok(Checked {
+                pkg: self.pkg,
+                errors: self.errors,
+                files: self.info,
+            }),
+            Err,
+        )
+    }
+}
+
+/// Marks the package `pkg` as checked for the Go version `version`.
+fn seal(store: &mut Store, pkg: PkgId, version: &str) -> Result<(), Unchecked> {
+    let version = store.names.intern(version);
+    if let Some(package) = store.packages.get_mut(pkg) {
+        package.go_version = version;
+        package.complete = true;
+    }
+    if store.is_full() {
+        Err(Unchecked::Full)
+    } else {
+        Ok(())
+    }
+}
+
+/// Checks the package of the files `sources` at the import path
+/// `path`: Go's `Config.Check`.
+///
+/// The types, the objects and the scopes of the package are added to
+/// `store`. The errors of the parser are not repeated here.
+///
+/// # Errors
+///
+/// [`Unchecked`] for a package that needs more of Go than the checker
+/// has so far. The store then holds a package that is not complete.
+pub fn check(
+    store: &mut Store,
+    conf: &Config<'_>,
+    path: &str,
+    sources: &[Source<'_>],
+) -> Result<Checked, Unchecked> {
+    if !sources.iter().all(|source| built(&source.parsed.tree)) {
+        return Err(Unchecked::Syntax);
+    }
+    let pkg = new_package(store, path, "");
+    let Some(&first) = sources.first() else {
+        seal(store, pkg, conf.go_version)?;
+        return Ok(Checked {
+            pkg,
+            errors: Vec::new(),
+            files: Vec::new(),
+        });
+    };
+    let mut checker = Checker::new(store, *conf, pkg, (sources, first));
+    checker.init_files();
+    collect_objects(&mut checker);
+    package_objects(&mut checker);
+    process_delayed(&mut checker);
+    init_order(&mut checker);
+    checker.finish()
+}

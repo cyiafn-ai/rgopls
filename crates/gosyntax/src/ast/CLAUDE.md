@@ -22,6 +22,9 @@ type checker and every feature of the server will read it.
 - `fields.rs` is the table of every node's fields under their Go names and
   in Go's order, `visit`, which shows them to a `Visitor`, and `children`,
   the nodes that a node holds.
+- `slots.rs` is `Slots`: a number for each expression of a tree, from 0
+  and without gaps, so that a pass keeps what it learns about the
+  expressions in a `Vec` instead of a map.
 - `tests/` holds the unit tests.
 
 ## Layout

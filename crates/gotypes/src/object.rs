@@ -362,6 +362,17 @@ impl Objects {
         })
     }
 
+    /// Gives the constant `id` the value `value`: the checker knows the
+    /// value only once it has checked the declaration.
+    pub fn set_value(&mut self, id: ObjId, value: Value) {
+        let Some(ObjKind::Const(at)) = self.get(id).map(|object| object.kind) else {
+            return;
+        };
+        if let Some(place) = self.values.get_mut(at.index()) {
+            *place = value;
+        }
+    }
+
     /// The value of the constant `id`, as Go's `Const.Val`.
     #[must_use]
     pub fn value(&self, id: ObjId) -> Option<&Value> {

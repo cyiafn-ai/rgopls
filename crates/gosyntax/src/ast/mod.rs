@@ -64,6 +64,7 @@ mod extent;
 mod fields;
 mod id;
 mod pos;
+mod slots;
 mod stmts;
 #[cfg(test)]
 mod tests;
@@ -84,6 +85,7 @@ pub use fields::{Fields, Visitor, children, visit};
 pub(crate) use id::MAX_NODES;
 pub use id::{Decl, DeclId, Expr, ExprId, Id, List, Spec, SpecId, Stmt, StmtId};
 pub use pos::Pos;
+pub use slots::Slots;
 pub use stmts::{
     AssignStmt, BadStmt, BlockStmt, BranchStmt, CaseClause, CommClause, DeclStmt, DeferStmt,
     EmptyStmt, ExprStmt, ForStmt, GoStmt, IfStmt, IncDecStmt, LabeledStmt, RangeStmt, ReturnStmt,

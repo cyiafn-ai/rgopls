@@ -9,6 +9,8 @@
   Go's own tables.
 - `directive.rs` tests `Directive` on the tables of Go's
   `directive_test.go`.
+- `slots.rs` tests that every expression of a parsed file has a slot of
+  its own and that a file without expressions has none.
 
 These tests build small trees by hand. Whether the parser builds the right
 tree is tested against Go, in the tests of the parser.

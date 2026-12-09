@@ -13,7 +13,8 @@
   `Alias`).
 - `arena.rs` is `Types`, the arena of the types with its pools.
 - `object.rs` is `Object`, what a name is declared as, its `ObjKind`,
-  and `Objects`, the arena with the values of constants.
+  and `Objects`, the arena with the values of constants. A constant is
+  made before the checker knows its value, which `set_value` gives it.
 - `scope.rs` is `Scope` and `Scopes`: the tree of scopes and one table
   of every declaration.
 - `package.rs` is `Package` and `Packages`.
@@ -27,7 +28,10 @@
   `new_alias`, `new_type_param` and the setters.
 - `under.rs` is `under`, `unalias`, `as_named` and `as_defined`,
   which ask a `Compare` for a type that is read without a
-  substitution.
+  substitution. `under`, `unalias` and `all_basic` answer a basic
+  type before they make one: the checker of constants asks them 25
+  times for each constant, nearly always about a basic type, and the
+  short way took 17 in 100 of its instructions away.
 - `typestring.rs` is the text of a type: Go's `typestring.go`, with
   the two ways its error messages write a function type, and
   `Qualifier`, how the package of a name is written.

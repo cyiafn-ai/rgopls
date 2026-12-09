@@ -1,10 +1,11 @@
 //! What the records do not reach: what a store, a package, a scope and
 //! an object start with, an id of another store, and lists in a pool.
 
+use goconstant::{make_int64, make_unknown};
 use gosyntax::ast::Pos;
 
 use crate::{
-    Basic, List, Name, Names, ObjId, ObjKind, Object, Objects, Packages, Qualifier, ScopeId,
+    Basic, Info, List, Name, Names, ObjId, ObjKind, Object, Objects, Packages, Qualifier, ScopeId,
     Signature, Store, Type, TypeId, add_method, append, extend, insert, is_alias, name, new_named,
     new_package, new_scope, new_signature, object_string, path, set_type_params, set_underlying,
     under,
@@ -210,4 +211,30 @@ fn two_lists_are_equal_when_they_are_the_same_run() {
     assert_eq!(list, List::new(1, 2));
     assert_ne!(list, List::new(1, 3));
     assert_ne!(list, List::new(2, 2));
+}
+
+#[test]
+fn a_constant_takes_its_value_after_it_is_made() {
+    let mut store = Store::new();
+    let name = store.names.intern("c");
+    let object = Object::type_name(Pos::NONE, None, name);
+    let constant = store.objects.push_const(object, make_unknown());
+    let plain = store.objects.push(object);
+    assert_eq!(
+        store.objects.value(constant).unwrap().exact_string(),
+        "unknown"
+    );
+    store.objects.set_value(constant, make_int64(7));
+    store.objects.set_value(plain, make_int64(8));
+    assert_eq!(store.objects.value(constant).unwrap().exact_string(), "7");
+    assert!(store.objects.value(plain).is_none());
+}
+
+#[test]
+fn the_flags_of_two_kinds_of_basic_type_join() {
+    let either = Info::STRING.or(Info::BOOLEAN);
+    assert_eq!(either.bits(), Info::STRING.bits() | Info::BOOLEAN.bits());
+    assert!(Basic::Bool.info().any(either));
+    assert!(Basic::UntypedString.info().any(either));
+    assert!(!Basic::Int.info().any(either));
 }
