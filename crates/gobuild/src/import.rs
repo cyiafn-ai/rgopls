@@ -9,6 +9,8 @@
 
 use std::ops::ControlFlow;
 
+use gosyntax::literal::{quote_bytes, unquote_bytes};
+
 use super::cgo;
 use super::context::Context;
 use super::gofile::{GoFile, Located, Place, Wrong};
@@ -53,9 +55,14 @@ struct Found<'a> {
 struct Importing<'a> {
     context: &'a Context,
     flavour: Flavour,
+    /// Whether the import comments of the package clauses are read:
+    /// Go's `ImportComment`.
+    reads_comments: bool,
     package: Package,
     /// The file that gave the package its name.
     first_file: &'a str,
+    /// The file that gave the package its import comment.
+    first_comment_file: &'a str,
     found: Vec<Found<'a>>,
 }
 
@@ -194,6 +201,36 @@ impl<'a> Importing<'a> {
         }
     }
 
+    /// Takes the import comment of the file `name`, or marks the file
+    /// invalid when the comment is no path or not the one of an earlier
+    /// file. Go says of every such comment that it is on line 1.
+    fn import_comment(&mut self, name: &'a str, go: &GoFile) {
+        let Some(written) = &go.import_comment else {
+            return;
+        };
+        let Ok(comment) = unquote_bytes(written) else {
+            let path = self.path(name);
+            self.bad_text(name, format!("{path}:1: cannot parse import comment"));
+            return;
+        };
+        let Some(known) = &self.package.import_comment else {
+            // An empty path is no comment for a later file to differ from.
+            self.package.import_comment = (!comment.is_empty()).then(|| comment.into());
+            self.first_comment_file = name;
+            return;
+        };
+        if **known != *comment {
+            let text = format!(
+                "found import comments {} ({}) and {} ({name}) in {}",
+                quote_bytes(known),
+                self.first_comment_file,
+                quote_bytes(&comment),
+                self.package.dir
+            );
+            self.bad_text(name, text);
+        }
+    }
+
     /// Whether the file `name` uses cgo: it imports `C` and is no test.
     /// A test that does is invalid, and so is a file with a wrong `#cgo`
     /// line.
@@ -234,6 +271,9 @@ impl<'a> Importing<'a> {
         let external = external.filter(|_| is_test && self.package.name != go.package);
         self.package.binary_only |= binary_only;
         self.name(name, external.unwrap_or(&go.package));
+        if self.reads_comments {
+            self.import_comment(name, go);
+        }
         let is_cgo = self.cgo(name, go, is_test);
         let (list, part) = if is_cgo && !self.context.cgo_enabled {
             (List::IgnoredGo, None)
@@ -338,22 +378,35 @@ fn is_cgo_assembly(listed: &Listed) -> bool {
     listed.list == List::S && Kind::of(&listed.name) == Some(Kind::CgoAssembly)
 }
 
+/// How a directory is read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reading {
+    /// Which of Go's two readers to follow.
+    pub flavour: Flavour,
+    /// Whether the import comments of the package clauses are read too,
+    /// as `go/build` reads them for the `go` command outside modules.
+    pub comments: bool,
+}
+
 /// What the directory `dir` holds as a package in the build `context`,
 /// where `files` are its source files in the order of their names.
-pub fn import(context: &Context, flavour: Flavour, dir: &str, files: &[&Scanned]) -> Package {
+pub fn import(context: &Context, reading: Reading, dir: &str, files: &[&Scanned]) -> Package {
     let mut importing = Importing {
         context,
-        flavour,
+        flavour: reading.flavour,
+        reads_comments: reading.comments,
         package: Package {
             dir: dir.into(),
             name: "".into(),
             binary_only: false,
+            import_comment: None,
             go_debug: Vec::new(),
             fault: None,
             files: Vec::with_capacity(files.len()),
             declarations: Vec::new(),
         },
         first_file: "",
+        first_comment_file: "",
         found: Vec::new(),
     };
     let gave_up = files.iter().try_for_each(|file| importing.file(file));

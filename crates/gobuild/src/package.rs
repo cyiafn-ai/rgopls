@@ -5,7 +5,7 @@ use std::fmt::{self, Display, Formatter};
 
 use super::context::Context;
 use super::gofile::Place;
-use super::import::{Flavour, import};
+use super::import::{Flavour, Reading, import};
 use super::list::{Declared, List, Part};
 use super::scan::Scanned;
 
@@ -155,6 +155,10 @@ pub struct Package {
     pub name: Box<str>,
     /// Whether a Go file says `//go:binary-only-package`.
     pub binary_only: bool,
+    /// The path that the import comments of the package clauses name,
+    /// where they were read ([`Package::import_outside_modules`]): Go's
+    /// `ImportComment`.
+    pub import_comment: Option<Box<[u8]>>,
     /// The parts of the package with a file that has a `//go:debug` line
     /// above its package clause, each once. The `go` command checks such
     /// lines when it builds the part.
@@ -183,9 +187,37 @@ impl Package {
     where
         I: IntoIterator<Item = &'a Scanned>,
     {
+        let comments = false;
+        Self::read(context, Reading { flavour, comments }, dir, files)
+    }
+
+    /// What the directory `dir` holds as a package for the `go` command
+    /// outside modules: Go's `ImportDir` with `ImportComment`, read by
+    /// `go/build`. The import comment of each package clause is read
+    /// too, and a file whose comment is no path, or names another path
+    /// than an earlier file, is invalid. The arguments are those of
+    /// [`Self::import`], with files that
+    /// [`Scanned::scan_with_comments`] read: a plain scan has no
+    /// comments.
+    pub fn import_outside_modules<'a, I>(context: &Context, dir: &str, files: I) -> Self
+    where
+        I: IntoIterator<Item = &'a Scanned>,
+    {
+        let reading = Reading {
+            flavour: Flavour::Build,
+            comments: true,
+        };
+        Self::read(context, reading, dir, files)
+    }
+
+    /// Sorts `files` by name and reads them as `reading` says.
+    fn read<'a, I>(context: &Context, reading: Reading, dir: &str, files: I) -> Self
+    where
+        I: IntoIterator<Item = &'a Scanned>,
+    {
         let mut files: Vec<&Scanned> = files.into_iter().collect();
         files.sort_by_key(|file| &*file.name);
-        import(context, flavour, dir, &files)
+        import(context, reading, dir, &files)
     }
 
     /// The path of the file `name` of the directory.

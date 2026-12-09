@@ -11,6 +11,7 @@ use super::checks::{
 use super::embed::{Embedded, resolve_embed};
 use super::fault::{DataFault, refused_path};
 use super::files::Files;
+use super::gopathmode::{Expected, check_canonical};
 use super::linking::linker_deps;
 use super::loader::{Import, Loader, Place, Reached};
 use super::modpath::{is_safe_arg, to_fold};
@@ -165,17 +166,12 @@ fn enter<F: Files>(loader: &mut Loader<'_, '_, F>, import: &Import<'_>) -> Step<
     let parent = import
         .parent
         .and_then(|parent| loader.packages.get(parent.0));
-    let standard_parent = parent
-        .filter(|parent| parent.standard)
-        .map(|parent| parent.public.import_path.clone());
-    let found = lookup(
-        loader.session,
-        loader.graph,
-        standard_parent.as_deref(),
-        path,
-    )?;
+    let found = lookup(loader.session, loader.graph, parent, path)?;
     let is_checked = true;
     if let Some(id) = loader.by_path.get(&found.path).copied() {
+        if let Some(expected) = &loader.package(id)?.expected {
+            expected.same_for(path)?;
+        }
         loader.stack.push(path.into());
         loader.reuse(id)?;
         loader.stack.pop();
@@ -184,9 +180,11 @@ fn enter<F: Files>(loader: &mut Loader<'_, '_, F>, import: &Import<'_>) -> Step<
     let id = loader.add(&found.path, Box::default());
     loader.package(id)?.local = is_local_import(path);
     loader.by_path.insert(found.path.clone(), id);
-    let opened = open(loader, id, import, found)?;
-    let arrived = Entered::Arrived(Arrival { id, is_checked });
-    Ok(opened.map_or(arrived, Entered::Open))
+    let Some(opened) = open(loader, id, import, found)? else {
+        check_canonical(loader, id, import)?;
+        return Ok(Entered::Arrived(Arrival { id, is_checked }));
+    };
+    Ok(Entered::Open(opened))
 }
 
 /// What Go's `load` does with the package `dep` of the import that
@@ -224,6 +222,7 @@ fn leave<F: Files>(
     loader.package(id)?.deps = Some(frame.deps);
     check_c_files(loader, id, import)?;
     loader.stack.pop();
+    check_canonical(loader, id, import)?;
     let is_checked = true;
     Ok(Arrival { id, is_checked })
 }
@@ -255,6 +254,33 @@ fn refuse_import<F: Files>(
     Ok(Some(error))
 }
 
+/// The fault of a package whose path the module loader found no
+/// directory for and said nothing about.
+fn unresolved(path: &str) -> DataFault {
+    let path = quote(path);
+    DataFault::Other(
+        format!("unknown import path {path}: internal error: module loader did not resolve import")
+            .into(),
+    )
+}
+
+/// Gives the package `id` the error of a directory `dir` that is not
+/// there.
+fn absent<F: Files>(
+    loader: &mut Loader<'_, '_, F>,
+    id: PackageId,
+    import: &Import<'_>,
+    dir: Box<str>,
+) -> Step<()> {
+    let text = format!("cannot find package \".\" in:\n\t{dir}");
+    if loader.graph.is_none() {
+        // Without modules a package is named by a directory that may
+        // not be there, and keeps it.
+        loader.package(id)?.public.dir = dir;
+    }
+    loader.set_data_error(id, import, DataFault::Other(text.into()))
+}
+
 /// Reads the directory that `lookup` found for the package `id`:
 /// Go's `loadPackageData` and `copyBuild`. It gives the package as
 /// `gobuild` read it, for the places of its imports.
@@ -274,34 +300,28 @@ fn read<F: Files>(
         }
     });
     let Some(dir) = found.dir else {
-        let fault = refusal.flatten().unwrap_or_else(|| {
-            DataFault::Other(
-                format!(
-                    "unknown import path {}: internal error: module loader did not resolve import",
-                    quote(&path)
-                )
-                .into(),
-            )
-        });
+        let fault = refusal.flatten().unwrap_or_else(|| unresolved(&path));
         loader.set_data_error(id, import, fault)?;
         return Ok(None);
     };
     let Some(mut built) = loader.session.import(&dir, None)? else {
-        let text = format!("cannot find package \".\" in:\n\t{dir}");
-        loader.set_data_error(id, import, DataFault::Other(text.into()))?;
+        absent(loader, id, import, dir)?;
         return Ok(None);
     };
     let standard = loader.session.is_in_goroot(&dir) && is_standard_import_path(&path);
+    let expected = Expected::of(&built, import.path);
     let fault = built
         .fault
         .take()
         .map(DataFault::from)
-        .or_else(|| refusal.flatten());
+        .or_else(|| refusal.flatten())
+        .or_else(|| expected.as_ref()?.fault(&dir));
     let package = loader.package(id)?;
     package.public.dir = dir;
     package.public.name.clone_from(&built.name);
     package.public.files.clone_from(&built.files);
     package.standard = standard;
+    package.expected = expected;
     package.build = match (built.binary_only, built.go_debug.contains(&Part::Package)) {
         (true, _) => Build::BinaryOnly,
         (false, true) => Build::ChecksGoDebug,
@@ -372,7 +392,7 @@ fn open<F: Files>(
     // passed these checks.
     let graph = loader.graph;
     let package = loader.package(id)?;
-    if !package.public.dir.is_empty() {
+    if let Some(graph) = graph.filter(|_| !package.public.dir.is_empty()) {
         package.public.module = graph.owner(&package.public.import_path);
     }
     // From here to `leave` the package is on the stack of imports.

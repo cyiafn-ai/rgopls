@@ -2,6 +2,8 @@
 
 use gobuild::{List, Listed};
 
+use super::gopathmode::Expected;
+
 /// An error of a package: Go's `PackageError`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PackageError {
@@ -132,6 +134,9 @@ pub struct Loading {
     /// What the `go` command makes of the package when it builds it,
     /// before it compiles anything.
     pub build: Build,
+    /// What the import comment of the directory asks, in a listing
+    /// without modules.
+    pub expected: Option<Box<Expected>>,
     /// The imports as the files have them.
     pub raw_imports: Vec<Box<str>>,
     /// The imports that the compiler needs and no file has.

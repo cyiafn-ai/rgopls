@@ -8,8 +8,8 @@ what is wrong with it, then do what `go list` does with the result.
 The request and its answer:
 
 - `lib.rs` names what the crate exports.
-- `request.rs` is what a listing is asked for: `Request` and
-  `Toolchain`.
+- `request.rs` is what a listing is asked for: `Request`,
+  `Toolchain` and `ModuleMode`, the setting of GO111MODULE.
 - `files.rs` is the file system the loader reads through: the trait
   `Files` with `Folder`, `Entry` and `Kind`.
 - `disk.rs` is `Disk`, the file system of the machine. An entry that
@@ -29,15 +29,26 @@ The steps:
 - `list.rs` is `list` and `Listing`: the packages of the command line,
   what the build of `-compiled` adds, and Go's names for the packages
   that are built for a test.
-- `order.rs` is Go's order of the packages, `PackageList`, and the
-  flags that the steps over it keep for each package.
+- `order.rs` is Go's order of the packages, `PackageList`, the flags
+  that the steps over it keep for each package, and `has_open_cycle`,
+  the walk of Go's build that finds an import cycle the `go` command
+  would never leave.
 - `session.rs` is `Session`, what every step shares: the request, the
   main module and the directories read so far.
 - `tree.rs` is `Tree`, the directories read so far. Each is listed once
-  and its source files are scanned once.
+  and its source files are scanned once, with their import comments
+  after `Tree::read_comments`, which `session.rs` calls without a
+  module.
 - `gomod.rs` finds and reads the `go.mod` file, with the modules it
   requires (`Root`), and declines what the module asks for that is not
-  done here.
+  done here. It also decides whether the `go` command works with
+  modules at all: Go's `modload.Init`.
+- `gopathmode.rs` is the listing without modules: what the patterns
+  name (Go's `ImportPathsQuiet`), what an import resolves to (the
+  resolving half of `loadPackageData` and the search of
+  `build.Import`), the `vendor` directories of GOROOT, the import
+  comment of a directory (`Expected`) and the check for an import path
+  that is not clean.
 - `roots.rs` turns patterns into packages: Go's `MatchDirs` and its
   resolving of a directory to an import path.
 - `resolve.rs` is the first walk, Go's module loader, and `lookup`,
@@ -168,7 +179,32 @@ Ports of small Go packages that the steps use:
   second walk asks for the package (`Refusal::Sums`).
 - A directory of the module cache is always read through the module
   index, whatever the times of its files.
+- Without modules (`Session::main` has no module) there is no first
+  walk and no graph: `list` hands the patterns to `gopathmode` and
+  the second walk asks `gopathmode::lookup` for every import. Every
+  directory is read with `go/build` and its import comments, never
+  through the index. Code that needs the main module asks
+  `Session::main`, which is an error of the loader without one.
+- Without modules the `go` command keeps what it read of a directory
+  under the path the directory resolves to, and reads ahead of its
+  listing in goroutines. Two things it keeps depend on who asked
+  first: the `vendor` directories named in the error for a package
+  that is nowhere, where the importer is in GOROOT, and whether the
+  import comment of the directory refuses the path it was asked by.
+  `gopathmode` declines both (`NeedsGo::Lost`, `NeedsGo::ImportComment`)
+  wherever a second asker could get the other answer, whatever the
+  order here.
 - The tests of one package are made whole before those of the next.
   Go reads the test files and makes the copies of several packages at
   the same time. That shows in nothing it prints: each such step
   changes only the packages of its own test.
+- The build in `list.rs` asks `needs_tools` before it looks for Go
+  files, as the build of the `go` command runs SWIG first: a package
+  with SWIG files and test files alone that another package imports
+  is `NeedsGo::Swig`, not a package with an error. A package that is
+  not built, because it has an error from loading or nothing that is
+  built imports it, is not asked.
+- `has_open_cycle` is asked without modules only. The `go` command
+  can lose the error of an import cycle only to the error for a path
+  that is not clean, and with modules it refuses such a path before
+  it loads the package.

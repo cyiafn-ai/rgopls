@@ -9,15 +9,19 @@ use std::time::Duration;
 use gobuild::Context;
 use recorded::{compare_file_among, compare_within, within};
 
-use super::{Entry, Files, Folder, Kind, Request, Toolchain, list};
+use super::{Entry, Files, Folder, Kind, ModuleMode, Request, Toolchain, list};
 
 mod edges;
+mod outside;
 
 /// The made-up GOROOT that the recorder gave the `go` command.
 const GOROOT: &[u8] = include_bytes!("testdata/goroot.txtar");
 
-/// Go's answers for the seeds of the recorder.
+/// Go's answers for the seeds of the recorder with modules.
 const SEEDS: &[u8] = include_bytes!("testdata/seeds.tsv");
+
+/// Go's answers for the seeds of the recorder without modules.
+const OUTSIDE: &[u8] = include_bytes!("testdata/outside.tsv");
 
 /// Where the recorder worked: its answers name the directory.
 const WORK: &str = "/tmp/rgopls-golist";
@@ -140,6 +144,9 @@ fn answer(input: &[u8]) -> String {
     let mut memory = STANDARD.clone();
     let root = format!("{WORK}/k0");
     memory.add(&root, archive, words[5] == "new");
+    // The recorder makes the working directory, also where no file of
+    // the record is in it.
+    memory.add(&root, format!("-- {}/ --\n", words[8]).as_bytes(), false);
     let goroot = format!("{WORK}/goroot");
     let request = Request {
         toolchain: Toolchain {
@@ -147,9 +154,15 @@ fn answer(input: &[u8]) -> String {
             version: "1.27.0",
         },
         context: &context,
+        modules: match words[7] {
+            "auto" => ModuleMode::Auto,
+            "off" => ModuleMode::Off,
+            _ => ModuleMode::On,
+        },
+        gopath: &[&format!("{root}/gopath")],
         module_cache: &format!("{root}/mc"),
-        dir: &gopath::join(&root, words[7]),
-        patterns: &words[8..],
+        dir: &gopath::join(&root, words[8]),
+        patterns: &words[9..],
         tests: words[6] == "test",
     };
     match list(&memory, &request) {
@@ -160,7 +173,12 @@ fn answer(input: &[u8]) -> String {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds() {
-    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(236));
+    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(238));
+}
+
+#[test]
+fn listings_agree_with_go_on_the_seeds_without_modules() {
+    assert_eq!(compare_within(LIMIT, OUTSIDE, answer), Ok(32));
 }
 
 #[test]

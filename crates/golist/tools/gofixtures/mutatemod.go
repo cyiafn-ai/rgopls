@@ -82,6 +82,7 @@ func (n names) pattern(random *rand.Rand) string {
 		return n.deps[at]
 	}
 	pattern := strings.ReplaceAll(pick(random, patterns), "$M", *work+"/k0/m")
+	pattern = strings.ReplaceAll(pattern, "$G", *work+"/goroot")
 	return strings.ReplaceAll(pattern, "$", n.module)
 }
 
