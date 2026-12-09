@@ -5,7 +5,7 @@
 
 use std::io::Write;
 use std::mem;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::client::Level;
 use super::options::Ability;
@@ -16,6 +16,10 @@ use super::view::View;
 /// What the work is called.
 const TITLE: &str = "Error loading workspace";
 
+/// Who asked the editor for the token: the number of a view and the
+/// number of the change it was diagnosed after.
+type Asker = (u32, u64);
+
 /// What the user is shown of the error of a load.
 #[derive(Debug, Default)]
 pub enum Status {
@@ -24,66 +28,108 @@ pub enum Status {
     #[default]
     Clear,
     /// The editor was asked for a token to show the error under, on
-    /// behalf of the view with the number `view` after the change
-    /// with the number `change`, and has not answered.
+    /// behalf of `by`, and has not answered.
     Asked {
         /// The question.
         asked: Asked,
-        /// Who asked.
-        view: u32,
-        change: u64,
+        by: Asker,
+        looks: Looks,
     },
-    /// The error is shown as this work.
-    Shown(Work),
+    /// The error is shown as this work. `by` asked for its token and
+    /// has yet to hear that the work started with its error.
+    Shown { work: Work, by: Option<Asker> },
 }
 
 impl Status {
     /// The token of the work, once the editor has made it.
     pub fn token(&self) -> Option<&str> {
         match self {
-            Self::Shown(work) => work.token(),
+            Self::Shown { work, .. } => work.token(),
             Self::Clear | Self::Asked { .. } => None,
         }
     }
 }
 
+/// When the editor is next looked at for a token it was asked for and
+/// has not made: at once, after 4 ms, and then after twice the time,
+/// five times over.
+#[derive(Debug)]
+pub struct Looks {
+    /// How often in a row the editor was found without an answer.
+    missed: u32,
+    at: Instant,
+}
+
+/// How long the first look waits, and how often that doubles.
+const LOOK: Duration = Duration::from_millis(2);
+const DOUBLINGS: u32 = 6;
+
+impl Default for Looks {
+    fn default() -> Self {
+        Self {
+            missed: 0,
+            at: Instant::now(),
+        }
+    }
+}
+
+impl Looks {
+    /// Takes note of a look that found no answer.
+    fn missed(&mut self) {
+        self.missed += 1;
+        self.at = Instant::now() + LOOK * (1 << self.missed.min(DOUBLINGS));
+    }
+}
+
+/// When the editor is to be looked at next for the token it was asked
+/// for, if it has not made it. Who waits for the token waits until
+/// then: gopls begins the work when the editor answers, whatever
+/// became of the diagnosis that asked.
+pub const fn due<W>(server: &Server<W>) -> Option<Instant> {
+    match &server.status {
+        Status::Asked { looks, .. } => Some(looks.at),
+        Status::Clear | Status::Shown { .. } => None,
+    }
+}
+
+/// Looks whether the editor has made the token it was asked for, if
+/// that is due, and starts the work if so.
+pub fn look<W: Write>(server: &mut Server<W>) {
+    if due(server).is_some_and(|due| due <= Instant::now()) {
+        answered(server, Duration::ZERO);
+    }
+}
+
 /// Takes in the answer of the editor to the question for a token, if
-/// there is one within `time`, and returns who asked. Nothing is
-/// returned while the status waits for an answer or when no question
+/// there is one within `time`, and returns whether there was. There
+/// is none while the status waits for an answer and when no question
 /// is open.
-fn answered<W: Write>(server: &mut Server<W>, time: Duration) -> Option<(u32, u64)> {
-    let (asked, view, change) = match mem::take(&mut server.status) {
-        Status::Asked {
-            asked,
-            view,
-            change,
-        } => (asked, view, change),
-        other @ (Status::Clear | Status::Shown(_)) => {
+fn answered<W: Write>(server: &mut Server<W>, time: Duration) -> bool {
+    let (asked, by, mut looks) = match mem::take(&mut server.status) {
+        Status::Asked { asked, by, looks } => (asked, by, looks),
+        other @ (Status::Clear | Status::Shown { .. }) => {
             server.status = other;
-            return None;
+            return false;
         }
     };
     let started = asked.settle(&server.link, time);
     if let Some(Started::Asked(asked)) = started {
-        server.status = Status::Asked {
-            asked,
-            view,
-            change,
-        };
-        return None;
+        looks.missed();
+        server.status = Status::Asked { asked, by, looks };
+        return false;
     }
     // Nothing more is said to an editor that is gone.
     let work = match started {
         Some(Started::Now(work)) => work,
         Some(Started::Asked(_)) | None => Work::Unsaid,
     };
-    server.status = Status::Shown(work);
-    Some((view, change))
+    server.status = Status::Shown { work, by: Some(by) };
+    true
 }
 
 /// Looks whether the editor has made the token it was asked for, and
-/// starts the work if so. A diagnosis that was given up meanwhile
-/// would not look.
+/// starts the work if so, on behalf of a request: the answer of the
+/// editor came before it.
 pub fn poll<W: Write>(server: &mut Server<W>) {
     answered(server, Duration::ZERO);
 }
@@ -103,7 +149,8 @@ pub fn settle<W: Write>(server: &mut Server<W>) {
 ///
 /// It returns whether that is done. While an editor that shows
 /// progress has not made the token for the work, it is not: gopls
-/// waits there, and so must who diagnoses, by calling again.
+/// waits there, and so must who diagnoses, by calling again when the
+/// editor was looked at: [`due`].
 pub fn update<W: Write>(
     server: &mut Server<W>,
     place: usize,
@@ -114,13 +161,13 @@ pub fn update<W: Write>(
         return true;
     };
     let me = (id, change);
-    if matches!(server.status, Status::Asked { .. }) {
-        match answered(server, Duration::ZERO) {
-            None => return false,
-            // The work has started with the error of who asked.
-            Some(asker) if asker == me => return true,
-            Some(_) => {}
-        }
+    // The work has started with the error of who asked, whoever saw
+    // the answer of the editor first.
+    if let Status::Shown { by, .. } = &mut server.status
+        && *by == Some(me)
+    {
+        *by = None;
+        return true;
     }
     // The status bar of an editor has one line.
     let message = error.map(|error| error.replace('\n', " "));
@@ -132,28 +179,31 @@ pub fn update<W: Write>(
             let text = format!("errors loading workspace: {error}{labels}");
             server.link.log(Level::Error, &text);
             let reports = server.options.can(Ability::WorkDoneProgress);
-            let (view, _) = me;
             match Work::begin(&server.link, reports, TITLE, &message) {
-                Some(Started::Now(work)) => server.status = Status::Shown(work),
+                Some(Started::Now(work)) => server.status = Status::Shown { work, by: None },
                 Some(Started::Asked(asked)) => {
+                    let looks = Looks::default();
                     server.status = Status::Asked {
                         asked,
-                        view,
-                        change,
+                        by: me,
+                        looks,
                     };
                     return false;
                 }
-                None => server.status = Status::Shown(Work::Unsaid),
+                None => {
+                    let work = Work::Unsaid;
+                    server.status = Status::Shown { work, by: None };
+                }
             }
             true
         }
-        (Status::Shown(work), None) => {
+        (Status::Shown { work, .. }, None) => {
             work.end(&server.link, DONE);
             true
         }
-        (Status::Shown(work), Some(message)) => {
+        (Status::Shown { work, by }, Some(message)) => {
             work.report(&server.link, &message);
-            server.status = Status::Shown(work);
+            server.status = Status::Shown { work, by };
             true
         }
         // A question without an answer was waited for above.

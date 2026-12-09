@@ -244,8 +244,24 @@ pub fn create<W: Write>(
     let Some(definition) = workspace.select(&[]).pop() else {
         return Err(Refused::Because("rgopls: the folder has no view".into()));
     };
+    let view = made(server, folder, definition);
+    // gopls takes the folder for one with a view from now on.
+    if let Some(place) = place(server, uri) {
+        server.session.seek(&place);
+    }
+    server.views.push(view);
+    Ok(server.views.len() - 1)
+}
+
+/// Makes the view of `folder` that `definition` describes, and logs
+/// it: gopls's `createView`. Its packages are not loaded here.
+fn made<W: Write>(server: &mut Server<W>, folder: Folder, mut definition: Definition) -> View {
+    // A view here knows its folder by itself, not by a place.
+    definition.folder = 0;
     server.made += 1;
     let roots = roots(&definition, &folder.env);
+    // The view reads every open file when it is made.
+    let read = server.session.open().map(|(uri, _)| uri.into()).collect();
     let view = View {
         id: server.made,
         folder,
@@ -255,21 +271,43 @@ pub fn create<W: Write>(
         loaded: false,
         failure: None,
         unloadable: BTreeSet::new(),
-        read: BTreeSet::new(),
+        read,
     };
     server.link.log(Level::Info, &view.created());
-    if server.touched || !server.session.is_closed() {
-        // gopls hands every open file to the new view, which changes
-        // how it loads packages and what it says of those files.
-        let text = "rgopls: a view of a session whose files were opened is not built yet";
-        server.link.log(Level::Error, text);
+    view
+}
+
+/// What is logged when gopls would have other views than the folders
+/// have, because of the files that are open.
+pub const FOR_FILES: &str = "rgopls: views made for open files are not built yet";
+
+/// Makes the views of the session anew, one of each folder of
+/// `folders`, in place of those it has: gopls's `UpdateFolders`. The
+/// views get new numbers, and what gopls remembers of the old ones
+/// stays: a file it found a view for is a file of a view that went.
+pub fn renew<W: Write>(server: &mut Server<W>, folders: Vec<Folder>) {
+    let definitions = {
+        let listed: Vec<&Folder> = folders.iter().collect();
+        let workspace = Workspace {
+            source: &server.session,
+            build: &server.build,
+            folders: &listed,
+        };
+        // The open files are in the order of their URIs, as gopls
+        // sorts them.
+        let open: Vec<&str> = server.session.open().map(|(uri, _)| uri).collect();
+        workspace.select(&open)
+    };
+    if definitions.len() > folders.len() {
+        // The views of the folders come first, and then gopls would
+        // make a view for an open file that they do not build. Those
+        // are left out below.
+        server.link.log(Level::Error, FOR_FILES);
     }
-    // gopls takes the folder for one with a view from now on.
-    if let Some(place) = place(server, uri) {
-        server.session.seek(&place);
-    }
-    server.views.push(view);
-    Ok(server.views.len() - 1)
+    let pairs = folders.into_iter().zip(definitions);
+    server.views = pairs
+        .map(|(folder, definition)| made(server, folder, definition))
+        .collect();
 }
 
 /// A release of Go that gopls warns about: its number after `1.`, the

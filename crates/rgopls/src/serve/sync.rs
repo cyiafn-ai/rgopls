@@ -318,7 +318,12 @@ fn settle<W: Write + Send>(
             return Some(Err(error));
         }
     };
-    round::start(server, cause == Cause::Change, &turns, work);
+    let after = if cause == Cause::Change {
+        round::After::Typing
+    } else {
+        round::After::Files
+    };
+    round::start(server, after, &turns, work);
     let watched = watch::update(server, job)?;
     round::answered(server);
     Some(watched.map(|()| String::new()))
@@ -390,7 +395,6 @@ fn take_in<W: Write + Send>(
     if server.state == State::ShutDown {
         return Err(failed("server is shut down"));
     }
-    server.touched = true;
     check_dependencies(server, made);
     if cause == Cause::Disk && !server.views.is_empty() {
         // gopls compares each file with what its views last read of

@@ -38,11 +38,18 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   server, three in eight with a shell script in place of the `go`
   command (`dump/standin.go`): one with folders that get views
   (`dump/loads.go`) and one with files in such folders
-  (`dump/files.go`, with more seeds in `dump/asked.go`), for
+  (`dump/files.go`, with more seeds in `dump/asked.go` and, for
+  folders taken away, `dump/taken.go`, and for settings that change
+  under views, `dump/retuned.go`; `dump/moves.go` makes the random
+  sessions in which folders go and come and settings change), for
   `RGOPLS_SESSIONS=FILE cargo test -p rgopls sessions_agree`,
   and `record.sh settings > FILE` what gopls's `Options.Set` does with
   100,000 sets of settings, for
   `RGOPLS_SETTINGS=FILE cargo test --release -p rgopls settings_agree`.
+  `record.sh changes > FILE` records whether gopls takes the settings
+  of a folder for changed after 60,000 changes of settings
+  (`dump/changes.go`), for
+  `RGOPLS_CHANGES=FILE cargo test --release -p rgopls changes_agree`.
   `record.sh views > FILE` records the views gopls chooses for 200,000
   made-up workspaces and `record.sh constraints > FILE` what it keeps
   of 300,000 made-up files, for `RGOPLS_VIEWS=FILE` and

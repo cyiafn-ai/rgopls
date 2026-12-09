@@ -10,9 +10,9 @@ use jsonrpc::{Job, ResponseError};
 
 use super::client::{Level, Refusal};
 use super::options::Ability;
-use super::round;
 use super::server::Server;
 use super::view::View;
+use super::{fresh, round, status};
 use crate::settings::{Choice, List};
 use crate::views::{ViewType, in_dir};
 
@@ -161,6 +161,16 @@ fn registration(patterns: &BTreeSet<Pattern>, count: u32, relative: bool) -> Str
     text
 }
 
+/// Says that gopls would watch the files of its views itself, beside
+/// the editor, as the setting `fileWatcher` asks: its
+/// `updateServerSideWatcher`, which is not built.
+pub fn by_itself<W: Write>(server: &Server<W>) {
+    if !server.views.is_empty() && server.settings.choice(Choice::FILE_WATCHER) != "off" {
+        let text = "rgopls: the setting fileWatcher is not built yet";
+        server.link.log(Level::Error, text);
+    }
+}
+
 /// Asks the editor to watch what the session wants watched now, if
 /// that is not what it was asked last, on behalf of the request `job`,
 /// and then to drop what it watched before: gopls's
@@ -171,12 +181,7 @@ pub fn update<W: Write + Send>(
     server: &mut Server<W>,
     job: &Job,
 ) -> Option<Result<(), ResponseError<'static>>> {
-    if !server.views.is_empty() && server.settings.choice(Choice::FILE_WATCHER) != "off" {
-        // gopls then watches the files of its views itself, beside
-        // the editor.
-        let text = "rgopls: the setting fileWatcher is not built yet";
-        server.link.log(Level::Error, text);
-    }
+    by_itself(server);
     let patterns = wanted(server);
     let can = server.options.can(Ability::DynamicWatchedFiles);
     if !can || server.watched.patterns.as_ref() == Some(&patterns) {
@@ -191,7 +196,11 @@ pub fn update<W: Write + Send>(
     // not answered.
     let link = Arc::clone(&server.link);
     let call = |server: &mut Server<W>, params: &str, method| {
-        let asked = link.ask_while(job, method, params, || round::step_due(server));
+        let asked = link.ask_while(job, method, params, || {
+            status::look(server);
+            round::step_due(server);
+            fresh::step(server);
+        });
         match asked {
             Ok(_) => Some(Ok(())),
             Err(Refusal::Gone) => None,

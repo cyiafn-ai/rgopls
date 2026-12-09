@@ -4,6 +4,7 @@
 
 use std::borrow::Cow;
 use std::io::Write;
+use std::mem;
 
 use gosyntax::literal::quote;
 use jsonrpc::{Job, Reply, ResponseError};
@@ -12,10 +13,12 @@ use lsptypes::Value;
 use super::client::Level;
 use super::options::Ability;
 use super::progress::{DONE, Work};
-use super::server::{self, Server, State};
-use super::view::{self, Refused};
-use super::{diagnose, diagnostics, watch, workspace};
+use super::server::{Server, State};
+use super::view::{self, Refused, View};
+use super::{diagnose, fresh, round, watch, workspace};
 use crate::gocommand;
+use crate::settings::Settings;
+use crate::views::GoEnv;
 
 /// A folder an editor has open: the protocol's `WorkspaceFolder`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,29 +69,38 @@ fn add_view<W: Write>(
     if server.state < State::Initialized {
         return because("addView called before server initialized".into());
     }
-    // The settings of a folder start as those of the session, and
-    // belong to its view alone.
-    let mut own = server.settings.clone();
-    let asked = workspace::ask(server, job, uri, |server, wishes| {
-        if let Some(refused) = server::heed(&mut own, wishes) {
-            server.tell_user(refused);
-        }
-    })?;
-    if let Err(error) = asked {
-        return because(error.message.into_owned());
-    }
-    // gopls runs `go env` in the folder, and gives up before it starts
-    // the command when the request was cancelled meanwhile.
-    if job.is_cancelled() {
-        return because("err: context canceled: stderr: ".into());
-    }
-    let dir = protocol::path_of(uri).unwrap_or_default();
+    let own = match workspace::settings_of(server, job, uri)? {
+        Ok(own) => own,
+        Err(error) => return because(error.message.into_owned()),
+    };
     // gopls asks the command also after `shutdown`, and only then
     // finds that its session takes no view any more.
-    match gocommand::fetch(&server.host, &dir, &own, &|| job.is_cancelled()) {
+    match go_env(server, job, uri, &own) {
         Ok(env) => Some(view::create(server, uri, own, env)),
         Err(error) => because(error),
     }
+}
+
+/// The Go environment of the folder at `uri`, whose settings are
+/// `own`, as the `go` command tells it on behalf of the request
+/// `job`: the part of gopls's `newFolder` that can fail.
+///
+/// # Errors
+///
+/// What gopls says when the command does not tell.
+pub fn go_env<W>(
+    server: &Server<W>,
+    job: &Job,
+    uri: &str,
+    own: &Settings,
+) -> Result<GoEnv, String> {
+    // gopls runs `go env` in the folder, and gives up before it starts
+    // the command when the request was cancelled meanwhile.
+    if job.is_cancelled() {
+        return Err("err: context canceled: stderr: ".into());
+    }
+    let dir = protocol::path_of(uri).unwrap_or_default();
+    gocommand::fetch(&server.host, &dir, own, &|| job.is_cancelled())
 }
 
 /// Loads the packages of the view at `place`, which was just made,
@@ -97,7 +109,7 @@ fn add_view<W: Write>(
 /// which it does not wait with.
 fn load_view<W: Write + Send>(server: &mut Server<W>, place: usize) {
     let report = diagnose::whole(server, place);
-    diagnostics::update(server, place, report, true);
+    fresh::tell(server, place, report);
 }
 
 /// Whether gopls takes the folder `uri` for one it has added.
@@ -194,13 +206,38 @@ pub fn add<W: Write + Send>(server: &mut Server<W>, job: &Job, folders: &[Folder
     Some(())
 }
 
+/// Takes away the views of the folder `uri`, as gopls reads the URI
+/// of a folder, and returns whether there was one: gopls's
+/// `RemoveView`. A session that was shut down has none to look
+/// through.
+fn remove<W: Write>(server: &mut Server<W>, uri: &str) -> bool {
+    if server.state == State::ShutDown {
+        return false;
+    }
+    // gopls forgets where it looked for views before.
+    server.session.forget();
+    let views = mem::take(&mut server.views);
+    let (gone, kept): (Vec<View>, Vec<View>) =
+        views.into_iter().partition(|view| view.folder.dir == uri);
+    server.views = kept;
+    let removed = gone.len();
+    for view in gone {
+        // gopls diagnoses a view that goes to the end, if it has begun.
+        round::outlive(server, view);
+    }
+    if removed != 1 {
+        let text = format!("removing view: removed {removed} views, want exactly 1");
+        server.link.log(Level::Error, &text);
+    }
+    removed > 0
+}
+
 /// `workspace/didChangeWorkspaceFolders`: the editor closed some of its
 /// folders and opened others. gopls's `DidChangeWorkspaceFolders`. It
 /// returns nothing if the connection ended meanwhile.
 ///
-/// Taking a view away is not built, so the first folder that goes and
-/// is a file is an error as if no folder had a view, and the folders
-/// that came with it are not tried.
+/// The first folder that goes and has no view is an error, and the
+/// folders after it are left alone, those that come as well.
 pub fn did_change<W: Write + Send>(
     server: &mut Server<W>,
     job: &Job,
@@ -209,26 +246,17 @@ pub fn did_change<W: Write + Send>(
     let of = |name| listed(params.and_then(|params| params.at(&["event", name])));
     // gopls passes over a folder that is no file: it never tried one.
     let gone = of("removed");
-    if let Some(folder) = gone.iter().find(|folder| folder.uri.starts_with("file://")) {
+    for folder in gone
+        .iter()
+        .filter(|folder| folder.uri.starts_with("file://"))
+    {
         let uri = &folder.uri;
-        if let Err(error) = protocol::parse_document_uri(uri) {
-            let message = format!("invalid folder {}: {error}", quote(uri));
-            return Some(Err(ResponseError::new(0, message)));
-        }
-        if !server.views.is_empty() {
-            let text = "rgopls: taking away a folder in a session with views is not built yet";
-            server.link.log(Level::Error, text);
-        }
-        // gopls looks through its views for the one of the folder,
-        // which makes it forget where it looked for views before.
-        // After shutdown it does not look.
-        if server.state != State::ShutDown {
-            server.session.forget();
-            let text = "removing view: removed 0 views, want exactly 1";
-            server.link.log(Level::Error, text);
-        }
-        let message = format!("view {} for {uri} not found", quote(&folder.name));
-        return Some(Err(ResponseError::new(0, message)));
+        let failed = match protocol::parse_document_uri(uri) {
+            Err(error) => format!("invalid folder {}: {error}", quote(uri)),
+            Ok(read) if remove(server, &read) => continue,
+            Ok(_) => format!("view {} for {uri} not found", quote(&folder.name)),
+        };
+        return Some(Err(ResponseError::new(0, failed)));
     }
     add(server, job, &of("added"))?;
     Some(Ok(String::new()))

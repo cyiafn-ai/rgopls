@@ -23,7 +23,15 @@ use table::Kind;
 /// What a name that is not set says in [`Settings::switches`].
 static NO_SWITCHES: BTreeMap<String, bool> = BTreeMap::new();
 
+/// The bit of [`Settings::made`] for the environment. The sets of
+/// switches have the bits below it, each by its place.
+const ENV: u8 = 1 << 7;
+
 /// What the settings say, with gopls's defaults for those not sent.
+///
+/// Two are equal when gopls's `reflect.DeepEqual` says so of its
+/// options, which is how it finds that the settings of a folder
+/// changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// The bits of the flags that are on.
@@ -42,26 +50,56 @@ pub struct Settings {
     env: BTreeMap<String, String>,
     /// What `linksInHover` asks for.
     links: Links,
+    /// The maps that are there: a bit for each set of switches and
+    /// one for the environment. Go tells a map that was made from one
+    /// that never was, also when nothing is in either. A setting makes
+    /// its map, and what a folder inherits has the maps with something
+    /// in them.
+    made: u8,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         let owned = |texts: &[&str]| texts.iter().map(|&text| text.to_owned()).collect();
         let on = |names: &[&str]| names.iter().map(|&name| (name.to_owned(), true)).collect();
+        let switches = Switches::AT_FIRST.map(on);
         Self {
             flags: Flag::AT_FIRST,
             choices: Choice::at_first(),
             numbers: Number::AT_FIRST,
             texts: Text::AT_FIRST.map(str::to_owned),
             lists: List::AT_FIRST.map(owned),
-            switches: Switches::AT_FIRST.map(on),
+            made: filled(&switches, &BTreeMap::new()),
+            switches,
             env: BTreeMap::new(),
             links: Links::default(),
         }
     }
 }
 
+/// The bits of the maps among `switches` and `env` that have
+/// something in them.
+fn filled(switches: &[BTreeMap<String, bool>], env: &BTreeMap<String, String>) -> u8 {
+    let bits = switches.iter().enumerate();
+    let bits = bits.filter(|(_, set)| !set.is_empty());
+    let made = bits.fold(0, |made, (place, _)| made | 1 << place);
+    if env.is_empty() { made } else { made | ENV }
+}
+
 impl Settings {
+    /// What the settings of a folder start as when these are the
+    /// settings of the session: a copy as gopls makes one, its
+    /// `Options.Clone`, in which a map with nothing in it is not
+    /// there.
+    #[must_use]
+    pub fn inherited(&self) -> Self {
+        let made = filled(&self.switches, &self.env);
+        Self {
+            made,
+            ..self.clone()
+        }
+    }
+
     /// Whether `flag` is on.
     #[must_use]
     pub const fn flag(&self, flag: Flag) -> bool {
@@ -222,8 +260,9 @@ impl Settings {
         put(&mut self.lists, list.place(), items);
     }
 
-    /// Sets `switches` to `set`.
+    /// Sets `switches` to `set`, a map gopls makes for it.
     fn put_switches(&mut self, switches: Switches, set: BTreeMap<String, bool>) {
+        self.made |= 1 << switches.place();
         put(&mut self.switches, switches.place(), set);
     }
 }

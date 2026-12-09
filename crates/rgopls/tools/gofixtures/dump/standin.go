@@ -33,6 +33,9 @@ type standIn struct {
 	// it, every folder of a session has the same Go.
 	where               string
 	envThere, tagsThere reply
+	// A value of the variable EXTRA with which it tells that other
+	// Go in every directory: the setting env of a folder chooses.
+	extra string
 }
 
 // The answers of a Go 1.27 on Linux.
@@ -63,14 +66,18 @@ func (r reply) act() string {
 	return fmt.Sprintf("printf '%%s' %s; printf '%%s' %s >&2; %s", out, shell(r.err), end)
 }
 
-// there is the commands that give r in the directory s.where, ahead of
-// what the stand-in does in every other one, and nothing for a
-// stand-in that knows one Go.
+// there is the commands that give r in the directory s.where and
+// with the variable EXTRA at s.extra, ahead of what the stand-in does
+// otherwise, and nothing for a stand-in that knows one Go.
 func (s standIn) there(r reply) string {
-	if s.where == "" {
-		return ""
+	script := ""
+	if s.where != "" {
+		script += `case "$PWD" in *` + shell(s.where) + `) ` + r.act() + ` ;; esac; `
 	}
-	return `case "$PWD" in *` + shell(s.where) + `) ` + r.act() + ` ;; esac; `
+	if s.extra != "" {
+		script += `case "${EXTRA-}" in ` + shell(s.extra) + `) ` + r.act() + ` ;; esac; `
+	}
+	return script
 }
 
 // script is the stand-in as a shell script. It keeps its notes in the

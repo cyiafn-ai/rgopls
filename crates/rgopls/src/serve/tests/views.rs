@@ -9,7 +9,7 @@ use std::{env, fs, thread};
 
 use json::Value;
 
-use super::sessions::{LIMIT, SILENCE, Session, done, framed, request, take};
+use super::sessions::{LIMIT, SILENCE, Session, framed, request, take};
 
 /// An editor that announces nothing.
 const INITIALIZE: &str =
@@ -17,7 +17,7 @@ const INITIALIZE: &str =
 
 /// The editor opens a file in the directory `folder`, of which the
 /// server then wants a view.
-fn open(folder: &str) -> String {
+pub(super) fn open(folder: &str) -> String {
     format!(
         concat!(
             r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":"#,
@@ -25,6 +25,22 @@ fn open(folder: &str) -> String {
         ),
         folder
     )
+}
+
+/// The editor takes the folder `folder` away, a call with the id 5.
+pub(super) fn goes(folder: &str) -> String {
+    format!(
+        concat!(
+            r#"{{"jsonrpc":"2.0","id":5,"method":"workspace/didChangeWorkspaceFolders","params":"#,
+            r#"{{"event":{{"added":[],"removed":[{{"uri":"file://{}","name":"f"}}]}}}}}}"#,
+        ),
+        folder
+    )
+}
+
+/// The editor brings the folder `folder`, a call with the id 5.
+pub(super) fn comes(folder: &str) -> String {
+    goes(folder).replace(r#""added":[],"removed":["#, r#""removed":[],"added":["#)
 }
 
 /// What gopls says of a machine without a `go` command.
@@ -42,8 +58,9 @@ const RELATIVE: &str =
 const FOUND: &str = "err: chdir /x: no such file or directory: stderr: ";
 
 /// A `go` command that tells the Go environment of a folder and lists
-/// no package.
+/// no package. While a file `nogo` lies beside it, it tells nothing.
 const ANSWERS: &str = r#"#!/bin/sh
+[ -e "${0%/*}/nogo" ] && exit 3
 case "$*" in
 env*) printf '{"GOOS":"linux","GOARCH":"amd64"}\n' ;;
 *ReleaseTags*) printf '[go1.1 go1.27]\n' ;;
@@ -227,7 +244,7 @@ fn folders_without_a_view_are_listed_as_first_tried() {
 
 /// What the server of `session` sends up to a message that holds
 /// `mark`, that one too.
-fn until(session: &Session, mark: &str) -> Vec<String> {
+pub(super) fn until(session: &Session, mark: &str) -> Vec<String> {
     let mut got = Vec::new();
     while !got.last().is_some_and(|body: &String| body.contains(mark)) {
         let body = take(&session.from_server, 1).pop();
@@ -238,7 +255,7 @@ fn until(session: &Session, mark: &str) -> Vec<String> {
 }
 
 /// What a server sends until its work on a folder ends.
-const LOADED: &str = "Finished loading packages.";
+pub(super) const LOADED: &str = "Finished loading packages.";
 
 /// A request no server knows, which is answered when everything
 /// before it is done.
@@ -246,7 +263,7 @@ const SYNC: &str = r#"{"jsonrpc":"2.0","id":9,"method":"$sync"}"#;
 
 /// A new directory with a `go` command that answers, and its path as
 /// text.
-fn answering() -> (PathBuf, String) {
+pub(super) fn answering() -> (PathBuf, String) {
     let root = recorded::scratch("views").unwrap();
     recorded::program(&root.join("go"), ANSWERS).unwrap();
     let path = root.to_str().unwrap().to_owned();
@@ -256,7 +273,7 @@ fn answering() -> (PathBuf, String) {
 /// Starts a server with the `go` command of `root` for the one folder
 /// `folder` and the settings `wishes`, the members of an object, and
 /// returns it with what it sends until the folder has its view.
-fn viewed(root: &Path, folder: &str, wishes: &str) -> (Session, Vec<String>) {
+pub(super) fn viewed(root: &Path, folder: &str, wishes: &str) -> (Session, Vec<String>) {
     let session = started(root, folder, wishes, "{}");
     let got = until(&session, LOADED);
     (session, got)
@@ -265,7 +282,7 @@ fn viewed(root: &Path, folder: &str, wishes: &str) -> (Session, Vec<String>) {
 /// Starts a server with the `go` command of `root` for the one folder
 /// `folder`, the settings `wishes` and an editor that can do what
 /// `capabilities` says.
-fn started(root: &Path, folder: &str, wishes: &str, capabilities: &str) -> Session {
+pub(super) fn started(root: &Path, folder: &str, wishes: &str, capabilities: &str) -> Session {
     let initialize = format!(
         concat!(
             r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"workspaceFolders":"#,
@@ -328,40 +345,6 @@ fn a_workspace_file_may_use_a_whole_path() {
     fs::remove_dir_all(root).unwrap();
 }
 
-/// A module file the editor has open is there for a `go.work` file
-/// that uses its directory, whatever is on disk. The server says that
-/// it does not look at open files for a new view.
-#[test]
-fn an_open_module_file_is_there_for_the_workspace() {
-    let (root, path) = answering();
-    fs::create_dir_all(root.join("w")).unwrap();
-    fs::write(root.join("w/go.work"), "use ./gone\n").unwrap();
-    let session = Session::start_in(Some(root.clone().into()));
-    assert_eq!(session.step(framed(INITIALIZE), 1).len(), 1);
-    let gomod = open(&format!("{path}/w/gone")).replace("a.go", "go.mod");
-    let steps = [request(None, "initialized"), gomod, SYNC.to_owned()];
-    for step in steps {
-        session.step(framed(&step), 0);
-    }
-    until(&session, r#""id":9"#);
-    let added = format!(
-        concat!(
-            r#"{{"jsonrpc":"2.0","method":"workspace/didChangeWorkspaceFolders","params":{{"event":"#,
-            r#"{{"added":[{{"uri":"file://{}/w","name":"w"}}],"removed":[]}}}}}}"#,
-        ),
-        path
-    );
-    session.step(framed(&added), 0);
-    let got = until(&session, LOADED);
-    let holds = |text: &str| got.iter().any(|body| body.contains(text));
-    let marks = [
-        "a view of a session whose files were opened is not built yet",
-        "does not contain a module",
-    ];
-    assert_eq!(marks.map(holds), [true, false], "{got:?}");
-    fs::remove_dir_all(root).unwrap();
-}
-
 /// Where gopls would make a view for an open file that the view of
 /// its folder does not build, and where it would ask a view for its
 /// packages anew because a saved file may be one the setting
@@ -399,74 +382,6 @@ fn what_is_not_built_of_open_files_is_said() {
         assert_eq!(session.end(true).code, 0);
         let holds = |mark: &str| got.iter().any(|body| body.contains(mark));
         assert_eq!(MARKS.map(holds), want, "{wishes} {text}");
-    }
-    fs::remove_dir_all(root).unwrap();
-}
-
-/// The call that asks an editor to make a token.
-const CREATE: &str = "window/workDoneProgress/create";
-
-/// Starts a server whose `go` command lists no packages for an editor
-/// that shows progress, with the settings `wishes`, opens a file, and
-/// returns the session when the server has asked for the token to
-/// show the error of the load under: its second call.
-fn asked_for_a_token(root: &Path, folder: &str, wishes: &str) -> Session {
-    let reports = r#"{"window":{"workDoneProgress":true}}"#;
-    let session = started(root, folder, wishes, reports);
-    until(&session, CREATE);
-    session.step(done(1), 0);
-    until(&session, LOADED);
-    session.step(framed(&open(folder)), 0);
-    until(&session, CREATE);
-    session
-}
-
-/// gopls tells the user of the error of a load before it says what
-/// the error means for the open files, however long the editor takes
-/// to make the token. A session that ends meanwhile waits for the
-/// token too, and a diagnosis that was given up meanwhile still
-/// leaves the error told.
-#[test]
-fn an_editor_that_is_slow_to_make_a_token_is_waited_for() {
-    const BEGUN: &str = r#""kind":"begin","title":"Error loading workspace""#;
-    const NOW: &str = r#""diagnosticsDelay":"0s""#;
-    const ON_SAVE: &str = r#""diagnosticsDelay":"0s","diagnosticsTrigger":"Save""#;
-    let (root, path) = answering();
-    let shutdown = request(Some(5), "shutdown");
-    let changed = format!(
-        concat!(
-            r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":"#,
-            r#"{{"uri":"file://{}/a.go","version":2}},"contentChanges":[{{"text":"package b\n"}}]}}}}"#,
-        ),
-        path
-    );
-    let cancel = concat!(
-        r#"{"jsonrpc":"2.0","id":5,"method":"window/workDoneProgress/cancel","#,
-        r#""params":{"token":"none"}}"#,
-    );
-    // The settings, what the editor sends before it makes the token
-    // and after, and what the start of the work comes before.
-    let cases = [
-        (NOW, "", "", r#""source":"go list""#),
-        (NOW, &*shutdown, "", "Shutdown session"),
-        (ON_SAVE, &*changed, cancel, r#""id":5"#),
-    ];
-    for (wishes, before, after, follows) in cases {
-        let mut session = asked_for_a_token(&root, &path, wishes);
-        // Time for a server that does not wait to go on.
-        for step in [before, "", after] {
-            if step.is_empty() {
-                thread::sleep(Duration::from_millis(50));
-                session.step(done(2), 0);
-            } else {
-                session.step(framed(step), 0);
-            }
-        }
-        let got = until(&session, follows);
-        let at = |mark: &str| got.iter().position(|body| body.contains(mark));
-        let (begun, followed) = (at(BEGUN), at(follows));
-        assert!(begun.is_some() && begun < followed, "{before} {got:?}");
-        assert_eq!(session.end(true).code, 0);
     }
     fs::remove_dir_all(root).unwrap();
 }

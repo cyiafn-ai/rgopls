@@ -53,6 +53,12 @@ pub fn view_of<W: Write + Send>(server: &mut Server<W>, uri: &str) -> Option<usi
     if let Some(best) = changed::best(server, uri) {
         return Some(best);
     }
+    if server.session.sought(uri).is_some_and(Option::is_some) {
+        // The view gopls remembers for the file went when the
+        // settings changed. gopls forgets it here, and looks for the
+        // best view when it is next asked.
+        server.session.lose(uri);
+    }
     // gopls then looks for a view that has loaded the file, and waits
     // for each to load.
     for place in 0..server.views.len() {

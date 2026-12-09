@@ -13,6 +13,7 @@ mod client;
 mod diagnose;
 mod diagnostics;
 mod folders;
+mod fresh;
 mod handshake;
 mod head;
 mod lifecycle;
@@ -45,7 +46,6 @@ use crate::cli::{self, Assigned, Exit, Run};
 use crate::gocommand::Surroundings;
 
 use client::Link;
-use round::Round;
 use server::Server;
 
 /// What a server needs to know from the program around it.
@@ -122,7 +122,10 @@ where
 {
     loop {
         let left = |due: Instant| due.saturating_duration_since(Instant::now());
-        let due = server.round.as_ref().map(Round::due);
+        let look = status::due(server);
+        let due = server.round.as_ref().map(|round| round.due(look));
+        let due = due.into_iter().chain(server.fresh.due(look));
+        let due = due.chain(look).min();
         let job = due.map_or_else(
             || link.queue.next(),
             |due| link.queue.next_within(left(due)),
@@ -135,7 +138,11 @@ where
                 link.queue.finish(&link.conn, job, reply)?;
             }
             None if link.queue.is_closed() => return Ok(()),
-            None => round::step(server),
+            None => {
+                status::look(server);
+                round::step(server);
+                fresh::step(server);
+            }
         }
     }
 }
