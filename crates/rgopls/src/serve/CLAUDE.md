@@ -2,9 +2,10 @@
 
 `gopls serve` over the standard streams: one editor, one session. This is
 gopls's `internal/cmd/serve.go`, `internal/lsprpc`, and of
-`internal/server` the lifecycle, what an editor tells of its files, and
-the views of its folders up to a first load of packages that fails or
-lists nothing.
+`internal/server` the lifecycle, what an editor tells of its files, the
+views of its folders up to a load of packages that fails or lists
+nothing, and the diagnosis of those views after each change to the
+files.
 
 - `mod.rs` is `run`: it starts the thread that reads and the thread that
   answers, and returns the exit of the program. `refusal` says why a
@@ -158,7 +159,10 @@ lists nothing.
   `window/showMessage` of type 4 and the last one of type 3.
 - `window/workDoneProgress/cancel` for a token gopls does not know is
   code 0, `token <%q of the token> not found in progress`, in every
-  state. A missing token is nil.
+  state. A missing token is nil. For the token of work that goes on
+  it is `work <%q of the token> is not cancellable`: no work built
+  here can be cancelled. That is the error of a load while it is
+  shown, and the diagnosis after a change until it is over.
 - A request that waits for the editor's answer and is cancelled gives
   the call up, tells the editor to cancel it, and is answered with code
   0, `context canceled`. A call made after that is not sent, but its id
@@ -370,7 +374,8 @@ on the folder unended and counts no failure.
   of every directory its `go.work` uses, also when the view is none
   of a workspace, and every file the store of diagnostics held when
   the view was diagnosed (`View::read`), its own `go.work` among
-  them. An editor with `relativePatternSupport` gets a pattern
+  them, and every file that changed. A file that is neither open nor
+  on disk after a change is forgotten. An editor with `relativePatternSupport` gets a pattern
   with a directory as `baseUri` and `pattern`, another one the two
   joined as a path. When a registration follows another, the editor
   is then asked to drop the one before
@@ -390,6 +395,87 @@ on the folder unended and counts no failure.
   the session has no view.
 - `shutdown` drops the views.
 
+## Files in a session with views
+
+Once a folder has a view, a change to the files is gopls's
+`Session.DidModifyFiles` (`changed.rs`) and the diagnosis that follows
+it is `diagnoseChangedViews` (`round.rs`).
+
+- The open files take the change as they do without a view. Then
+  every view gets its next snapshot, whose number its log messages
+  carry (`snapshot=<n>`), whatever the change was.
+- gopls chooses its views anew, from the folders and the open files,
+  when a file is opened or closed, when a `go.mod` or `go.work` is
+  saved, and when a `didChange` gives an open Go or assembly file
+  other build constraints. As long as the choice is the views it has,
+  all that shows is that it forgets the URIs it remembers.
+- The view of a changed file is the first of the views that may hold
+  it that also builds it, or else the first that may hold it
+  (`changed::best`), remembered by the URI as written.
+- A view is diagnosed after a change if it is the view of a changed
+  file, if the views were chosen anew, if the change is to a `go.mod`
+  or `go.work` the view reads, or if a Go file the view has seen now
+  says something else of its package: another name, an import that
+  came or went, other build constraints (`head::regroups`). A view has
+  seen a file that was open, and one that something was said of. Such
+  a file is asked about again, and so is every file, with all the
+  packages, after a `go.mod` of the view or the `go.sum` beside one
+  that was open with another text than the disk has is saved or
+  closed. gopls means the `go.work.sum` beside the `go.work` file to
+  count too, but compares one directory with the slash that ends it
+  and the other without, so that it counts in the root alone. Every view does the same after any change to a file whose
+  URI ends in `/vendor/modules.txt`, an open or a close too.
+- With `diagnosticsTrigger` at `Save`, a `didChange` diagnoses no
+  view, and the views it would have diagnosed wait for the next
+  change of another kind.
+- A new change gives up the diagnosis before it. `shutdown` drops it.
+- Each view is diagnosed on its own. With a `diagnosticsDelay` above
+  zero and changed files, the view first looks for the package of
+  each changed file that is open and that the `go` command would not
+  leave out (`View::ignores`: a part of the path below a module or
+  below `GOMODCACHE`, or below `src` of a `GOPATH` entry for a view
+  without modules, that starts with `.` or `_` or is `testdata`),
+  then waits for the delay. Then comes the whole diagnosis
+  (`diagnose::whole`): the `go.work` and `go.mod` files, the load if
+  the view has none, the error of the load, and what the view says of
+  every file the store knows. A view without changed files does not
+  wait.
+- The look for the package of a file (`orphans::seek`, gopls's
+  `MetadataForFile`) is a load of its own, once for each file until
+  something makes the file worth asking about again. It uses up a
+  number also when nothing is asked: for a file that is no Go or
+  assembly file by its language, or that cannot be read. The query is
+  `file=<path>`, or the path alone for a file that is a program of
+  its own (`head::is_standalone`): package `main` and a build
+  constraint that fails without the tags of the setting
+  `standaloneTags` and may hold with them, whatever the other tags
+  are. The constraint is the last `//go:build` line before the
+  package name, or else all `// +build` lines together. The command
+  gets `GOPROXY=off`, and the failure is logged as `MetadataForFile:
+  <error>`. A view of one directory first loads its packages if they
+  are to be asked for anew.
+- Every load hands the `go` command the open files whose text is not
+  what the disk holds (`crate::load`, `-overlay`). A file that was
+  saved, or opened with the text on disk, is none of them.
+- The error of a load is shown for as long as files are open
+  (`status.rs`). The first one is logged with type 1, `errors loading
+  workspace: <error>` and the labels of the view, and starts the work
+  `Error loading workspace` with the error on one line. A later
+  diagnosis with an error is news of that work (`report`, with
+  `percentage` 0), one without ends it with `Done.`. With no file
+  open there is no error to show.
+- After the views, the open files without a package
+  (`orphans::diagnose`). Each is looked at in its view, found under
+  its cleaned URI, or in the first view if none may hold it. A Go
+  file with a package name there gets a diagnostic of severity 2 and
+  source `go list` at the name: `initialization failed: <error of the
+  load>`. Without any view it is the diagnostic of "Files and folders
+  without a view".
+- With `verboseWorkDoneProgress` the work of a change ends when both
+  the request and the diagnosis are over.
+- The files to watch are registered again beside the diagnosis, while
+  the request waits for the editor's answer.
+
 ## Differences from gopls
 
 - Only what is listed above is built. A method that gopls has and this
@@ -401,10 +487,17 @@ on the folder unended and counts no failure.
   gopls goes further, the server logs with type 1 that it does not,
   and carries on as if nothing were there:
   `rgopls: packages that the go command lists are not built yet` for
-  a list that holds anything, `rgopls: changes to files in a session
-  with views are not built yet` for every change to files once a view
-  is there, `rgopls: a view of a session whose files were opened is
-  not built yet` for a view made after a file was opened or changed,
+  a list that holds anything, `rgopls: views made for open files are
+  not built yet` when gopls would choose other views than the folders
+  have because of an open file (a file for another system, one in a
+  module below the folder's, one that no view of a workspace builds),
+  `rgopls: files that change on disk in a session with views are not
+  built yet` for a `didChangeWatchedFiles`, `rgopls: saved files in a
+  view with workspaceFiles are not built yet` for a `didSave` while a
+  view has the setting `workspaceFiles`, `rgopls: files without a
+  package in a view that loaded are not built yet`, `rgopls: a view
+  of a session whose files were opened is not built yet` for a view
+  made after a file was opened or changed,
   `rgopls: taking away a folder in a session with views is not built
   yet`, `rgopls: changes to the settings of a session with views are
   not built yet`, `rgopls: errors of the go command about a module
@@ -435,16 +528,24 @@ on the folder unended and counts no failure.
 - When a saved `go.mod` can be read, gopls goes on to compare what it
   requires with what it required before, and may ask the user whether
   to look for vulnerabilities. Here nothing follows.
-- gopls diagnoses after a change from a goroutine, so the diagnostics
-  come after the answer. Here they come before it.
-- gopls also forgets the URIs it remembers when a `didChange` changes
-  the build constraints at the head of an open Go or assembly file,
-  because views are chosen by them. Here a `didChange` forgets
-  nothing. That is built with the views: `gobuild` has the reader of
-  such a head.
-- Nothing is kept of an open file but its text and version. Its
-  `languageId` says in gopls whether the file is Go or assembly, which
-  only the point above needs without a view.
+- gopls diagnoses after a change from goroutines, one for each view.
+  Here the diagnosis is one `Round`, done in steps on the thread that
+  answers: a step when nothing else is due, between two requests, and
+  while a request waits for the editor. A request that is there goes
+  first.
+- gopls waits for the token of the work `Error loading workspace` on
+  the goroutine of the view. Here the diagnosis looks for the answer
+  again and again, after 2 ms at first and then at twice the time, six
+  times over, and every request looks too.
+- With two views, which of them first says that it does not load
+  differs in gopls from run to run, unless one of them alone has a
+  changed file to look at first. Here the views take turns in the
+  order they were made. The random sessions of the recorder keep
+  clear of the other cases.
+- gopls tells one state of a file on disk from another by its text.
+  Here a `go.mod` or `go.sum` that is not open and
+  changes on disk always counts as changed, which shows only with
+  `didChangeWatchedFiles`, and that is not built for views.
 - Every setting is kept, and only the three named above do something.
   Of those that would show in a session without a folder,
   `fileWatcher` starts a watcher in the server,
@@ -458,13 +559,11 @@ on the folder unended and counts no failure.
 - gopls dies of a `window/workDoneProgress/cancel` whose token is a
   list or an object: Go cannot look one up in a map. Here it is one more
   token nobody knows, shown as `%q` shows it.
-- gopls ends the work of `initialized` and of a change, to the
-  settings or to the files, from goroutines
-  of their own, after or beside the answer. Here the end is sent
-  before the answer. So no work is in progress when the next request is
-  handled, and no table of work is kept: gopls answers a cancel of the
-  token of live work with `work "<token>" is not cancellable`, which no
-  editor can time here. The look at the telemetry prompt is told from a
+- gopls ends the work of `initialized` and of a change to the
+  settings from goroutines of their own, after or beside the answer.
+  Here the end is sent before the answer, so that work is never in
+  progress when the next request is handled, and no editor can time a
+  cancel of it. The look at the telemetry prompt is told from a
   thread of its own, as in gopls, and ends as soon as its token is
   made, because nothing is looked at.
 - gopls dies of a completion item whose `textEdit` has exactly one of
@@ -500,4 +599,13 @@ on the folder unended and counts no failure.
   itself: it waits for nothing but an answer of the editor, which the
   end of the connection gives it.
 - A request that waits for the editor looks every 2 ms whether it was
-  cancelled. Nothing else polls.
+  cancelled, and steps the diagnosis that is due meanwhile. The
+  diagnosis looks for the token of the error of a load. Nothing else
+  polls.
+- Only the thread that answers touches the `Server`. The diagnosis
+  after a change has no thread: `serve` in `mod.rs` waits for the
+  next request no longer than until the next step of the `Round` is
+  due.
+- The work of a change ends once, when the `Round` is over and its
+  request is answered (`held` and `over`), or when a new change or
+  `shutdown` gives the round up.

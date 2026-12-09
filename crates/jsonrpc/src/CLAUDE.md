@@ -16,7 +16,9 @@
 - `read.rs` is `Reader`, the header stream's `Read`: header lines up to an
   empty one, then a body of the announced length.
 - `conn.rs` is `Conn`, one end of a connection, and `Pending`, a call
-  without its answer yet: Go's `conn.go`. `Conn::skip` takes the id of
+  without its answer yet: Go's `conn.go`. A `Pending` shares the list
+  of open calls with its `Conn` and borrows nothing, so a caller can
+  keep it and look for the answer later (`wait_for`). `Conn::skip` takes the id of
   a call that is never written, for a caller that gives a call up
   before it is sent, as Go does when the context is done already.
 - `queue.rs` is `Queue`, the requests that have arrived and are not

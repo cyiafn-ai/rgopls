@@ -7,6 +7,7 @@
 //! of the files that say what it works on changed, and when the set
 //! of open files changed.
 
+use std::fs::File;
 use std::io::Write;
 
 use super::client::Level;
@@ -14,6 +15,7 @@ use super::head::{self, Head, Marks};
 use super::server::Server;
 use super::session::{self, Action, Modification};
 use super::view::View;
+use crate::settings::List;
 use crate::views::{self, Definition, Folder, Workspace};
 
 /// The views to diagnose after a change, by their numbers, each with
@@ -107,6 +109,16 @@ fn was<W>(server: &mut Server<W>, change: &Modification<'_>) -> Was {
     Was { seen, on_disk }
 }
 
+/// Whether a file is there for a view to read after a change: open,
+/// or on disk.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Presence {
+    #[default]
+    There,
+    /// Neither: a view forgets the file.
+    Gone,
+}
+
 /// What a change did to one file, for the views.
 #[derive(Clone, Copy, Default)]
 struct Effect {
@@ -116,6 +128,8 @@ struct Effect {
     /// The file is one a load depends on and changed on disk, as far
     /// as gopls can tell: its `changedOnDisk`.
     on_disk: bool,
+    /// Whether the file is still there.
+    presence: Presence,
 }
 
 /// What `change`, which is made, did to its file, which the views
@@ -124,7 +138,15 @@ fn effect<W>(server: &Server<W>, change: &Modification<'_>, was: &Was) -> Effect
     let uri = change.uri;
     let path = protocol::path_of(uri).unwrap_or_default();
     let open = server.session.overlay(uri);
+    let there = |path: &str| {
+        // Go opens a directory and then fails to read it.
+        let found = File::open(path).and_then(|file| file.metadata());
+        found.is_ok_and(|found| !found.is_dir())
+    };
     let mut effect = Effect::default();
+    if open.is_none() && !there(&path) {
+        effect.presence = Presence::Gone;
+    }
     if path.ends_with(".go") && !matches!(change.action, Action::Save(_)) {
         let disk = if open.is_none() { on_disk(uri) } else { None };
         let now = match (open, &disk) {
@@ -149,20 +171,75 @@ fn effect<W>(server: &Server<W>, change: &Modification<'_>, was: &Was) -> Effect
     effect
 }
 
+/// Whether the file `uri` is the `go.work.sum` file that gopls takes
+/// for the one beside the `go.work` file `gowork`. gopls compares the
+/// directory of the sums, with the slash that ends it, with the
+/// directory of the `go.work` file, without one: the two are the
+/// same for files in the root alone.
+fn sums_work(uri: &str, gowork: &str) -> bool {
+    uri == "file:///go.work.sum" && gowork == "file:///go.work"
+}
+
 /// Whether the load of `view` depends on the file `uri`, which is
 /// named as such a file: one of the `go.mod` files of the view, the
-/// `go.sum` file beside one, or the `go.work.sum` file beside its
-/// `go.work` file.
+/// `go.sum` file beside one, or the `go.work.sum` file that gopls
+/// takes for the one of its `go.work` file.
 fn loads_by(view: &View, uri: &str) -> bool {
-    let dir_of = |file: &str| file.rsplit_once('/').map(|(dir, _)| dir.len() + 1);
     // The directory with its slash, and then the name alone.
-    let beside = |name: &str, other: &str| {
-        let dir = dir_of(other).and_then(|dir| other.get(..dir));
-        !other.is_empty() && uri.strip_suffix(name) == dir
+    let sums = |gomod: &str| {
+        let dir = gomod
+            .rsplit_once('/')
+            .and_then(|(dir, _)| gomod.get(..=dir.len()));
+        uri.strip_suffix("go.sum") == dir
     };
-    view.mod_files()
-        .any(|gomod| gomod == uri || beside("go.sum", gomod))
-        || beside("go.work.sum", &view.definition.gowork)
+    view.mod_files().any(|gomod| gomod == uri || sums(gomod))
+        || sums_work(uri, &view.definition.gowork)
+}
+
+/// What the URI of a file ends with that says which modules a
+/// `vendor` directory holds. gopls asks every view for its packages
+/// anew after any change to such a file, also one that is only opened.
+const VENDORED: &str = "/vendor/modules.txt";
+
+/// Gives `view` its next snapshot after `changes`, which did `effects`
+/// to their files, and returns whether the view is to be diagnosed
+/// for them: gopls's `invalidateViewLocked`.
+fn invalidate(view: &mut View, changes: &[Modification<'_>], effects: &[Effect]) -> bool {
+    view.snapshot += 1;
+    let mut needs = false;
+    for (change, effect) in changes.iter().zip(effects) {
+        let uri = change.uri;
+        // The view knows the file from now on, if it is there.
+        if effect.presence == Presence::Gone {
+            view.read.remove(uri);
+        } else {
+            view.read.insert(uri.into());
+        }
+        if effect.regroups {
+            view.unloadable.remove(uri);
+        }
+        if (effect.on_disk && loads_by(view, uri)) || uri.ends_with(VENDORED) {
+            // The packages are asked for anew, and so is every file
+            // that had none.
+            view.loaded = false;
+            view.unloadable.clear();
+            needs = true;
+        }
+        needs |= effect.regroups || view.parses(uri);
+    }
+    needs
+}
+
+/// Says what gopls would do after `changes` that is not built: a
+/// saved file that the setting `workspaceFiles` of a view may name
+/// makes gopls ask that view for its packages anew.
+fn not_built<W: Write>(server: &Server<W>, changes: &[Modification<'_>]) {
+    let saved = |change: &Modification<'_>| matches!(change.action, Action::Save(_));
+    let named = |view: &View| !view.folder.settings.list(List::WORKSPACE_FILES).is_empty();
+    if changes.iter().any(saved) && server.views.iter().any(named) {
+        let text = "rgopls: saved files in a view with workspaceFiles are not built yet";
+        server.link.log(Level::Error, text);
+    }
 }
 
 /// Takes in `changes` to the files, and returns the views to diagnose
@@ -188,6 +265,7 @@ pub fn apply<W: Write>(
         // With its views anew gopls forgets which it looked for.
         server.session.forget();
     }
+    not_built(server, changes);
     let mut turns = Turns::new();
     for change in &*changes {
         let Some(place) = best(server, change.uri) else {
@@ -206,27 +284,29 @@ pub fn apply<W: Write>(
         .map(|(change, was)| effect(server, change, was))
         .collect();
     for view in &mut server.views {
-        view.snapshot += 1;
-        let mut needs = regroup;
-        for (change, effect) in changes.iter().zip(&effects) {
-            let uri = change.uri;
-            // The view knows the file from now on.
-            view.read.insert(uri.into());
-            if effect.regroups {
-                view.unloadable.remove(uri);
-            }
-            if effect.on_disk && loads_by(view, uri) {
-                // The packages are asked for anew, and so is every
-                // file that had none.
-                view.loaded = false;
-                view.unloadable.clear();
-                needs = true;
-            }
-            needs |= effect.regroups || view.parses(uri);
-        }
-        if needs && !turns.iter().any(|(id, _)| *id == view.id) {
+        let needs = invalidate(view, changes, &effects);
+        if (needs || regroup) && !turns.iter().any(|(id, _)| *id == view.id) {
             turns.push((view.id, Vec::new()));
         }
     }
     Ok(turns)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sums_work;
+
+    #[test]
+    fn the_sums_of_a_workspace_count_in_the_root_alone() {
+        let cases = [
+            ("file:///go.work.sum", "file:///go.work", true),
+            ("file:///w/go.work.sum", "file:///w/go.work", false),
+            ("file:///go.work.sum", "file:///w/go.work", false),
+            ("file:///go.work.sum", "", false),
+            ("file:///go.sum", "file:///go.work", false),
+        ];
+        for (uri, gowork, want) in cases {
+            assert_eq!(sums_work(uri, gowork), want, "{uri} {gowork}");
+        }
+    }
 }

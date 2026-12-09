@@ -7,7 +7,8 @@ before it reads what was listed. `goListDriver`, `getSizesForArgs`,
 
 - `mod.rs` is `Request`, one load, and `list`, which runs the commands
   of a load and returns what `go list` printed or the error of
-  `packages.Load`.
+  `packages.Load`. A word of the query that starts with `file=` asks
+  for the package of a file (`runContainsQueries`).
 - `overlay.rs` is `Overlaid`: the unsaved texts of a load, written to
   a directory of their own with the file that tells the `go` command
   of them, and removed when the load is over.
@@ -38,6 +39,23 @@ before it reads what was listed. `goListDriver`, `getSizesForArgs`,
   version of go`, a command that did not end by itself is `couldn't
   run 'go'`, and everything else is the error text of
   `crate::gocommand`.
+- A word of the query is taken apart at its first `=` when what
+  stands before it is small letters alone: `file=<path>` asks for the
+  package of a file, `pattern=<pattern>` is a pattern like a word
+  without `=`, and anything else is `invalid query type "<kind>" in
+  query pattern "<word>"`. The patterns are listed first, if there
+  are any or the query is empty. Then, for each file, its directory
+  is listed, and the file itself if that failed, listed nothing or
+  listed one package with an error and no Go files. A file that the
+  command lists nothing for is a package `command-line-arguments` of
+  its own. The first error of the two counts.
+- The texts of open files that are not saved go to every list
+  command of the load, also the two that ask for release tags and
+  sizes: each is written as `<n>-<name>` into a new directory
+  `gocommand-<number>` under `TMPDIR`, or `/tmp`, with a file
+  `overlay.json` (`{"replace":{"<path>":"<written file>"}}`) that the
+  flag `-overlay=<file>` names after the verb and the build flags.
+  The directory goes when the load is over.
 - With the setting `verboseOutput` each command is told of twice,
   through `Request::tell`: `starting <command>` and `<duration> for
   <command>`, the command with `GOROOT`, `GOPATH`, `GO111MODULE`,

@@ -240,6 +240,10 @@ fn until(session: &Session, mark: &str) -> Vec<String> {
 /// What a server sends until its work on a folder ends.
 const LOADED: &str = "Finished loading packages.";
 
+/// A request no server knows, which is answered when everything
+/// before it is done.
+const SYNC: &str = r#"{"jsonrpc":"2.0","id":9,"method":"$sync"}"#;
+
 /// A new directory with a `go` command that answers, and its path as
 /// text.
 fn answering() -> (PathBuf, String) {
@@ -321,7 +325,6 @@ fn a_workspace_file_may_use_a_whole_path() {
 /// it does not look at open files for a new view.
 #[test]
 fn an_open_module_file_is_there_for_the_workspace() {
-    const SYNC: &str = r#"{"jsonrpc":"2.0","id":9,"method":"$sync"}"#;
     let (root, path) = answering();
     fs::create_dir_all(root.join("w")).unwrap();
     fs::write(root.join("w/go.work"), "use ./gone\n").unwrap();
@@ -348,5 +351,46 @@ fn an_open_module_file_is_there_for_the_workspace() {
         "does not contain a module",
     ];
     assert_eq!(marks.map(holds), [true, false], "{got:?}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Where gopls would make a view for an open file that the view of
+/// its folder does not build, and where it would ask a view for its
+/// packages anew because a saved file may be one the setting
+/// `workspaceFiles` names, the server says that it does not.
+#[test]
+fn what_is_not_built_of_open_files_is_said() {
+    const MARKS: [&str; 2] = [
+        "rgopls: views made for open files are not built yet",
+        "rgopls: saved files in a view with workspaceFiles are not built yet",
+    ];
+    let (root, path) = answering();
+    let cases = [
+        ("", r"package a\n", [false, false]),
+        ("", r"//go:build windows\n\npackage a\n", [true, false]),
+        (
+            r#""workspaceFiles":["**/*.x"]"#,
+            r"package a\n",
+            [false, true],
+        ),
+    ];
+    for (wishes, text, want) in cases {
+        let (mut session, _) = viewed(&root, &path, wishes);
+        let opens = open(&path).replace(r"package a\n", text);
+        let saves = format!(
+            concat!(
+                r#"{{"jsonrpc":"2.0","method":"textDocument/didSave","params":"#,
+                r#"{{"textDocument":{{"uri":"file://{}/a.go"}}}}}}"#,
+            ),
+            path
+        );
+        for step in [&opens, &saves, SYNC] {
+            session.step(framed(step), 0);
+        }
+        let got = until(&session, r#""id":9"#);
+        assert_eq!(session.end(true).code, 0);
+        let holds = |mark: &str| got.iter().any(|body| body.contains(mark));
+        assert_eq!(MARKS.map(holds), want, "{wishes} {text}");
+    }
     fs::remove_dir_all(root).unwrap();
 }

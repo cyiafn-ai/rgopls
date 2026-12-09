@@ -14,25 +14,8 @@ import (
 // that is zero.
 func fileSeeds() [][]step {
 	stop := call("s", "shutdown")
-	failing := loading(noList, noList)
 	plain := `"capabilities":{}`
-	// A session with the folders named, the settings options and the
-	// capabilities caps.
-	with := func(names []string, options, caps string, steps ...step) []step {
-		folders := ""
-		for i, name := range names {
-			if i > 0 {
-				folders += ","
-			}
-			folders += folder(in(name), name)
-		}
-		members := `"workspaceFolders":[` + folders + `],`
-		if options != "" {
-			members += `"initializationOptions":{` + options + `},`
-		}
-		first := []step{tool(failing), call("i", "initialize", "{"+members+caps+"}"), initialized}
-		return append(first, steps...)
-	}
+	with := viewed
 	now := `"diagnosticsDelay":"0s"`
 	soon := `"diagnosticsDelay":"20ms"`
 	mod := []string{"mod"}
@@ -177,6 +160,25 @@ func fileSeeds() [][]step {
 			opened(1, "mod/a.go", "go", 1, a), edited(2, "mod/a.go", 2, whole("package mod\n\nvar X int\n")),
 			opened(3, "sub/x.go", "go", 1, "package x\n"), shut(4, "mod/a.go"), shut(5, "sub/x.go"), stop),
 	}
+}
+
+// viewed is a session with the folders named, the settings options
+// and the members caps of initialize, in which the go command tells
+// the Go environment of a folder and fails at every list.
+func viewed(names []string, options, caps string, steps ...step) []step {
+	folders := ""
+	for i, name := range names {
+		if i > 0 {
+			folders += ","
+		}
+		folders += folder(in(name), name)
+	}
+	members := `"workspaceFolders":[` + folders + `],`
+	if options != "" {
+		members += `"initializationOptions":{` + options + `},`
+	}
+	first := []step{tool(loading(noList, noList)), call("i", "initialize", "{"+members+caps+"}"), initialized}
+	return append(first, steps...)
 }
 
 // What a session with files in views draws from. The go command of

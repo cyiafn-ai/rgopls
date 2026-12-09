@@ -84,3 +84,13 @@ fn the_seeds_with_files_in_views_get_the_answers_of_gopls() {
     let recorded = include_bytes!("files.tsv");
     assert_eq!(recorded::compare_on(8, recorded, answer), Ok(35));
 }
+
+/// And every seed about what the `go` command is asked for an open
+/// file and when it is asked for everything anew: programs of one
+/// file, the files a load depends on, a diagnosis that is given up.
+#[cfg(unix)]
+#[test]
+fn the_seeds_with_files_asked_about_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("asked.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(17));
+}

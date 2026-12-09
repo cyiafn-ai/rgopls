@@ -4,8 +4,10 @@
 //! and asks the command about the file again when they differ: its
 //! `metadataChanges`.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
+use buildconstraint::{Expr, Truth};
 use gosyntax::ast::{Comment, CommentGroup, ImportSpec, Tree};
 use gosyntax::literal::unquote_bytes;
 use gosyntax::parser::{self, Mode};
@@ -167,11 +169,63 @@ pub fn marks(text: &[u8]) -> Marks {
         .collect()
 }
 
+/// What a build constraint comes to while only some tags are known:
+/// the three values of gopls's `isStandaloneFile`, in their order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Holds {
+    No,
+    #[default]
+    Unknown,
+    Yes,
+}
+
+impl Truth for Holds {
+    fn not(self) -> Self {
+        match self {
+            Self::No => Self::Yes,
+            Self::Unknown => Self::Unknown,
+            Self::Yes => Self::No,
+        }
+    }
+
+    fn and(self, other: Self) -> Self {
+        self.min(other)
+    }
+
+    fn or(self, other: Self) -> Self {
+        self.max(other)
+    }
+}
+
+/// The build constraint of the comments `lines`, those before the
+/// package clause of a file: the last `//go:build` line, or else all
+/// `// +build` lines together. gopls's `buildConstraints`.
+fn constraint<'a, I>(lines: I) -> Option<Expr>
+where
+    I: Iterator<Item = Cow<'a, [u8]>>,
+{
+    let (mut go_build, mut plus_build) = (None, None::<Expr>);
+    for line in lines {
+        let Ok(parsed) = buildconstraint::parse(&line) else {
+            continue;
+        };
+        if buildconstraint::is_plus_build(&line) {
+            plus_build = Some(match plus_build {
+                Some(all) => all.and(&parsed),
+                None => parsed,
+            });
+        } else {
+            go_build = Some(parsed);
+        }
+    }
+    go_build.or(plus_build)
+}
+
 /// Whether the Go source `text` is a program of one file, which the
 /// `go` command is asked about by its path: the file is in the
-/// package `main` and a comment before the package clause is a build
-/// constraint of one tag alone, one of `tags`. gopls's
-/// `isStandaloneFile`.
+/// package `main`, and its build constraint fails while the `tags`
+/// are not set and may hold when they are, whatever the other tags.
+/// gopls's `isStandaloneFile`.
 pub fn is_standalone(text: &[u8], tags: &[String]) -> bool {
     let parsed = parser::parse_file(text, Mode::PACKAGE_CLAUSE_ONLY | Mode::PARSE_COMMENTS);
     let tree = &parsed.tree;
@@ -182,14 +236,6 @@ pub fn is_standalone(text: &[u8], tags: &[String]) -> bool {
     if *name.name(text) != *b"main" {
         return false;
     }
-    let chosen = |comment: &Comment| {
-        let line = comment.text(text);
-        let constraint = buildconstraint::parse(&line).ok();
-        let tag = constraint
-            .as_ref()
-            .and_then(buildconstraint::Expr::only_tag);
-        tag.is_some_and(|tag| tags.iter().any(|known| known == tag))
-    };
     // The parser reads on to the end of the line of the clause, so a
     // comment may come after the name.
     let before = |group: &&CommentGroup| {
@@ -197,7 +243,21 @@ pub fn is_standalone(text: &[u8], tags: &[String]) -> bool {
         first.is_some_and(|first| first.slash <= name.pos)
     };
     let groups = tree.all::<CommentGroup>().iter().filter(before);
-    groups.flat_map(|group| tree.list(group.list)).any(chosen)
+    let comments = groups.flat_map(|group| tree.list(group.list));
+    let Some(constraint) = constraint(comments.map(|comment| comment.text(text))) else {
+        return false;
+    };
+    let with = |set: Holds| {
+        let of = |tag: &str| {
+            if tags.iter().any(|known| known == tag) {
+                set
+            } else {
+                Holds::Unknown
+            }
+        };
+        constraint.eval_as(of)
+    };
+    with(Holds::No) == Holds::No && with(Holds::Yes) != Holds::No
 }
 
 /// A file as a view saw it last or sees it now: its head and the

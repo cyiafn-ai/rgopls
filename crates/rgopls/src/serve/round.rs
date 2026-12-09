@@ -54,8 +54,10 @@ pub struct Round {
     /// ends with the diagnosis.
     work: Work,
     turns: Vec<Turn>,
-    /// How often in a row a step found the editor without an answer.
+    /// How often in a row a step found the editor without an answer,
+    /// and when it is looked at next.
     waits: u32,
+    look: Instant,
     /// Whether the request that brought the change is still being
     /// answered: the work ends when that and the diagnosis are over.
     held: bool,
@@ -96,7 +98,7 @@ impl Round {
         let of_turn = |turn: &Turn| match turn.stage {
             Stage::Fast => Some(now),
             Stage::Whole(at) => Some(at),
-            Stage::Telling(_) => Some(now + LOOK * (1 << self.waits.min(DOUBLINGS))),
+            Stage::Telling(_) => Some(self.look),
             Stage::Done => None,
         };
         self.turns.iter().filter_map(of_turn).min().unwrap_or(now)
@@ -133,6 +135,7 @@ pub fn start<W: Write>(server: &mut Server<W>, typed: bool, turns: &Turns, work:
         work,
         turns: Vec::new(),
         waits: 0,
+        look: now,
         held: true,
         over: false,
     };
@@ -247,6 +250,7 @@ fn advance<W: Write + Send>(server: &mut Server<W>, round: &mut Round) -> bool {
         if let Some(report) = tell(server, turn.view, change, report) {
             turn.stage = Stage::Telling(report);
             round.waits += 1;
+            round.look = Instant::now() + LOOK * (1 << round.waits.min(DOUBLINGS));
         } else {
             round.waits = 0;
             return true;
@@ -255,6 +259,7 @@ fn advance<W: Write + Send>(server: &mut Server<W>, round: &mut Round) -> bool {
     if let Some(turn) = due_whole(round).and_then(|place| round.turns.get_mut(place)) {
         let report = place_of(server, turn.view).map(|place| diagnose::whole(server, place));
         turn.stage = report.map_or(Stage::Done, Stage::Telling);
+        round.look = Instant::now();
         return true;
     }
     if round

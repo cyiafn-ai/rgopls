@@ -401,7 +401,9 @@ func (c *client) heard(m message, body string) {
 		}
 	}
 	c.quiet = lull
-	if c.viewed && strings.HasPrefix(m.Method, "textDocument/did") {
+	// A delay of a minute or more is one that a session does not wait
+	// for: the diagnosis in full never comes.
+	if c.viewed && c.delay < time.Minute && strings.HasPrefix(m.Method, "textDocument/did") {
 		c.quiet += c.delay
 	}
 }
@@ -963,6 +965,7 @@ func seedGroups() map[string][][][]step {
 		"loads":     {loadSeeds()},
 		"kept":      {keptSeeds()},
 		"files":     {fileSeeds()},
+		"asked":     {askedSeeds()},
 	}
 }
 
@@ -970,7 +973,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)
