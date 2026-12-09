@@ -13,7 +13,8 @@ use super::linking::linker_deps;
 use super::load::load_import;
 use super::loader::{Import, Loader, Place};
 use super::needs::{NeedsGo, Step};
-use super::package::{Build, ErrorId, Loading, Package, PackageError, PackageId, TESTMAIN};
+use super::package::{ErrorId, Loading, Package, PackageError, PackageId, TESTMAIN};
+use super::read::debug_lines;
 use super::recompile::{TestSet, recompile};
 use super::testfuncs::{TestFault, TestFuncs};
 
@@ -175,9 +176,7 @@ fn with_tests<F: Files>(
     let mut deps = followed.deps;
     deps.extend(copy.deps.take().unwrap_or_default());
     copy.deps = Some(deps);
-    if built.go_debug.contains(&Part::Test) && copy.build == Build::Lists {
-        copy.build = Build::ChecksGoDebug;
-    }
+    copy.debug_lines.extend(debug_lines(built, Part::Test));
     Ok(loader.keep(copy))
 }
 
@@ -198,7 +197,6 @@ fn external<F: Files>(
     if followed.imports_tested {
         deps.push(set.with_tests);
     }
-    let is_checked = built.go_debug.contains(&Part::XTest);
     let made = Loading {
         public: Package {
             dir: package.dir.clone(),
@@ -212,11 +210,7 @@ fn external<F: Files>(
             error: followed.error,
             ..Package::default()
         },
-        build: if is_checked {
-            Build::ChecksGoDebug
-        } else {
-            Build::Lists
-        },
+        debug_lines: debug_lines(built, Part::XTest),
         raw_imports: followed.raw,
         compiled_imports: followed.compiled,
         deps: Some(deps),

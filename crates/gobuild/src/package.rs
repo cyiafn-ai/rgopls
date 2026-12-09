@@ -35,6 +35,18 @@ impl Display for Position {
     }
 }
 
+/// A `//go:debug` line above a package clause: one of Go's
+/// `Directives` that the `go` command checks when it builds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DebugLine {
+    /// The part of the package whose file has it.
+    pub part: Part,
+    /// The comment, from its `//` to the end of the line.
+    pub text: Box<str>,
+    /// Where it is, as Go has it.
+    pub position: Position,
+}
+
 /// A file of a package and the list it is on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listed {
@@ -159,10 +171,11 @@ pub struct Package {
     /// where they were read ([`Package::import_outside_modules`]): Go's
     /// `ImportComment`.
     pub import_comment: Option<Box<[u8]>>,
-    /// The parts of the package with a file that has a `//go:debug` line
-    /// above its package clause, each once. The `go` command checks such
-    /// lines when it builds the part.
-    pub go_debug: Vec<Part>,
+    /// The `//go:debug` lines above the package clauses, in the order
+    /// of the files and of each file: what the `go` command checks of
+    /// Go's `Directives`, `TestDirectives` and `XTestDirectives` when
+    /// it builds the part.
+    pub debug_lines: Vec<DebugLine>,
     /// The first thing that is wrong. The rest still says what could be
     /// read.
     pub fault: Option<Fault>,

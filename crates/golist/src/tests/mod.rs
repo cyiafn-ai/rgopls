@@ -12,6 +12,7 @@ use recorded::{compare_file_among, compare_within, within};
 use super::{Entry, Files, Folder, Kind, ModuleMode, Request, Toolchain, WorkFile, list};
 
 mod edges;
+mod godebug;
 mod named;
 mod outside;
 mod workspace;
@@ -31,6 +32,10 @@ const WORKSPACES: &[u8] = include_bytes!("testdata/work.tsv");
 /// Go's answers for the seeds of the recorder with Go files on the
 /// command line.
 const NAMED_FILES: &[u8] = include_bytes!("testdata/files.tsv");
+
+/// Go's answers for the seeds of the recorder with `godebug` lines and
+/// `//go:debug` lines.
+const DEBUG_LINES: &[u8] = include_bytes!("testdata/godebug.tsv");
 
 /// Where the recorder worked: its answers name the directory.
 const WORK: &str = "/tmp/rgopls-golist";
@@ -189,7 +194,7 @@ fn answer(input: &[u8]) -> String {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds() {
-    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(237));
+    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(231));
 }
 
 #[test]
@@ -205,6 +210,11 @@ fn listings_agree_with_go_on_the_seeds_with_a_workspace() {
 #[test]
 fn listings_agree_with_go_on_the_seeds_with_go_files() {
     assert_eq!(compare_within(LIMIT, NAMED_FILES, answer), Ok(77));
+}
+
+#[test]
+fn listings_agree_with_go_on_the_seeds_with_godebug_lines() {
+    assert_eq!(compare_within(LIMIT, DEBUG_LINES, answer), Ok(41));
 }
 
 #[test]

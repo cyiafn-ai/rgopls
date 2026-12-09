@@ -34,15 +34,18 @@ There is no third outcome: no listing is a guess.
   answers. `main.go` runs the `go` command on each input and writes the
   answer down, `seeds.go` reads the seeds from `seeds.txt`, for the
   ones without modules `outside.txt`, for the ones with a `go.work`
-  file `work.txt` and for the ones that name Go files `files.txt`,
+  file `work.txt`, for the ones that name Go files `files.txt` and
+  for the ones with `godebug` and `//go:debug` lines `godebug.txt`,
   `modcache.go` adds to a seed what a download leaves
   in the module cache and the lines of `go.sum`, `mutate.go` makes new
   inputs by editing the seeds at random, `mutatemod.go` has the edits
   of `go.mod`, `go.sum` and the module cache, `mutatework.go` the
   edits of a workspace, `gopath.go` knows where this crate leaves a
   listing without modules to the `go` command, `work.go` where it
-  leaves a workspace to it, and `named.go` what the `go` command makes
-  of Go files on its command line. It is its own Go module. Nothing in the
+  leaves a workspace to it, `named.go` what the `go` command makes
+  of Go files on its command line, and `godebugs.go` records what the
+  `go` command says of each GODEBUG setting of its own table. It is
+  its own Go module. Nothing in the
   gate builds it.
 - `tools/gobench/` times the `go` command on the case of the benchmark.
   It is its own Go module.
@@ -127,6 +130,21 @@ that does not end in `.go` among Go files is answered as the `go`
 command answers it, with one package that has an error and nothing
 else, before any `go.mod` file is read.
 
+The `godebug` lines of `go.mod` and `go.work` and the `//go:debug`
+lines of Go files are checked as the `go` command of Go 1.27 checks
+them, with its table of settings. A line that is fine changes nothing
+gopls asks for. A wrong line of the `go.mod` file of the main module
+stops the `go` command (`NeedsGo::Stops`), and so does one of
+`go.work` (`NeedsGo::WorkStops`). In a workspace the lines of the
+modules are passed over, as are those of a required module always. A
+wrong `//go:debug` line above the package clause is the error of the
+package that is built from the file, in Go's words: `# <package>`,
+then a line for each wrong setting and two for each setting that is
+there twice, with the file as seen from the working directory.
+Whatever needs the package then has a dependency error. With `-test`
+the lines of the test files are those of the package with its tests,
+and the lines of the external test files those of their package.
+
 With `Request::tests`, the flag `-test`, every package of the command
 line that has test files is listed with the packages that test it: the
 package with its test files (`p [p.test]`), the package of its external
@@ -140,8 +158,8 @@ gopls drops such a program when its file is in the build cache.
 
 The `go` command is needed, and `NeedsGo` says which of these it is, for:
 
-- a `go.mod` with any directive but `module`, `go`, `toolchain` and
-  `require`, a module inside GOROOT or inside the module cache, no
+- a `go.mod` with any directive but `module`, `go`, `toolchain`,
+  `godebug` and `require`, a module inside GOROOT or inside the module cache, no
   module where GO111MODULE is `on` or not set, and a `go.mod` file
   directly in `/tmp`, which the `go` command passes over when that is
   its directory for temporary files,
@@ -153,7 +171,7 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   module is for 1.21 or later and a `go.work` file without a go line
   counts as 1.18, and a directory or a module path twice. It is one
   reason and it comes before the others, see the recorder's rules,
-- a `go.work` file with a `replace`, `godebug` or `toolchain` line, or
+- a `go.work` file with a `replace` or `toolchain` line, or
   with a directory written as an absolute path that is not clean
   (`NeedsGo::WorkDirective`), one that names no module, and a
   workspace in which a module has a `require` line
@@ -214,9 +232,13 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   command loads them the package has the import path of the
   directory. And a file that imports `command-line-arguments`
   (`NeedsGo::Pattern`), which is another package of that name,
-- a package that would be built and has a `//go:debug` line or SWIG
-  files: the build checks or runs a tool. With `-test` that holds for
-  such a line in a test file too,
+- a package that would be built and has SWIG files: the build runs a
+  tool,
+- with a toolchain that is not Go 1.27, a `godebug` line of `go.mod`
+  (`NeedsGo::Directive`) or `go.work` (`NeedsGo::WorkDirective`) and
+  a `//go:debug` line of a package that would be built
+  (`NeedsGo::GoDebug`), in a test file too with `-test`: the settings
+  are a table of the toolchain, and the one here is Go 1.27's,
 - two copies of one package for tests where neither has a Go file, as
   for a directory with nothing but external tests of a program that
   another tested package imports. The `go` command builds both under
@@ -234,9 +256,8 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
 - a file or directory that cannot be read.
 
 Still to come, by the number of loads of gopls's marker tests that
-each would answer (see "The loads of gopls"): the `godebug` directive
-and `//go:debug` lines, workspaces whose modules require modules,
-`replace`.
+each would answer (see "The loads of gopls"): workspaces whose
+modules require modules, `replace`.
 Then patterns with `...` without modules, packages of GOPATH, main
 modules older than go 1.17, the lax parser for the `go.mod` file of a
 dependency, the errors for a missing `go.sum` line in Go's words,
@@ -258,14 +279,15 @@ for the 408 marker tests, 471 of them loads. No load has an overlay, and every
 one runs with GO111MODULE `auto`. The patterns are a directory with
 `/...` and `builtin` in 294 loads, which is a module or a workspace,
 `./` and `builtin` in 147, which is a folder without `go.mod`, a
-directory in 13, import paths in 12 and a Go file in 5. This crate
-answers 456 as the `go` command does, where it answered 451 before
-Go files as arguments, 439 before workspaces and 291 before listings
-without modules. It leaves 14 to the `go` command: 4 for a workspace
+directory in 13, import paths in 12 and a Go file in 5. The counts
+move by a few from run to run: the run after `godebug` lines had 473
+loads. This crate answers 463 of those as the `go` command does,
+where it answered 456 of 471 before `godebug` lines, 451 before Go
+files as arguments, 439 before workspaces and 291 before listings
+without modules. It leaves 9 to the `go` command: 4 for a workspace
 whose modules have requirements, 4 for `replace`, three of them in a
-module of a workspace, 5 for a `godebug` directive or a `//go:debug`
-line, two of them in `go.work`, and 1 for requirements under an old
-go line. One load differs: a cgo file that the `cgo` tool refuses, see
+module of a workspace, and 1 for requirements under an old go line.
+One load differs: a cgo file that the `cgo` tool refuses, see
 "Differences from Go".
 
 ## Checking against Go
@@ -291,11 +313,12 @@ A seed that this crate leaves to the `go` command says so in
 `seeds.txt` with the reason, and the recorder checks that the `go`
 command agrees where it refuses the same input.
 
-On 2026-12-09 all 414 seeds agreed, 237 of `seeds.txt`, 32 of
-`outside.txt`, 68 of `work.txt` and 77 of `files.txt`, and 39,999
-edited seeds of each of the first two random seeds, byte for byte.
-The counts that follow are from before Go files as arguments, see
-the end of this paragraph for those. 46,198 of those 79,998 ask
+On 2026-12-09 all 449 seeds agreed, 231 of `seeds.txt`, 32 of
+`outside.txt`, 68 of `work.txt`, 77 of `files.txt` and 41 of
+`godebug.txt`, and 39,999 edited seeds of each of the first two
+random seeds, byte for byte. The counts that follow are from before
+Go files as arguments and `godebug` lines, see the end of this
+paragraph for those. 46,198 of those 79,998 ask
 for tests and 15,824 have a workspace. This crate and the `go` command
 both answer 60,065, and 6,229 of them in a workspace: 1,784 list
 packages of two or more main modules, and 711 name the module to `cd`
@@ -313,7 +336,14 @@ arguments 99,992 edited seeds agreed in three recordings: 39,996 and
 first and third random seed) and 39,997 from all seeds (the second).
 36,136 of them list the package of the command line, 6,703 with its
 test packages, 5,170 are the answer for an argument that is no Go
-file, and in 10,685 the Go files stop the `go` command.
+file, and in 10,685 the Go files stop the `go` command. With
+`godebug` lines 69,978 edited seeds agreed in four recordings: 19,999
+and 19,997 from all seeds (random seeds 501 and 503), 19,982 from the
+seeds of `godebug.txt` (502) and 10,000 from those of `work.txt`
+(504). 15,066 of them have a `//go:debug` line and 13,041 a `godebug`
+line in `go.mod` or `go.work`. 6,026 carry Go's error for a
+`//go:debug` line, 1,805 of them for a package that is built for a
+test, and both answer 46,915.
 `tools/std.sh` lists a module that imports the whole standard library
 of Go 1.27, and every package of that library with its tests, on the
 real GOROOT: 2,659 packages, 3,515,446 bytes of JSON, equal.
@@ -326,14 +356,15 @@ workspace: the one of the benchmark gave 227 packages from its own
 directory and from the directory of its second module, equal.
 
 After adding a seed, record the gate's files again, and never edit
-them. There are four, because the gate takes no file over a megabyte
+them. There are five, because the gate takes no file over a megabyte
 into a test: the seeds of `seeds.txt`, the ones without modules of
-`outside.txt`, the ones with a `go.work` file of `work.txt` and the
-ones that name Go files of `files.txt`. `seeds.tsv` is at 926,000
+`outside.txt`, the ones with a `go.work` file of `work.txt`, the
+ones that name Go files of `files.txt` and the ones with `godebug`
+and `//go:debug` lines of `godebug.txt`. `seeds.tsv` is at 923,000
 bytes, so a new seed goes into one of the others. A seed is the
-start of random edits whichever file it is in, and `-base work` or
-`-base files` makes every edited input start from a seed of that
-file, which is how to look hard at one kind.
+start of random edits whichever file it is in, and `-base work`,
+`-base files` or `-base godebug` makes every edited input start from
+a seed of that file, which is how to look hard at one kind.
 
 ```sh
 (cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds seeds \
@@ -344,6 +375,22 @@ file, which is how to look hard at one kind.
     > ../../src/tests/testdata/work.tsv)
 (cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds files \
     > ../../src/tests/testdata/files.tsv)
+(cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds godebug \
+    > ../../src/tests/testdata/godebug.tsv)
+```
+
+The table of GODEBUG settings in `src/godebug.rs` is held against
+Go's own by a sixth file. With `-godebugs` the recorder takes the
+names of the settings from the source of the Go that runs it
+(`internal/godebugs/table.go`), writes each with five values and a
+few settings beside them as the `godebug` line of a `go.mod` file,
+and records what `go list -m` says: 309 answers for Go 1.27. The
+first recording found `multipartfiles` in the table here, which Go's
+table has only in a comment.
+
+```sh
+(cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -godebugs \
+    > ../../src/tests/testdata/godebugs.tsv)
 ```
 
 The counts in `src/tests/mod.rs` then change with them. To find the seed
@@ -404,10 +451,13 @@ a file of the cache or the `go.mod` file of a dependency have no rule,
 so the random edits stay away from them (`majorSuffix` in
 `mutatemod.go`), and seeds with `declined=` cover them. A new reason of that kind needs
 its rule there, or every edited seed that meets it counts as a
-difference. A `//go:debug` line shows in Go's answer only when its
-setting is wrong, so a seed that is not declined has no line with a
-valid setting, not even in a file that the build ignores. An edit can
-bring the file back.
+difference. A wrong `godebug` line of the main module's `go.mod`
+stops the `go` command with `error loading go.mod`, which `reason`
+takes for a stop like the others. The random edits add `godebug`
+lines that parse, right and wrong, to the `go.mod` file of the main
+module and of a required module (`godebugLines` in `mutatemod.go`):
+a line that does not parse in the file of a required module has no
+rule. `//go:debug` lines are in the pool of lines of a Go file.
 
 ### A workspace in the recorder
 
@@ -654,6 +704,26 @@ module, and a filter that keeps everything.
 A recording made after the rounds found the Fortran files of
 "Differences from Go". 60,000 records before it had not.
 
+`godebug` lines got three rounds on 2026-12-09, 101 breaks of the
+code they added here and in `gobuild`. Of the first 81, 76 compiled,
+and the 38 seeds of then let 14 pass, one of which a recording of
+20,000 caught. Three seeds, more lines in a fourth and a test came
+from them: a wrong `godebug` line beside a requirement, `//line`
+directives that name files above the directory of the package, so
+that the directories above it are shortened too, a key with a comma
+beside a value with a space or a comma, a comment `//go:debugx` with
+a space after it, two comments `//go:dummy`, and `replace_prefix` on
+a text with the directory behind a space, which no record can hold
+since a record does not know the directory it is made in. The second
+round took those and the breaks that had not compiled, rewritten,
+the third the first look at a comment's third byte: all 20 compiled
+and none passed. What still passes changes no answer: the order of
+the settings seen so far, which holds each once, two shortcuts that
+Go has too, a text without the directory and a directory that is not
+shorter from the working directory, and the choice between the error
+of a `//go:debug` line and the one for a package without Go files,
+which never meet because a line is in a Go file.
+
 ## Benchmark
 
 ```sh
@@ -737,6 +807,17 @@ they did, counted against the code before: 210.96 million
 instructions against 210.92 million for the first, 178.76 against
 178.71 for the second, 249.80 against 249.46 for the third and
 210.93 against 210.86 for the fourth.
+
+`godebug` lines cost a listing nothing that can be timed. Counted
+against the code before, the five cases take 211.41 million
+instructions against 211.32 million, 179.20 against 179.14, 250.01
+against 250.14, 211.46 against 211.34 and 178.81 against 178.71,
+which is within 0.05%. Timed in turns on a noisy machine, six runs
+each, the first case took 51.3 ms here against 53.0 ms for the code
+before and 83.5 ms for the `go` command. The first version looked at
+every comment above a package clause in full and cost 0.3%: a
+listing reads some 1,500 files, and a doc comment is a comment for
+each of its lines. `gobuild` now looks at the third byte first.
 
 This crate starts from nothing each time: it lists every directory and
 reads every file whole, and the test files a second time for their

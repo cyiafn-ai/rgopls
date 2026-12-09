@@ -27,7 +27,7 @@ fn listed(files: &Memory, dir: &str, work: WorkFile<'_>) -> Result<Listing, Need
 
 /// Lists `./...` from `dir` with GOWORK set to `work`, for the Go
 /// installation of the version `version`.
-fn listed_by(
+pub fn listed_by(
     files: &Memory,
     version: &str,
     dir: &str,

@@ -122,9 +122,9 @@ pub struct GoFile {
     /// What the module loader's reader makes of the imports, where that
     /// is not what `imports` has.
     pub raw: Option<Box<Raw>>,
-    /// Whether a comment above the package clause starts with
-    /// `//go:debug`.
-    pub go_debug: bool,
+    /// The comments above the package clause that start with
+    /// `//go:debug`, in source order, as Go's `Comment.Text` has them.
+    pub debug_lines: Vec<Located>,
     /// What follows `import` in a comment on the line of the package
     /// clause, as written: the import comment, which `go/build` reads
     /// for the `go` command outside modules.
@@ -159,6 +159,33 @@ impl Places<'_> {
     fn at(&self, offset: usize) -> Place {
         let offset = u32::try_from(offset).unwrap_or(u32::MAX);
         self.place(adjusted(self.lines, self.directives, offset))
+    }
+
+    /// The comments above the package clause of the file that `tree`
+    /// is which start with `//go:debug`.
+    fn debug_lines(&self, tree: &Tree) -> Vec<Located> {
+        let above = tree.all::<Comment>().iter();
+        let above = above.take_while(|comment| comment.slash < tree.file().package_pos);
+        let mut found = Vec::new();
+        for comment in above {
+            let offset = comment.slash.offset();
+            // Most comments are no directive, which the third byte
+            // shows unless Go takes carriage returns out of the comment:
+            // looking at each in full was a quarter of a percent of a
+            // listing.
+            let third = self.source.get(offset.saturating_add(2));
+            if comment.carriage_returns == 0 && third != Some(&b'g') {
+                continue;
+            }
+            let text = comment.text(self.source);
+            if text.starts_with(b"//go:debug") {
+                found.push(Located {
+                    text: lossy(&text).into(),
+                    place: self.at(offset),
+                });
+            }
+        }
+        found
     }
 
     /// Where Go reports `error`.
@@ -410,17 +437,13 @@ impl GoFile {
                 ..Self::default()
             };
         }
-        let above = tree.all::<Comment>().iter();
-        let above = above.take_while(|comment| comment.slash < tree.file().package_pos);
-        let go_debug = above
-            .filter_map(|comment| header.get(comment.slash.offset()..))
-            .any(|text| text.starts_with(b"//go:debug"));
+        let debug_lines = places.debug_lines(tree);
         let mut reading = Reading {
             parsed: &parsed,
             places,
             found: Self {
                 package,
-                go_debug,
+                debug_lines,
                 ..Self::default()
             },
             imports_embed: false,

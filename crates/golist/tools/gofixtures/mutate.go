@@ -44,6 +44,8 @@ var (
 		"import _ \"embed\"", "var s string", ")", "\"",
 		"func TestA(t *testing.T) {}", "func TestB(t testing.T) {}", "func TestMain(m *testing.M) {}",
 		"func BenchmarkA(b *testing.B) {}", "func FuzzA[T any](f *testing.F) {}", "func Test() {}",
+		"//go:debug panicnil=1", "//go:debug panicnil=0", "//go:debug nosuch=1", "//go:debug",
+		"//go:debug tlskyber=0", "//go:debugx", "//go:debug default=go1.21", "//go:debug a b=1",
 	}
 	patterns = []string{
 		"./...", "./...", ".", "./sub", "./sub/...", "builtin", "fmt", "$/sub", "$", "./x/..", "..",

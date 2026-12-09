@@ -12,10 +12,13 @@
 // and the test can hold the whole standard library in memory.
 //
 // With -seeds and the name of a file of seeds, which is seeds, outside,
-// work or files, it records the seeds of that file alone, which is what
-// the gate compares on: see ../../CLAUDE.md. Otherwise it also edits
-// the seeds of all four at random until it has -n inputs, or with -base
-// the seeds of one.
+// work, files or godebug, it records the seeds of that file alone, which
+// is what the gate compares on: see ../../CLAUDE.md. Otherwise it also
+// edits the seeds of all five at random until it has -n inputs, or with
+// -base the seeds of one.
+//
+// With -godebugs it records instead what the go command says of each
+// GODEBUG setting of its table: see godebugs.go.
 package main
 
 import (
@@ -42,13 +45,14 @@ import (
 )
 
 var (
-	seedsOnly  = flag.String("seeds", "", "record the seeds of this file alone: seeds, outside, work or files")
+	seedsOnly  = flag.String("seeds", "", "record the seeds of this file alone: seeds, outside, work, files or godebug")
 	count      = flag.Int("n", 20000, "how many inputs to record")
-	baseOnly   = flag.String("base", "", "edit the seeds of this file alone: seeds, outside, work or files")
+	baseOnly   = flag.String("base", "", "edit the seeds of this file alone: seeds, outside, work, files or godebug")
 	seed       = flag.Int64("seed", 1, "the seed of the random edits")
 	workers    = flag.Int("j", runtime.NumCPU(), "how many go commands run at once")
 	gorootFile = flag.String("goroot", "../../src/tests/testdata/goroot.txtar", "the made-up GOROOT")
 	work       = flag.String("work", "/tmp/rgopls-golist", "the directory to work in; the answers name it")
+	godebugs   = flag.Bool("godebugs", false, "record what the go command says of each GODEBUG setting instead")
 )
 
 // fields is the list go/packages asks for on behalf of gopls.
@@ -169,6 +173,10 @@ func (p *proxy) count(worker string) int {
 
 func main() {
 	flag.Parse()
+	if *godebugs {
+		recordSettings()
+		return
+	}
 	check(os.RemoveAll(*work))
 	modules := newProxy()
 	goroot := filepath.Join(*work, "goroot")
@@ -525,7 +533,7 @@ func reason(stderr string) string {
 	// What stops the go command after it has read go.mod is one reason
 	// for rgopls: the go command meets these in an order of its own.
 	for _, stop := range []string{
-		"updates to go.mod needed", "checksum mismatch", "malformed go.sum",
+		"error loading go.mod", "updates to go.mod needed", "checksum mismatch", "malformed go.sum",
 		"missing go.sum entry", "404 Not Found", " requires go >= ", "verifying ",
 	} {
 		if strings.Contains(stderr, stop) {
@@ -705,8 +713,6 @@ func canonical(wentOut bool, stderr string, stdout []byte, cache string) string 
 			switch err := p.Error.Err; {
 			case strings.Contains(err, `exec: "swig"`):
 				declined = "needs go: SWIG files in " + path
-			case strings.Contains(err, " //go:debug"):
-				declined = "needs go: a //go:debug line in " + path
 			case strings.HasPrefix(err, "# ") && len(p.CgoFiles) > 0,
 				strings.Contains(err, `exec: "gfortran"`) && len(p.CgoFiles) > 0:
 				// The cgo tool or a compiler it needs refused the

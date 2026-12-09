@@ -11,8 +11,8 @@ recorded.
   of its first line, which also has GO111MODULE. GOPATH is the
   directory `gopath` among the files. `limited` runs a test under a
   time limit, for every test of the crate that walks or matches: a
-  mistake there may be a loop without end. Its five tests compare
-  `list` with the four files of seeds and, when `GOLIST_FIXTURES`
+  mistake there may be a loop without end. Its six tests compare
+  `list` with the five files of seeds and, when `GOLIST_FIXTURES`
   names a file, with the records of that file. The mode of a record
   has GOWORK after `,work=` where the recorder set it.
 - `edges.rs` tests what no record shows: that `Disk` gives what `Memory`
@@ -35,6 +35,12 @@ recorded.
   line: a NUL byte at the top of a file, which stops the `go` command
   only with modules, a link named as a Go file, and that the entries
   of GOPATH count with modules too.
+- `godebug.rs` holds the table of GODEBUG settings against Go's own
+  (`testdata/godebugs.tsv`): every setting is judged as the `go`
+  command judges it, and every name of the table is one of Go's. It
+  also tests what no record shows: with a toolchain of another Go the
+  `godebug` lines and `//go:debug` lines are left to the `go`
+  command.
 - `workspace.rs` tests what no record shows of a workspace: the order
   of `Listing::modules` and the place `Owner::Main` holds, which file
   each setting of GOWORK names, a `go.work` file above GOROOT, a
@@ -46,11 +52,14 @@ recorded.
   `seeds.tsv`, Go's answers for the seeds of `seeds.txt`,
   `outside.tsv`, the ones for the seeds without modules of
   `outside.txt`, `work.tsv`, the ones for the seeds with a
-  `go.work` file of `work.txt`, and `files.tsv`, the ones for the
-  seeds with Go files on the command line of `files.txt`. They are
-  four files because the gate takes no file over a megabyte into a
-  test. Never edit one: record
-  it again. A
+  `go.work` file of `work.txt`, `files.tsv`, the ones for the
+  seeds with Go files on the command line of `files.txt`, and
+  `godebug.tsv`, the ones for the seeds with `godebug` lines and
+  `//go:debug` lines of `godebug.txt`. They are five files because
+  the gate takes no file over a megabyte into a test.
+  `godebugs.tsv` is what the `go` command of Go 1.27 says of every
+  setting of its own table as a `godebug` line of `go.mod`, written
+  by the recorder with `-godebugs`. Never edit one: record it again. A
   change to `goroot.txtar` changes every answer. The packages under
   `odd` there are for the listing without modules: `vendor`
   directories, one of them without Go files, a path with a version,
