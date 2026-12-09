@@ -16,8 +16,8 @@ use gopath::{clean, is_abs, join};
 use super::files::Files;
 use super::godebug::{is_known_to, stops_over};
 use super::gomod::{
-    DEFAULT_GO, FIRST_STRICT_GO, Module, above, roots as required, unhandled, unplaced,
-    vendor_unused,
+    DEFAULT_GO, FIRST_STRICT_GO, Module, above, ignores, roots as required, tools, unhandled,
+    unplaced, vendor_unused,
 };
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
@@ -88,7 +88,7 @@ fn member<F: Files>(
         return Err(NeedsGo::WorkStops);
     }
     let data = tree.read(&name)?;
-    let file = File::parse(&name, &data).or(Err(NeedsGo::WorkStops))?;
+    let file = File::parse_main(&name, &data).or(Err(NeedsGo::WorkStops))?;
     let text = |text| str::from_utf8(file.syntax.text(text)).or(Err(NeedsGo::WorkStops));
     let written = file.go.map(|go| text(go.value)).transpose()?;
     let go = written.unwrap_or(DEFAULT_GO);
@@ -102,6 +102,7 @@ fn member<F: Files>(
         return Err(NeedsGo::WorkStops);
     }
     let directive = unhandled(&file).map(NeedsGo::Directive);
+    let tools = tools(&file).ok_or(NeedsGo::WorkStops)?;
     // Two directories in the place of one module stop the `go`
     // command. Any other line that is not done here is left to it.
     let (replaces, unread, undone) =
@@ -129,6 +130,8 @@ fn member<F: Files>(
             roots,
             toolchain: None,
             replaces,
+            tools,
+            ignores: ignores(&file),
         },
         left: directive.or(undone).or(odd).or_else(place),
         unread,

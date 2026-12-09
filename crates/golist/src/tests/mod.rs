@@ -44,6 +44,10 @@ const REPLACED: &[u8] = include_bytes!("testdata/replace.tsv");
 /// a go line older than 1.17.
 const UNPRUNED: &[u8] = include_bytes!("testdata/unpruned.tsv");
 
+/// Go's answers for the seeds of the recorder with `retract`, `tool`
+/// and `ignore` lines.
+const OTHER_LINES: &[u8] = include_bytes!("testdata/lines.tsv");
+
 /// Where the recorder worked: its answers name the directory.
 const WORK: &str = "/tmp/rgopls-golist";
 
@@ -210,7 +214,7 @@ fn answer(input: &[u8]) -> String {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds() {
-    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(237));
+    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(234));
 }
 
 #[test]
@@ -241,6 +245,11 @@ fn listings_agree_with_go_on_the_seeds_with_replace_lines() {
 #[test]
 fn listings_agree_with_go_on_the_seeds_with_an_old_go_line() {
     assert_eq!(compare_within(LIMIT, UNPRUNED, answer), Ok(31));
+}
+
+#[test]
+fn listings_agree_with_go_on_the_seeds_with_retract_tool_and_ignore_lines() {
+    assert_eq!(compare_within(LIMIT, OTHER_LINES, answer), Ok(47));
 }
 
 #[test]

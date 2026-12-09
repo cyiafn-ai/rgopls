@@ -107,8 +107,8 @@ func requiresModules(roots []string) bool {
 
 // unplaced returns why rgopls leaves the modules at roots to the go
 // command over a requirement: each module they require whose path no
-// server could have, since its first element has no dot, and that no
-// replace line of theirs puts a directory in the place of. The go
+// server could have (placeable), and that no replace line of theirs
+// puts a directory in the place of. The go
 // command asks for such a module and says what it has not found.
 func unplaced(roots []string) []string {
 	var lines []replaceLine
@@ -124,17 +124,41 @@ func unplaced(roots []string) []string {
 				continue
 			}
 			module, version := strings.Trim(words[0], "\"`"), strings.Trim(words[1], "\"`")
-			host, _, _ := strings.Cut(module, "/")
 			isReplaced := slices.ContainsFunc(lines, func(line replaceLine) bool {
 				return line.old == module && (line.oldVersion == "" || line.oldVersion == version)
 			})
 			why := "the requirement of " + module + " in go.mod"
-			if !strings.Contains(host, ".") && !isReplaced && !slices.Contains(reasons, why) {
+			if !placeable(module) && !isReplaced && !slices.Contains(reasons, why) {
 				reasons = append(reasons, why)
 			}
 		}
 	}
 	return reasons
+}
+
+// placeable reports whether a server could have a module at path, so
+// that the module cache has a place for it: Go's module.CheckPath, in
+// the parts that an edit reaches. The first element has a dot, no
+// element starts or ends with one, and every character is a letter, a
+// digit or one of four marks, so that a directory named a@b of a
+// module is no module.
+func placeable(path string) bool {
+	host, _, _ := strings.Cut(path, "/")
+	if !strings.Contains(host, ".") {
+		return false
+	}
+	for _, element := range strings.Split(path, "/") {
+		if element == "" || strings.HasPrefix(element, ".") || strings.HasSuffix(element, ".") {
+			return false
+		}
+		for _, r := range element {
+			isWord := 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9'
+			if !isWord && !strings.ContainsRune("-._~", r) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // parses reports whether the go command takes the go.mod file name as

@@ -146,11 +146,35 @@ pub fn is_indirect(file: &FileSyntax, id: LineId) -> bool {
 ///
 /// The fault of syntax, or every directive that is wrong.
 pub fn read(name: &str, data: &[u8], kind: Kind) -> Result<Rules, ParseErrors> {
+    finish(name, scan(name, data, kind)?)
+}
+
+/// Reads the directives of the `go.mod` file `data` as [`read`] does,
+/// and then holds its `retract` directives to its module path as the
+/// `go` command does: see [`replace::fix_retracts`].
+///
+/// # Errors
+///
+/// The fault of syntax, or every directive that is wrong.
+pub fn read_main(name: &str, data: &[u8]) -> Result<Rules, ParseErrors> {
+    let mut rules = scan(name, data, Kind::Mod)?;
+    replace::fix_retracts(&mut rules);
+    finish(name, rules)
+}
+
+/// The tree of the file and what its statements say, with the errors
+/// of the directives kept in the rules.
+fn scan(name: &str, data: &[u8], kind: Kind) -> Result<Rules, ParseErrors> {
     let mut rules = Rules::default();
     rules.found.syntax = parse(name, data)?;
     for index in 0..rules.found.syntax.stmts.len() {
         rules.statement(index, kind);
     }
+    Ok(rules)
+}
+
+/// The rules when no directive was wrong.
+fn finish(name: &str, rules: Rules) -> Result<Rules, ParseErrors> {
     if !rules.errors.is_empty() {
         return Err(ParseErrors::new(rules.errors));
     }
@@ -202,7 +226,7 @@ impl Rules {
     }
 
     /// Records an error at the start of a line or a block.
-    fn fail(&mut self, start: Pos, reason: &Reason) {
+    pub fn fail(&mut self, start: Pos, reason: &Reason) {
         let pos = self.found.syntax.position(start);
         let error = ParseError::new(self.found.syntax.name(), pos, &reason.message);
         self.errors.push(error.about(&reason.directive));

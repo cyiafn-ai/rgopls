@@ -12,6 +12,7 @@ import (
 var seedFiles = []struct{ name, text string }{
 	{"seeds", seedText}, {"outside", outsideText}, {"work", workText}, {"files", filesText},
 	{"godebug", godebugText}, {"replace", replaceText}, {"unpruned", unprunedText},
+	{"lines", linesText},
 }
 
 //go:embed seeds.txt
@@ -34,6 +35,9 @@ var replaceText string
 
 //go:embed unpruned.txt
 var unprunedText string
+
+//go:embed lines.txt
+var linesText string
 
 const gomod = "module example.com/m\n\ngo 1.27\n"
 

@@ -1404,33 +1404,6 @@ go 1.27
 exclude example.com/x v1.0.0
 -- a.go --
 package a
-==== m ./... declined=the directive tool in go.mod
--- go.mod --
-module example.com/m
-
-go 1.27
-
-tool example.com/m/cmd/x
--- a.go --
-package a
-==== m ./... declined=the directive retract in go.mod
--- go.mod --
-module example.com/m
-
-go 1.27
-
-retract v1.0.0
--- a.go --
-package a
-==== m ./... declined=the directive ignore in go.mod
--- go.mod --
-module example.com/m
-
-go 1.27
-
-ignore ./node_modules
--- a.go --
-package a
 ==== m ./...
 -- go.mod --
 module example.com/m

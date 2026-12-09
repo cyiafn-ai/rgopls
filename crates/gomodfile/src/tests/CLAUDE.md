@@ -16,7 +16,9 @@
 - `fixtures.rs` compares the syntax half with a file of Go's answers. See
   `../../CLAUDE.md` for how to make the file.
 - `directives.rs` is Go's `TestParseVersions`, `TestRetractRationale` and
-  `TestModuleDeprecated`.
+  `TestModuleDeprecated`, and a table of what the `go` command of Go
+  1.27 says of the `retract` directives of a main module, taken from
+  the recorded answers of `crates/golist`.
 - `rules.rs` has the `dump` of the directives: both halves of the answer,
   the text as a `go.mod` file and as a `go.work` file. It compares with
   `rules.tsv` in the gate, and with a file of 120,000 answers when

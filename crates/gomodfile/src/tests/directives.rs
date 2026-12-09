@@ -131,3 +131,99 @@ fn a_module_is_deprecated_by_a_paragraph_of_its_comments() {
         assert_eq!(deprecated, want.as_bytes(), "{text:?}");
     }
 }
+
+/// `go.mod` files of a main module with `retract` directives, and what
+/// the `go` command of Go 1.27 says of each when it reads the file for
+/// a build: its words after `go: errors parsing go.mod:`, or nothing.
+/// They are the recorded answers of `crates/golist` for its seeds.
+const RETRACTED: [[&str; 2]; 13] = [
+    ["module example.com/m\n\ngo 1.27\n\nretract v1.0.0\n", ""],
+    [
+        "module example.com/m\n\ngo 1.27\n\nretract v2.0.0\n",
+        "go.mod:5: retract example.com/m: version \"v2.0.0\" invalid: should be v0 or v1, not v2",
+    ],
+    [
+        "module example.com/m\n\nretract (\n\tv1.0.0\n\t[v1.1.0, v3.0.0] // why\n\t[v2.0.0, v2.1.0]\n)\n",
+        "go.mod:5:2: retract example.com/m: version \"v3.0.0\" invalid: should be v0 or v1, not v3\n\
+         go.mod:6:2: retract example.com/m: version \"v2.0.0\" invalid: should be v0 or v1, not v2",
+    ],
+    [
+        "go 1.27\n\nretract v1.0.0\n\nretract v1.1.0\n",
+        "go.mod:3: no module directive found, so retract cannot be used",
+    ],
+    [
+        "module example.com/m/v1\n\nretract v1.0.0\n",
+        "go.mod:3: retract example.com/m/v1: version \"v1.0.0\" invalid: malformed module path \"example.com/m/v1\"",
+    ],
+    [
+        "module example.com/m/v2\n\nretract [v2.0.0, v2.1.0]\n\nretract v2.3.0+incompatible\n",
+        "",
+    ],
+    [
+        "module example.com/m/v2\n\nretract v1.0.0\n\nrequire example.com/x v2.0.0\n",
+        "go.mod:5: require example.com/x: version \"v2.0.0\" invalid: should be v0 or v1, not v2\n\
+         go.mod:3: retract example.com/m/v2: version \"v1.0.0\" invalid: should be v2, not v1",
+    ],
+    [
+        "retract v2.0.0\n\nmodule example.com/m\n",
+        "go.mod:1: retract example.com/m: version \"v2.0.0\" invalid: should be v0 or v1, not v2",
+    ],
+    [
+        "module example.com/m\n\nretract v1.2\n\nretract [v1.0.0, latest]\n",
+        "",
+    ],
+    [
+        "module gopkg.in/m.v2\n\nretract v2.0.0-gopkgin-v3.1.0\n",
+        "go.mod:3: retract gopkg.in/m.v2: version \"v3.1.0\" invalid: should be v2, not v3",
+    ],
+    [
+        "module gopkg.in/m.v2\n\nretract v2.0.0-gopkgin-v2.1.0\n",
+        "",
+    ],
+    [
+        "module example.com/m\n\nretract v2.0.0-gopkgin-v1.1.0\n",
+        "go.mod:3: retract example.com/m: version \"v2.0.0-gopkgin-v1.1.0\" invalid: should be \
+         v0 or v1, not v2",
+    ],
+    [
+        "module gopkg.in/m\n\nretract v2.0.0-gopkgin-v1.1.0\n",
+        "go.mod:3: retract gopkg.in/m: version \"v1.1.0\" invalid: malformed module path \
+         \"gopkg.in/m\"",
+    ],
+];
+
+#[test]
+fn the_retractions_of_a_main_module_are_held_to_its_path() {
+    for [text, want] in RETRACTED {
+        let read = File::parse_main("go.mod", text.as_bytes());
+        let said = read.map_or_else(|errors| errors.to_string(), |_| String::new());
+        assert_eq!(said, want, "{text:?}");
+    }
+}
+
+#[test]
+fn a_retraction_that_is_not_written_in_full_is_asked_about() {
+    for (line, want) in [
+        ("retract v1.0.0", false),
+        ("retract [v1.0.0, v1.2.3-pre]", false),
+        ("retract v2.0.0+incompatible", false),
+        ("retract v1.2", true),
+        ("retract [v1.0.0, latest]", true),
+        ("retract [v1, v1.0.0]", true),
+        ("retract v1.0.0+meta", true),
+        ("go 1.27", false),
+    ] {
+        let text = format!("module example.com/m\n\n{line}\n");
+        let file = File::parse_main("go.mod", text.as_bytes()).unwrap();
+        assert_eq!(file.asks_about_retract(), want, "{line}");
+    }
+    for (line, want) in [
+        ("retract v1.0.0-gopkgin-v1.2.3", false),
+        ("retract v1.0.0-gopkgin-v1.2", true),
+        ("retract [v1.0.0, v1.0.0-gopkgin-]", true),
+    ] {
+        let text = format!("module gopkg.in/m.v1\n\n{line}\n");
+        let file = File::parse_main("go.mod", text.as_bytes()).unwrap();
+        assert_eq!(file.asks_about_retract(), want, "{line}");
+    }
+}

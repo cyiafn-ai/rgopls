@@ -28,9 +28,17 @@
   compares them.
 - `collect.rs` reads the directives off the tree: Go's `parseToFile`,
   `ParseWork` and the two `add` methods as one, with a `Verb` and a `Kind`
-  of file in place of two copies.
+  of file in place of two copies. `read` is Go's `Parse` without a
+  version fixer, and `read_main` adds the check of the `retract`
+  directives that the fixer of the `go` command makes.
 - `replace.rs` is the two directives with a grammar: `replace` and the
-  version interval of `retract`.
+  version interval of `retract`. It also has what the `go` command
+  adds for the file of a main module, `fix_retracts`: Go's
+  `fixRetract` with the command's version fixer, as far as that fixer
+  asks no server. For a module of `gopkg.in` the fixer looks at what
+  follows `-gopkgin-` in a version, a form from before modules
+  (`looked_at`). `File::parse_main` is the way in, and
+  `File::asks_about_retract` says where the fixer would ask one.
 - `word.rs` reads one token as a value: Go's `parseString`,
   `parseVersion` and `MustQuote`, the forms of a `go` version and a
   toolchain name, and `is_directory_path`.

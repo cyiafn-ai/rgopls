@@ -5,7 +5,7 @@ use gobuild::{Fault, Flavour, List};
 use gopath::{clean, join};
 
 use super::files::{Files, Kind};
-use super::gomod::above;
+use super::gomod::{Module, above};
 use super::modcache::Release;
 use super::modules::{graph, whole_dir};
 use super::needs::{NeedsGo, Step};
@@ -251,9 +251,17 @@ fn match_dirs<F: Files>(session: &mut Session<'_, F>, matched: &mut Matched) -> 
             roots.join(", ")
         ));
     }
+    // Go takes the `ignore` lines of the last module that the
+    // directory is in, which is not the nearest one where the modules
+    // of a workspace are inside each other.
+    let modules = &session.mains.modules;
+    let home = modules
+        .iter()
+        .rposition(|module| in_dir(&top_abs, &module.root).is_some());
     let wanted = Walk {
         matcher: Matcher::new(&cleaned),
         prefix,
+        home,
     };
     walk(session, matched, &wanted, top)
 }
@@ -288,6 +296,9 @@ fn walk<F: Files>(
             continue;
         }
         let abs = session.request.absolute(&shown);
+        if walk.hides(&session.mains.modules, &abs) {
+            continue;
+        }
         if !is_top && session.tree.is_file(&join(&abs, "go.mod"))? {
             continue;
         }
@@ -367,6 +378,21 @@ struct Walk {
     matcher: Matcher,
     /// What Go writes before the path of a directory it found.
     prefix: &'static str,
+    /// The place of the main module whose `ignore` lines count, none
+    /// where the walk starts in no main module.
+    home: Option<usize>,
+}
+
+impl Walk {
+    /// Whether an `ignore` line of one of `modules` keeps the directory
+    /// `abs` out.
+    fn hides(&self, modules: &[Module], abs: &str) -> bool {
+        self.home
+            .and_then(|home| modules.get(home))
+            .is_some_and(|module| {
+                in_dir(abs, &module.root).is_some_and(|dir| module.ignores.hides(dir))
+            })
+    }
 }
 
 /// The path of the entry `name` of the directory `shown`, as Go's

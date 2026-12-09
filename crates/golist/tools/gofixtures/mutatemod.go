@@ -182,10 +182,43 @@ var godebugLines = []string{
 	"godebug default=1.21\n", "godebug (\n\tpanicnil=1\n\tpanicnil=0\n)\n", "godebug (\n\tx509sha1=1\n)\n",
 }
 
+// otherLines are retract, tool and ignore lines of a go.mod file. Each
+// parses, so the go.mod file of a required module may have one. $ is
+// the path of the module of the file.
+var otherLines = []string{
+	"retract v1.0.0\n", "retract [v1.0.0, v1.1.0] // a reason\n", "retract (\n\tv0.1.0\n\tv0.2.0\n)\n",
+	"tool $/sub\n", "tool $/cmd/c\n", "tool $/nosuch\n", "tool fmt\n", "tool example.org/other/cmd\n",
+	"tool (\n\t$\n\t$/x\n)\n", "tool $/sub\ntool $/sub\n",
+	"ignore ./sub\n", "ignore sub\n", "ignore ./x\n", "ignore deep\n", "ignore sub/deep\n", "ignore ./\n",
+	"ignore .\n", "ignore ./cmd\n", "ignore internal\n", "ignore ./sub/deep/\n", "ignore y\n",
+	"ignore (\n\t./data\n\tx\n)\n", "ignore \"\"\n", "ignore /sub\n", "ignore ./SUB\n", "ignore ../m\n",
+	"ignore ./internal/x\n", "ignore su\n", "ignore ./su\n", "ignore vendor\n",
+}
+
+// wrongLines are such lines that the go command refuses in the go.mod
+// file of a main module: those that do not parse, and tool lines for
+// what is no import path.
+var wrongLines = []string{
+	"retract v2.0.0\n", "retract [v1.0.0]\n", "retract\n", "tool ./sub\n", "tool $/..\n", "tool \"\"\n",
+	"tool a b\n", "tool $/a!\n", "tool /abs\n", "ignore\n", "ignore a b\n",
+}
+
+// writtenModule finds the path of the module of a go.mod file.
+var writtenModule = regexp.MustCompile(`(?m)^module\s+(\S+)`)
+
+// withOtherLine adds a line of pool to the go.mod file text.
+func withOtherLine(random *rand.Rand, text string, pool []string) string {
+	module := "example.com/m"
+	if found := writtenModule.FindStringSubmatch(text); found != nil {
+		module = strings.Trim(found[1], "\"`")
+	}
+	return text + strings.ReplaceAll(pick(random, pool), "$", module)
+}
+
 // editGoMod changes what a go.mod file requires, the Go it is written
-// for, or its godebug lines.
+// for, its godebug lines, or its retract, tool and ignore lines.
 func editGoMod(random *rand.Rand, text string, modules []*cached, goLines []string) string {
-	switch random.Intn(5) {
+	switch random.Intn(6) {
 	case 0:
 		return editRequirement(random, text)
 	case 1:
@@ -195,6 +228,8 @@ func editGoMod(random *rand.Rand, text string, modules []*cached, goLines []stri
 		return text + pick(random, goLines)
 	case 2:
 		return text + pick(random, godebugLines)
+	case 3:
+		return withOtherLine(random, text, otherLines)
 	}
 	return text + requireLineFor(random, modules)
 }
@@ -337,6 +372,17 @@ func editModules(random *rand.Rand, in *input, n names) {
 	}
 	if random.Intn(5) == 0 || len(n.local) > 0 && random.Intn(3) == 0 {
 		editReplace(random, in, goMod, n)
+		return
+	}
+	if random.Intn(12) == 0 {
+		// What only the go.mod file of a main module can say: a line
+		// that the go command refuses, or a tool of the module cache.
+		edit(in, goMod, func(text string) string {
+			if len(n.deps) > 0 && random.Intn(2) == 0 {
+				return text + "tool " + pick(random, n.deps) + "\n"
+			}
+			return withOtherLine(random, text, wrongLines)
+		})
 		return
 	}
 	choice := random.Intn(8)

@@ -45,9 +45,9 @@ import (
 )
 
 var (
-	seedsOnly  = flag.String("seeds", "", "record the seeds of this file alone: seeds, outside, work, files, godebug, replace or unpruned")
+	seedsOnly  = flag.String("seeds", "", "record the seeds of this file alone: seeds, outside, work, files, godebug, replace, unpruned or lines")
 	count      = flag.Int("n", 20000, "how many inputs to record")
-	baseOnly   = flag.String("base", "", "edit the seeds of this file alone: seeds, outside, work, files, godebug, replace or unpruned")
+	baseOnly   = flag.String("base", "", "edit the seeds of this file alone: seeds, outside, work, files, godebug, replace, unpruned or lines")
 	seed       = flag.Int64("seed", 1, "the seed of the random edits")
 	workers    = flag.Int("j", runtime.NumCPU(), "how many go commands run at once")
 	gorootFile = flag.String("goroot", "../../src/tests/testdata/goroot.txtar", "the made-up GOROOT")
@@ -567,7 +567,7 @@ func reason(stderr string) string {
 	// for rgopls: the go command meets these in an order of its own.
 	for _, stop := range []string{
 		"error loading go.mod", "updates to go.mod needed", "checksum mismatch", "malformed go.sum",
-		"conflicting replacements", "used for two different module paths",
+		"conflicting replacements", "used for two different module paths", "malformed tool path",
 		"missing go.sum entry", "404 Not Found", " requires go >= ", "verifying ",
 	} {
 		if strings.Contains(stderr, stop) {
