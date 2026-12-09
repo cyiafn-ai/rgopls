@@ -69,7 +69,7 @@ func askedSeeds() [][]step {
 			edited(3, "mod/vendor/modules.txt", 2, whole("# y\n")), shut(4, "mod/vendor/modules.txt"), stop),
 		viewed([]string{"sub"}, soon, plain,
 			opened(1, "sub/x.go", "go", 1, "package x\n"), opened(2, "vendor/modules.txt", "plaintext", 1, "# x\n"),
-			shut(3, "vendor/modules.txt"), stop),
+			edited(3, "vendor/modules.txt", 2, whole("# y\n")), shut(4, "vendor/modules.txt"), stop),
 		viewed([]string{"sub"}, onSave, plain,
 			opened(1, "vendor/modules.txt", "plaintext", 1, "# x\n"), edited(2, "vendor/modules.txt", 2, whole("# y\n")),
 			opened(3, "sub/y.go", "go", 1, "package x\n"), stop),
@@ -106,6 +106,26 @@ func askedSeeds() [][]step {
 			opened(7, "mod/a.go", "go", 1, a), null, null, cancel(8, "$3"),
 			edited(9, "mod/a.go", 2, whole(a+"\nvar X int\n")), null, null, cancel(10, "$3"), cancel(11, "$4"),
 			stop, cancel(12, "$4")),
+		// A view whose own files did not change waits as long before
+		// it is asked anew, whatever the change. The next change is
+		// not taken before the view is asked, and the view of a file
+		// outside every folder is looked for among views that are.
+		viewed(mod, later, plain,
+			opened(1, "vendor/modules.txt", "plaintext", 1, "# x\n"), saved(2, "vendor/modules.txt"),
+			edited(3, "vendor/modules.txt", 2, whole("# y\n")), opened(4, "mod/a.go", "go", 1, a), stop),
+		// A view of one directory has the files of that directory
+		// alone, so a list of vendored modules below it is no file
+		// of the view, even as a Go file.
+		viewed([]string{"sub"}, later, plain,
+			opened(1, "vendor/modules.txt", "plaintext", 1, "# x\n"), opened(2, "sub/y.go", "go", 1, "package x\n"),
+			opened(3, "sub/vendor/modules.txt", "go", 1, "package x\n"), stop),
+		// The go command is not asked about a file that a list of the
+		// view leaves out: a name that starts with a dot or an
+		// underscore, a directory testdata.
+		viewed(mod, later, plain,
+			opened(1, "mod/_x/a.go", "go", 1, a), opened(2, "mod/.x/a.go", "go", 1, a),
+			opened(3, "mod/testdata/a.go", "go", 1, a), opened(4, "mod/p/_a.go", "go", 1, a),
+			opened(5, "mod/x_/a.go", "go", 1, a), opened(6, "mod/testdata.go", "go", 1, a), stop),
 		// Files of a view that are no Go files: text, assembly, the
 		// sums of the module.
 		viewed(mod, soon, plain,

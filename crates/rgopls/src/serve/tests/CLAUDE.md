@@ -55,7 +55,8 @@
   for what the `go` command is then asked about a file and when it is
   asked for everything anew: programs of one file, the sums of a
   module, `vendor/modules.txt`, a diagnosis that waits for an hour
-  and is given up. All ten are written by
+  and is given up, a view that is asked anew before the next change
+  is taken, files that a list leaves out. All ten are written by
   `../../../tools/gofixtures/record.sh seeds`, never by hand. They are
   separate files because a test may include at most a megabyte, so a
   new subject gets a group in the recorder's `seedGroups` and a file

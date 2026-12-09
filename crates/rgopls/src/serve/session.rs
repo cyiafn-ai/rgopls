@@ -375,10 +375,28 @@ impl Session {
         built.is_some_and(|kind| before.as_deref() != Some(open.constraints(kind)))
     }
 
+    /// gopls's error for `change` if it does not fit the files that
+    /// are open: a change to the text of a file that is not open, its
+    /// save or its end, and a save with another text.
+    pub fn refused(&self, change: &Modification<'_>) -> Option<String> {
+        let uri = change.uri;
+        match (&change.action, self.overlays.get(uri)) {
+            (Action::Open(..) | Action::OnDisk, _) => None,
+            (_, None) => Some(format!("updateOverlays: modifying unopened overlay {uri}")),
+            (Action::Save(Some(text)), Some(open)) if text.as_bytes() != open.text.as_slice() => {
+                Some(format!("updateOverlays: overlay {uri} changed on save"))
+            }
+            (_, Some(_)) => None,
+        }
+    }
+
     /// Takes in one change: gopls's `updateOverlays`. It returns
     /// whether the change is one to the text of an open file that
     /// changed its build constraints.
     fn update(&mut self, change: &mut Modification<'_>) -> Result<bool, String> {
+        if let Some(error) = self.refused(change) {
+            return Err(error);
+        }
         let uri = change.uri;
         let open = self.overlays.get_mut(uri);
         match (&mut change.action, open) {
@@ -399,16 +417,13 @@ impl Session {
             }
             // gopls then compares the text with the file anew.
             (Action::OnDisk, Some(open)) => open.saved = OnceLock::new(),
-            (Action::OnDisk, None) => {}
-            (_, None) => return Err(format!("updateOverlays: modifying unopened overlay {uri}")),
+            // A change that names no open file was refused.
+            (_, None) => {}
             (Action::Close, Some(_)) => {
                 self.overlays.remove(uri);
             }
             (action @ (Action::Change(..) | Action::Edit(..)), Some(open)) => {
                 return Ok(Self::rewrite(open, uri, action));
-            }
-            (Action::Save(Some(text)), Some(open)) if text.as_bytes() != open.text.as_slice() => {
-                return Err(format!("updateOverlays: overlay {uri} changed on save"));
             }
             (Action::Save(_), Some(open)) => open.saved = OnceLock::from(true),
         }

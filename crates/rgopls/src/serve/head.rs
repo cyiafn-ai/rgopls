@@ -156,10 +156,8 @@ pub fn marks(text: &[u8]) -> Marks {
         return Marks::new();
     }
     let parsed = parser::parse_file(text, Mode::ALL_ERRORS | Mode::PARSE_COMMENTS);
+    // A file whose package clause does not parse has no comments.
     let tree = &parsed.tree;
-    if tree.file().name.is_none() {
-        return Marks::new();
-    }
     let groups = tree.all::<CommentGroup>().iter();
     let comments = groups.flat_map(|group| tree.list(group.list));
     let texts = comments.map(|comment| comment.text(text));
@@ -229,7 +227,8 @@ where
 pub fn is_standalone(text: &[u8], tags: &[String]) -> bool {
     let parsed = parser::parse_file(text, Mode::PACKAGE_CLAUSE_ONLY | Mode::PARSE_COMMENTS);
     let tree = &parsed.tree;
-    let Some(name) = tree.file().name.filter(|_| parsed.errors.is_empty()) else {
+    // A clause that does not parse has no name.
+    let Some(name) = tree.file().name else {
         return false;
     };
     let name = tree.get(name);
@@ -283,7 +282,7 @@ pub fn regroups(old: Seen<'_>, new: Seen<'_>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Head, Seen, edit_may_mark, marks, regroups};
+    use super::{Head, Marks, Seen, edit_may_mark, is_standalone, marks, regroups};
 
     /// Whether gopls asks the `go` command again when a file whose
     /// text was `old` gets the text `new`.
@@ -402,5 +401,53 @@ mod tests {
         assert!(!edit_may_mark(text, 8, 1));
         // An edit that reaches past the end is looked at in full.
         assert!(edit_may_mark(text, 40, 1));
+        // One inside a mark changes the mark.
+        assert!(edit_may_mark(b"//go:build x\n\npackage a\n", 6, 1));
+    }
+
+    #[test]
+    fn a_file_without_a_package_clause_has_no_marks() {
+        assert_eq!(marks(b"//go:build x\n\npackage a\n").len(), 1);
+        assert_eq!(marks(b"//go:build x\n\nfunc f() {}\n"), Marks::new());
+        assert_eq!(marks(b"//go:build x\n\npackage\n"), Marks::new());
+    }
+
+    /// A text, the tags of programs of one file, and whether the
+    /// text is such a program.
+    type Program<'a> = (&'static str, &'a [String], bool);
+
+    #[test]
+    fn a_program_of_one_file_fails_without_its_tags_and_may_hold_with_them() {
+        let ignore = ["ignore".to_owned()];
+        let both = ["ignore".to_owned(), "script".to_owned()];
+        let table: [Program<'_>; 8] = [
+            ("//go:build ignore\n\npackage main\n", &ignore, true),
+            ("//go:build ignore\n\npackage a\n", &ignore, false),
+            ("package main\n", &ignore, false),
+            // Every line in the old form counts.
+            (
+                "// +build linux\n// +build ignore\n\npackage main\n",
+                &ignore,
+                true,
+            ),
+            // A constraint that fails with the tags too is none of a
+            // program.
+            (
+                "//go:build ignore && !script\n\npackage main\n",
+                &ignore,
+                true,
+            ),
+            (
+                "//go:build ignore && !script\n\npackage main\n",
+                &both,
+                false,
+            ),
+            // Neither is a clause that does not parse.
+            ("//go:build ignore\n\npackage main x\n", &ignore, false),
+            ("//go:build ignore\n\npackage main // x\n", &ignore, true),
+        ];
+        for (text, tags, standalone) in table {
+            assert_eq!(is_standalone(text.as_bytes(), tags), standalone, "{text}");
+        }
     }
 }

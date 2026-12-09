@@ -11,6 +11,7 @@ use std::fs::File;
 use std::io::Write;
 
 use super::client::Level;
+use super::diagnose;
 use super::head::{self, Head, Marks};
 use super::server::Server;
 use super::session::{self, Action, Modification};
@@ -249,11 +250,19 @@ fn not_built<W: Write>(server: &Server<W>, changes: &[Modification<'_>]) {
 ///
 /// gopls's error for the first change that does not fit the files that
 /// are open. The changes before it stay made, and no view sees any.
-pub fn apply<W: Write>(
+pub fn apply<W: Write + Send>(
     server: &mut Server<W>,
     changes: &mut [Modification<'_>],
 ) -> Result<Turns, String> {
     let before: Vec<Was> = changes.iter().map(|change| was(server, change)).collect();
+    let fits = |change: &Modification<'_>| server.session.refused(change).is_none();
+    if changes.iter().all(fits) {
+        // gopls takes no change into a view whose packages it has yet
+        // to ask for: it asks first, for the files as they were.
+        for place in 0..server.views.len() {
+            diagnose::await_loaded(server, place);
+        }
+    }
     let regroup = server.session.modify(changes)?;
     if regroup {
         if !server.views.is_empty() && regrouped(server) {

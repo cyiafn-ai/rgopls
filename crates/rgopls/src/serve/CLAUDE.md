@@ -403,7 +403,12 @@ it is `diagnoseChangedViews` (`round.rs`).
 
 - The open files take the change as they do without a view. Then
   every view gets its next snapshot, whose number its log messages
-  carry (`snapshot=<n>`), whatever the change was.
+  carry (`snapshot=<n>`), whatever the change was. A view whose
+  packages are to be asked for anew is asked first, under the number
+  it had and for the files as they were (`Invalidate` waits for
+  `AwaitInitialized`), so a change that follows a saved `go.mod`
+  faster than the `diagnosticsDelay` waits for a load. A change that
+  is refused (`Session::refused`) asks nothing.
 - gopls chooses its views anew, from the folders and the open files,
   when a file is opened or closed, when a `go.mod` or `go.work` is
   saved, and when a `didChange` gives an open Go or assembly file
@@ -423,8 +428,9 @@ it is `diagnoseChangedViews` (`round.rs`).
   that was open with another text than the disk has is saved or
   closed. gopls means the `go.work.sum` beside the `go.work` file to
   count too, but compares one directory with the slash that ends it
-  and the other without, so that it counts in the root alone. Every view does the same after any change to a file whose
-  URI ends in `/vendor/modules.txt`, an open or a close too.
+  and the other without, so that it counts in the root alone. Every
+  view does the same after any change to a file whose URI ends in
+  `/vendor/modules.txt`, an open or a close too.
 - With `diagnosticsTrigger` at `Save`, a `didChange` diagnoses no
   view, and the views it would have diagnosed wait for the next
   change of another kind.
@@ -438,8 +444,8 @@ it is `diagnoseChangedViews` (`round.rs`).
   then waits for the delay. Then comes the whole diagnosis
   (`diagnose::whole`): the `go.work` and `go.mod` files, the load if
   the view has none, the error of the load, and what the view says of
-  every file the store knows. A view without changed files does not
-  wait.
+  every file the store knows. A view without changed files has
+  nothing to look for, and waits for the delay at once.
 - The look for the package of a file (`orphans::seek`, gopls's
   `MetadataForFile`) is a load of its own, once for each file until
   something makes the file worth asking about again. It uses up a
@@ -453,7 +459,9 @@ it is `diagnoseChangedViews` (`round.rs`).
   package name, or else all `// +build` lines together. The command
   gets `GOPROXY=off`, and the failure is logged as `MetadataForFile:
   <error>`. A view of one directory first loads its packages if they
-  are to be asked for anew.
+  are to be asked for anew, which no single change brings about: the
+  view has the files of its directory alone, and the change itself
+  has asked by then.
 - Every load hands the `go` command the open files whose text is not
   what the disk holds (`crate::load`, `-overlay`). A file that was
   saved, or opened with the text on disk, is none of them.

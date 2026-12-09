@@ -259,7 +259,6 @@ fn advance<W: Write + Send>(server: &mut Server<W>, round: &mut Round) -> bool {
     if let Some(turn) = due_whole(round).and_then(|place| round.turns.get_mut(place)) {
         let report = place_of(server, turn.view).map(|place| diagnose::whole(server, place));
         turn.stage = report.map_or(Stage::Done, Stage::Telling);
-        round.look = Instant::now();
         return true;
     }
     if round

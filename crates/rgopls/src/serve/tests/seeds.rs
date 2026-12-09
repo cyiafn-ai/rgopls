@@ -92,5 +92,5 @@ fn the_seeds_with_files_in_views_get_the_answers_of_gopls() {
 #[test]
 fn the_seeds_with_files_asked_about_get_the_answers_of_gopls() {
     let recorded = include_bytes!("asked.tsv");
-    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(17));
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(20));
 }

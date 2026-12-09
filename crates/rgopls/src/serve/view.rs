@@ -322,3 +322,51 @@ pub fn check_go_versions<W: Write>(server: &Server<W>) {
     );
     server.link.show(level, &text);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::roots;
+    use crate::views::{Definition, GoEnv, ViewType};
+
+    /// The `go.mod` files of a view, the `GOPATH`, and the directories
+    /// below which files are left out.
+    type Case = (
+        &'static [&'static str],
+        &'static str,
+        &'static [&'static str],
+    );
+
+    #[test]
+    fn files_are_left_out_below_the_modules_and_their_cache_or_else_the_gopath() {
+        let env = |gopath: &str| GoEnv {
+            gomodcache: "/cache/./mod".into(),
+            gopath: gopath.into(),
+            ..GoEnv::default()
+        };
+        let definition = |gomods: &[&str]| Definition {
+            folder: 0,
+            kind: ViewType::GoMod,
+            root: String::new(),
+            gomod: String::new(),
+            gowork: String::new(),
+            modules: Ok(gomods.iter().map(|&gomod| gomod.to_owned()).collect()),
+            port: None,
+            gowork_off: false,
+        };
+        let table: [Case; 3] = [
+            (
+                &["file:///w/a/go.mod", "file:///w/b/go.mod"],
+                "/gp",
+                &["/cache/mod/", "/w/a/", "/w/b/"],
+            ),
+            (&[], "/gp:/other/", &["/gp/src/", "/other/src/"]),
+            // Go splits no list out of nothing.
+            (&[], "", &[]),
+        ];
+        for (gomods, gopath, wanted) in table {
+            let roots = roots(&definition(gomods), &env(gopath));
+            let roots: Vec<&str> = roots.iter().map(|root| &**root).collect();
+            assert_eq!(roots, wanted, "{gomods:?} {gopath}");
+        }
+    }
+}
