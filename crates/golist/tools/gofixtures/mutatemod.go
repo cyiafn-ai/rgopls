@@ -156,10 +156,18 @@ func requireLineFor(random *rand.Rand, modules []*cached) string {
 	return "require " + module + " " + version + pick(random, []string{"", "", " // indirect"}) + "\n"
 }
 
-// editGoMod changes what a go.mod file requires, or the Go it is
-// written for.
+// godebugLines are godebug lines of a go.mod file, right and wrong. Each
+// parses, so the go.mod file of a required module may have one.
+var godebugLines = []string{
+	"godebug panicnil=1\n", "godebug panicnil=1\n", "godebug http2client=0\n", "godebug nosuch=1\n",
+	"godebug tlskyber=0\n", "godebug tlskyber=1\n", "godebug default=go1.21\n", "godebug default=go1.99\n",
+	"godebug default=1.21\n", "godebug (\n\tpanicnil=1\n\tpanicnil=0\n)\n", "godebug (\n\tx509sha1=1\n)\n",
+}
+
+// editGoMod changes what a go.mod file requires, the Go it is written
+// for, or its godebug lines.
 func editGoMod(random *rand.Rand, text string, modules []*cached, goLines []string) string {
-	switch random.Intn(4) {
+	switch random.Intn(5) {
 	case 0:
 		return editRequirement(random, text)
 	case 1:
@@ -167,6 +175,8 @@ func editGoMod(random *rand.Rand, text string, modules []*cached, goLines []stri
 			return wholeGoLine.ReplaceAllLiteralString(text, pick(random, goLines))
 		}
 		return text + pick(random, goLines)
+	case 2:
+		return text + pick(random, godebugLines)
 	}
 	return text + requireLineFor(random, modules)
 }

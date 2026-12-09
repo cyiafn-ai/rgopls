@@ -196,10 +196,11 @@ cost another 1%.
   position, with the path of the file, in `Package::position`.
 - The flags of `#cgo` lines, the doc comment, `//go:` directives and the
   import comment are not kept. `go list` prints them only when asked, or
-  only outside module mode, and gopls does not ask. Of the `//go:debug`
-  lines a package keeps which of its parts have one, in
-  `Package::go_debug`: the `go` command checks them when it builds the
-  part, and `golist` leaves such a package to it.
+  only outside module mode, and gopls does not ask. The `//go:debug`
+  lines above the package clause are kept, each with its part of the
+  package and Go's position, in `Package::debug_lines`: the `go`
+  command checks them when it builds the part, and `golist` does the
+  same.
 - A path is text with `/`. On Windows Go joins with `\`.
 - The release tags are a number. Go's context lists `go1.1` to `go1.27`,
   and nothing sets another list.

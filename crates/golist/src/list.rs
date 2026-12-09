@@ -7,6 +7,7 @@ use gobuild::List;
 
 use super::checks::no_go_text;
 use super::files::Files;
+use super::godebug::build_error;
 use super::gomod::Module;
 use super::gopathmode;
 use super::load::{load_import, load_named};
@@ -103,7 +104,7 @@ pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, Needs
         return Err(NeedsGo::EndlessBuild);
     }
     let required = describe_all(&mut session, &mut packages, &order)?;
-    build(&mut packages, &mut errors, &order)?;
+    build(&mut session, &mut packages, &mut errors, &order)?;
     name_for_tests(&mut packages, &order);
     for id in &order {
         let found = deps_errors(&packages, &errors, deps_of(&packages, *id));
@@ -162,7 +163,8 @@ impl Start {
 /// `-compiled` asks for, as far as it goes without a tool, and the
 /// imports that only the compiler needs. `order` has every package
 /// after the ones it imports.
-fn build(
+fn build<F: Files>(
+    session: &mut Session<'_, F>,
     packages: &mut [Loading],
     errors: &mut Vec<PackageError>,
     order: &[PackageId],
@@ -182,15 +184,22 @@ fn build(
         let needs_failed = deps.iter().any(|dep| is_set(&failed, *dep));
         let is_asked = has_go_files(package) || is_set(&is_built, *id);
         let is_started = is_asked && !needs_failed && package.public.error.is_none();
-        if is_started {
-            // Its checks and tools come before it looks for Go files.
-            needs_tools(package)?;
-        }
-        if is_started && package.build != Build::BinaryOnly && !has_go_files(package) {
-            // The build finds nothing to compile. It does not look for a
-            // package that says it is binary-only.
+        let said = if is_started {
+            // It checks the `//go:debug` lines, then runs its tools, then
+            // looks for Go files, and it does not look for a package
+            // that says it is binary-only.
+            let said = build_error(session, package)?;
+            if said.is_none() {
+                needs_tools(package)?;
+            }
+            let finds_nothing = package.build != Build::BinaryOnly && !has_go_files(package);
+            said.or_else(|| finds_nothing.then(|| no_go_text(&package.public)))
+        } else {
+            None
+        };
+        if let Some(said) = said {
             errors.push(PackageError {
-                err: no_go_text(&package.public).into(),
+                err: said.into(),
                 ..PackageError::default()
             });
             package.public.error = Some(ErrorId(errors.len().saturating_sub(1)));
@@ -210,14 +219,6 @@ fn build(
 /// gives them once the build is done: the import path with the test in
 /// brackets, in the package and in the imports of those that import it.
 fn name_for_tests(packages: &mut [Loading], order: &[PackageId]) {
-    let described = |package: &Loading| {
-        let Package {
-            import_path,
-            for_test,
-            ..
-        } = &package.public;
-        (!for_test.is_empty()).then(|| format!("{import_path} [{for_test}.test]"))
-    };
     for id in order {
         let deps = deps_of(packages, *id).iter();
         let renamed: Vec<Mapped> = deps
@@ -225,7 +226,7 @@ fn name_for_tests(packages: &mut [Loading], order: &[PackageId]) {
             .filter_map(|dep| {
                 Some(Mapped {
                     written: dep.public.import_path.clone(),
-                    resolved: described(dep)?.into(),
+                    resolved: dep.public.described()?.into(),
                 })
             })
             .collect();
@@ -240,7 +241,7 @@ fn name_for_tests(packages: &mut [Loading], order: &[PackageId]) {
     }
     for id in order {
         if let Some(package) = packages.get_mut(id.0)
-            && let Some(new) = described(package)
+            && let Some(new) = package.public.described()
         {
             package.public.import_path = new.into();
         }
@@ -341,15 +342,12 @@ fn one_copy_without_go_files(packages: &[Loading], order: &[PackageId]) -> Step<
     Ok(())
 }
 
-/// Refuses a package whose build runs a check or a tool that is not
-/// done here.
+/// Refuses a package whose build runs a tool that is not run here.
 fn needs_tools(package: &Loading) -> Step<()> {
-    let path = || package.public.import_path.clone();
-    match package.build {
-        Build::ChecksGoDebug => Err(NeedsGo::GoDebug(path())),
-        Build::Lists if package.public.uses_swig() => Err(NeedsGo::Swig(path())),
-        Build::BinaryOnly | Build::Lists => Ok(()),
+    if package.build == Build::Lists && package.public.uses_swig() {
+        return Err(NeedsGo::Swig(package.public.import_path.clone()));
     }
+    Ok(())
 }
 
 /// Whether `package` has a Go file for the compiler.

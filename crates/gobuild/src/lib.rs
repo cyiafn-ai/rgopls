@@ -26,6 +26,6 @@ pub use gofile::{GoFile, Located, Place, Raw, Wrong};
 pub use header::{Header, Leading, Unmatched, Unread, leading};
 pub use import::Flavour;
 pub use list::{Declared, Kind, List, Part};
-pub use package::{Clash, Declaration, Fault, Listed, Package, Position, SyntaxError};
+pub use package::{Clash, DebugLine, Declaration, Fault, Listed, Package, Position, SyntaxError};
 pub use scan::{Scanned, Top};
 pub use scandir::{DirImports, ScanFault};

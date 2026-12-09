@@ -14,6 +14,7 @@ use gomodfile::{Entry, File, WorkFile as Parsed};
 use gopath::{clean, is_abs, join};
 
 use super::files::Files;
+use super::godebug::{is_known_to, stops_over};
 use super::gomod::{DEFAULT_GO, FIRST_STRICT_GO, Module, above, unhandled, vendor_unused};
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
@@ -129,7 +130,6 @@ fn roots(work: &Parsed, dir: &str) -> Step<Vec<String>> {
 fn undone(work: &Parsed, roots: &[String]) -> Option<&'static str> {
     [
         ("replace", work.replaces.is_empty()),
-        ("godebug", work.godebugs.is_empty()),
         ("toolchain", work.toolchain.is_none()),
         ("use", roots.iter().all(|root| clean(root) == *root)),
     ]
@@ -146,7 +146,13 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, file: &str)
     let work = Parsed::parse(file, &tree.read(file)?).or(Err(NeedsGo::WorkStops))?;
     let go = work.go.map(|go| str::from_utf8(work.syntax.text(go.value)));
     let go = go.transpose().or(Err(NeedsGo::WorkStops))?;
-    if go.is_some_and(|go| compare(go, request.toolchain.version) == Ordering::Greater) {
+    let local = request.toolchain.version;
+    if go.is_some_and(|go| compare(go, local) == Ordering::Greater) {
+        return Err(NeedsGo::WorkStops);
+    }
+    let settings = work.godebugs.iter();
+    let settings = settings.map(|line| (work.syntax.text(line.key), work.syntax.text(line.value)));
+    if is_known_to(local) && stops_over(settings, local) {
         return Err(NeedsGo::WorkStops);
     }
     let dir = parent(file);
@@ -166,6 +172,9 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, file: &str)
     }
     if let Some(verb) = undone(&work, &roots) {
         return Err(NeedsGo::WorkDirective(verb));
+    }
+    if !work.godebugs.is_empty() && !is_known_to(local) {
+        return Err(NeedsGo::WorkDirective("godebug"));
     }
     let vendor_unused = vendor_unused(tree, dir, "go.work", go)?;
     if modules.is_empty() {

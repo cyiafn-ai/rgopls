@@ -945,19 +945,6 @@ import (
 package y
 
 import "example.com/m/c"
-==== m ./... declined=a //go:debug line in example.com/m/sub
--- a.go --
-package a
--- sub/s.go --
-// Package s is here.
-
-//go:debug nosuchsetting=1
-
-package s
-==== m ./... declined=a //go:debug line in example.com/m
--- a.go --
-//go:debug panicnil=1
-package main
 ==== m ./...
 -- go.mod --
 module example.com/m
@@ -1057,10 +1044,6 @@ go 1.27
 frob x
 -- sub/a.go --
 package a
-==== m ./... declined=a //go:debug line in example.com/m
--- a.go --
-//go:debug panicnil=1
-package d
 ==== m ./... cgo
 -- a.go --
 package a
@@ -1428,15 +1411,6 @@ module example.com/m
 go 1.27
 
 tool example.com/m/cmd/x
--- a.go --
-package a
-==== m ./... declined=the directive godebug in go.mod
--- go.mod --
-module example.com/m
-
-go 1.27
-
-godebug panicnil=1
 -- a.go --
 package a
 ==== m ./... declined=the directive retract in go.mod
@@ -2622,18 +2596,6 @@ package c
 package c_test
 
 import "C"
-==== m ./... test declined=a //go:debug line in example.com/m/a
--- a/a.go --
-package a
--- a/a_test.go --
-//go:debug panicnil=1
-package a
-==== m ./... test declined=a //go:debug line in example.com/m/a_test
--- a/a.go --
-package a
--- a/x_test.go --
-//go:debug panicnil=1
-package a_test
 ==== m ./... test
 -- a/a.go --
 package a

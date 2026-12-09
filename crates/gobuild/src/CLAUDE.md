@@ -25,8 +25,9 @@ directory for a build is cheap and done in `import.rs` on those answers.
   file. `Unread` and `Unmatched` are the reasons why a file cannot be
   read or judged, with Go's wording.
 - `gofile.rs` reads the start of a Go file with the parser: the package
-  name, the imports, the `#cgo` lines above `import "C"`, and for a file
-  that imports `embed` the patterns of its `//go:embed` lines. It is the
+  name, the imports, the `#cgo` lines above `import "C"`, the
+  `//go:debug` lines above the package clause, and for a file that
+  imports `embed` the patterns of its `//go:embed` lines. It is the
   second half of Go's `readGoInfo`. `Raw` is what the module loader's
   reader makes of the same start, and `Raw::read` is that reader for
   one file whatever its build: Go's `ReadImports` as `ScanFiles` calls
@@ -38,8 +39,9 @@ directory for a build is cheap and done in `import.rs` on those answers.
 - `scandir.rs` is `DirImports::scan`, Go's `ScanDir`: what the module
   loader takes a directory to import, in the same two flavours.
 - `cgo.rs` checks `#cgo` lines: Go's `saveCgo`, without the flags.
-- `package.rs` is `Package`, what can be wrong with one, `Fault`, and
-  Go's position of a place in one of its files.
+- `package.rs` is `Package`, what can be wrong with one, `Fault`,
+  `DebugLine`, a `//go:debug` line of one of its parts, and Go's
+  position of a place in one of its files.
 - `importcomment.rs` finds the import comment on the line of the package
   clause (`package p // import "path"`): Go's `findImportComment`, by
   bytes as Go does it.
@@ -64,6 +66,11 @@ directory for a build is cheap and done in `import.rs` on those answers.
   file that does not start like one is read whole and not refused: the
   parser reports it later.
 - A `.syso` file is never opened.
+- The `//go:debug` lines are found by the third byte of each comment
+  above the package clause (`Places::debug_lines` in `gofile.rs`),
+  and a comment is read in full only where that byte fits or where Go
+  takes carriage returns out of it. Reading each in full was 0.3% of
+  a listing of `golist`.
 - Nothing in a `Scanned` depends on the build or on the directory. A
   position is kept as the parser has it, with the name of a `//line`
   directive as written. A package keeps that place for each import and

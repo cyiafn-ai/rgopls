@@ -1,0 +1,522 @@
+The seeds with godebug lines in go.mod and go.work and with //go:debug
+lines in Go files. See the head of seeds.txt for how a seed is written.
+
+==== m ./...
+-- a.go --
+package a
+-- sub/s.go --
+// Package s is here.
+
+//go:debug nosuchsetting=1
+
+package s
+==== m ./...
+-- a.go --
+//go:debug panicnil=1
+package main
+==== m ./...
+-- a.go --
+//go:debug panicnil=1
+package d
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+godebug panicnil=1
+-- a.go --
+package a
+==== m ./... test
+-- a/a.go --
+package a
+-- a/a_test.go --
+//go:debug panicnil=1
+package a
+==== m ./... test
+-- a/a.go --
+package a
+-- a/x_test.go --
+//go:debug panicnil=1
+package a_test
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+godebug nosuch=1
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+godebug tlskyber=0
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+godebug tlskyber=1
+godebug asynctimerchan=0
+godebug default=go1.21
+-- a.go --
+package main
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+godebug asynctimerchan=2
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+godebug asynctimerchan=1
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+godebug default=go1.27.0
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+godebug default=go1.27.1
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+godebug default=1.21
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+godebug default=gox
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+godebug (
+	panicnil=0
+	panicnil=1 // twice is fine
+	x509sha1=1
+)
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+godebug (
+	panicnil=0
+	x509sha1=0
+	gotypesalias=1
+	tlsunsafeekm=0
+	tlsrsakex=0
+	tls3des=0
+	tls10server=0
+	x509keypairleaf=1
+)
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.16
+
+require example.com/x v1.0.0
+
+godebug nosuch=1
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+godebug nosuch=1
+-- a.go --
+package a
+-- vendor/v/v.go --
+package v
+==== m ./...
+-- go.mod --
+module "example.com/.bad"
+
+go 1.27
+
+godebug nosuch=1
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+godebug panicnil=1
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.27
+
+godebug nosuch=1
+-- /mc/example.com/x@v1.0.0/x.go --
+//go:debug nosuch=1
+
+package x
+==== m ./...
+-- a.go --
+// Command a.
+
+//go:debug nosuch=1
+//go:debug
+//go:debug panicnil
+//go:debug  panicnil = 1
+//go:debug panicnil=1 2
+//go:debug a,b=1
+//go:debug panicnil=1,2
+//go:debug tlskyber=0
+//go:debug asynctimerchan=2
+//go:debug default=go1.99
+//go:debug default=1.21
+//go:debug	panicnil=1
+//go:debug panicnil=0
+//go:debugx
+//go:debugy
+//go:debugz y=1
+//go:debug tlskyber=1
+
+package main
+
+//go:debug after=1
+-- b/b.go --
+package b
+
+import _ "example.com/m"
+-- c/c.go --
+package c
+
+import _ "example.com/m/b"
+==== m ./...
+-- a.go --
+//go:debug panicnil=1
+//go:debug default=go1.21
+//go:debug default=go1.27.0
+package a
+-- b.go --
+//go:debug panicnil=0
+
+package a
+-- c.go --
+/*
+//go:debug nosuch=1
+*/
+
+// go:debug nosuch=1
+
+package a
+==== m ./... test
+-- p/p.go --
+//go:debug panicnil=1
+package p
+-- p/p_test.go --
+//go:debug panicnil=0
+//go:debug nosuch=1
+package p
+-- p/x_test.go --
+//go:debug panicnil=0
+//go:debug httpmuxgo121=1
+//go:debug httpmuxgo121=0
+package p_test
+
+import _ "example.com/m/p"
+-- q/q.go --
+package q
+-- q/q_test.go --
+package q
+
+import _ "example.com/m/p"
+==== m ./... test
+-- p/p.go --
+//go:debug nosuch=1
+package p
+-- p/p_test.go --
+package p
+-- p/x_test.go --
+package p_test
+==== m ./...
+-- sub/a.go --
+//line x.go:9
+//go:debug nosuch=1
+/*line y.go:3:4*/ //go:debug nosuch=2
+//line ../subway/z.go:1
+//go:debug nosuch=3
+//line /abs/sub/w.go:5:6
+//go:debug nosuch=4
+//line :7
+//go:debug nosuch=5
+//go:debug /abs/sub=1
+package a
+==== m/sub . ..
+-- a.go --
+//go:debug nosuch=1
+package a
+-- sub/a.go --
+//line ../subway/z.go:1
+//go:debug nosuch=3
+//go:debug nosuch=4
+//line /abs/sub/w.go:5:6
+//go:debug nosuch=5
+package a
+-- subway/z.go --
+package z
+==== m/x/y/z $M/sub ../../../sub ../..
+-- sub/a.go --
+//go:debug nosuch=1
+package a
+-- x/x.go --
+//go:debug nosuch=2
+package x
+-- x/y/z/z.go --
+package z
+==== m ./...
+-- a.go --
+//go:binary-only-package
+
+//go:debug nosuch=1
+
+package a
+-- b/b.go --
+package b
+
+import _ "example.com/m"
+==== m ./...
+-- a.go --
+//go:debug nosuch=1
+
+package a
+
+import _ "example.com/m/b"
+-- b/b.go --
+package b
+
+import _ "example.com/m/nosuch"
+-- c/c.go --
+//go:debug nosuch=1
+
+package c
+
+import "C"
+-- d/d_test.go --
+//go:debug nosuch=1
+
+package d
+-- e/e.go --
+//go:debug nosuch=1
+
+package e
+
+import "embed"
+
+//go:embed nosuch
+var _ embed.FS
+==== m ./... cgo
+-- c/c.go --
+//go:debug nosuch=1
+
+package c
+-- c/x.swig --
+==== m a.go x_test.go test
+-- a.go --
+//go:debug nosuch=1
+package a
+-- x_test.go --
+//go:debug nosuch=2
+package a_test
+==== m/sub ../a.go
+-- a.go --
+//go:debug nosuch=1
+package a
+-- sub/s.go --
+package s
+==== m ./ builtin mode=auto test
+-- /m/a.go --
+//go:debug nosuch=1
+package a
+-- /m/a_test.go --
+//go:debug panicnil=1
+//go:debug panicnil=1
+package a
+==== m ./a/... ./b/...
+-- /go.work --
+go 1.27
+
+use (
+	./m/a
+	./m/b
+)
+
+godebug panicnil=1
+-- /m/a/go.mod --
+module example.com/a
+
+go 1.27
+
+godebug nosuch=1
+-- /m/a/a.go --
+//go:debug nosuch=1
+package main
+-- /m/b/go.mod --
+module example.com/b
+
+go 1.27
+-- /m/b/b.go --
+package b
+==== m ./a/...
+-- /go.work --
+go 1.27
+
+use ./m/a
+
+godebug (
+	panicnil=1
+	nosuch=1
+)
+-- /m/a/go.mod --
+module example.com/a
+
+go 1.27
+-- /m/a/a.go --
+package a
+==== m ./a/...
+-- /go.work --
+go 1.27
+
+use ./m/a
+
+godebug default=go1.28
+-- /m/a/go.mod --
+module example.com/a
+
+go 1.27
+-- /m/a/a.go --
+package a
+==== m ./...
+-- a.go --
+// The lines that Go's ParseGoDebug splits in its own way.
+
+//go:debug a	b=1
+//go:debug panicnil=1	2
+//go:debug panicnil=1=2
+//go:debug =1
+//go:debug http2client=0  
+//go:debug
+//go:debug x=1
+//go:debug	 	netdns=go 	
+//go:debug default=go1.27rc1
+//go:debug default=go1.27.1
+//go:debug default=go1.28
+//go:debug execerrdot
+//go:debug  =
+//go:debug a,b=1 2
+//go:debug a,b=1,2
+//go:debugx 
+//go:dummy
+//go:dummy
+//go:debug nosuch=7
+//go:debug nosuch=8
+package main
+
+func main() {}
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+
+godebug nosuch=1
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+==== m ./...
+-- a.go --
+package a
+-- sub/deep/s.go --
+//line ../up.go:4
+//go:debug nosuch=1
+//line ../../top.go:5
+//go:debug nosuch=2
+//line ../../../out.go:6
+//go:debug nosuch=3
+//line ../../../../far.go:7
+//go:debug nosuch=4
+//line here.go:8
+//go:debug nosuch=5
+
+package s
+==== m/sub ./...
+-- a.go --
+package a
+-- sub/deep/s.go --
+//line ../up.go:4
+//go:debug nosuch=1
+//line ../../top.go:5
+//go:debug nosuch=2
+//line ../../../out.go:6
+//go:debug nosuch=3
+//line here.go:8
+//go:debug nosuch=5
+
+package s

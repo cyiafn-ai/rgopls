@@ -47,10 +47,12 @@ pub enum NeedsGo {
     /// The `go` command stops over the `go.work` file or over the
     /// `go.mod` file of a module that it names: a file that is not
     /// there or does not parse, a module twice, a module for a newer
-    /// Go than the workspace is for.
+    /// Go than the workspace is for, a `godebug` line of `go.work` that
+    /// the toolchain refuses.
     WorkStops,
-    /// The `go.work` file has a directive that is not handled yet. It
-    /// holds the verb.
+    /// The `go.work` file has a directive that is not handled yet, or
+    /// a `godebug` line for a toolchain whose settings are not known
+    /// here. It holds the verb.
     WorkDirective(&'static str),
     /// The `go.work` file names no module.
     WorkWithoutModules,
@@ -67,8 +69,9 @@ pub enum NeedsGo {
     Vendor,
     /// The `go.mod` file does not parse. It holds Go's errors.
     GoMod(Box<str>),
-    /// The `go.mod` file has a directive that is not handled yet. It
-    /// holds the verb.
+    /// The `go.mod` file has a directive that is not handled yet, or
+    /// a `godebug` line for a toolchain whose settings are not known
+    /// here. It holds the verb.
     Directive(&'static str),
     /// The module asks for a newer Go than the toolchain.
     NewerGo,
@@ -90,8 +93,9 @@ pub enum NeedsGo {
     /// The `go` command stops over what it finds once it has read the
     /// `go.mod` file: the file is not as it would write it, `go.sum` is
     /// malformed or does not agree with the module cache, the `go.mod`
-    /// files of the required modules cannot all be read, or one of them
-    /// asks for a newer Go. One reason covers them all, because the `go`
+    /// files of the required modules cannot all be read, one of them
+    /// asks for a newer Go, or the toolchain refuses a `godebug` line
+    /// of the file. One reason covers them all, because the `go`
     /// command meets them in an order of its own.
     Stops,
     /// The `go.mod` file requires modules and is written for a Go older
@@ -116,7 +120,8 @@ pub enum NeedsGo {
     /// `go` command gives the packages that need it an error.
     Sums,
     /// A package has a `//go:debug` line, which the `go` command checks
-    /// when it builds the package. It holds the import path.
+    /// when it builds the package, and the toolchain is one whose
+    /// settings are not known here. It holds the import path.
     GoDebug(Box<str>),
     /// A package has SWIG files, which the `go` command gives to the
     /// `swig` tool when it builds the package. It holds the import

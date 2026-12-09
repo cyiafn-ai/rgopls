@@ -8,6 +8,7 @@ use gomodfile::{File, Require};
 use gopath::join;
 
 use super::files::Files;
+use super::godebug::{is_known_to, stops_over};
 use super::modcache::{Release, has_place};
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
@@ -125,7 +126,6 @@ pub fn unhandled(file: &File) -> Option<&'static str> {
         ("retract", file.retracts.is_empty()),
         ("tool", file.tools.is_empty()),
         ("ignore", file.ignores.is_empty()),
-        ("godebug", file.godebugs.is_empty()),
     ]
     .into_iter()
     .find_map(|(verb, is_absent)| (!is_absent).then_some(verb))
@@ -225,6 +225,9 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str)
         return Err(NeedsGo::Directive(verb));
     }
     let local = request.toolchain.version;
+    if !file.godebugs.is_empty() && !is_known_to(local) {
+        return Err(NeedsGo::Directive("godebug"));
+    }
     let go_version = file.go.map_or(Ok(DEFAULT_GO), |go| text(&file, go.value))?;
     let toolchain = file
         .toolchain
@@ -250,6 +253,12 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str)
     let is_kept = toolchain.strip_prefix("go") != Some(go_version)
         && compare(from_toolchain(toolchain), FIRST_STRICT_GO) != Ordering::Less;
     if file.toolchain.is_some() && !is_kept {
+        return Err(NeedsGo::Stops);
+    }
+    let settings = file.godebugs.iter();
+    let settings = settings.map(|line| (file.syntax.text(line.key), file.syntax.text(line.value)));
+    if stops_over(settings, local) {
+        // A `godebug` line that is fine changes nothing of a listing.
         return Err(NeedsGo::Stops);
     }
     let written = file.go.is_some().then_some(go_version);

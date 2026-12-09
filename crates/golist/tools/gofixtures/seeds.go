@@ -9,7 +9,10 @@ import (
 
 // seedFiles are the files of seeds by name, in the order of the seeds:
 // see the head of seeds.txt for how one is written.
-var seedFiles = []struct{ name, text string }{{"seeds", seedText}, {"outside", outsideText}, {"work", workText}, {"files", filesText}}
+var seedFiles = []struct{ name, text string }{
+	{"seeds", seedText}, {"outside", outsideText}, {"work", workText}, {"files", filesText},
+	{"godebug", godebugText},
+}
 
 //go:embed seeds.txt
 var seedText string
@@ -22,6 +25,9 @@ var workText string
 
 //go:embed files.txt
 var filesText string
+
+//go:embed godebug.txt
+var godebugText string
 
 const gomod = "module example.com/m\n\ngo 1.27\n"
 
