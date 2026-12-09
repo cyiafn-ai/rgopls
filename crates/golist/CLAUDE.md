@@ -1343,6 +1343,12 @@ before are higher than the ones of the row above, by 0.4% to 2.2%.
 That is `is_clean` of `gopath`, which became a loop over bytes
 between the two rows: with the `split` it had before, the code
 before counts 214.39, 182.49, 253.22, 205.22, 178.79 and 173.07.
+It is no slowdown. Timed alone under the release profile of the
+workspace, lowest of five runs, the loop takes 56.1 ns a call on
+paths of 97 bytes and 20.4 ns on paths of 36, the `split` 71.6 and
+29.1, though the loop runs 30.0 million instructions against 27.0
+for the long paths. An instruction count compares two builds of
+the same code well, and says little about two ways to write a loop.
 
 This crate starts from nothing each time: it lists every directory and
 reads every file whole, and the test files a second time for their
