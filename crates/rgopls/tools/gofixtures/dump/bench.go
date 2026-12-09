@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +11,8 @@ import (
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/gopls/internal/cache"
 	"golang.org/x/tools/gopls/internal/cache/metadata"
+	"golang.org/x/tools/gopls/internal/file"
+	"golang.org/x/tools/gopls/internal/golang"
 	"golang.org/x/tools/gopls/rgoplsstopwatch"
 )
 
@@ -125,8 +129,58 @@ func benchLoad(home string, count int) {
 	}
 }
 
-// bench times the choice of the views of each case and a load of
-// packages, and prints the lines of the stopwatch.
+// benchText is a Go file of count functions, the one of
+// examples/folding.rs.
+func benchText(count int) string {
+	var b strings.Builder
+	b.WriteString("package p\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n")
+	for i := range count {
+		fmt.Fprintf(&b, "\n// F%[1]d does a thing.\n// It has two lines of comment.\n"+
+			"func F%[1]d(a int, b string) (int, error) {\n\tif a > %[1]d {\n"+
+			"\t\treturn fmt.Fprintf(os.Stdout, `%%d\n%%s`, a, b)\n\t}\n\tswitch b {\n"+
+			"\tcase \"x\":\n\t\treturn 0, nil\n\tdefault:\n\t\tv := []int{\n\t\t\t1,\n"+
+			"\t\t\t2,\n\t\t}\n\t\treturn len(v), nil\n\t}\n}\n", i)
+	}
+	return b.String()
+}
+
+// A benchFile is a file that gopls has not parsed whenever its number
+// changes: the number is its hash, which is what gopls knows a text by.
+type benchFile struct {
+	foldedText
+	number uint64
+}
+
+func (f benchFile) Identity() file.Identity {
+	var hash file.Hash
+	binary.LittleEndian.PutUint64(hash[:], f.number)
+	return file.Identity{URI: f.uri, Hash: hash}
+}
+
+// benchFolding times golang.FoldingRange on the files of
+// examples/folding.rs: under fold/parse with a file that gopls has not
+// parsed, and under fold with one that it has.
+func benchFolding() {
+	ctx := context.Background()
+	for _, count := range []int{100, 2000} {
+		snapshot := cache.RgoplsParsing()
+		text := benchFile{foldedText: foldedText{uri: "file:///f/folded.go", src: []byte(benchText(count))}}
+		fold := func() int {
+			ranges, err := golang.FoldingRange(ctx, snapshot, text, false)
+			must(err)
+			return len(ranges)
+		}
+		rgoplsstopwatch.Report(fmt.Sprintf("fold/parse/%d", count), func() int {
+			text.number++
+			return fold()
+		})
+		rgoplsstopwatch.Report(fmt.Sprintf("fold/%d", count), fold)
+	}
+}
+
+// bench times the choice of the views of each case, a load of
+// packages and the folding ranges of a file, and prints the lines of
+// the stopwatch.
 func bench() {
 	for _, c := range benchCases() {
 		rgoplsstopwatch.Report("views/"+c.name, cache.RgoplsSelecting(c.c))
@@ -139,4 +193,5 @@ func bench() {
 	for _, count := range []int{0, 200} {
 		benchLoad(home, count)
 	}
+	benchFolding()
 }

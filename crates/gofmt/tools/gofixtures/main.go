@@ -20,19 +20,14 @@
 // 64-bit FNV-1a hash of the quoted output and its length. Input and
 // answer are quoted by strconv.Quote.
 //
-// The header "sort" asks for something else: the text is a list of
-// numbers, and the answer is the list as slices.SortFunc leaves it when
-// it compares the numbers without their last digit. ast.SortImports
-// sorts with it, and where it leaves equal elements shows in the output.
-//
 // The seeds are the files of the tests of go/printer and go/format
 // under third_party/go/src, which the paths of the seed records are
 // relative to, the texts of those tests, the texts listed in seeds.go,
-// the lists of sort.go, the files of sweeps.go, the records of found.go,
+// the files of sweeps.go, the records of found.go,
 // and then 500 texts that start from the declarations of the tests'
 // files alone. Without -seeds the inputs are -n texts: declarations of
 // the standard library and seeds after random edits, files of random
-// import blocks, and random lists. With -std they are all files of the
+// import blocks. With -std they are all files of the
 // standard library, by their paths.
 package main
 
@@ -66,9 +61,6 @@ func check(err error) {
 // answer is what Go makes of the text src under the header.
 func answer(header string, src []byte) (out []byte, ok bool) {
 	fields := strings.Fields(header)
-	if fields[0] == "sort" {
-		return sorted(string(src)), true
-	}
 	if fields[0] == "source" {
 		out, err := format.Source(src)
 		return out, err == nil
@@ -218,9 +210,6 @@ func main() {
 				r.text(header, text)
 			}
 		}
-		for _, list := range sortSeeds() {
-			r.text("sort", list)
-		}
 		// A sweep is long, and only the settings of gofmt matter for it.
 		for _, text := range sweeps() {
 			r.text("source", text)
@@ -251,9 +240,7 @@ func main() {
 	pool.files = append(pool.files, sweeps()...)
 	for range *n {
 		switch source.Intn(12) {
-		case 0:
-			r.text("sort", sortList(source))
-		case 1, 2:
+		case 0, 1, 2:
 			r.text("source", importFile(source, pool.decls))
 		default:
 			random(source, pool)

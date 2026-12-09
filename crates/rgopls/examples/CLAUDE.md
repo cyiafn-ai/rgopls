@@ -15,10 +15,17 @@
   packages of the graph in a view of the module of the packages with
   three files open (`workspace/200`), against gopls's own code for
   the three.
+- `folding.rs` times `golang::folding::ranges` on a made-up Go file
+  of 100 and of 2,000 functions: with the parse of the file
+  (`fold/parse/N`), which is the answer after a change, and on a file
+  that is parsed (`fold/N`). `dump/bench.go` times gopls's
+  `golang.FoldingRange` on the same text, with a file gopls has not
+  parsed and with one it has.
 
 ```sh
 cargo run --release -p rgopls --example views
 cargo run --release -p rgopls --example load
+cargo run --release -p rgopls --example folding
 crates/rgopls/tools/gofixtures/record.sh bench
 ```
 
@@ -45,3 +52,13 @@ against 341, `workspace/200` 15 against 296. gopls's time has its collector in i
 freeing of the graph before. Counted with callgrind, a graph of 200
 packages is 3.4 million instructions, 2.3 of them for `build`, of
 which two fifths are the URIs of the 1,000 files.
+
+Lowest medians of five runs on 2026-12-09, in microseconds, rgopls
+against gopls v0.24.0, for a file of 100 functions (33 kB, 1,201
+ranges) and one of 2,000 (660 kB, 24,001 ranges): `fold/parse/100`
+304 against 1,309, `fold/100` 103 against 356, `fold/parse/2000`
+7,468 against 33,314, `fold/2000` 2,395 against 10,827. Counted with
+callgrind, a fold of the parsed long file is 28.6 million
+instructions, 11.2 of them the lines and columns of the 48,002 ends
+of the ranges, each a binary search in the line table. It was 43.9
+million while the ranges were sorted with Go's steps in every case.

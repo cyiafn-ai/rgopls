@@ -8,13 +8,13 @@ printer.
 - `Cargo.toml` inherits everything from the workspace. `gosyntax` is the
   tree, `tabwriter` lines up the cells, `doccomment` rewrites doc
   comments, `buildconstraint` rewrites build lines, `gounicode` trims
-  white space. `recorded` is for tests only: it reads the file of Go's
+  white space, `gosort` sorts imports as Go's sort does. `recorded` is for tests only: it reads the file of Go's
   answers. `stopwatch` is for the benchmark only.
 - `src/` holds the code.
 - `tools/gofixtures/` is a Go program that records what Go prints. It is
   its own Go module, and nothing in the gate builds it. `main.go` is the
   program and says what a record holds, `gen.go` makes the random texts,
-  `sort.go` the lists for the sort and the random import blocks,
+  `imports.go` the random import blocks,
   `seeds.go` lists texts written by hand for what random texts do not
   reach, `sweeps.go` writes files that walk a size across each limit of
   the printer, and `found.go` lists the records that showed a deliberate

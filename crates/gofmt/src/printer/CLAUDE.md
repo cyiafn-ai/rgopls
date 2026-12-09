@@ -162,7 +162,7 @@ for untested by oversight.
   `space::Pending` holds, an element of a list that is a million bytes
   wide, `INFINITY` and `FAR`.
 - What only speed and memory show: capacities, the early ways out of
-  `sort_groups` and of the pdqsort beside it, the sizes that `node_size`
+  `sort_groups` and of the pdqsort in `gosort`, the sizes that `node_size`
   remembers, and the constants of `deep.rs`. A wrong one is slow or
   takes a thread, and prints the same.
 - The depth of a name: `expr0` only looks at it for binary expressions.

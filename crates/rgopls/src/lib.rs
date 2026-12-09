@@ -6,6 +6,7 @@ pub mod cli;
 mod duration;
 pub mod filters;
 pub mod gocommand;
+pub mod golang;
 pub mod kind;
 pub mod load;
 pub mod metadata;

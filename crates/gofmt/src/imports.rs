@@ -17,7 +17,7 @@ use gosyntax::literal::unquote_bytes;
 use gosyntax::scanner::line_column;
 use gosyntax::token::Token;
 
-use crate::sort::sort_by;
+use gosort::sort_by;
 
 /// Where a spec of a sorted run is now: the start and end that the spec
 /// in this place of the run had in the source.

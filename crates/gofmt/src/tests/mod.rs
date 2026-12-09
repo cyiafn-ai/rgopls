@@ -10,7 +10,6 @@ use std::time::Duration;
 use gosyntax::literal::quote_bytes;
 use gosyntax::parser::{Mode as ParseMode, parse_file};
 
-use crate::sort::sort_by;
 use crate::{Config, Mode, Source, print_file, source};
 
 /// Go's answers for the files and texts of its own tests, for the texts
@@ -42,29 +41,12 @@ fn print(numbers: &str, src: &[u8]) -> Option<Vec<u8>> {
     print_file(config, source).ok()
 }
 
-/// What a `sort` header asks for: the numbers of `text` in the order
-/// that Go's sort leaves them in when it compares them without their
-/// last digit.
-fn sorted(text: &[u8]) -> String {
-    let text = str::from_utf8(text).unwrap_or_default();
-    let mut numbers: Vec<u32> = text
-        .split_ascii_whitespace()
-        .map(|number| number.parse().unwrap())
-        .collect();
-    sort_by(&mut numbers, |a, b| a / 10 < b / 10);
-    let numbers: Vec<String> = numbers.iter().map(u32::to_string).collect();
-    numbers.join(" ")
-}
-
 /// The answer for the input of a record: a header, and a text after a
 /// line feed or the path of its file after ` @`.
 fn answer(input: &[u8]) -> String {
     let end = input.iter().position(|&byte| byte == b'\n');
     let (header, text) = input.split_at(end.unwrap_or(input.len()));
     let header = str::from_utf8(header).unwrap_or_default();
-    if header == "sort" {
-        return quote_bytes(sorted(text).as_bytes());
-    }
     let path = header.split_once(" @");
     let header = path.map_or(header, |(header, _)| header);
     let src = path.map_or_else(
@@ -100,7 +82,7 @@ where
 #[test]
 fn the_seeds_come_out_as_go_formats_them() {
     let compared = limited(|| recorded::compare(SEEDS, answer));
-    assert_eq!(compared, Ok(2940));
+    assert_eq!(compared, Ok(2534));
 }
 
 #[test]

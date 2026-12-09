@@ -1,9 +1,11 @@
 //! Go's `slices.SortFunc`: a pattern-defeating quicksort.
 //!
-//! The order it leaves equal elements in is part of what gofmt prints:
-//! `ast.SortImports` sorts import specs and their comments with it, and
-//! two that compare equal can still differ. So this is Go's algorithm
-//! step for step, not a sort of the standard library.
+//! The sort is not stable, and the order it leaves equal elements in
+//! shows in what Go programs print. `ast.SortImports` sorts import
+//! specs and their comments with it, and two that compare equal can
+//! still differ. gopls sorts the folding ranges of a file by where
+//! they start, and two can start at one place. So this is Go's
+//! algorithm step for step, not a sort of the standard library.
 
 /// Sorts `data` as `slices.SortFunc` does with a function that is
 /// negative exactly where `less` holds.
@@ -14,6 +16,28 @@ where
     let len = data.len();
     let limit = len.bit_width();
     Sorter { data, less }.pdqsort(0, len, limit);
+}
+
+/// Sorts `data` by `key` as `slices.SortFunc` does with a function
+/// that compares the keys.
+///
+/// Where no two keys are equal there is only one order, and any sort
+/// finds it. So this first sorts a copy with the sort of the standard
+/// library, which is fast on a list that is in order for long
+/// stretches, and takes Go's steps only when two keys are equal.
+pub fn sort_by_key<T, K, F>(data: &mut Vec<T>, key: F)
+where
+    T: Clone,
+    K: Ord,
+    F: Fn(&T) -> K,
+{
+    let mut sorted = data.clone();
+    sorted.sort_by_key(&key);
+    if sorted.is_sorted_by(|a, b| key(a) < key(b)) {
+        *data = sorted;
+    } else {
+        sort_by(data, |a, b| key(a) < key(b));
+    }
 }
 
 /// What `choosePivot` learns about a range on the way.
@@ -294,5 +318,63 @@ where
         let (b, _) = self.order2(b, c, swaps);
         let (_, b) = self.order2(a, b, swaps);
         b
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{sort_by, sort_by_key};
+
+    /// Go's answers for the lists of `tools/gofixtures`.
+    const SEEDS: &[u8] = include_bytes!("sorted.tsv");
+
+    /// How long a comparison may take. The seeds take a moment, and a
+    /// wrong loop in the sort may never end.
+    const LIMIT: Duration = Duration::from_secs(30);
+
+    /// The numbers of `list` in the order that the sort leaves them in
+    /// when it compares them without their last digit, which tells
+    /// equal ones apart.
+    fn sorted(list: &[u8]) -> String {
+        let list = str::from_utf8(list).unwrap_or_default();
+        let mut numbers: Vec<u32> = list
+            .split_ascii_whitespace()
+            .map(|number| number.parse().unwrap())
+            .collect();
+        let mut keyed = numbers.clone();
+        sort_by(&mut numbers, |a, b| a / 10 < b / 10);
+        sort_by_key(&mut keyed, |number| number / 10);
+        assert_eq!(keyed, numbers, "by a key the order is another");
+        let numbers: Vec<String> = numbers.iter().map(u32::to_string).collect();
+        numbers.join(" ")
+    }
+
+    #[test]
+    fn the_seeds_end_in_the_order_go_leaves_them_in() {
+        let compared = recorded::compare_within(LIMIT, SEEDS, sorted);
+        assert_eq!(compared, Ok(410));
+    }
+
+    #[test]
+    fn fixtures_agree_with_go() {
+        let count = recorded::compare_file("GOSORT_FIXTURES", sorted).unwrap();
+        assert!(count.is_none_or(|count| count >= 100_000), "{count:?}");
+    }
+
+    #[test]
+    fn an_order_is_kept_and_a_short_list_is_sorted() {
+        let mut none: [u32; 0] = [];
+        sort_by(&mut none, |a, b| a < b);
+        let mut ordered: Vec<u32> = (0..100).collect();
+        sort_by(&mut ordered, |a, b| a < b);
+        assert!(ordered.iter().copied().eq(0..100));
+        let mut pairs = [(2, 'a'), (1, 'b'), (2, 'c'), (1, 'd')];
+        sort_by(&mut pairs, |a, b| a.0 < b.0);
+        assert_eq!(pairs, [(1, 'b'), (1, 'd'), (2, 'a'), (2, 'c')]);
+        let mut apart = vec![(3, 'a'), (1, 'b'), (2, 'c')];
+        sort_by_key(&mut apart, |pair| pair.0);
+        assert_eq!(apart, [(1, 'b'), (2, 'c'), (3, 'a')]);
     }
 }
