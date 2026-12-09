@@ -286,7 +286,7 @@ pub const FOR_FILES: &str = "rgopls: views made for open files are not built yet
 /// views get new numbers, and what gopls remembers of the old ones
 /// stays: a file it found a view for is a file of a view that went.
 pub fn renew<W: Write>(server: &mut Server<W>, folders: Vec<Folder>) {
-    let mut definitions = {
+    let definitions = {
         let listed: Vec<&Folder> = folders.iter().collect();
         let workspace = Workspace {
             source: &server.session,
@@ -300,9 +300,9 @@ pub fn renew<W: Write>(server: &mut Server<W>, folders: Vec<Folder>) {
     };
     if definitions.len() > folders.len() {
         // The views of the folders come first, and then gopls would
-        // make a view for an open file that they do not build.
+        // make a view for an open file that they do not build. Those
+        // are left out below.
         server.link.log(Level::Error, FOR_FILES);
-        definitions.truncate(folders.len());
     }
     let pairs = folders.into_iter().zip(definitions);
     server.views = pairs

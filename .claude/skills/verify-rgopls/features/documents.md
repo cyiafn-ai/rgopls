@@ -100,13 +100,24 @@ gopls does when the command then fails to list the packages.
   An editor with `workspace.configuration` is asked for the settings
   of each folder with a `scopeUri`, and what is refused of them is
   shown.
-- `workspace/didChangeWorkspaceFolders` tries the folders that came
-  as `initialized` does, also before `initialize` and after
-  `shutdown`. A folder that went and is a file has no view to lose:
-  the answer is the error `view "<name>" for <uri> not found`, with a
-  log message of type 1 `removing view: removed 0 views, want exactly
-  1`, or `invalid folder "<uri>": <why>` when its URI does not parse,
-  and then no folder of the message is tried.
+- `workspace/didChangeWorkspaceFolders` takes away the views of the
+  folders that went and then tries the folders that came as
+  `initialized` does, also before `initialize` and after `shutdown`.
+  A folder that went and has no view is an error, `view "<name>" for
+  <uri> not found`, with a log message of type 1 `removing view:
+  removed 0 views, want exactly 1`, or `invalid folder "<uri>": <why>`
+  when its URI does not parse, and then no folder after it is taken
+  away or tried. A folder that comes back gets a new view with the
+  next number, which loads with the open files and says of them what
+  the view before said, so the editor is told nothing new.
+- `workspace/didChangeConfiguration` in a session with views asks an
+  editor with `workspace.configuration` for the settings of the
+  session and then for those of each folder with a view. When a
+  folder has other settings than before, the `go` command is asked
+  about each folder again, with the new settings, and every view is
+  made anew: `Created View` with the next number, its load, and the
+  packages of the open files. The answer `null` does not wait for the
+  load. When no folder has other settings, nothing more happens.
 - A folder that rgopls was told of before, such as a directory named
   in a `workspace/didChangeWatchedFiles`, is not tried again by a
   `didOpen`: `skip adding the already added folder "<name>" - its view
@@ -154,6 +165,14 @@ $C capture "$RUN" documents-opened-asked -- cat target/verify-answers/asked
 $C capture "$RUN" documents-same-opened -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/files.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" documents-late -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/late.jsonl target/release/rgopls"
 $C capture "$RUN" documents-same-late -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/late.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" documents-taken-clear -- sh -c ': > target/verify-answers/asked'
+$C capture "$RUN" documents-taken -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/taken.jsonl target/release/rgopls"
+$C capture "$RUN" documents-taken-asked -- cat target/verify-answers/asked
+$C capture "$RUN" documents-same-taken -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/taken.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" documents-retuned-clear -- sh -c ': > target/verify-answers/asked'
+$C capture "$RUN" documents-retuned -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/retuned.jsonl target/release/rgopls"
+$C capture "$RUN" documents-retuned-asked -- cat target/verify-answers/asked
+$C capture "$RUN" documents-same-retuned -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/retuned.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" documents-relative -- env LSP_SERVER_PATH=target/verify-go $V/scripts/lsp.sh $V/sessions/folders.jsonl target/release/rgopls
 $C capture "$RUN" documents-no-path -- sh -c "cd target/verify-go && LSP_SERVER_PATH= ../../$V/scripts/lsp.sh ../../$V/sessions/folders.jsonl ../release/rgopls"
 $C capture "$RUN" documents-here -- sh -c "cd target/verify-go && LSP_SERVER_PATH=: ../../$V/scripts/lsp.sh ../../$V/sessions/folders.jsonl ../release/rgopls"
@@ -282,6 +301,46 @@ $C capture "$RUN" documents-same-moved -- env LSP_SERVER_PATH=target/verify-none
   `Shutdown session` and `null` for id 2. The file `a.go` gets no
   diagnostics: the session ended first.
 - Expected for `same-late`: exit code 0 and one line, `same: 14
+  lines, the last is "exit code 0"`.
+- Expected for `taken-clear` and `retuned-clear`: exit code 0.
+- Expected for `taken`: exit code 0 and 25 lines. After the seven
+  lines of the folder and the six of the open file `a.go`, as in
+  `opened`, id 3 takes the folder away: `null` and nothing else. Id 4
+  takes it away again: the log message `removing view: removed 0
+  views, want exactly 1` with `"type":1` and the error `view \"mod\"
+  for file:///tmp/verify-rgopls/mod not found`. Id 5 brings it back:
+  `Loading packages...`, `Created View (#2)`, `go/packages.Load #3`
+  with `view_id=\"2\"` and `snapshot=0`, `initial workspace load
+  failed`, `Finished loading packages.` and `null`, and no
+  diagnostics, because the new view says what the view before said.
+  Then `Shutdown session` and `null` for id 6.
+- Expected for `taken-asked`: exit code 0 and 16 lines for
+  `/tmp/verify-rgopls/mod`: the ten of `opened-asked`, then for the
+  folder that came back the three commands about the folder and the
+  three of its load, each with `-overlay=<directory>/overlay.json`,
+  because `a.go` is open. Taking a folder away asks nothing.
+- Expected for `same-taken`: exit code 0 and one line, `same: 26
+  lines, the last is "exit code 0"`.
+- Expected for `retuned`: exit code 0 and 28 lines. The server asks
+  `workspace/configuration` with id 1 for the folder before `Created
+  View (#1)`. After the lines of the open file come, for the first
+  `workspace/didChangeConfiguration`, the calls with id 2, without a
+  `scopeUri`, and id 3, with `"scopeUri":"file:///tmp/verify-rgopls/mod"`.
+  The session answers id 3 with `{"env":{"EXTRA":"new"}}`, so
+  `Created View (#2)` follows, `null` for id 3, and then
+  `go/packages.Load #3` with `view_id=\"2\"`, `initial workspace
+  load failed`, `go/packages.Load #4` with
+  `query=[file=/tmp/verify-rgopls/mod/a.go]` and `MetadataForFile:
+  packages.Load error: ...`. The second change gets the calls with
+  ids 4 and 5 and the same answers, so only `null` for id 4 follows.
+  Then `Shutdown session` and `null` for id 5.
+- Expected for `retuned-asked`: exit code 0 and 20 lines for
+  `/tmp/verify-rgopls/mod`. The first ten end in `EXTRA=unset)` where
+  they name the variables, as in `opened-asked`. The other ten have
+  `EXTRA=new`: the three commands about the folder, the three of the
+  load with an overlay, and four for the open file. The second change
+  asks nothing: more lines would be wrong.
+- Expected for `same-retuned`: exit code 0 and one line, `same: 29
   lines, the last is "exit code 0"`.
 - Expected for `no-path`: exit code 0 and the 14 lines of `folders`:
   an empty `PATH` names no directory, also when the working directory

@@ -36,8 +36,14 @@
   mode bits.
 - `slow.rs` tests what only time shows, with the same command: an
   editor that is slow to make the token for the error of a load, a
-  request that finds the token made before the diagnosis does, and a
-  folder that goes while its view waits to be diagnosed.
+  request or a later diagnosis that finds the token made before the
+  diagnosis that asked does, a folder that goes while its view waits
+  to be diagnosed, and the first diagnosis of a view made while a
+  file is open, which is given up when the session ends, the folder
+  goes or the file changes before the token is there.
+- `renewed.rs` tests settings that change in a session with views
+  where no recording can be compared: two folders, whose views gopls
+  loads at once, and what the server says it has not built.
 - `sessions.tsv` is what gopls does in the seed sessions of the
   recorder that are about the session itself: its lifecycle, parameters
   that do not fit, and editors that announce different things.

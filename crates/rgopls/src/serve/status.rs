@@ -33,6 +33,7 @@ pub enum Status {
         /// The question.
         asked: Asked,
         by: Asker,
+        looks: Looks,
     },
     /// The error is shown as this work. `by` asked for its token and
     /// has yet to hear that the work started with its error.
@@ -50,8 +51,8 @@ impl Status {
 }
 
 /// When the editor is next looked at for a token it was asked for and
-/// has not made: after 2 ms at first, and then after twice the time,
-/// six times over.
+/// has not made: at once, after 4 ms, and then after twice the time,
+/// five times over.
 #[derive(Debug)]
 pub struct Looks {
     /// How often in a row the editor was found without an answer.
@@ -73,15 +74,29 @@ impl Default for Looks {
 }
 
 impl Looks {
-    /// When to look next.
-    pub const fn at(&self) -> Instant {
-        self.at
-    }
-
-    /// Takes note of a look: whether it `found` the editor's answer.
-    pub fn looked(&mut self, found: bool) {
-        self.missed = if found { 0 } else { self.missed + 1 };
+    /// Takes note of a look that found no answer.
+    fn missed(&mut self) {
+        self.missed += 1;
         self.at = Instant::now() + LOOK * (1 << self.missed.min(DOUBLINGS));
+    }
+}
+
+/// When the editor is to be looked at next for the token it was asked
+/// for, if it has not made it. Who waits for the token waits until
+/// then: gopls begins the work when the editor answers, whatever
+/// became of the diagnosis that asked.
+pub const fn due<W>(server: &Server<W>) -> Option<Instant> {
+    match &server.status {
+        Status::Asked { looks, .. } => Some(looks.at),
+        Status::Clear | Status::Shown { .. } => None,
+    }
+}
+
+/// Looks whether the editor has made the token it was asked for, if
+/// that is due, and starts the work if so.
+pub fn look<W: Write>(server: &mut Server<W>) {
+    if due(server).is_some_and(|due| due <= Instant::now()) {
+        answered(server, Duration::ZERO);
     }
 }
 
@@ -90,8 +105,8 @@ impl Looks {
 /// is none while the status waits for an answer and when no question
 /// is open.
 fn answered<W: Write>(server: &mut Server<W>, time: Duration) -> bool {
-    let (asked, by) = match mem::take(&mut server.status) {
-        Status::Asked { asked, by } => (asked, by),
+    let (asked, by, mut looks) = match mem::take(&mut server.status) {
+        Status::Asked { asked, by, looks } => (asked, by, looks),
         other @ (Status::Clear | Status::Shown { .. }) => {
             server.status = other;
             return false;
@@ -99,7 +114,8 @@ fn answered<W: Write>(server: &mut Server<W>, time: Duration) -> bool {
     };
     let started = asked.settle(&server.link, time);
     if let Some(Started::Asked(asked)) = started {
-        server.status = Status::Asked { asked, by };
+        looks.missed();
+        server.status = Status::Asked { asked, by, looks };
         return false;
     }
     // Nothing more is said to an editor that is gone.
@@ -112,8 +128,8 @@ fn answered<W: Write>(server: &mut Server<W>, time: Duration) -> bool {
 }
 
 /// Looks whether the editor has made the token it was asked for, and
-/// starts the work if so. A diagnosis that was given up meanwhile
-/// would not look.
+/// starts the work if so, on behalf of a request: the answer of the
+/// editor came before it.
 pub fn poll<W: Write>(server: &mut Server<W>) {
     answered(server, Duration::ZERO);
 }
@@ -133,7 +149,8 @@ pub fn settle<W: Write>(server: &mut Server<W>) {
 ///
 /// It returns whether that is done. While an editor that shows
 /// progress has not made the token for the work, it is not: gopls
-/// waits there, and so must who diagnoses, by calling again.
+/// waits there, and so must who diagnoses, by calling again when the
+/// editor was looked at: [`due`].
 pub fn update<W: Write>(
     server: &mut Server<W>,
     place: usize,
@@ -144,9 +161,6 @@ pub fn update<W: Write>(
         return true;
     };
     let me = (id, change);
-    if matches!(server.status, Status::Asked { .. }) && !answered(server, Duration::ZERO) {
-        return false;
-    }
     // The work has started with the error of who asked, whoever saw
     // the answer of the editor first.
     if let Status::Shown { by, .. } = &mut server.status
@@ -168,7 +182,12 @@ pub fn update<W: Write>(
             match Work::begin(&server.link, reports, TITLE, &message) {
                 Some(Started::Now(work)) => server.status = Status::Shown { work, by: None },
                 Some(Started::Asked(asked)) => {
-                    server.status = Status::Asked { asked, by: me };
+                    let looks = Looks::default();
+                    server.status = Status::Asked {
+                        asked,
+                        by: me,
+                        looks,
+                    };
                     return false;
                 }
                 None => {

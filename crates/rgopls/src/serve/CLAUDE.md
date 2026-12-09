@@ -47,8 +47,9 @@ files.
   files that have none.
 - `status.rs` is `Status`, the work `Error loading workspace` that
   stays for as long as a view with open files fails to load, gopls's
-  `updateCriticalErrorStatus`, and `Looks`, when a diagnosis that
-  waits for the token of that work looks for it again.
+  `updateCriticalErrorStatus`. While the editor has not made the
+  token of that work, `due` says when it is looked at next (`Looks`)
+  and `look` looks.
 - `folders.rs` is `add`, which makes a view of each folder, loads it
   and tells the user of the folders that have none, and `did_change`,
   the method `workspace/didChangeWorkspaceFolders`, which first takes
@@ -416,7 +417,9 @@ on the folder unended and counts no failure.
   `Error loading workspace`, or tells it news when the work is
   shown. The request does not wait for the editor's token. `fresh.rs`
   holds the report of such a diagnosis until the token is there, and
-  gives it up when the view takes a change in or goes.
+  gives it up when the view takes a change in or goes, or the
+  session ends. The work begins all the same when the editor makes
+  the token: gopls waits for it whatever became of the diagnosis.
 - A folder taken away (`folders::remove`, gopls's `RemoveView`) takes
   every view with exactly its URI as written. Other than one such
   view is logged with type 1: `removing view: removed <n> views, want
@@ -612,6 +615,12 @@ it is `diagnoseChangedViews` (`round.rs`).
   that work and registers what to watch in either order. Here the
   token is asked for first. The seeds show the work before such a
   view is made with patterns to watch.
+  A file that is opened while no folder has a view brings a view of
+  its directory, and gopls diagnoses that view while it takes the
+  file in: in one run of five it tells what the view says of the
+  files on disk first, in the others the open file is first. Here the
+  view is always diagnosed first, which shows when the file is a
+  `go.mod` whose text is not the one on disk.
   When settings make several views anew, gopls asks for the packages
   of all at once and numbers the loads as they come. Here they are
   asked for in the order of the views. The seeds have one view.
@@ -629,9 +638,13 @@ it is `diagnoseChangedViews` (`round.rs`).
   while a request waits for the editor. A request that is there goes
   first.
 - gopls waits for the token of the work `Error loading workspace` on
-  the goroutine of the view. Here the diagnosis looks for the answer
-  again and again, after 2 ms at first and then at twice the time, six
-  times over, and every request looks too.
+  the goroutine of the view, and begins the work when the token
+  comes, also when the diagnosis was given up meanwhile. Here the
+  thread that answers looks for the editor's answer again and again
+  while the token is asked for (`status::look`): at once, after 4 ms
+  and then at twice the time, five times over, so the work begins up
+  to 128 ms after the token. Every request looks too. A diagnosis
+  that waits for the token is due at the next look.
 - With two views, which of them first says that it does not load
   differs in gopls from run to run, unless one of them alone has a
   changed file to look at first. Here the views take turns in the
@@ -695,12 +708,12 @@ it is `diagnoseChangedViews` (`round.rs`).
   end of the connection gives it.
 - A request that waits for the editor looks every 2 ms whether it was
   cancelled, and steps the diagnosis that is due meanwhile. The
-  diagnosis looks for the token of the error of a load. Nothing else
-  polls.
+  thread that answers looks for the token of the error of a load.
+  Nothing else polls.
 - Only the thread that answers touches the `Server`. The diagnosis
   after a change has no thread: `serve` in `mod.rs` waits for the
-  next request no longer than until the next step of the `Round` is
-  due.
+  next request no longer than until the next step of the `Round`,
+  the next look for a token or a first diagnosis that waits is due.
 - The work of a change ends once, when the `Round` is over and its
   request is answered (`held` and `over`), or when a new change or
   `shutdown` gives the round up.

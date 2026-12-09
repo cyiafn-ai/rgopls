@@ -54,7 +54,9 @@ files beside the code.
   folders and files, folders that come and go, the diagnostics of a
   file no view holds, the `go` command asked about a folder, the view
   a folder gets and its first load of packages, a file opened,
-  changed, saved and closed in such a folder, and the same sessions
+  changed, saved and closed in such a folder, a folder with a view
+  that goes and comes back, settings that change under a view, and
+  the same sessions
   played to a gopls without a `go` command or with one that fails.
 - [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
   on a tree with one planted violation per check.

@@ -82,6 +82,11 @@ func takenSeeds() [][]step {
 			came(1, "work"), null, null, null, opened(2, "mod/p/c.go", "go", 1, "package p\n"), null, null,
 			came(3, "mod"), null, null, null, went(4, "mod"), null, null, moved(5, "", ""), null,
 			came(6, "mod"), null, null, null, stop),
+		// A view knows the open files from the start, also one that
+		// nothing is ever said of, and has its directory watched.
+		viewed(mod, soon+`,"subdirWatchPatterns":"on"`, watching, null,
+			opened(1, "mod/q/b.txt", "text", 1, "x\n"), null, null, went(2, "mod"), null, null,
+			came(3, "mod"), null, null, null, stop),
 		// A diagnosis that waits for an hour outlives its folder, and
 		// the next change is diagnosed by the views that are left.
 		viewed(both, later, plain,

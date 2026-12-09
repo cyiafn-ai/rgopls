@@ -47,6 +47,11 @@ func retunedSeeds() [][]step {
 		// was never set, though both say the same.
 		viewed(mod, soon, asks, null, tuned(1), null, says(`{"analyses":{}}`), tuned(2), null, says(`{"analyses":{}}`),
 			tuned(3), says(`{"analyses":{}}`), says(`{"analyses":{}}`), tuned(4), says(`{"env":{}}`), null, stop),
+		// A folder starts with a copy of the settings of its session,
+		// and gopls's copy has no map without members: the folder that
+		// then sets the same map to nothing has other settings.
+		viewed(mod, soon+`,"analyses":{}`, asks, null, tuned(1), null, says(`{"analyses":{}}`),
+			tuned(2), null, says(`{"analyses":{}}`), stop),
 		// What is refused of the settings is shown, and the rest is
 		// taken.
 		viewed(mod, soon, asks, null, open, tuned(2), says(`{"gofumpt":1}`), says(`{"gofumpt":2,"buildFlags":["-y"]}`), stop),

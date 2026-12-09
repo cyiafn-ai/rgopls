@@ -27,6 +27,22 @@ pub(super) fn open(folder: &str) -> String {
     )
 }
 
+/// The editor takes the folder `folder` away, a call with the id 5.
+pub(super) fn goes(folder: &str) -> String {
+    format!(
+        concat!(
+            r#"{{"jsonrpc":"2.0","id":5,"method":"workspace/didChangeWorkspaceFolders","params":"#,
+            r#"{{"event":{{"added":[],"removed":[{{"uri":"file://{}","name":"f"}}]}}}}}}"#,
+        ),
+        folder
+    )
+}
+
+/// The editor brings the folder `folder`, a call with the id 5.
+pub(super) fn comes(folder: &str) -> String {
+    goes(folder).replace(r#""added":[],"removed":["#, r#""removed":[],"added":["#)
+}
+
 /// What gopls says of a machine without a `go` command.
 const NO_GO: &str = concat!(
     "err: go command required, not found: ",
@@ -42,8 +58,9 @@ const RELATIVE: &str =
 const FOUND: &str = "err: chdir /x: no such file or directory: stderr: ";
 
 /// A `go` command that tells the Go environment of a folder and lists
-/// no package.
+/// no package. While a file `nogo` lies beside it, it tells nothing.
 const ANSWERS: &str = r#"#!/bin/sh
+[ -e "${0%/*}/nogo" ] && exit 3
 case "$*" in
 env*) printf '{"GOOS":"linux","GOARCH":"amd64"}\n' ;;
 *ReleaseTags*) printf '[go1.1 go1.27]\n' ;;

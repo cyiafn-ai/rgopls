@@ -40,7 +40,8 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   (`dump/loads.go`) and one with files in such folders
   (`dump/files.go`, with more seeds in `dump/asked.go` and, for
   folders taken away, `dump/taken.go`, and for settings that change
-  under views, `dump/retuned.go`), for
+  under views, `dump/retuned.go`; `dump/moves.go` makes the random
+  sessions in which folders go and come and settings change), for
   `RGOPLS_SESSIONS=FILE cargo test -p rgopls sessions_agree`,
   and `record.sh settings > FILE` what gopls's `Options.Set` does with
   100,000 sets of settings, for

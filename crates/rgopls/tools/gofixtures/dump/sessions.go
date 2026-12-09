@@ -993,11 +993,15 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 	// those gets views from it. Those are drawn from a source of their
 	// own, so that the others stay as they were.
 	tools := rand.New(rand.NewSource(2))
-	// One in eight has files in views.
+	// One in eight has files in views, and one in eight folders that
+	// come and go and settings that change.
 	inViews := rand.New(rand.NewSource(3))
+	moves := rand.New(rand.NewSource(4))
 	for n := 0; n < count; n++ {
 		script := randomSession(rng)
 		switch n % 8 {
+		case 1:
+			script = movedSession(moves)
 		case 3:
 			script = append(randomStart(tools), script...)
 		case 5:

@@ -44,3 +44,11 @@ fn the_settings_of_a_folder_change_when_gopls_says_so() {
 fn changes_agree_with_gopls_on_recorded_inputs() {
     super::agrees_on_file("RGOPLS_CHANGES", 60_000, answer);
 }
+
+/// The settings gopls starts with have no map without members, so a
+/// folder that sets nothing has the settings of its session.
+#[test]
+fn the_settings_at_the_start_equal_their_copy_for_a_folder() {
+    let session = Settings::default();
+    assert_eq!(session, session.inherited());
+}

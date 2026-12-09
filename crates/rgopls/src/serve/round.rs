@@ -17,7 +17,7 @@ use super::client::Link;
 use super::diagnostics::{self, Report};
 use super::progress::{DONE, Work};
 use super::server::Server;
-use super::status::{self, Looks};
+use super::status;
 use super::view::View;
 use super::{diagnose, orphans};
 use crate::settings::{Choice, Number};
@@ -62,8 +62,6 @@ pub struct Round {
     /// ends with the diagnosis.
     work: Work,
     turns: Vec<Turn>,
-    /// When the editor is looked at next for the token of an error.
-    looks: Looks,
     /// Whether the request that brought the change is still being
     /// answered: the work ends when that and the diagnosis are over.
     held: bool,
@@ -90,8 +88,10 @@ impl Round {
         self.work.token()
     }
 
-    /// When the next step of the diagnosis is due.
-    pub fn due(&self) -> Instant {
+    /// When the next step of the diagnosis is due. A view that waits
+    /// for the editor to make the token of an error waits for the next
+    /// `look` at the editor.
+    pub fn due(&self, look: Option<Instant>) -> Instant {
         let now = Instant::now();
         if self.over {
             return now + IDLE;
@@ -99,7 +99,7 @@ impl Round {
         let of_turn = |turn: &Turn| match turn.stage {
             Stage::Load(_) | Stage::Fast => Some(now),
             Stage::Whole(at) => Some(at),
-            Stage::Telling(_) => Some(self.looks.at()),
+            Stage::Telling(_) => Some(look.unwrap_or(now)),
             Stage::Done => None,
         };
         self.turns.iter().filter_map(of_turn).min().unwrap_or(now)
@@ -128,8 +128,6 @@ pub fn start<W: Write>(server: &mut Server<W>, after: After, turns: &Turns, work
     if let Some(old) = server.round.take() {
         old.end(&server.link);
     }
-    // Every view has taken the change in.
-    server.fresh.clear();
     server.changes += 1;
     let change = server.changes;
     for (view, _) in turns {
@@ -147,7 +145,6 @@ pub fn start<W: Write>(server: &mut Server<W>, after: After, turns: &Turns, work
         change,
         work,
         turns: Vec::new(),
-        looks: Looks::default(),
         held: true,
         over: false,
     };
@@ -333,7 +330,6 @@ fn advance<W: Write + Send>(server: &mut Server<W>, round: &mut Round) -> bool {
         };
         let id = turn.view;
         let warned = present(server, &mut turn.gone, |server| warn(server, id, change));
-        round.looks.looked(warned);
         if warned {
             say(server, id, change, report);
             return true;
@@ -394,8 +390,9 @@ pub fn answered<W: Write>(server: &mut Server<W>) {
 /// request that waits for the editor: gopls diagnoses beside it.
 pub fn step_due<W: Write + Send>(server: &mut Server<W>) {
     let due = |server: &Server<W>| {
+        let look = status::due(server);
         let round = server.round.as_ref();
-        round.is_some_and(|round| round.due() <= Instant::now())
+        round.is_some_and(|round| round.due(look) <= Instant::now())
     };
     while due(server) {
         step(server);

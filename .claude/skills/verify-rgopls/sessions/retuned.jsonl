@@ -1,0 +1,12 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":"file:///tmp/verify-rgopls/mod","name":"mod"}],"initializationOptions":{"diagnosticsDelay":"0s"},"capabilities":{"workspace":{"configuration":true}}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","id":1,"result":[null]}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/mod/a.go","languageId":"go","version":1,"text":"package verify\n"}}}
+{"jsonrpc":"2.0","id":3,"method":"workspace/didChangeConfiguration","params":{"settings":null}}
+{"jsonrpc":"2.0","id":2,"result":[null]}
+{"jsonrpc":"2.0","id":3,"result":[{"env":{"EXTRA":"new"}}]}
+{"jsonrpc":"2.0","id":4,"method":"workspace/didChangeConfiguration","params":{"settings":null}}
+{"jsonrpc":"2.0","id":4,"result":[null]}
+{"jsonrpc":"2.0","id":5,"result":[{"env":{"EXTRA":"new"}}]}
+{"jsonrpc":"2.0","id":5,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

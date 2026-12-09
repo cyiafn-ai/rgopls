@@ -13,7 +13,6 @@ use std::time::Instant;
 use super::diagnostics::Report;
 use super::round;
 use super::server::Server;
-use super::status::Looks;
 use super::view::View;
 
 /// What the first diagnosis of one view says of the files.
@@ -31,19 +30,14 @@ struct Held {
 #[derive(Debug, Default)]
 pub struct Fresh {
     held: Vec<Held>,
-    looks: Looks,
 }
 
 impl Fresh {
-    /// When the editor is looked at next, if a diagnosis waits.
-    pub fn due(&self) -> Option<Instant> {
-        (!self.held.is_empty()).then(|| self.looks.at())
-    }
-
-    /// Gives up the diagnoses that wait: gopls does when the views
-    /// take a change in and when the session ends.
-    pub fn clear(&mut self) {
-        self.held.clear();
+    /// When a diagnosis that waits is looked at next, if one waits:
+    /// at the next `look` at the editor, or at once when the editor
+    /// has answered.
+    pub fn due(&self, look: Option<Instant>) -> Option<Instant> {
+        (!self.held.is_empty()).then(|| look.unwrap_or_else(Instant::now))
     }
 }
 
@@ -68,14 +62,12 @@ pub fn tell<W: Write>(server: &mut Server<W>, place: usize, report: Report) {
     }
 }
 
-/// Looks whether the editor has made the token that the diagnoses
-/// wait for, if that is due, and tells what they say if so.
+/// Tells what the diagnoses that wait say, once the editor has made
+/// the token they wait for.
 pub fn step<W: Write>(server: &mut Server<W>) {
-    if server.fresh.due().is_none_or(|due| due > Instant::now()) {
-        return;
-    }
     for held in mem::take(&mut server.fresh.held) {
-        // gopls gives up the diagnosis of a view that went.
+        // gopls gives up the diagnosis of a view that went or that
+        // took a change in.
         let same = |view: &View| (view.id, view.snapshot) == (held.view, held.snapshot);
         if !server.views.iter().any(same) {
             continue;
@@ -85,6 +77,4 @@ pub fn step<W: Write>(server: &mut Server<W>) {
             server.fresh.held.push(held);
         }
     }
-    let found = server.fresh.held.is_empty();
-    server.fresh.looks.looked(found);
 }
