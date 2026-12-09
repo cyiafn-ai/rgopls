@@ -317,25 +317,34 @@ pub fn find(cx: &mut Compare<'_>, typ: TypeId, addressable: bool, wanted: &Wante
 
 /// Go's `lookupFieldOrMethod`: a defined pointer type has the fields of
 /// what it points to and no methods.
+#[inline]
 pub fn member(cx: &mut Compare<'_>, typ: TypeId, addressable: bool, wanted: &Wanted<'_>) -> Lookup {
     let store = cx.store();
     if as_named(store, typ).is_some()
         && let Some(under) = cx.under(In::plain(typ))
         && matches!(store.types.get(under.typ), Type::Pointer(_))
     {
-        let found = find(cx, under.typ, false, wanted);
-        let is_method = |obj: &ObjId| {
-            let object = store.objects.get(*obj);
-            object.is_some_and(|object| matches!(object.kind, ObjKind::Func { .. }))
-        };
-        if let Lookup::Found { obj, .. } = &found
-            && is_method(obj)
-        {
-            return Lookup::Missing;
-        }
-        return found;
+        return behind_pointer(cx, under.typ, wanted);
     }
     find(cx, typ, addressable, wanted)
+}
+
+/// What a defined pointer type has of the pointer type under it: its
+/// fields. It is rare, so it stays out of the callers of [`member`].
+#[inline(never)]
+fn behind_pointer(cx: &mut Compare<'_>, pointer: TypeId, wanted: &Wanted<'_>) -> Lookup {
+    let found = find(cx, pointer, false, wanted);
+    let objects = &cx.store().objects;
+    let is_method = |obj: &ObjId| {
+        let object = objects.get(*obj);
+        object.is_some_and(|object| matches!(object.kind, ObjKind::Func { .. }))
+    };
+    if let Lookup::Found { obj, .. } = &found
+        && is_method(obj)
+    {
+        return Lookup::Missing;
+    }
+    found
 }
 
 /// The field or method `name` of `typ` as package `pkg` sees it, as

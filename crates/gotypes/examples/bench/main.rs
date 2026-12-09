@@ -17,6 +17,7 @@ mod implementing;
 mod members;
 mod methods;
 mod sizes;
+mod unifying;
 
 use std::error::Error;
 use std::hint::black_box;
@@ -437,5 +438,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     members::selecting()?;
     generics::instantiating()?;
     methods::selecting()?;
-    implementing::implementing()
+    implementing::implementing()?;
+    unifying::unifying()
 }

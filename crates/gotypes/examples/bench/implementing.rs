@@ -68,7 +68,7 @@ fn under_any_of(store: &mut Store, basics: &[Basic]) -> Option<TypeId> {
 
 /// A type parameter whose type set is `~[]int | S`, where `S` is a
 /// defined type over `[]int`.
-fn slices(store: &mut Store, pkg: PkgId) -> Option<TypeId> {
+pub fn slices(store: &mut Store, pkg: PkgId) -> Option<TypeId> {
     let slice = store.types.push(Type::Slice(Basic::Int.id()));
     let defined = named_over(store, pkg, "S", slice)?;
     let terms = [(true, slice), (false, defined)].map(|(tilde, typ)| Term { tilde, typ });

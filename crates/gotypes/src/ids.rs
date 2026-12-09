@@ -38,10 +38,24 @@ fn spelling(store: &Store, key: [Name; 2]) -> impl Iterator<Item = u8> {
 }
 
 /// Whether two objects have one id, as Go compares `a.Id() == b.Id()`.
+///
+/// One name of one package, or one exported name, is one id, and that
+/// is all that goes into a caller. The rest is asked in `same_keys`.
 #[must_use]
+#[inline]
 pub fn same_id(store: &Store, a: ObjId, b: ObjId) -> bool {
-    let key = |obj| key(store, store.objects.get(obj));
-    let ((first, dotted), (second, also)) = (key(a), key(b));
+    let (first, second) = (store.objects.get(a), store.objects.get(b));
+    let alike = |(first, second): (&Object, &Object)| {
+        first.name == second.name
+            && (first.pkg == second.pkg || store.names.is_exported(first.name))
+    };
+    first.zip(second).is_some_and(alike) || same_keys(store, first, second)
+}
+
+/// Whether two objects that differ in name or package have one id.
+#[inline(never)]
+fn same_keys(store: &Store, a: Option<&Object>, b: Option<&Object>) -> bool {
+    let ((first, dotted), (second, also)) = (key(store, a), key(store, b));
     first == second || ((dotted || also) && spelling(store, first).eq(spelling(store, second)))
 }
 

@@ -7,7 +7,7 @@ use gosyntax::literal::quote;
 use gosyntax::token::is_exported;
 
 use super::machine::{Item, Machine};
-use super::{generic, implementing, members, scopes, sets, sizes};
+use super::{generic, implementing, members, scopes, sets, sizes, unifying};
 use crate::{
     Basic, ObjId, ObjKind, Qualifier, Type, TypeId, TypeParam, fulfil, full_name, id, instance_of,
     is_alias, name, object_string, path, type_string, unalias, under,
@@ -170,15 +170,20 @@ fn observed(machine: &mut Machine, what: &str, program: &str, top: Option<Item>)
     }
 }
 
-/// The answer of a `valid` record: its program but for the last word,
-/// which says what to instantiate.
-fn validated(machine: &mut Machine, program: &str) -> String {
-    let answer = program.rsplit_once(' ').and_then(|(program, last)| {
+/// What answers the last word of a program after the program before
+/// it has run.
+type Last = fn(&mut Machine, &str) -> Option<String>;
+
+/// The answer of a record whose program ends in a word of its own,
+/// which `last` answers.
+fn ending(program: &str, last: Last) -> String {
+    let mut machine = Machine::new();
+    let answer = program.rsplit_once(' ').and_then(|(program, word)| {
         let top = machine.run(program)?;
         machine.stack.push(top);
-        implementing::of_valid(machine, last)
+        last(&mut machine, word)
     });
-    answer.unwrap_or_else(|| "panic".to_owned())
+    recorded::shorten(answer.unwrap_or_else(|| "panic".to_owned()))
 }
 
 /// The answer for the input of a record.
@@ -191,10 +196,13 @@ fn answer(input: &[u8]) -> String {
     if what == "sizesfor" {
         return sizes::of_compiler(program).unwrap_or_else(|| "panic".to_owned());
     }
-    let mut machine = Machine::new();
     if what == "valid" {
-        return recorded::shorten(validated(&mut machine, program));
+        return ending(program, implementing::of_valid);
     }
+    if what == "unify" {
+        return ending(program, unifying::of_unify);
+    }
+    let mut machine = Machine::new();
     let top = machine.run(program);
     let below = machine.stack.last().copied();
     // Go expands an instance and makes its methods when it asks for
@@ -210,6 +218,9 @@ fn answer(input: &[u8]) -> String {
     let answer = answer.unwrap_or_else(|| "panic".to_owned());
     recorded::shorten(answer)
 }
+
+/// Go's answers for the programs of the gate that unify types.
+const UNIFY: &[u8] = include_bytes!("unify.tsv");
 
 /// How long the comparison of the gate may take. It takes a second, and
 /// a wrong loop may never end.
@@ -243,6 +254,12 @@ fn the_recorded_methods_of_the_gate_agree() {
 fn the_recorded_implements_of_the_gate_agree() {
     let count = recorded::compare_within(LIMIT, IMPLEMENTS, answer).unwrap();
     assert!(count > 3000, "only {count} records");
+}
+
+#[test]
+fn the_recorded_unifications_of_the_gate_agree() {
+    let count = recorded::compare_within(LIMIT, UNIFY, answer).unwrap();
+    assert!(count > 1500, "only {count} records");
 }
 
 #[test]

@@ -7,7 +7,13 @@ import (
 	"go/types"
 	"slices"
 	"strings"
+	"unsafe"
 )
+
+// setType gives an object a type. A variable starts with its object.
+//
+//go:linkname setType go/types.(*object).setType
+func setType(obj unsafe.Pointer, typ types.Type)
 
 // A machine runs a program of types.
 type machine struct {
@@ -240,6 +246,13 @@ func run(program []string) (top any, m *machine) {
 			result = m.stack[len(m.stack)-1]
 		case "pick":
 			result = m.stack[len(m.stack)-1-num(1)]
+		case "settype":
+			// Gives a variable a type after what it is in was made,
+			// which is how a type gets inside itself.
+			typ := m.typ()
+			v := m.pop().(*types.Var)
+			setType(unsafe.Pointer(v), typ)
+			result = v
 		case "swap":
 			a, b := m.pop(), m.pop()
 			m.stack = append(m.stack, a)

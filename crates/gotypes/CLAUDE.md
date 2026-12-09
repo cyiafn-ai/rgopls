@@ -27,23 +27,25 @@ and the diagnostics print them, so the texts are held to Go's own.
   `implements.go` what is recorded of a type and an interface it may
   implement, of the underlying type a type set shares and of an
   instance that is validated, and makes the constraints for them,
-  `programs.go` makes the programs, the ones written by hand
+  `unify.go` what a unifier says of pairs of types and makes the
+  programs for it, `programs.go` makes the programs, the ones written by hand
   first, and `pairs.go` makes those of two types and of type sets. It
   is its own Go module. Nothing in the gate builds it.
 - `tools/gobench/` is the benchmark again, for Go's `go/types`:
   `main.go` is the program, `members.go` its cases of fields and
   methods, `generics.go` its cases of instances, `methods.go` its
-  cases of the methods of instances and `implementing.go` its cases
-  of what implements what. It is its own Go module.
+  cases of the methods of instances, `implementing.go` its cases
+  of what implements what and `unifying.go` its cases of
+  unification. It is its own Go module.
 
 ## Checking against Go
 
 Of Go's own tests only `TestIsAlias` runs without the checker. It is
 ported in `src/tests/alias.rs`. The gate compares with Go's recorded
-answers for 14,326 observations, in `src/tests/recorded.tsv`,
+answers for 17,933 observations, in `src/tests/recorded.tsv`,
 `src/tests/members.tsv`, `src/tests/generics.tsv`,
-`src/tests/methods.tsv` and `src/tests/implements.tsv`, without
-needing Go. After a change, compare
+`src/tests/methods.tsv`, `src/tests/implements.tsv` and
+`src/tests/unify.tsv`, without needing Go. After a change, compare
 on a large recorded file too:
 
 ```sh
@@ -56,7 +58,7 @@ That takes Go two minutes and the comparison a minute and a half. `-seed`
 picks other programs, and `-run "same basic:2 basic:3"` prints Go's
 answer for one record, with what Go panicked for on standard error
 when `GOFIXTURES_WHY` is set. After changing the recorder, record the
-gate's files again, which are the five parts of one run:
+gate's files again, which are the six parts of one run:
 
 ```sh
 GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate types > ../../src/tests/recorded.tsv
@@ -64,19 +66,25 @@ GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate members > ../../sr
 GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate generics > ../../src/tests/generics.tsv
 GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate methods > ../../src/tests/methods.tsv
 GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate implements > ../../src/tests/implements.tsv
+GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate unify > ../../src/tests/unify.tsv
 ```
 
 `generics.tsv` has the first 960 of the 1,500 random programs of
 instances that a gate run makes, `methods.tsv` the programs of
 methods of its first 720 rounds, of which every fourth makes them,
-and `implements.tsv` the records of `implements.go` of its first 220
-rounds. That keeps each under the megabyte that a file read into a
+`implements.tsv` the records of `implements.go` of its first 220
+rounds, and `unify.tsv` the programs of unification written by hand
+and the random ones of all 1,500 rounds, of which every second makes
+one. That keeps each under the megabyte that a file read into a
 test may have.
 
-The flag lets `sets.go`, `members.go` and `implements.go` reach by
-`//go:linkname` the predicates, the type set, the checker's
-`missingMethod`, `implements` and `assertableTo`, and `commonUnder`
-with the text of its error, which `go/types` does not export.
+The flag lets `sets.go`, `members.go`, `implements.go` and `unify.go`
+reach by `//go:linkname` the predicates, the type set, the checker's
+`missingMethod`, `implements` and `assertableTo`, `commonUnder`
+with the text of its error, and the unifier (`newUnifier`, `unify`,
+`unknowns`), which `go/types` does not export. `types.go` reaches
+`setType` of an object the same way, for the word that gives a
+variable its type after the interface around it was made.
 
 On 2026-12-08 all 562,801 answers of the command above agreed. The first
 comparison of the gate's file had 92 of 3,384 that differed, and the
@@ -164,6 +172,26 @@ agreed but for 3 of 3,098 at the first comparison, which were the
 test's own: Go's API asks a type parameter without a constraint for
 its interface and panics. The two large files agreed at once.
 
+Unification came on 2026-12-09 as well: all 8,933,291 answers agree
+for seeds 1 and 2, and 977,348 of them are unifications. A record
+holds a whole unifier: the type parameters it binds, the types some
+of them start with, whether interfaces are inferred from, and one
+pair of types after the other, each in its mode. Go's answer is yes
+or no for each pair and then what each type parameter stands for,
+which of them share a type, and how many have none. A random program
+makes a type with up to three type parameters in it and writes it a
+second time with types in their place and a change here and there
+(another type, a name over it, an alias, another direction of a
+channel). Every pair of types that is recorded as `same`, and every
+pair of a type and an interface, is also unified without type
+parameters in three ways: loosely with and without inferring from
+interfaces, and exactly. Every recording also has 310 programs
+written by hand, among them interfaces inside themselves and inside
+each other, types 50 and 51 deep, and 60 pairs side by side. The
+gate's file agreed at the first comparison. To see that the
+comparison can fail, the depth at which Go panics was set to 49,
+and one record differed.
+
 The recorder leaves out a `set` and a `size` of something that is no
 type, an `impl`, `sat` or `assert` where one of the two is no type,
 and a `same`, an `inst` or a `valid` where Go panics while it
@@ -212,7 +240,7 @@ names up. The three `held` lines are bytes.
 | `object/type` | 35 | 309 | 8.8 |
 | `same/struct` | 56 | 106 | 1.9 |
 | `same/signature` | 20 | 35 | 1.8 |
-| `same/interface` | 37 | 344 | 9.3 |
+| `same/interface` | 22 | 324 | 14.7 |
 | `same/generic` | 222 | 839 | 3.8 |
 | `same/deep` | 2,111 | 5,496 | 2.6 |
 | `comparable/struct` | 41 | 118 | 2.9 |
@@ -250,6 +278,13 @@ names up. The three `held` lines are bytes.
 | `assert/to` | 225 | 563 | 2.5 |
 | `core/union` | 28 | 27 | 1.0 |
 | `valid/make` | 237,729 | 1,743,102 | 7.3 |
+| `unify/slice` | 40 | 201 | 5.0 |
+| `unify/func` | 68 | 329 | 4.8 |
+| `unify/struct` | 89 | 380 | 4.3 |
+| `unify/named` | 50 | 216 | 4.3 |
+| `unify/under` | 50 | 212 | 4.2 |
+| `unify/methods` | 299 | 971 | 3.2 |
+| `unify/core` | 78 | 271 | 3.5 |
 
 The `same` cases compare two types that were made the same way and are
 identical: a struct of eight fields, `func(a int, b string) (bool,
@@ -324,6 +359,55 @@ instances. Their rows are lowest medians of five runs on 2026-12-09,
 when the machine was slower again: `inst/make` read 525,582 and
 5,481,652 in the same runs, `member/method` 49 and 95, and
 `missing/none` 182 and 502.
+
+The `unify` rows are what the inference of type arguments asks for
+one argument of a call. Each makes a unifier for the type parameters
+`P` and `Q` and unifies one pair as in an assignment: `[]P` with
+`[]int`, `func(a P, b []Q)` with `func(a int, b []string)`, a struct
+of a `P` and seven `int` with one of eight `int`, `G[P]` with
+`G[int]`, `[]P` with a defined type over `[]int`, the interface of
+five methods with the defined type that has them, where interfaces
+are inferred from, and a type parameter over `~[]int | S` with
+`[]P`. Both programs print 1 for yes. Their rows are lowest medians
+of five runs on 2026-12-09, when the machine was faster than for the
+rows above: `inst/make` read 350,796 and 3,446,772 in the same runs,
+`member/method` 34 and 50, and `missing/none` 128 and 282. The five
+runs of `unify/slice` read 40 each here and 201 to 210 in Go.
+
+What bounds them: `unify/slice` runs 756 instructions, of which 229
+make the unifier and drop it, which is one allocation for the list
+of type parameters. Go makes a map and a cell for each type
+parameter. `unify/methods` runs 4,285 instructions: the five
+lookups of `missing/none` and five function types held against each
+other. Go's side was not profiled.
+
+In those runs the older cases were measured against a build of the
+commit before. They read between 0.86 and 1.05 of it, but for
+`same/interface` at 0.69: 22 ns against 32, and 324 in Go. Two
+interfaces compared run 628 instructions against 900. The unifier
+compares the ids of methods in two more places, so `same_id` was no
+longer put into the comparison of two interfaces, which had been its
+one caller, and that cost 43 instructions. `same_id` now answers for
+one name of one package, or one exported name, in a few
+instructions that go into every caller, and asks the rest in a
+function of its own. The lookup lost 13 and 21 instructions the same
+way, when the unifier became the second caller of `member`: the
+branch for a defined pointer type is a function of its own now, and
+`member/field` and `member/method` run 882 and 810 instructions
+against 883 and 811. Two instances compared run 266 against 272. A
+first version asked for what each of the two was made from a second
+time and read 13 ns for `inst/identical` against 9. The kinds of
+type that are made of element types alone are one function for the
+comparison and the unifier, `of_elements`. With it two structs run
+1,122 instructions against 1,114 and a pointer 1,000 deep 54,101
+against 53,098, one more for each level. `comparable`,
+`missing/none` and a method set run the same as before.
+
+The benchmark showed one thing about itself: with the function type
+of `signature/make` made by a function that the cases of `unify`
+shared, the case read 84,000 ns against 62,000, though the crate
+made it the same way. The case has its own code again and
+`unify/func` a smaller type.
 
 What bounds these: `impl/methods` is `missing/none`, the search for
 each of five methods, and 720 instructions around it of 3,730 for
@@ -674,3 +758,40 @@ type set Go panics for under the interface of every type and as a
 type argument, two channel types of one direction, `~N` of a defined
 type, the functions of the API with what is no interface, and the
 texts as a package sees them.
+
+For unification, 331 one-line breaks of the lines that were added or
+changed in six files of `src/` (unify, unifyfaces, bindings,
+identical, ids and lookup) were run the same day: 133 fail a test,
+187 do not compile, and 11 pass. As for `implements`, 77 larger ones
+were made by hand (a test dropped, a branch dropped, a mode or an
+argument changed): 74 fail a test and 3 pass. The 14 change no
+answer:
+
+- 3 say yes where Go has panicked already: for a union, for a method
+  without a type, and for no type against an interface.
+- 5 are a branch that no id of this store reaches: a defined type or
+  an object without an entry.
+- 3 decide which of two equal ways is taken: which of two interfaces
+  with as many methods is searched in the other, whether each
+  method is searched from the start of the other list, and whether
+  `same_id` answers at once for an exported name of two packages.
+- 1 is the one of the lookup that moved with its lines: whether a
+  defined pointer type is looked up as a value with an address.
+- 1 unifies the function types of two methods as in an assignment
+  where they are to be the same, which is one thing for what is
+  inside a function type.
+- 1 asks whether a type is a type parameter that the unifier does
+  not bind where it asks whether it is a type parameter. The ones it
+  binds were met before.
+
+The first run had 13 of 306 that passed, and the first 77 by hand
+had 9. What they showed to be unneeded is gone: a place without an
+entry in `Bindings`, and its early answer for two type parameters
+that share a type. 14 programs for the recorder were added: 60 pairs
+and 60 parameters side by side (nothing had shown that the depth
+goes down again), a function type 50 deep without parameters, a
+channel with a direction behind an alias, two defined interfaces
+with the same methods, a type parameter that stands for one that is
+not bound, a method with type parameters of its own, and two cycles
+that go through the underlying type which the type set of a type
+parameter shares.

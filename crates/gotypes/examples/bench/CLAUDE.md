@@ -31,3 +31,9 @@ group of cases.
   `comparable`, whether a value of an interface can have a type, the
   underlying type that two terms share, and making 1,000 instances of
   a generic struct whose type argument is checked.
+- `unifying.rs` has the cases named unify: a unifier for two type
+  parameters and one pair of types in an assignment, where the types
+  are slices, function types, structs, instances, a defined type
+  against its underlying type, an interface against a type with its
+  methods, and a type parameter whose type set shares an underlying
+  type.

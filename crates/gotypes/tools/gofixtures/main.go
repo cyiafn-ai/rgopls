@@ -22,11 +22,12 @@
 //	GOTOOLCHAIN=go1.27.0 go run . -gate generics > ../../src/tests/generics.tsv
 //	GOTOOLCHAIN=go1.27.0 go run . -gate methods > ../../src/tests/methods.tsv
 //	GOTOOLCHAIN=go1.27.0 go run . -gate implements > ../../src/tests/implements.tsv
+//	GOTOOLCHAIN=go1.27.0 go run . -gate unify > ../../src/tests/unify.tsv
 //
-// record the five smaller files that the gate compares with, which are
-// one run in five parts: the second has the records of members.go, the
-// third those of generics.go, the fourth those of methods.go and the
-// fifth those of implements.go. And
+// record the six smaller files that the gate compares with, which are
+// one run in six parts: the second has the records of members.go, the
+// third those of generics.go, the fourth those of methods.go, the
+// fifth those of implements.go and the sixth those of unify.go. And
 //
 //	GOTOOLCHAIN=go1.27.0 go run . -run 'text basic:2 slice'
 //
@@ -70,11 +71,18 @@ type recorder struct {
 	// quiet leaves the records of the implements part out, which the
 	// gate takes of its first rounds only.
 	quiet bool
+	// unifier makes the random programs of unification.
+	unifier *rand.Rand
+	// calm leaves the records of unification out, which the gate
+	// takes of its first rounds only.
+	calm bool
 }
 
 // section is the part of the run that a record of what belongs to.
 func (r *recorder) section(what string) string {
 	switch {
+	case what == "unify":
+		return "unify"
 	case implKinds[what]:
 		return "implements"
 	case r.within != "":
@@ -147,7 +155,7 @@ func number(text string) int {
 // answer that answer gives for them.
 func (r *recorder) record(what string, program []string, answer func(string, []string) string) {
 	input := what + " " + strings.Join(program, " ")
-	if r.part != "" && r.part != r.section(what) || r.quiet && implKinds[what] {
+	if r.part != "" && r.part != r.section(what) || r.quiet && implKinds[what] || r.calm && what == "unify" {
 		return
 	}
 	if answer := answer(what, program); answer != skipped {
@@ -168,7 +176,7 @@ func (r *recorder) types(program []string) {
 func main() {
 	count := flag.Int("n", 100000, "how many random programs")
 	seed := flag.Uint64("seed", 1, "the seed of the random programs")
-	gate := flag.String("gate", "", "record this part of the small run of the gate: types, members, generics, methods or implements")
+	gate := flag.String("gate", "", "record this part of the small run of the gate: types, members, generics, methods, implements or unify")
 	one := flag.String("run", "", "print the answer of this record and stop")
 	flag.Parse()
 	if what, program, ok := strings.Cut(*one, " "); ok {
@@ -202,20 +210,22 @@ func main() {
 			answer = observeCore
 		case "valid":
 			answer = observeValid
+		case "unify":
+			answer = observeUnify
 		}
 		fmt.Println(answer(what, strings.Fields(program)))
 		return
 	}
 	// The gate takes fewer programs of instances and of their methods,
 	// which are long, so that each file stays under a megabyte.
-	generic, methodful, bounded := *count, *count, *count
+	generic, methodful, bounded, unified := *count, *count, *count, *count
 	if *gate != "" {
-		*count, generic, methodful, bounded = 1500, 960, 720, 220
+		*count, generic, methodful, bounded, unified = 1500, 960, 720, 220, 1500
 	}
 	r := &recorder{out: bufio.NewWriter(os.Stdout), part: *gate, random: rand.New(rand.NewPCG(*seed, 27)),
 		sizes: rand.New(rand.NewPCG(*seed, 28)), members: rand.New(rand.NewPCG(*seed, 29)),
 		generics: rand.New(rand.NewPCG(*seed, 30)), methods: rand.New(rand.NewPCG(*seed, 31)),
-		bounds: rand.New(rand.NewPCG(*seed, 32))}
+		bounds: rand.New(rand.NewPCG(*seed, 32)), unifier: rand.New(rand.NewPCG(*seed, 33))}
 	defer r.out.Flush()
 	for _, program := range fixed() {
 		r.types(program)
@@ -231,6 +241,7 @@ func main() {
 	r.fixedGenerics()
 	r.fixedMethods()
 	r.fixedImplements()
+	r.fixedUnify()
 	for _, program := range fixedScopes {
 		r.record("scopes", strings.Fields(program), scopes)
 	}
@@ -254,10 +265,16 @@ func main() {
 		if i%2 == 1 && !r.quiet {
 			r.bounded()
 		}
+		r.calm = i >= unified
+		if i%2 == 0 && !r.calm {
+			r.record("unify", (&unifying{random: r.unifier}).program(), observeUnify)
+		}
 		if i%8 == 7 {
 			r.record("scopes", r.scopeProgram(), scopes)
 		} else if i%8 >= 4 {
-			r.record("same", r.pair(), observeSame)
+			pair := r.pair()
+			r.record("same", pair, observeSame)
+			r.unified(pair)
 		} else {
 			r.types(r.program())
 		}
