@@ -135,7 +135,9 @@ func commandRoots(roots map[string]reflect.Type) map[string]reflect.Type {
 
 // streamed says whether go/packages reads the root called name off a
 // stream of values, one after the other, with a json.Decoder.
-func streamed(name string) bool { return name == "Go.List" || name == "Go.ListM" }
+func streamed(name string) bool {
+	return name == "Go.Env" || name == "Go.List" || name == "Go.ListM"
+}
 
 func newSchema(roots map[string]reflect.Type) *schema {
 	s := &schema{byTyp: map[reflect.Type]*node{}, roots: roots}

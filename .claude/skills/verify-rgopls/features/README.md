@@ -53,7 +53,8 @@ files beside the code.
 - [Files and folders](./documents.md): what an editor tells of its
   folders and files, folders that come and go, the diagnostics of a
   file no view holds, the `go` command asked about a folder, the view
-  a folder gets and its first load of packages, a file opened,
+  a folder gets and its first load of packages, what the `go` command
+  lists read as gopls reads it, a file opened,
   changed, saved and closed in such a folder, a folder with a view
   that goes and comes back, settings that change under a view, and
   the same sessions

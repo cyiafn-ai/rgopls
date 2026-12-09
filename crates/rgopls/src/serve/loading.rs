@@ -54,14 +54,6 @@ fn query<W>(server: &Server<W>, view: &View) -> Vec<String> {
     query
 }
 
-/// The part of a file name that Go's `filepath.Ext` takes for its
-/// extension, without the dot.
-fn extension(name: &str) -> &str {
-    name.rfind('.')
-        .and_then(|dot| name.get(dot + 1..))
-        .unwrap_or("")
-}
-
 /// Whether the directory `dir` or one below it has a file that ends in
 /// one of `extensions`, looked for as Go's `filepath.WalkDir` walks.
 ///
@@ -83,8 +75,9 @@ fn has_templates(dir: &Path, extensions: &[String]) -> Result<bool, String> {
         let found = if is_dir {
             has_templates(&dir.join(&name), extensions)?
         } else {
-            let ext = extension(&name.to_string_lossy()).to_owned();
-            !ext.is_empty() && extensions.contains(&ext)
+            let name = name.to_string_lossy();
+            let ext = gopath::ext(&name).strip_prefix('.').unwrap_or_default();
+            !ext.is_empty() && extensions.iter().any(|known| known == ext)
         };
         if found {
             return Ok(true);
@@ -196,16 +189,13 @@ fn load<W: Write + Send>(
         now: link.now,
     };
     let start = (link.now)();
-    let mut listed = load::list(&request);
-    if listed
-        .as_ref()
-        .is_ok_and(|out| !out.trim_ascii().is_empty())
-    {
-        // gopls reads the packages the command listed, and from here on
-        // everything it says is about them.
+    let mut listed = load::list(&request).map(|loaded| loaded.roots.len());
+    if listed.as_ref().is_ok_and(|&asked| asked != 0) {
+        // gopls goes on with the packages that were asked for, and
+        // from here on everything it says is about them.
         let text = "rgopls: packages that the go command lists are not built yet";
         link.log(Level::Error, text);
-        listed = Ok(Vec::new());
+        listed = Ok(0);
     }
     let took = (link.now)().duration_since(start).unwrap_or_default();
     let took = duration::format(i64::try_from(took.as_nanos()).unwrap_or(i64::MAX));
