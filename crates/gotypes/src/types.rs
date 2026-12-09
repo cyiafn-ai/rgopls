@@ -199,6 +199,10 @@ pub struct Named {
     pub obj: ObjId,
     /// The underlying type, once it is set. It is no defined type.
     pub underlying: Option<TypeId>,
+    /// The type on the right of the declaration that a checker gave it,
+    /// which may be a defined type or an alias: Go's `fromRHS`. The
+    /// underlying type is then found when it is first asked for.
+    pub rhs: Option<TypeId>,
     /// The type parameters.
     pub tparams: List<TypeId>,
     /// The methods, in the order they were added.
@@ -216,6 +220,7 @@ impl Named {
         Self {
             obj,
             underlying,
+            rhs: None,
             tparams: List::EMPTY,
             methods: List::EMPTY,
             inst: None,
@@ -229,9 +234,12 @@ pub struct Alias {
     /// The type name that declares it.
     pub obj: ObjId,
     /// The type on the right of the declaration, which may be an alias.
-    pub rhs: TypeId,
-    /// The type the alias stands for, which is no alias.
-    pub actual: TypeId,
+    /// None while a checker is still at the declaration.
+    pub rhs: Option<TypeId>,
+    /// The type the alias stands for, which is no alias. None for an
+    /// alias of a checker, whose type is found when it is first asked
+    /// for.
+    pub actual: Option<TypeId>,
     /// The type parameters. An instance has those of its origin.
     pub tparams: List<TypeId>,
     /// The generic alias this one was instantiated from.
@@ -247,8 +255,8 @@ impl Alias {
     pub const fn of(obj: ObjId, rhs: TypeId, actual: TypeId) -> Self {
         Self {
             obj,
-            rhs,
-            actual,
+            rhs: Some(rhs),
+            actual: Some(actual),
             tparams: List::EMPTY,
             orig: None,
             targs: List::EMPTY,

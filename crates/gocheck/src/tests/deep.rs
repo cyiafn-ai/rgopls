@@ -7,11 +7,11 @@ use gosyntax::parser::{Mode, parse_file};
 use gotypes::Store;
 
 use crate::deep::DEEPEST;
-use crate::{Config, Source, Unchecked, check};
+use crate::{Checked, Config, Source, Unchecked, check};
 
-/// How many errors the package of the one file `src` has and the
-/// value of its constant `a`, or why it is not checked.
-pub fn outcome(src: &str) -> Result<(usize, String), Unchecked> {
+/// Checks the package of the one file `src` and answers what `read`
+/// makes of the result, or why the package is not checked.
+pub fn checked<R>(src: &str, read: impl FnOnce(&Store, &Checked) -> R) -> Result<R, Unchecked> {
     let parsed = parse_file(src.as_bytes(), Mode::ALL_ERRORS);
     let source = Source {
         name: "a.go",
@@ -20,14 +20,22 @@ pub fn outcome(src: &str) -> Result<(usize, String), Unchecked> {
     };
     let mut store = Store::new();
     let checked = check(&mut store, &Config::default(), "p", &[source])?;
-    let scope = store.packages.get(checked.pkg).unwrap().scope;
-    let a = store
-        .names
-        .find("a")
-        .and_then(|name| store.scopes.lookup(scope, name));
-    let value = a.and_then(|a| store.objects.value(a));
-    let value = value.map_or_else(|| "none".to_owned(), ToString::to_string);
-    Ok((checked.errors.len(), value))
+    Ok(read(&store, &checked))
+}
+
+/// How many errors the package of the one file `src` has and the
+/// value of its constant `a`, or why it is not checked.
+pub fn outcome(src: &str) -> Result<(usize, String), Unchecked> {
+    checked(src, |store, checked| {
+        let scope = store.packages.get(checked.pkg).unwrap().scope;
+        let a = store
+            .names
+            .find("a")
+            .and_then(|name| store.scopes.lookup(scope, name));
+        let value = a.and_then(|a| store.objects.value(a));
+        let value = value.map_or_else(|| "none".to_owned(), ToString::to_string);
+        (checked.errors.len(), value)
+    })
 }
 
 /// A file that declares the constant `a` as `value`.

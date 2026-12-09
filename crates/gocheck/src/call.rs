@@ -4,10 +4,12 @@
 use gosyntax::ast::{CallExpr, ExprId};
 use gotypes::{TypeId, type_set, under};
 
+use crate::assign::new_target;
 use crate::built::Unchecked;
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::conversion::conversion;
+use crate::cycles::is_complete;
 use crate::expr::{INVALID_OP, expr, expr_or_type};
 use crate::ident::use_expr;
 use crate::operand::{Mode, Operand, operand_text, type_text};
@@ -26,7 +28,11 @@ pub fn call_expr(check: &mut Checker<'_>, x: &mut Operand, call: CallExpr, e: Ex
         Mode::TypeExpr => {
             let target = x.typ;
             x.invalidate();
-            convert(check, x, target, (call, e));
+            // No value is converted to a type that is not read to
+            // its end yet.
+            if is_complete(check, target) {
+                convert(check, x, target, (call, e));
+            }
         }
         Mode::Builtin => check.decline(Unchecked::BuiltinCall),
         Mode::NoValue
@@ -69,6 +75,7 @@ fn convert(
             "",
         ),
         &[arg] => {
+            new_target(check, target);
             expr(check, x, arg);
             if !x.is_valid() {
                 return;

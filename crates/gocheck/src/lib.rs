@@ -16,6 +16,7 @@ mod code;
 mod comparison;
 mod constant;
 mod conversion;
+mod cycles;
 mod decl;
 mod deep;
 mod expr;
@@ -29,6 +30,7 @@ mod shift;
 mod source;
 #[cfg(test)]
 mod tests;
+mod typexpr;
 mod unary;
 mod untyped;
 mod version;

@@ -1,0 +1,108 @@
+//! The packages that `go/types` does not come back from: it never
+//! ends on some and panics on others. No record has Go's answer for
+//! them, so these tests hold what the checker does instead: it ends,
+//! reports what it found and says that it is stuck. And what a caller
+//! finds in the store for a declared type when the check is over.
+
+use gotypes::{Basic, Store, Type, TypeId};
+
+use crate::tests::deep::checked;
+use crate::{Config, check};
+
+/// The messages of the errors of the package of the one file `src`,
+/// and whether the checker is stuck on it.
+fn outcome(src: &str) -> (Vec<String>, bool) {
+    let read = checked(src, |_, checked| {
+        let said = checked.errors.iter().map(|error| error.msg.clone());
+        (said.collect(), checked.stuck)
+    });
+    read.unwrap()
+}
+
+/// The messages `said` as texts that own themselves.
+fn owned(said: &[&str]) -> Vec<String> {
+    said.iter().map(|&msg| msg.to_owned()).collect()
+}
+
+#[test]
+fn a_ring_of_names_behind_parentheses_is_reported_where_go_never_ends() {
+    // Go finds a ring of bare names before it checks, and misses one
+    // behind parentheses. It then looks for what is under the type
+    // without end: at the latest when the check is over.
+    let itself = owned(&["invalid recursive type: A refers to itself"]);
+    assert_eq!(
+        outcome("package p\n\ntype A (B)\ntype B = A\n"),
+        (itself, false)
+    );
+    let each_other = [
+        "invalid recursive type A",
+        "\tA refers to B",
+        "\tB refers to A",
+    ];
+    assert_eq!(
+        outcome("package p\n\ntype A (B)\ntype B (A)\nvar x A\n"),
+        (owned(&each_other), false)
+    );
+    // A value of the type that is used asks what is under it.
+    let used = [
+        "invalid operation: x == x (operator == not defined on A)",
+        "invalid recursive type: A refers to itself",
+    ];
+    for ring in ["type A (B)\ntype B = A", "type A (A)"] {
+        let src = format!("package p\n\n{ring}\nvar x A\nvar y = x == x\n");
+        assert_eq!(outcome(&src), (owned(&used), true));
+    }
+}
+
+#[test]
+fn where_go_panics_the_checker_is_stuck_and_goes_on() {
+    // A conversion to a pointer to an alias whose declaration is not
+    // read to its end: Go asks what is under the alias, which is nil.
+    let alias = "package p\n\ntype T = A\ntype A = [nil + (*T)(a)]V\ntype V int\nvar a []int\n";
+    let said = owned(&["cannot convert a (variable of type []int) to type *T"]);
+    assert_eq!(outcome(alias), (said, true));
+    // A constant without a value that gets a defined type with the
+    // invalid type under it: Go asserts that the type is one of
+    // constants.
+    let unknown = "package p\n\nvar d U = 017 << 1074\ntype U A\n";
+    let said = owned(&["undefined: A", "constant shift overflow"]);
+    assert_eq!(outcome(unknown), (said, true));
+}
+
+#[test]
+fn a_package_that_go_answers_is_not_stuck() {
+    let plain = "package p\n\ntype T [2]T\ntype U = *U\nvar a T = 1\n";
+    let (said, stuck) = outcome(plain);
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert!(!stuck);
+    // Nor is a package without files.
+    let mut store = Store::new();
+    let empty = check(&mut store, &Config::default(), "p", &[]).unwrap();
+    assert!(!empty.stuck && empty.errors.is_empty());
+}
+
+#[test]
+fn a_declared_type_has_what_it_stands_for_when_the_check_is_over() {
+    // Nothing asks what is under `T` while this package is checked.
+    let settled = checked(
+        "package p\n\ntype T []int\ntype A = T\n",
+        |store, checked| {
+            let scope = store.packages.get(checked.pkg).unwrap().scope;
+            let declared = |name: &str| -> TypeId {
+                let name = store.names.find(name).unwrap();
+                let obj = store.scopes.lookup(scope, name).unwrap();
+                store.objects.get(obj).unwrap().typ.unwrap()
+            };
+            let (t, a) = (declared("T"), declared("A"));
+            let (Type::Named(named), Type::Alias(alias)) = (store.types.get(t), store.types.get(a))
+            else {
+                panic!("no declared types");
+            };
+            let under = store.types.named(named).unwrap().underlying;
+            let ints =
+                under.is_some_and(|under| store.types.get(under) == Type::Slice(Basic::Int.id()));
+            (ints, store.types.alias(alias).unwrap().actual == Some(t))
+        },
+    );
+    assert_eq!(settled.unwrap(), (true, true));
+}

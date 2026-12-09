@@ -6,6 +6,7 @@ use gosyntax::ast::{Expr, ExprId, Node, Pos, children};
 use gosyntax::parser::{Mode, Parsed, parse_file};
 use gotypes::{ObjId, Qualifier, ScopeId, Store, expr_string, names, object_string, type_string};
 
+use super::ring::names_ring;
 use crate::source::Files;
 use crate::{Checked, Config, Declared, Error, FileInfo, Source, check};
 
@@ -280,7 +281,8 @@ impl Writer<'_> {
 }
 
 /// The parts of the answer for the package of `texts` at the Go
-/// version `version`, or `unbuilt`: what the recorder calls a record
+/// version `version`, or `unbuilt`, or `endless` for a package that
+/// the recorder does not show Go: what the recorder calls a record
 /// `check`.
 pub(super) fn answer(version: &str, texts: Vec<Vec<u8>>) -> Result<[String; 5], String> {
     let parsing = Parsing::of(texts);
@@ -290,7 +292,14 @@ pub(super) fn answer(version: &str, texts: Vec<Vec<u8>>) -> Result<[String; 5], 
         go_version: version,
         ..Config::default()
     };
-    let checked = check(&mut store, &conf, "p", &sources).map_err(|_why| "unbuilt".to_owned())?;
+    let checked = check(&mut store, &conf, "p", &sources);
+    if names_ring(&sources) {
+        return Err("endless".to_owned());
+    }
+    let checked = checked.map_err(|_why| "unbuilt".to_owned())?;
+    if checked.stuck {
+        return Err("panic".to_owned());
+    }
     let writer = Writer {
         store: &store,
         sources: &sources,

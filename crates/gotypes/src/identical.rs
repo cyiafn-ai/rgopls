@@ -320,17 +320,34 @@ pub fn same_but_tags(cx: &mut Compare<'_>, x: Option<In>, y: Option<In>) -> bool
 /// Whether two types are identical, as Go's `Identical`.
 #[must_use]
 pub fn identical(store: &Store, x: TypeId, y: TypeId) -> bool {
-    same(
-        &mut Compare::new(store),
-        Some(In::plain(x)),
-        Some(In::plain(y)),
-    )
+    at_once(store, x, y).unwrap_or_else(|| {
+        same(
+            &mut Compare::new(store),
+            Some(In::plain(x)),
+            Some(In::plain(y)),
+        )
+    })
+}
+
+/// Whether two types are identical where that needs no comparison: one
+/// type twice, or two basic types. It is most of what a checker asks.
+#[inline]
+fn at_once(store: &Store, x: TypeId, y: TypeId) -> Option<bool> {
+    if x == y {
+        return Some(true);
+    }
+    if let (Type::Basic(a), Type::Basic(b)) = (store.types.get(x), store.types.get(y)) {
+        return Some(a.kind() == b.kind());
+    }
+    None
 }
 
 /// Whether two types are identical where the tags of struct fields are
 /// not compared, as Go's `IdenticalIgnoreTags`.
 #[must_use]
 pub fn identical_ignore_tags(store: &Store, x: TypeId, y: TypeId) -> bool {
-    let mut cx = Compare::new(store);
-    same_but_tags(&mut cx, Some(In::plain(x)), Some(In::plain(y)))
+    at_once(store, x, y).unwrap_or_else(|| {
+        let mut cx = Compare::new(store);
+        same_but_tags(&mut cx, Some(In::plain(x)), Some(In::plain(y)))
+    })
 }

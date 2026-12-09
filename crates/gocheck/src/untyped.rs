@@ -2,7 +2,7 @@
 //! `implicitTypeAndValue` and `convertUntyped`.
 
 use goconstant::Value;
-use gosyntax::ast::{ExprId, Tree};
+use gosyntax::ast::{ExprId, Pos, Tree};
 use gotypes::{
     Basic, Info, Type, TypeId, TypeSet, all_basic, default_type, has_nil, is_basic, is_typed,
     is_valid, max_type, type_set, under,
@@ -23,7 +23,13 @@ use crate::report::{error, span};
 /// keeps its operands as they are, parentheses apart.
 fn typed_along(tree: &Tree, x: ExprId, constant: bool) -> Option<[Option<ExprId>; 2]> {
     Some(match kind(x) {
-        Built::Bad | Built::Star(_) | Built::Other => return None,
+        Built::Bad
+        | Built::Star(_)
+        | Built::Array(_)
+        | Built::Map(_)
+        | Built::Chan(_)
+        | Built::Ellipsis
+        | Built::Other => return None,
         Built::Paren(paren) => [Some(tree.get(paren).x), None],
         Built::Unary(unary) if !constant => [Some(tree.get(unary).x), None],
         Built::Binary(binary) if !constant => {
@@ -62,8 +68,8 @@ pub fn update_expr_type(check: &mut Checker<'_>, x: ExprId, typ: TypeId, last: b
             update_expr_type(checker, operand, typ, last);
         });
     }
-    let untyped = under(check.store, typ).filter(|_| !last && !is_typed(check.store, typ));
-    if let (Some(untyped), Some(info)) = (untyped, check.found()) {
+    let untyped = (!last && !is_typed(check.store, typ)).then(|| under(check.store, typ));
+    if let (Some(untyped), Some(info)) = (untyped.flatten(), check.found()) {
         info.amend(x, |slot| slot.typ = Some(untyped));
         return;
     }
@@ -88,11 +94,23 @@ pub fn update_expr_type(check: &mut Checker<'_>, x: ExprId, typ: TypeId, last: b
             typ: old_typ,
             val,
             id: None,
+            ok_of: Pos::NONE,
         };
         convert_untyped(check, &mut c, typ);
         if !c.is_valid() {
             return;
         }
+    }
+    // Go asserts that a constant is recorded with a type of constants.
+    // One without a value passes for a value of a defined type that
+    // has the invalid type under it. A basic type is never the one:
+    // the conversion before refuses what is no type of constants.
+    if old.mode == Mode::Constant
+        && !matches!(check.store.types.get(typ), Type::Basic(_))
+        && is_valid(check.store, typ)
+        && !all_basic(check.store, typ, Info::CONST_TYPE)
+    {
+        check.store.types.stick();
     }
     if let Some(info) = check.found() {
         info.put(x, typ, &old);

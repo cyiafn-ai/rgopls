@@ -11,6 +11,7 @@ use std::cell::Cell;
 use crate::basic::Basic;
 use crate::id::{IfaceRef, InstRef, List, TypeId};
 use crate::instance::Need;
+use crate::late;
 use crate::store::Store;
 use crate::tparams::type_params;
 use crate::types::{Type, TypeParam};
@@ -229,16 +230,20 @@ impl<'s> Compare<'s> {
         let types = &self.store.types;
         let plain = (List::EMPTY, at.typ);
         let (tparams, typ) = match types.get(at.typ) {
-            Type::Alias(alias) => {
-                let Some(alias) = types.alias(alias) else {
+            Type::Alias(at_alias) => {
+                let Some(alias) = types.alias(at_alias) else {
+                    return In::plain(at.typ);
+                };
+                let Some(actual) = alias.actual.or_else(|| late::actual(types, at_alias)) else {
+                    // An alias that a checker has not read to its end.
                     return In::plain(at.typ);
                 };
                 if at.env != Env::NONE && !alias.targs.is_empty() {
                     // An instance under a substitution is what it
                     // stands for, read under it.
-                    return self.open(at.inner(alias.actual));
+                    return self.open(at.inner(actual));
                 }
-                (alias.tparams, alias.actual)
+                (alias.tparams, actual)
             }
             Type::Named(named) => {
                 if at.env == Env::NONE {
@@ -344,15 +349,21 @@ impl<'s> Compare<'s> {
         let at = self.open(at);
         let types = &self.store.types;
         let node = types.get(at.typ);
-        if let Type::Named(named) = node {
-            let named = types.named(named)?;
+        if let Type::Named(declared) = node {
+            let named = types.named(declared)?;
             return match (named.underlying, named.inst) {
                 (Some(under), None) => Some(In::plain(under)),
                 // An instance is read as it is itself.
                 (Some(under), Some(_)) => Some(at.inner(under)),
-                (None, None) => None,
+                (None, None) => late::under(types, declared).map(In::plain),
                 (None, Some(inst)) => self.unexpanded(at.typ, inst),
             };
+        }
+        if matches!(node, Type::Alias(_)) {
+            // An alias that a checker has not read to its end: Go has
+            // nothing to ask and panics.
+            types.stick();
+            return None;
         }
         let Type::TypeParam(param) = node else {
             return Some(at);

@@ -13,10 +13,12 @@ use crate::call::call_expr;
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::constant::overflow;
+use crate::cycles::is_complete;
 use crate::deep::nested;
-use crate::ident::{ident, valid_var_type};
+use crate::ident::ident;
 use crate::operand::{Mode, Operand, operand_text};
 use crate::report::{error, span, span_of};
+use crate::typexpr::{non_generic, type_expr, valid_var_type};
 use crate::unary::unary;
 use crate::version::Since;
 
@@ -40,6 +42,9 @@ const LITERALS: [(Token, Basic); 5] = [
 pub fn raw_expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
     nested(check, |checker| {
         expr_internal(checker, x, e);
+        if x.is_valid() {
+            non_generic(checker, x.typ);
+        }
         record(checker, x);
     });
 }
@@ -75,7 +80,11 @@ fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
         Built::Star(id) => star(check, x, check.tree().get(id)),
         Built::Unary(id) => unary(check, x, check.tree().get(id), e),
         Built::Binary(id) => binary(check, x, check.tree().get(id), e),
-        Built::Other => check.decline(Unchecked::Syntax),
+        Built::Array(_) | Built::Map(_) | Built::Chan(_) => {
+            x.mode = Mode::TypeExpr;
+            x.typ = type_expr(check, e);
+        }
+        Built::Ellipsis | Built::Other => check.decline(Unchecked::Syntax),
     }
     x.expr = Some(e);
 }
@@ -93,8 +102,12 @@ fn star(check: &mut Checker<'_>, x: &mut Operand, star: StarExpr) {
     }
     let pointer = under(check.store, x.typ).map(|under| check.store.types.get(under));
     if let Some(Type::Pointer(base)) = pointer {
-        x.mode = Mode::Variable;
-        x.typ = base;
+        if is_complete(check, base) {
+            x.mode = Mode::Variable;
+            x.typ = base;
+        } else {
+            x.invalidate();
+        }
     } else {
         let msg = format!("{INVALID_OP}cannot indirect {}", operand_text(check, x));
         error(check, span_of(check, x), Code::InvalidIndirection, msg);

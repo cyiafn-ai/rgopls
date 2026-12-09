@@ -346,7 +346,7 @@ fn new_alias(
         return None;
     };
     let generic = store.types.alias(at)?;
-    let rhs = substituted(store, (orig, generic.rhs), targs, expanding, ctxt)?;
+    let rhs = substituted(store, (orig, generic.rhs?), targs, expanding, ctxt)?;
     let list = append(&mut store.types.pools_mut().types, targs);
     let actual = unalias(store, rhs);
     let made = store.types.push_alias(Alias {

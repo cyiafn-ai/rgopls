@@ -25,6 +25,7 @@ mod inferunify;
 mod inside;
 mod instance;
 mod instantiate;
+mod late;
 mod lookup;
 mod methods;
 mod methodset;
@@ -80,6 +81,9 @@ pub use implements::{Unmet, assertable_to, assertion_lacks, implements, satisfie
 pub use infer::{Argument, ArgumentKind, Call, Inferred, infer};
 pub use instance::{Instance, Instances, Need};
 pub use instantiate::{Refused, instance_of, instantiate, instantiate_checked, new_context};
+pub use late::{
+    declare_alias, declare_named, resolve_alias, resolve_under, set_rhs, settle_declared,
+};
 pub use lookup::{Lookup, lookup_field_or_method};
 pub use methods::{expand_method, num_methods};
 pub use methodset::{MethodSet, method_set};

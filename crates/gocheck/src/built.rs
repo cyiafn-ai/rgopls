@@ -9,8 +9,8 @@ use std::error::Error;
 use std::fmt;
 
 use gosyntax::ast::{
-    BasicLit, BinaryExpr, CallExpr, Decl, Expr, ExprId, GenDecl, Id, Ident, Node, ParenExpr, Spec,
-    StarExpr, Tree, UnaryExpr, children,
+    ArrayType, BasicLit, BinaryExpr, CallExpr, ChanType, Decl, Expr, ExprId, GenDecl, Id, Ident,
+    MapType, Node, ParenExpr, Spec, StarExpr, Tree, TypeSpec, UnaryExpr, children,
 };
 use gosyntax::token::Token;
 
@@ -62,6 +62,14 @@ pub enum Built {
     Star(Id<StarExpr>),
     /// A call or a conversion.
     Call(Id<CallExpr>),
+    /// `[n]T`, `[]T` or `[...]T`.
+    Array(Id<ArrayType>),
+    /// `map[K]V`.
+    Map(Id<MapType>),
+    /// `chan T`, `chan<- T` or `<-chan T`.
+    Chan(Id<ChanType>),
+    /// `...`, which the parser leaves as the length of an array.
+    Ellipsis,
     /// A kind that is not checked yet.
     Other,
 }
@@ -77,8 +85,11 @@ pub const fn kind(x: ExprId) -> Built {
         Expr::Binary(id) => Built::Binary(id),
         Expr::Star(id) => Built::Star(id),
         Expr::Call(id) => Built::Call(id),
-        Expr::Ellipsis(_)
-        | Expr::FuncLit(_)
+        Expr::ArrayType(id) => Built::Array(id),
+        Expr::MapType(id) => Built::Map(id),
+        Expr::ChanType(id) => Built::Chan(id),
+        Expr::Ellipsis(_) => Built::Ellipsis,
+        Expr::FuncLit(_)
         | Expr::CompositeLit(_)
         | Expr::Selector(_)
         | Expr::Index(_)
@@ -86,12 +97,9 @@ pub const fn kind(x: ExprId) -> Built {
         | Expr::Slice(_)
         | Expr::TypeAssert(_)
         | Expr::KeyValue(_)
-        | Expr::ArrayType(_)
         | Expr::StructType(_)
         | Expr::FuncType(_)
-        | Expr::InterfaceType(_)
-        | Expr::MapType(_)
-        | Expr::ChanType(_) => Built::Other,
+        | Expr::InterfaceType(_) => Built::Other,
     }
 }
 
@@ -99,11 +107,16 @@ pub const fn kind(x: ExprId) -> Built {
 fn is_built(tree: &Tree, node: Node) -> bool {
     match node {
         Node::File | Node::Comment(_) | Node::CommentGroup(_) => true,
-        Node::Spec(spec) => matches!(spec.kind(), Spec::Value(_)),
+        Node::Spec(spec) => match spec.kind() {
+            Spec::Value(_) => true,
+            Spec::Type(spec) => tree.get::<TypeSpec>(spec).type_params.is_none(),
+            Spec::Import(_) => false,
+        },
         Node::Decl(decl) => match decl.kind() {
             Decl::Bad(_) => true,
             Decl::Gen(decl) => {
-                matches!(tree.get::<GenDecl>(decl).tok, Token::Const | Token::Var)
+                let tok = tree.get::<GenDecl>(decl).tok;
+                matches!(tok, Token::Const | Token::Var | Token::Type)
             }
             Decl::Func(_) => false,
         },

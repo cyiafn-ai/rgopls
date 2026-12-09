@@ -12,6 +12,7 @@ use crate::compare::Compare;
 use crate::id::{InstRef, TypeId, append};
 use crate::instance::{Entry, Instance, Need};
 use crate::instantiate::update;
+use crate::late;
 use crate::methods::{expand_method, expand_methods};
 use crate::store::Store;
 use crate::subst::{Subst, replace_receivers, set_methods};
@@ -159,7 +160,7 @@ fn resolved(store: &mut Store, mut typ: TypeId) -> Option<TypeId> {
     loop {
         let node = store.types.get(typ);
         if let Type::Alias(at) = node {
-            typ = store.types.alias(at)?.actual;
+            typ = late::actual(&store.types, at)?;
         } else if matches!(node, Type::Named(_)) {
             typ = expand(store, typ)?;
         } else {

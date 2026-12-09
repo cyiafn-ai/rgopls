@@ -214,14 +214,24 @@ func observeCheck(_ string, program []string) (answer string) {
 	for _, word := range program[1:] {
 		sources = append(sources, unescape(word))
 	}
+	_, files := parse(sources)
 	defer func() {
 		if r := recover(); r != nil {
 			if os.Getenv("GOFIXTURES_WHY") != "" {
 				fmt.Fprintln(os.Stderr, r, string(debug.Stack()))
 			}
-			answer = "panic"
+			answer = panicked
+			if callsBuiltin(files) {
+				answer += "\nor\n" + unbuilt
+			}
 		}
 	}()
+	if namesRing(files) {
+		return endless
+	}
+	if !plainFiles(files) {
+		return unbuilt
+	}
 	c := check(version, sources)
 	if !built(c) {
 		return unbuilt

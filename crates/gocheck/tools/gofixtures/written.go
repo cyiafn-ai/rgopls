@@ -6,10 +6,10 @@ import "strings"
 // its files.
 func written() [][]string {
 	var out [][]string
-	for _, body := range append(append(bodies, variables...), long(10000), long(10001), long(10001)+".5", long(9999)+"i", long(154), long(155), "const a = -"+long(200)[10:]) {
+	for _, body := range append(append(append(bodies, variables...), typed...), long(10000), long(10001), long(10001)+".5", long(9999)+"i", long(154), long(155), "const a = -"+long(200)[10:]) {
 		out = append(out, []string{"package p\n\n" + body + "\n"})
 	}
-	return append(out, packages...)
+	return append(append(out, packages...), typedPackages...)
 }
 
 // variables are declarations of one file of package p that declare

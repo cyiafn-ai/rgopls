@@ -9,7 +9,8 @@ use gotypes::{ObjId, PkgId, Qualifier, ScopeId, Sizes, Store, TypeId, new_packag
 
 use crate::built::{Unchecked, built};
 use crate::code::Code;
-use crate::decl::{package_objects, process_delayed};
+use crate::cycles::direct_cycles;
+use crate::decl::{cleanup, package_objects, process_delayed};
 use crate::info::FileInfo;
 use crate::initorder::{InitOrder, init_order};
 use crate::report::{Error, Span, at, error, span};
@@ -50,6 +51,10 @@ pub struct Checked {
     /// The order in which the variables of the package get their
     /// values: Go's `Info.InitOrder`.
     pub init_order: InitOrder,
+    /// Whether Go's checker panics or never ends on the package: it
+    /// asks what is under a type whose declaration it is still
+    /// reading. The answer is then this checker's own.
+    pub stuck: bool,
 }
 
 /// What a declaration declares, with what only that kind has.
@@ -68,6 +73,8 @@ pub enum Declares {
     /// the other variables of its spec: the place of the group among
     /// the groups, counted from one.
     Var(Option<NonZeroU32>),
+    /// A type. The place of the `=` is valid for an alias.
+    Type(Pos),
 }
 
 /// The variables of a spec that has one value for several names: what
@@ -110,6 +117,11 @@ impl Decl {
     pub const fn is_const(&self) -> bool {
         matches!(self.what, Declares::Const { .. })
     }
+
+    /// Whether the declaration is of a type.
+    pub const fn is_type(&self) -> bool {
+        matches!(self.what, Declares::Type(_))
+    }
 }
 
 /// What the checker is in the middle of: Go's `environment`.
@@ -147,6 +159,18 @@ pub enum Delayed {
         /// The type.
         typ: TypeId,
     },
+    /// That the type which the object declares is not inside itself
+    /// in a way no value could be: Go's `validType`.
+    ValidType(ObjId),
+    /// Whether the keys of a map type can be compared.
+    MapKey {
+        /// The file of `expr`.
+        file: usize,
+        /// The type of the keys as written.
+        expr: ExprId,
+        /// The type of the keys.
+        key: TypeId,
+    },
 }
 
 /// The state of one check: Go's `Checker`.
@@ -173,6 +197,14 @@ pub struct Checker<'a> {
     /// The declarations of the package scope. The object of the
     /// declaration `n` has the order `n + 1`.
     pub decls: Vec<Decl>,
+    /// The declarations of types among them, by their numbers.
+    pub type_decls: Vec<u32>,
+    /// The declarations that are being checked, the outermost first:
+    /// Go's `objPath`.
+    pub path: Vec<u32>,
+    /// The defined types and aliases that the declarations made, which
+    /// `cleanup` settles: Go's `cleaners`.
+    pub declared: Vec<TypeId>,
     /// The groups of variables that share a value.
     pub groups: Vec<Group>,
     /// The order of the values of the variables.
@@ -214,6 +246,9 @@ impl<'a> Checker<'a> {
                 .collect(),
             errors: Vec::new(),
             decls: Vec::new(),
+            type_decls: Vec::new(),
+            path: Vec::new(),
+            declared: Vec::new(),
             groups: Vec::new(),
             init_order: InitOrder::default(),
             env: Env {
@@ -400,6 +435,7 @@ impl<'a> Checker<'a> {
                 errors: self.errors,
                 files: self.info,
                 init_order: self.init_order,
+                stuck: self.store.types.stuck(),
             }),
             Err,
         )
@@ -447,13 +483,16 @@ pub fn check(
             errors: Vec::new(),
             files: Vec::new(),
             init_order: InitOrder::default(),
+            stuck: false,
         });
     };
     let mut checker = Checker::new(store, *conf, pkg, (sources, first));
     checker.init_files();
     collect_objects(&mut checker);
+    direct_cycles(&mut checker);
     package_objects(&mut checker);
     process_delayed(&mut checker);
+    cleanup(&mut checker);
     init_order(&mut checker);
     checker.finish()
 }

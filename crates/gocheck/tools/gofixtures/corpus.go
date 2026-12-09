@@ -12,10 +12,10 @@ import (
 	"strings"
 )
 
-// plainVar reports whether the declaration declares variables with
-// syntax that the Rust checker checks.
+// plainVar reports whether the declaration declares variables or
+// types with syntax that the Rust checker checks.
 func plainVar(gen *ast.GenDecl) bool {
-	ok := gen.Tok == token.VAR
+	ok := gen.Tok == token.VAR || gen.Tok == token.TYPE
 	ast.Inspect(gen, func(n ast.Node) bool {
 		ok = ok && (n == nil || plain(n))
 		return ok
@@ -24,8 +24,8 @@ func plainVar(gen *ast.GenDecl) bool {
 }
 
 // fromGo returns the constant declarations of Go's own source tree and
-// the variable declarations that the Rust checker checks, each as its
-// text: real declarations for the random packages to hold. A
+// the variable and type declarations that the Rust checker checks,
+// each as its text: real declarations for the random packages to hold. A
 // declaration of more than 400 bytes is left out, and one that the
 // parser found no end of.
 func fromGo() []string {

@@ -1,0 +1,185 @@
+//! Types as written: Go's `typ`, `varType`, `typInternal` and
+//! `arrayLength` of `typexpr.go`.
+
+use goconstant::{Kind, int64_val, to_int};
+use gosyntax::ast::{ArrayType, ChanDir as Written, ChanType, ExprId, MapType, StarExpr};
+use gotypes::{Array, Basic, Chan, ChanDir, Info, Len, Map, ObjKind, Type, TypeId, is_basic};
+use gotypes::{is_typed, is_valid, resolve_alias};
+
+use crate::built::{Built, Unchecked, kind};
+use crate::checker::{Checker, Delayed};
+use crate::code::Code;
+use crate::constant::representable_const;
+use crate::deep::nested;
+use crate::expr::expr;
+use crate::ident::{ident, lookup};
+use crate::operand::{Mode, Operand, operand_text};
+use crate::report::{error, span, span_of};
+use crate::resolve::ident_text;
+
+/// Asks whether the type `typ` is generic, as Go's `isGeneric` does
+/// for every type that is written and for the type of every operand.
+/// No generic type is built, so the answer is always no. The question
+/// stays, because an alias keeps from it what it stands for: one
+/// that is asked while a type on its way is invalid for a moment,
+/// in the report of a cycle, stays invalid.
+pub fn non_generic(check: &Checker<'_>, typ: TypeId) {
+    resolve_alias(check.store, typ);
+}
+
+/// The type that the expression `e` is: Go's `typ`, which is
+/// `declaredType` without a name.
+pub fn type_expr(check: &mut Checker<'_>, e: ExprId) -> TypeId {
+    let mut typ = Basic::Invalid.id();
+    nested(check, |checker| typ = typ_internal(checker, e));
+    non_generic(check, typ);
+    if let Some(info) = check.found() {
+        info.record(e, Mode::TypeExpr, typ, None);
+    }
+    typ
+}
+
+/// The type of a variable that the expression `e` is: Go's
+/// `varType`.
+pub fn var_type(check: &mut Checker<'_>, e: ExprId) -> TypeId {
+    let typ = type_expr(check, e);
+    valid_var_type(check, e, typ);
+    typ
+}
+
+/// Checks later that `typ`, written as `e`, can be the type of a
+/// variable: Go's `validVarType`.
+pub fn valid_var_type(check: &mut Checker<'_>, e: ExprId, typ: TypeId) {
+    let file = check.env.file;
+    check.delayed.push(Delayed::VarType { file, expr: e, typ });
+}
+
+/// The type that the expression `e` is, and the invalid type for
+/// what is none: Go's `typInternal`. The parser puts no literal, no
+/// operator and no call where a type is written, so Go's error for
+/// them is not built.
+fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
+    match kind(e) {
+        Built::Bad => {}
+        Built::Ident(id) => {
+            let mut x = Operand::new();
+            ident(check, &mut x, id, true);
+            if x.mode == Mode::TypeExpr {
+                return x.typ;
+            }
+        }
+        Built::Paren(paren) => return type_expr(check, check.tree().get(paren).x),
+        Built::Star(star) => {
+            let star: StarExpr = check.tree().get(star);
+            let base = var_type(check, star.x);
+            if is_valid(check.store, base) {
+                return check.store.types.push(Type::Pointer(base));
+            }
+        }
+        Built::Array(array) => {
+            let array: ArrayType = check.tree().get(array);
+            if let Some(typ) = array_type(check, array) {
+                return typ;
+            }
+        }
+        Built::Map(map) => {
+            let map: MapType = check.tree().get(map);
+            let key = var_type(check, map.key);
+            let elem = var_type(check, map.value);
+            let file = check.env.file;
+            let expr = map.key;
+            check.delayed.push(Delayed::MapKey { file, expr, key });
+            return check.store.types.push(Type::Map(Map { key, elem }));
+        }
+        Built::Chan(chan) => {
+            let chan: ChanType = check.tree().get(chan);
+            let dir = match chan.dir {
+                Written::Both => ChanDir::SendRecv,
+                Written::Send => ChanDir::SendOnly,
+                Written::Recv => ChanDir::RecvOnly,
+            };
+            let elem = var_type(check, chan.value);
+            return check.store.types.push(Type::Chan(Chan { dir, elem }));
+        }
+        Built::BasicLit(_)
+        | Built::Unary(_)
+        | Built::Binary(_)
+        | Built::Call(_)
+        | Built::Ellipsis
+        | Built::Other => {
+            check.decline(Unchecked::Syntax);
+        }
+    }
+    Basic::Invalid.id()
+}
+
+/// The slice or array type that `array` is, or none for an array
+/// whose length is not one: the `ArrayType` case of Go's
+/// `typInternal`.
+fn array_type(check: &mut Checker<'_>, array: ArrayType) -> Option<TypeId> {
+    let Some(len) = array.len else {
+        let elem = var_type(check, array.elt);
+        return Some(check.store.types.push(Type::Slice(elem)));
+    };
+    let len = if matches!(kind(len), Built::Ellipsis) {
+        let msg = "invalid use of [...] array (outside a composite literal)".to_owned();
+        error(check, span(check, len), Code::BadDotDotDotSyntax, msg);
+        None
+    } else {
+        array_length(check, len)
+    };
+    let elem = var_type(check, array.elt);
+    let len = Len::new(len?);
+    Some(check.store.types.push(Type::Array(Array { elem, len })))
+}
+
+/// The length of an array that the expression `e` is, or none with an
+/// error for what is no length: Go's `arrayLength`.
+///
+/// A name that is no constant is refused before it is checked, so
+/// that a type parameter list read as an array gets a clear message.
+fn array_length(check: &mut Checker<'_>, e: ExprId) -> Option<i64> {
+    let code = Code::InvalidArrayLen;
+    if let Built::Ident(id) = kind(e) {
+        let name = ident_text(check, id);
+        let obj = lookup(check, name);
+        let object = obj.and_then(|obj| check.store.objects.get(obj));
+        let msg = match object.map(|object| object.kind) {
+            None => format!("undefined array length {name} or missing type constraint"),
+            Some(ObjKind::Const(_)) => String::new(),
+            Some(_) => format!("invalid array length {name}"),
+        };
+        if !msg.is_empty() {
+            error(check, span(check, id), code, msg);
+            return None;
+        }
+    }
+    let mut x = Operand::new();
+    expr(check, &mut x, e);
+    if x.mode != Mode::Constant {
+        if x.is_valid() {
+            let msg = format!("array length {} must be constant", operand_text(check, &x));
+            error(check, span_of(check, &x), code, msg);
+        }
+        return None;
+    }
+    let integer = is_basic(check.store, x.typ, Info::INTEGER);
+    if integer || !is_typed(check.store, x.typ) {
+        let val = to_int(&x.val);
+        if val.kind() == Kind::Int
+            && representable_const(check, &val, Basic::Int).is_ok()
+            && let Ok((len, true)) = int64_val(&val)
+            && len >= 0
+        {
+            return Some(len);
+        }
+    }
+    let text = operand_text(check, &x);
+    let msg = if integer {
+        format!("invalid array length {text}")
+    } else {
+        format!("array length {text} must be integer")
+    };
+    error(check, span_of(check, &x), code, msg);
+    None
+}

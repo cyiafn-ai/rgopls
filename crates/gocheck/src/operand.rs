@@ -1,9 +1,10 @@
 //! What an expression is once it is checked: Go's `operand`.
 
 use goconstant::{Value, make_unknown};
-use gosyntax::ast::ExprId;
+use gosyntax::ast::{ExprId, Pos};
 use gotypes::{
-    Basic, Builtin, Type, TypeId, expr_string, is_typed, type_string, under, write_expr, write_type,
+    Basic, Builtin, Type, TypeId, expr_string, is_typed, is_valid, type_string, under, write_expr,
+    write_type,
 };
 
 use crate::checker::Checker;
@@ -94,6 +95,11 @@ pub struct Operand {
     pub val: Value,
     /// Which built-in function it is.
     pub id: Option<Builtin>,
+    /// The place of the expression whose second value this operand
+    /// is, the one that says whether the first is there. Go gives
+    /// such an operand a name of its own instead of an expression.
+    /// No place for every other operand.
+    pub ok_of: Pos,
 }
 
 impl Operand {
@@ -105,6 +111,7 @@ impl Operand {
             typ: Basic::Invalid.id(),
             val: make_unknown(),
             id: None,
+            ok_of: Pos::NONE,
         }
     }
 
@@ -129,6 +136,10 @@ impl Operand {
         self.mode == Mode::Constant
     }
 }
+
+/// The name that Go gives the second value of an expression that
+/// says whether the first is there.
+pub const OK_VALUE: &str = "ok value of (comma, ok) expression";
 
 /// What Go calls a type by the kind of its underlying type, and
 /// nothing for a basic type: Go's `compositeKind`.
@@ -176,6 +187,7 @@ pub fn operand_text(check: &Checker<'_>, x: &Operand) -> String {
     }
     let expr = match (x.expr, x.mode) {
         (Some(_), _) => expr_text(check, x.expr),
+        (None, _) if x.ok_of.is_valid() => OK_VALUE.to_owned(),
         (None, Mode::Builtin) => x.id.map_or("", Builtin::name).to_owned(),
         (None, Mode::TypeExpr) => type_text(check, x.typ),
         (None, Mode::Constant) => x.val.to_string(),
@@ -224,10 +236,14 @@ fn says(check: &Checker<'_>, x: &Operand, expr: &str, val: &str) -> bool {
 }
 
 /// Appends what Go says of the type of an operand: `of type` and
-/// the type, with the kind of a named type before it. A valid
-/// operand has a valid type, and no type is generic yet, so Go's
-/// words for those are not built.
+/// the type, with the kind of a named type before it, or that the
+/// type is invalid, which an alias can be. No type is generic yet,
+/// so Go's word for that is not built.
 fn write_typed(check: &Checker<'_>, out: &mut String, typ: TypeId) {
+    if !is_valid(check.store, typ) {
+        out.push_str(" with invalid type");
+        return;
+    }
     out.push_str(" of ");
     if matches!(check.store.types.get(typ), Type::Alias(_) | Type::Named(_)) {
         let kind = kind_of(check, typ);
