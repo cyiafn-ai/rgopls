@@ -6,7 +6,8 @@
 //
 // A decode case is protocol.UnmarshalJSON, which is what gopls calls for
 // the parameters of every request. A retained case is the bytes of heap
-// that the decoded value holds.
+// that the decoded value holds. The case listed is the json.Decoder of
+// go/packages over examples/listed.json, 200 times one after the other.
 //
 // With -initialize it writes examples/initialize.json instead: the
 // parameters of an initialize request with every client capability of
@@ -14,6 +15,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -23,6 +25,8 @@ import (
 	"strings"
 
 	"golang.org/x/tools/gopls/internal/protocol"
+	"golang.org/x/tools/internal/gocommand"
+	"golang.org/x/tools/internal/packagesinternal"
 	"rgopls.local/stopwatch"
 )
 
@@ -151,6 +155,54 @@ func measure(name, text string, fresh func() any) {
 	runtime.KeepAlive(params)
 }
 
+// A listed is one package of `go list -json`, with the fields of the
+// type go/packages decodes it into.
+type listed struct {
+	ImportPath, Dir, Name, Target, Export, ForTest       string
+	GoFiles, CompiledGoFiles, IgnoredGoFiles             []string
+	IgnoredOtherFiles, EmbedPatterns, EmbedFiles, CFiles []string
+	CgoFiles, CXXFiles, MFiles, HFiles, FFiles, SFiles   []string
+	SwigFiles, SwigCXXFiles, SysoFiles, Imports, Deps    []string
+	TestGoFiles, TestImports, XTestGoFiles, XTestImports []string
+	ImportMap                                            map[string]string
+	Module                                               *gocommand.ModuleJSON
+	DepOnly                                              bool
+	Error                                                *packagesinternal.PackageError
+	DepsErrors                                           []*packagesinternal.PackageError
+}
+
+// all decodes the packages of text as go/packages does.
+func all(text []byte) []*listed {
+	var packages []*listed
+	for dec := json.NewDecoder(bytes.NewReader(text)); dec.More(); {
+		p := new(listed)
+		if err := dec.Decode(p); err != nil {
+			panic(err)
+		}
+		packages = append(packages, p)
+	}
+	return packages
+}
+
+// measureStream times decoding text, packages that `go list` printed
+// one after the other, and weighs what the decoded packages hold.
+func measureStream(name string, text []byte) {
+	stopwatch.Report("decode/"+name, func() int {
+		all(text)
+		return len(text)
+	})
+	const copies = 8
+	held := make([][]*listed, copies)
+	before := heap()
+	for index := range held {
+		held[index] = all(text)
+	}
+	bytes := (heap() - before) / copies
+	fmt.Printf("retained/%s\t%d\t%d\t%d\t%d\n", name, bytes, bytes, bytes, len(text))
+	runtime.KeepAlive(held)
+	runtime.KeepAlive(text)
+}
+
 func main() {
 	write := flag.Bool("initialize", false, "write the parameters of a full initialize request")
 	flag.Parse()
@@ -168,4 +220,10 @@ func main() {
 	measure("actions", actions(), func() any { return new(protocol.CodeActionParams) })
 	measure("initialize", strings.TrimSpace(string(full)), func() any { return new(protocol.ParamInitialize) })
 	measure("change", change(), func() any { return new(protocol.DidChangeTextDocumentParams) })
+	one, err := os.ReadFile("../../examples/listed.json")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	measureStream("listed", bytes.Repeat(one, 200))
 }

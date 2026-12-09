@@ -11,12 +11,15 @@ mod fault;
 pub mod gofmt;
 mod schema;
 mod special;
+mod stream;
 mod table;
 #[cfg(test)]
 mod tests;
+mod time;
 mod tree;
 
 pub use decode::decode;
 pub use fault::Failure;
 pub use schema::{Field, Shape, Type, TypeId};
+pub use stream::Stream;
 pub use tree::{Tree, Value};

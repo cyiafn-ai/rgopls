@@ -13,6 +13,9 @@ pub fn print(out: &mut String, value: Value<'_, '_>) {
     match value.kind().shape() {
         Shape::Bool => out.push_str(if value.bool() { "true" } else { "false" }),
         Shape::Text | Shape::Uri => out.push_str(&quote(value.text())),
+        // The recorder writes every time alike: only the text of one
+        // is kept here.
+        Shape::Time => out.push_str("time"),
         Shape::Int32 | Shape::Uint32 => out.push_str(&value.int().to_string()),
         Shape::Float64 => out.push_str(&json::to_string(&Json::from(value.float()))),
         Shape::Any | Shape::Raw => raw(out, value),
@@ -111,7 +114,7 @@ fn as_go_holds(value: &Json<'_>) -> Json<'static> {
 fn is_zero(value: Value<'_, '_>) -> bool {
     match value.kind().shape() {
         Shape::Bool => !value.bool(),
-        Shape::Text | Shape::Uri => value.text().is_empty(),
+        Shape::Text | Shape::Uri | Shape::Time => value.text().is_empty(),
         Shape::Int32 | Shape::Uint32 => value.int() == 0,
         Shape::Float64 => value.float().abs().to_bits() == 0,
         Shape::Any

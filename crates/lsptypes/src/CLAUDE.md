@@ -7,9 +7,14 @@
 - `table/` is the table: every type and field of gopls's, generated.
 - `decode.rs` is `decode` and the `Decoder`: Go's `json.Unmarshal` for
   the shapes that `encoding/json` reads by itself.
-- `special.rs` is the rest of the decoder: `any`, document URIs, and the
-  three kinds of type for which gopls has a decoding method: the unions,
-  `DocumentChange` and `InsertReplaceEdit`.
+- `special.rs` is the rest of the decoder: `any`, document URIs, times,
+  and the three kinds of type for which gopls has a decoding method:
+  the unions, `DocumentChange` and `InsertReplaceEdit`.
+- `time.rs` is Go's `time.Time.UnmarshalJSON` as far as it can fail:
+  whether a string is a time of RFC 3339 to Go, and the error of
+  `time.Parse` when it is not.
+- `stream.rs` is `Stream`: the values that stand one after the other in
+  a text, read as Go's `json.Decoder` reads them.
 - `tree.rs` is what a decode gives: `Tree`, the values in three flat
   vectors, and `Value`, the reader of one value in it.
 - `fault.rs` is `Failure`, what a caller is told, and `Fault`, the
@@ -49,6 +54,20 @@ one of `encoding/json/v2` with the flags of version 1.
   no minus sign at all. Neither takes a fraction or an exponent, and a
   number that is refused is shown. A `float64` refuses a number beyond
   its range and reads one below it as 0.
+- A string in a `time.Time` is a time when `time.Parse` with the
+  layout of RFC 3339 takes it. Go asks a strict reader of RFC 3339
+  first, which is not here: `time.Parse` takes all that it takes, and
+  a comma before the fraction, an hour of one digit and an offset of
+  up to 24 hours and 60 minutes besides. Go reads the string with its
+  escapes resolved, and a byte that is no UTF-8 as U+FFFD. The error of
+  `time.Parse` is the error of the decode, in the quotes of the `time`
+  package: `\x` and two digits for every byte that is no printable
+  ASCII. The text of a time is kept, the instant is not worked out.
+- A stream is read as `for dec.More() { dec.Decode(&v) }` reads it:
+  it ends at the end of the text and before a `]` or `}` where a value
+  should start, without an error. What is wrong with the syntax of a
+  value counts before what does not fit the type, and a text that ends
+  inside a value is `unexpected EOF`.
 - A string in a `DocumentURI` goes through `ParseDocumentURI`, also as
   the key of a map, where an entry with a refused key is left out.
 - A union tries its alternatives in the order of gopls's source, each as

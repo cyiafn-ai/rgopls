@@ -72,6 +72,13 @@ pub fn uri(text: Cow<'_, str>) -> Result<Cow<'_, str>, Fault> {
     }
 }
 
+/// The time that the string `text` spells, as Go's
+/// `time.Time.UnmarshalJSON` reads it: the text is kept.
+pub fn time(text: Cow<'_, str>) -> Result<Cow<'_, str>, Fault> {
+    crate::time::check(text.as_bytes()).map_err(|said| Fault::Said(said.into()))?;
+    Ok(text)
+}
+
 /// Reads the next value into the union at `at`, whose alternatives are
 /// at the places `places`: `null` empties it, and else it holds the
 /// first alternative that the value decodes into without an error.
@@ -127,6 +134,7 @@ fn takes(shape: Shape, found: Found) -> bool {
         | Shape::Any
         | Shape::Raw
         | Shape::Uri
+        | Shape::Time
         | Shape::Pointer(_)
         | Shape::Slice(_)
         | Shape::Map(..)

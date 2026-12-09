@@ -86,6 +86,21 @@ var (
 		`{"a":[1e999]}`, `{"0":1e999}`, `{"":1e999}`, `{"a/b~c":{"d.5":1e999}}`, `{"newText":"n","insert":{}}`,
 		`{"newText":"n","replace":{}}`, `{"newText":"n","insert":{},"replace":{}}`, `{"value":"v","kind":"k"}`,
 		`{"kind":[1,"a",null,true,{"b":1.5,"a":1e21,"c":1e-7,"d":123456789}]}`, `{"kind":{"z":null,"a":"q\"\n"}}`}
+	// times holds what a time is read from, and what it is not.
+	times = []string{`"2026-12-09T10:04:45Z"`, `"2019-02-28T23:59:59.123456789+01:00"`, `"2024-02-29T00:00:00-07:30"`,
+		`"0000-01-01T00:00:00Z"`, `"2020-01-01T00:00:00,5Z"`, `"2020-01-01T7:00:00Z"`, `"2020-01-01T00:00:00+24:00"`,
+		`"2020-01-01T00:00:00.5"`, `"2020-01-01T00:00:00.12345678901234Z"`, `"2020-01-01T00:00:60Z"`}
+	untimes = []string{`""`, `"x"`, `"2020"`, `"2020-13-01T00:00:00Z"`, `"2020-00-01T00:00:00Z"`, `"2020-02-30T00:00:00Z"`,
+		`"2019-02-29T00:00:00Z"`, `"2020-01-01T24:00:00Z"`, `"2020-01-01T00:60:00Z"`, `"2020-01-01T00:00:61Z"`,
+		`"2020-1-01T00:00:00Z"`, `"2020-01-1T00:00:00Z"`, `"2020-01-01 00:00:00Z"`, `"2020-01-01T00:0:00Z"`,
+		`"2020-01-01T00:00:0Z"`, `"2020-01-01T00:00:00"`, `"2020-01-01T00:00:00z"`, `"2020-01-01T00:00:00+0100"`,
+		`"2020-01-01T00:00:00+01:0"`, `"2020-01-01T00:00:00+25:00"`, `"2020-01-01T00:00:00+01:61"`,
+		`"2020-01-01T00:00:00+25:61"`, `"2020-01-01T00:00:00*01:00"`, `"2020-01-01T00:00:00+a1:00"`,
+		`"2020-01-01T00:00:00+01:b0"`, `"2020-01-01T00:00:00Z "`, `"2020-01-01T00:00:00Zh\u00e9\"\n"`,
+		`" 2020-01-01T00:00:00Z"`, `"20a0-01-01T00:00:00Z"`, `"+020-01-01T00:00:00Z"`, `"2020/01/01T00:00:00Z"`,
+		`"2020-01-01T00:00:00.Z"`, `"2020-01-01T00:00:00.5.5Z"`, `"2020-01-32T00:00:00Z"`, `"2020-01-00T00:00:00Z"`,
+		`"2020-01-01T00:00:00+24:60"`, `"2020-04-31T00:00:00+01:00"`, `"1900-02-29T00:00:00Z"`, `"2000-02-29T00:00:00Z"`,
+		`"2020-01-01T00:00:00\ufffdZ"`, "\"2020-01-01T\xc3\xa9\"", "\"2020-01-01T00:00:00Z\x7f\"", "\"2020-01-01T\xff\"", `"99999-01-01T00:00:00Z"`}
 	// names holds member names no struct has.
 	names = []string{"", "0", "zz", "a/b~c", "d.5", "12", "Value", "\u212a"}
 )
@@ -128,6 +143,11 @@ func (s *schema) sampled(rng *rand.Rand, t reflect.Type, depth int) *value {
 		return scalar(pick(rng, texts))
 	case shapeURI:
 		return scalar(pick(rng, uris))
+	case shapeTime:
+		if rng.IntN(4) == 0 {
+			return scalar(pick(rng, untimes))
+		}
+		return scalar(pick(rng, times))
 	case shapeInt32:
 		return scalar(pick(rng, ints))
 	case shapeUint32:
@@ -256,7 +276,24 @@ func (s *schema) mutate(rng *rand.Rand, root *value) {
 	}
 }
 
-// records writes count inputs for each root with Go's answers.
+// between holds what stands between the values of a stream, and after
+// the last one.
+var between = []string{"", " ", "\n", "\n\n", "\t\r\n", ",", "]", "}", "x", "null", "\x00", "[", "{", `"`, "tru", "1"}
+
+// made writes a value for the root called name, changed in `changes`
+// places, wide or not.
+func (s *schema) made(rng *rand.Rand, name string, changes int, wide bool) string {
+	root := s.sample(rng, s.roots[name], 0)
+	for range changes {
+		s.mutate(rng, root)
+	}
+	var text strings.Builder
+	root.write(&text, wide)
+	return text.String()
+}
+
+// records writes count inputs for each root with Go's answers, and for
+// a root that is read off a stream as many streams.
 func (s *schema) records(out *strings.Builder, count int, seed uint64) {
 	rng := rand.New(rand.NewPCG(seed, 0x6c7370))
 	names := make([]string, 0, len(s.roots))
@@ -266,18 +303,42 @@ func (s *schema) records(out *strings.Builder, count int, seed uint64) {
 	sortStrings(names)
 	for _, name := range names {
 		for i := range count {
-			root := s.sample(rng, s.roots[name], 0)
-			for range i % 4 {
-				s.mutate(rng, root)
-			}
+			s.record(out, name, s.made(rng, name, i%4, i%7 == 6))
+		}
+		if !streamed(name) {
+			continue
+		}
+		for i := range count {
 			var text strings.Builder
-			root.write(&text, i%7 == 6)
-			s.record(out, name, text.String())
+			for range rng.IntN(4) {
+				text.WriteString(s.made(rng, name, i%3, i%7 == 6))
+				// Mostly white space, which is what the go
+				// command writes.
+				if rng.IntN(3) > 0 {
+					text.WriteString(between[1+rng.IntN(4)])
+				} else {
+					text.WriteString(pick(rng, between))
+				}
+			}
+			if i%9 == 8 && text.Len() > 0 {
+				// A stream that was cut off.
+				cut := text.String()[:rng.IntN(text.Len())]
+				text.Reset()
+				text.WriteString(cut)
+			}
+			s.record(out, name+"+", text.String())
 		}
 	}
 }
 
-// record writes one input and Go's answer for it.
+// record writes one input and Go's answer for it. A root with a plus
+// sign after its name is read off a stream.
 func (s *schema) record(out *strings.Builder, root, params string) {
-	fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(root+" "+params), strconv.Quote(s.answer(root, []byte(params))))
+	answer := ""
+	if name, isStream := strings.CutSuffix(root, "+"); isStream {
+		answer = s.answerStream(name, []byte(params))
+	} else {
+		answer = s.answer(root, []byte(params))
+	}
+	fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(root+" "+params), strconv.Quote(answer))
 }
