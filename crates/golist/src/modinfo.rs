@@ -17,8 +17,9 @@ pub struct Required {
     pub version: Box<str>,
     /// When the version was made, as the module cache has it.
     pub time: Box<str>,
-    /// Whether no line of the main module's `go.mod` file requires it
-    /// without the comment `// indirect`.
+    /// Whether no line of a main module's `go.mod` file requires it
+    /// without the comment `// indirect`, and in a workspace no package
+    /// of a main module imports from it.
     pub is_indirect: bool,
     /// The directory of its files.
     pub dir: Box<str>,
@@ -52,15 +53,13 @@ fn describe<F: Files>(
         return Err(NeedsGo::ModuleCache(name.into()));
     };
     let read = summary(session, release)?.ok().ok_or(NeedsGo::Internal)?;
-    let roots = session.main()?.roots.iter();
-    let mut lines = roots.filter(|root| root.release.path == release.path);
     let sums = session.modules.sums();
     let shown = |version: &str| sums.recorded(&release.path, version).unwrap_or_default();
     Ok(Ok(Required {
         path: release.path.clone(),
         version: info.version,
         time: info.time,
-        is_indirect: lines.all(|root| root.indirect),
+        is_indirect: session.modules.is_indirect(&release.path),
         dir: dir(cache, release).into(),
         go_mod: file(cache, release, "mod").into(),
         go_version: read.go_version.clone().unwrap_or_default(),

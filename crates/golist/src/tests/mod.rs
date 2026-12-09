@@ -194,7 +194,7 @@ fn answer(input: &[u8]) -> String {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds() {
-    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(231));
+    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(234));
 }
 
 #[test]
@@ -204,7 +204,7 @@ fn listings_agree_with_go_on_the_seeds_without_modules() {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds_with_a_workspace() {
-    assert_eq!(compare_within(LIMIT, WORKSPACES, answer), Ok(68));
+    assert_eq!(compare_within(LIMIT, WORKSPACES, answer), Ok(131));
 }
 
 #[test]

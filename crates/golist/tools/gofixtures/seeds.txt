@@ -3899,3 +3899,72 @@ package a
 package a
 
 import _ "example.com/nosuch/p"
+==== m . $C/example.com/m@v1.0.0 builtin
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+
+require (
+	example.com/m v1.0.0
+)
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+const V = "v1.0.0"
+-- /mc/example.com/m@v1.0.0/go.mod --
+module example.com/m
+
+go 1.21
+-- /mc/example.com/m@v1.0.0/m.go --
+package m
+
+const V = "v1.0.0"
+==== m/a@b .
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/nosuch v1.1.0 // indirect
+-- a@b/x.go --
+package x
+==== m . $C/example.com/m@v1.0.0 builtin
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+
+require example.com/m v1.0.0 // indirect
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+const V = "v1.0.0"
+-- /mc/example.com/m@v1.0.0/go.mod --
+module example.com/m
+
+go 1.21
+-- /mc/example.com/m@v1.0.0/m.go --
+package m
+
+const V = "v1.0.0"

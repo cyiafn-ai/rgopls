@@ -2,7 +2,8 @@
 //! reports them to gopls, found without running the `go` command.
 //!
 //! [`list()`] answers one call of `go list -e -deps -compiled -json` for a
-//! module that requires no other module. It reads directories and files
+//! module, a workspace or a folder without either, with the modules of
+//! the module cache that they require. It reads directories and files
 //! through [`Files`], so the caller decides what a file holds: the disk
 //! ([`Disk`]), or the text an editor has open. For anything it cannot
 //! answer exactly as the `go` command does, it answers [`NeedsGo`] with

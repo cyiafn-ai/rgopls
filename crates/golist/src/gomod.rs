@@ -156,7 +156,7 @@ fn is_spelled(written: &[u8], version: &str) -> bool {
 /// `rootsFromModFile`, sorted as Go's `gover.ModSort` sorts them. A
 /// requirement that the `go` command would first ask a server about is
 /// left to it.
-fn roots(file: &File, data: &[u8]) -> Step<Vec<Root>> {
+pub fn roots(file: &File, data: &[u8]) -> Step<Vec<Root>> {
     let root = |require: &Require| {
         let path = text(file, require.module.path)?;
         let version = text(file, require.module.version)?;

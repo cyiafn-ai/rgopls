@@ -981,3 +981,2676 @@ use ./m
 module example.com/m
 -- a.go --
 package a
+==== . $R/m/... $R/b/... builtin test
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+
+require example.com/y v1.1.0 // indirect
+-- a.go --
+package a
+
+import (
+	"example.com/x"
+	"example.com/x/sub"
+)
+
+var _ = x.X + sub.S
+-- a_test.go --
+package a
+
+import "testing"
+
+func TestA(t *testing.T) {}
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+
+import "example.com/x/sub"
+
+var _ = sub.S
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+
+require example.com/y v1.1.0
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+import "example.com/y"
+
+const X = y.Y
+-- /mc/example.com/x@v1.0.0/sub/sub.go --
+package sub
+
+const S = "s"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== . $R/m/... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0 // indirect
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== . $R/m/... builtin test
+-- /go.work --
+go 1.27
+
+use ./m
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0 // indirect
+-- a.go --
+package a
+-- a_test.go --
+package a_test
+
+import (
+	"testing"
+
+	"example.com/y"
+)
+
+func TestA(t *testing.T) { _ = y.Y }
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== . $R/m/... example.com/y builtin
+-- /go.work --
+go 1.27
+
+use ./m
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0 // indirect
+-- a.go --
+package a
+-- a_test.go --
+package a_test
+
+import (
+	"testing"
+
+	"example.com/y"
+)
+
+func TestA(t *testing.T) { _ = y.Y }
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... $R/b builtin
+-- /go.work --
+go 1.27
+
+use (
+	./m
+	./b
+)
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.0.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+require example.com/y v1.1.0 // indirect
+-- /b/b.go --
+package b
+
+import "example.com/y"
+
+var _ = y.Y
+-- /mc/example.com/y@v1.0.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.0.0/y.go --
+package y
+
+const Y = "old"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/p v1.0.0
+
+require example.com/q v1.0.0
+-- a.go --
+package a
+
+import (
+	"example.com/p"
+	"example.com/r"
+)
+
+var _ = p.V + r.V
+-- /mc/example.com/p@v1.0.0/go.mod --
+module example.com/p
+
+go 1.21
+-- /mc/example.com/p@v1.0.0/p.go --
+package p
+
+const V = "old"
+-- /mc/example.com/p@v1.1.0/go.mod --
+module example.com/p
+
+go 1.21
+
+require example.com/r v1.0.0
+-- /mc/example.com/p@v1.1.0/p.go --
+package p
+
+const V = "p"
+-- /mc/example.com/q@v1.0.0/go.mod --
+module example.com/q
+
+go 1.21
+
+require example.com/p v1.1.0
+-- /mc/example.com/q@v1.0.0/q.go --
+package q
+-- /mc/example.com/r@v1.0.0/go.mod --
+module example.com/r
+
+go 1.21
+
+require example.com/t v1.0.0
+-- /mc/example.com/r@v1.0.0/r.go --
+package r
+
+const V = "r"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+
+require example.com/y v1.1.0
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... builtin test
+-- /go.work --
+go 1.27
+
+use ./m
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+-- a_test.go --
+package a
+
+import (
+	"testing"
+
+	"example.com/y"
+)
+
+func TestA(t *testing.T) { _ = y.Y }
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+
+require example.com/y v1.1.0
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+-- a_test.go --
+package a
+
+import (
+	"testing"
+
+	"example.com/y"
+)
+
+func TestA(t *testing.T) { _ = y.Y }
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+
+require example.com/y v1.1.0
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+-- go.sum --
+example.com/y v1.1.0 h1:?
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+-- go.sum --
+example.com/y v1.1.0/go.mod h1:?
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+-- go.sum --
+example.com/y v1.1.0/go.mod h1:?
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+-- go.sum --
+-- /go.work.sum --
+example.com/y v1.1.0 h1:?
+example.com/y v1.1.0/go.mod h1:?
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+-- go.sum --
+example.com/y v1.1.0 h1:?
+-- /b/go.sum --
+example.com/y v1.1.0/go.mod h1:?
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+-- go.sum --
+example.com/y v1.1.0 h1:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=
+example.com/y v1.1.0/go.mod h1:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=
+-- /go.work.sum --
+example.com/y v1.1.0 h1:?
+example.com/y v1.1.0/go.mod h1:?
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+-- /b/go.sum --
+example.com/y v1.1.0/go.mod h1:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+-- /go.work.sum --
+example.com/y v1.1.0 h1:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=
+example.com/y v1.1.0 h1:?
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+-- /go.work.sum --
+example.com/y v1.1.0 h1:?
+example.com/y v1.1.0 h1:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+-- /b/go.sum --
+example.com/y v1.1.0 h1:?
+example.com/y v1.1.0 h1:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+-- /b/go.sum --
+junk
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /b/go.sum --
+junk
+-- /go.work.sum --
+junk
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/nosuch v1.0.0
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/b v0.0.1
+-- a.go --
+package a
+
+import _ "example.com/b"
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/b v1.0.0
+-- a.go --
+package a
+
+import (
+	_ "example.com/b"
+	_ "example.com/b/only"
+)
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/b@v1.0.0/go.mod --
+module example.com/b
+
+go 1.21
+
+require example.com/y v1.1.0
+-- /mc/example.com/b@v1.0.0/b.go --
+package b
+
+const Cached = 1
+-- /mc/example.com/b@v1.0.0/only/only.go --
+package only
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/b v1.0.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/b@v1.0.0/go.mod --
+module example.com/b
+
+go 1.21
+
+require example.com/y v1.1.0
+-- /mc/example.com/b@v1.0.0/b.go --
+package b
+
+const Cached = 1
+-- /mc/example.com/b@v1.0.0/only/only.go --
+package only
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... builtin
+-- /go.work --
+go 1.20
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.16
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.20
+-- /b/b.go --
+package b
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+
+require example.com/y v1.1.0
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+import "example.com/y"
+
+const X = y.Y
+-- /mc/example.com/x@v1.0.0/sub/sub.go --
+package sub
+
+const S = "s"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... builtin
+-- /go.work --
+go 1.20
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.20
+-- /b/b.go --
+package b
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+
+require example.com/y v1.1.0
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+import "example.com/y"
+
+const X = y.Y
+-- /mc/example.com/x@v1.0.0/sub/sub.go --
+package sub
+
+const S = "s"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m $C/example.com/x@v1.0.0/sub $C/example.com/y@v1.1.0 builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+
+require example.com/y v1.1.0
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+import "example.com/y"
+
+const X = y.Y
+-- /mc/example.com/x@v1.0.0/sub/sub.go --
+package sub
+
+const S = "s"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== b example.com/x/sub example.com/y example.com/x/nosuch builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+
+require example.com/y v1.1.0
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+import "example.com/y"
+
+const X = y.Y
+-- /mc/example.com/x@v1.0.0/sub/sub.go --
+package sub
+
+const S = "s"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import "example.com/x"
+
+var _ = x.X
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.99
+
+require example.com/y v1.1.0
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+import "example.com/y"
+
+const X = y.Y
+-- /mc/example.com/x@v1.0.0/sub/sub.go --
+package sub
+
+const S = "s"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.99
+
+require example.com/y v1.1.0
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+import "example.com/y"
+
+const X = y.Y
+-- /mc/example.com/x@v1.0.0/sub/sub.go --
+package sub
+
+const S = "s"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import _ "example.com/q"
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.99
+
+require example.com/y v1.1.0
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+import "example.com/y"
+
+const X = y.Y
+-- /mc/example.com/x@v1.0.0/sub/sub.go --
+package sub
+
+const S = "s"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import "example.com/x"
+
+var _ = x.X
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+require example.com/nosuch v1.0.0
+-- /b/b.go --
+package b
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.99
+
+require example.com/y v1.1.0
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+import "example.com/y"
+
+const X = y.Y
+-- /mc/example.com/x@v1.0.0/sub/sub.go --
+package sub
+
+const S = "s"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+-- /mc/cache/download/example.com/y/@v/v1.1.0.info/ --
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./s
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import _ "example.com/x/sub"
+-- /s/go.mod --
+module example.com/x/sub
+
+go 1.27
+-- /s/s.go --
+package sub
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+
+require example.com/y v1.1.0
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+import "example.com/y"
+
+const X = y.Y
+-- /mc/example.com/x@v1.0.0/sub/sub.go --
+package sub
+
+const S = "s"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== . $R/m/... $R/b/... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import (
+	_ "example.com/y"
+	_ "example.com/y/nosuch"
+	_ "example.org/q"
+)
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+
+import _ "example.com/x"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/z v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/z"
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/lib/lib.go --
+package lib
+-- /mc/example.com/z@v1.0.0/go.mod --
+module example.com/z
+
+go 1.21
+-- /mc/example.com/z@v1.0.0/z.go --
+package z
+
+import _ "example.com/b/lib"
+==== m ./... builtin declined=the requirement of example.com/y in go.mod
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+
+require example.com/y v1.0.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+
+require example.com/y v1.1.0
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+import "example.com/y"
+
+const X = y.Y
+-- /mc/example.com/x@v1.0.0/sub/sub.go --
+package sub
+
+const S = "s"
+-- /mc/example.com/y@v1.0.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.0.0/y.go --
+package y
+
+const Y = "y"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0
+
+toolchain go1.27.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.0.0
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import "example.com/y"
+
+var _ = y.Y
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.0.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.0.0/y.go --
+package y
+
+const Y = "y"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/m v1.0.0
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/m@v1.0.0/go.mod --
+module example.com/m
+
+go 1.21
+-- /mc/example.com/m@v1.0.0/old.go --
+package old
+==== m ./... $R/b builtin test
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import (
+	"example.com/x"
+	"example.com/y"
+	"example.com/z"
+)
+
+var _ = x.X + y.Y + z.Z
+-- a_test.go --
+package a
+
+import (
+	"testing"
+
+	"example.com/y"
+)
+
+func TestA(t *testing.T) { _ = y.Y }
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+
+import _ "example.com/m"
+-- /b/b_test.go --
+package b_test
+
+import _ "example.com/b"
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+
+require (
+	example.com/y v1.1.0
+	example.com/z v1.0.0
+)
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+const X = "x"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
+-- /mc/example.com/z@v1.0.0/go.mod --
+module example.com/z
+
+go 1.20
+-- /mc/example.com/z@v1.0.0/z.go --
+package z
+
+const Z = "z"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/p v1.0.0
+
+require example.com/q v1.0.0
+-- a.go --
+package a
+
+import (
+	_ "example.com/p"
+	_ "example.com/r"
+	_ "example.com/t"
+)
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/p@v1.0.0/go.mod --
+module example.com/p
+
+go 1.21
+-- /mc/example.com/p@v1.0.0/p.go --
+package p
+
+const V = "v1.0.0"
+-- /mc/example.com/p@v1.1.0/go.mod --
+module example.com/p
+
+go 1.21
+
+require (
+	example.com/r v1.0.0
+	example.com/s v1.0.0
+)
+-- /mc/example.com/p@v1.1.0/p.go --
+package p
+
+const V = "v1.1.0"
+-- /mc/example.com/q@v1.0.0/go.mod --
+module example.com/q
+
+go 1.21
+
+require (
+	example.com/p v1.1.0
+)
+-- /mc/example.com/q@v1.0.0/q.go --
+package q
+
+const V = "v1.0.0"
+-- /mc/example.com/r@v1.0.0/go.mod --
+module example.com/r
+
+go 1.21
+-- /mc/example.com/r@v1.0.0/r.go --
+package r
+
+const V = "v1.0.0"
+-- /mc/example.com/r@v1.1.0/go.mod --
+module example.com/r
+
+go 1.21
+
+require (
+	example.com/t v1.0.0
+)
+-- /mc/example.com/r@v1.1.0/r.go --
+package r
+
+const V = "v1.1.0"
+-- /mc/example.com/s@v1.0.0/go.mod --
+module example.com/s
+
+go 1.21
+
+require (
+	example.com/r v1.1.0
+)
+-- /mc/example.com/s@v1.0.0/s.go --
+package s
+
+const V = "v1.0.0"
+-- /mc/example.com/t@v1.0.0/go.mod --
+module example.com/t
+
+go 1.21
+-- /mc/example.com/t@v1.0.0/t.go --
+package t
+
+const V = "v1.0.0"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/p v1.0.0
+
+require example.com/q v1.0.0
+-- a.go --
+package a
+
+import (
+	_ "example.com/p"
+	_ "example.com/w"
+)
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/p@v1.0.0/go.mod --
+module example.com/p
+
+go 1.21
+-- /mc/example.com/p@v1.0.0/p.go --
+package p
+
+const V = "v1.0.0"
+-- /mc/example.com/p@v1.1.0/go.mod --
+module example.com/p
+
+go 1.21
+
+require (
+	example.com/u v1.0.0
+)
+-- /mc/example.com/p@v1.1.0/p.go --
+package p
+
+const V = "v1.1.0"
+-- /mc/example.com/p@v1.2.0/go.mod --
+module example.com/p
+
+go 1.21
+
+require (
+	example.com/w v1.0.0
+)
+-- /mc/example.com/p@v1.2.0/p.go --
+package p
+
+const V = "v1.2.0"
+-- /mc/example.com/q@v1.0.0/go.mod --
+module example.com/q
+
+go 1.21
+
+require (
+	example.com/p v1.1.0
+)
+-- /mc/example.com/q@v1.0.0/q.go --
+package q
+
+const V = "v1.0.0"
+-- /mc/example.com/u@v1.0.0/go.mod --
+module example.com/u
+
+go 1.21
+
+require (
+	example.com/p v1.2.0
+)
+-- /mc/example.com/u@v1.0.0/u.go --
+package u
+
+const V = "v1.0.0"
+-- /mc/example.com/w@v1.0.0/go.mod --
+module example.com/w
+
+go 1.21
+-- /mc/example.com/w@v1.0.0/w.go --
+package w
+
+const V = "v1.0.0"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/p v1.0.0
+-- a.go --
+package a
+
+import (
+	_ "example.com/q"
+	_ "example.com/r"
+)
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/p@v1.0.0/go.mod --
+module example.com/p
+
+go 1.16
+
+require (
+	example.com/q v1.0.0
+)
+-- /mc/example.com/p@v1.0.0/p.go --
+package p
+
+const V = "v1.0.0"
+-- /mc/example.com/q@v1.0.0/go.mod --
+module example.com/q
+
+go 1.21
+
+require (
+	example.com/r v1.0.0
+)
+-- /mc/example.com/q@v1.0.0/q.go --
+package q
+
+const V = "v1.0.0"
+-- /mc/example.com/r@v1.0.0/go.mod --
+module example.com/r
+
+go 1.21
+-- /mc/example.com/r@v1.0.0/r.go --
+package r
+
+const V = "v1.0.0"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/p v1.0.0
+-- a.go --
+package a
+
+import (
+	_ "example.com/p"
+)
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/p@v1.0.0/go.mod --
+module example.com/p
+
+
+require (
+	example.com/q v1.0.0
+)
+-- /mc/example.com/p@v1.0.0/p.go --
+package p
+
+const V = "v1.0.0"
+==== m $C/example.com/b@v1.0.0 builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/b v1.0.0
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/b@v1.0.0/go.mod --
+module example.com/b
+
+go 1.21
+-- /mc/example.com/b@v1.0.0/b.go --
+package b
+
+const V = "v1.0.0"
+==== . $R/m/... $R/b/... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/p v1.0.0 // indirect
+
+require example.com/q v1.0.0 // indirect
+-- a.go --
+package a
+
+import (
+	_ "example.com/p/sub"
+)
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+require example.com/p v1.0.0
+
+require example.com/q v1.0.0 // indirect
+-- /b/b.go --
+package b
+-- /mc/example.com/p@v1.0.0/go.mod --
+module example.com/p
+
+go 1.21
+-- /mc/example.com/p@v1.0.0/p.go --
+package p
+
+const V = "v1.0.0"
+-- /mc/example.com/p@v1.0.0/sub/sub.go --
+package sub
+
+import _ "example.com/q"
+-- /mc/example.com/q@v1.0.0/go.mod --
+module example.com/q
+
+go 1.21
+-- /mc/example.com/q@v1.0.0/q.go --
+package q
+
+const V = "v1.0.0"
+==== m fmt builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/nosuch v1.0.0
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+==== m example.org/q
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/nosuch v1.0.0
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+==== m example.org/q example.com/p/nosuch
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/p v1.0.0
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/p@v1.0.0/go.mod --
+module example.com/p
+
+go 1.21
+-- /mc/example.com/p@v1.0.0/p.go --
+package p
+
+const V = "v1.0.0"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/p v1.0.0
+-- a.go --
+package a
+
+import (
+	_ "example.com/p"
+)
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+require example.com/p v1.1.0
+-- /b/b.go --
+package b
+-- /mc/example.com/p@v1.1.0/go.mod --
+module example.com/p
+
+go 1.21
+-- /mc/example.com/p@v1.1.0/p.go --
+package p
+
+const V = "v1.1.0"
+==== . $R/b builtin test
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/p v1.0.0 // indirect
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /b/b_test.go --
+package b_test
+
+import _ "example.com/p"
+-- /mc/example.com/p@v1.0.0/go.mod --
+module example.com/p
+
+go 1.21
+-- /mc/example.com/p@v1.0.0/p.go --
+package p
+
+const V = "v1.0.0"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+
+require example.com/y v1.1.0 // indirect
+-- a.go --
+package a
+
+import (
+	_ "example.com/x"
+)
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+require example.com/y v1.1.0
+-- /b/b.go --
+package b
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+
+require (
+	example.com/y v1.1.0
+)
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+import _ "example.com/y"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const V = "v1.1.0"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/a v1.0.0
+
+require example.com/c v1.0.0
+-- a.go --
+package a
+
+import (
+	_ "example.com/p"
+)
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/a@v1.0.0/go.mod --
+module example.com/a
+
+go 1.21
+-- /mc/example.com/a@v1.0.0/a.go --
+package a
+
+const V = "v1.0.0"
+-- /mc/example.com/a@v1.1.0/go.mod --
+module example.com/a
+
+go 1.21
+
+require (
+	example.com/p v1.0.0
+	example.com/d v1.0.0
+)
+-- /mc/example.com/a@v1.1.0/a.go --
+package a
+
+const V = "v1.1.0"
+-- /mc/example.com/a@v1.2.0/go.mod --
+module example.com/a
+
+go 1.21
+-- /mc/example.com/a@v1.2.0/a.go --
+package a
+
+const V = "v1.2.0"
+-- /mc/example.com/c@v1.0.0/go.mod --
+module example.com/c
+
+go 1.21
+
+require (
+	example.com/a v1.1.0
+)
+-- /mc/example.com/c@v1.0.0/c.go --
+package c
+
+const V = "v1.0.0"
+-- /mc/example.com/d@v1.0.0/go.mod --
+module example.com/d
+
+go 1.21
+
+require (
+	example.com/p v1.1.0
+)
+-- /mc/example.com/d@v1.0.0/d.go --
+package d
+
+const V = "v1.0.0"
+-- /mc/example.com/e@v1.0.0/go.mod --
+module example.com/e
+
+go 1.21
+
+require (
+	example.com/a v1.2.0
+	example.com/p v1.2.0
+)
+-- /mc/example.com/e@v1.0.0/e.go --
+package e
+
+const V = "v1.0.0"
+-- /mc/example.com/p@v1.0.0/go.mod --
+module example.com/p
+
+go 1.21
+-- /mc/example.com/p@v1.0.0/p.go --
+package p
+
+const V = "v1.0.0"
+-- /mc/example.com/p@v1.1.0/go.mod --
+module example.com/p
+
+go 1.21
+
+require (
+	example.com/e v1.0.0
+)
+-- /mc/example.com/p@v1.1.0/p.go --
+package p
+
+const V = "v1.1.0"
+-- /mc/example.com/p@v1.2.0/go.mod --
+module example.com/p
+
+go 1.21
+-- /mc/example.com/p@v1.2.0/p.go --
+package p
+
+const V = "v1.2.0"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/a v1.0.0
+
+require example.com/c v1.0.0
+-- a.go --
+package a
+
+import (
+	_ "example.com/q"
+)
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/a@v1.0.0/go.mod --
+module example.com/a
+
+go 1.21
+-- /mc/example.com/a@v1.0.0/a.go --
+package a
+
+const V = "v1.0.0"
+-- /mc/example.com/a@v1.1.0/go.mod --
+module example.com/a
+
+go 1.21
+
+require (
+	example.com/p v1.0.0
+	example.com/q v1.0.0
+)
+-- /mc/example.com/a@v1.1.0/a.go --
+package a
+
+const V = "v1.1.0"
+-- /mc/example.com/c@v1.0.0/go.mod --
+module example.com/c
+
+go 1.21
+
+require (
+	example.com/a v1.1.0
+)
+-- /mc/example.com/c@v1.0.0/c.go --
+package c
+
+const V = "v1.0.0"
+-- /mc/example.com/e@v1.0.0/go.mod --
+module example.com/e
+
+go 1.21
+
+require (
+	example.com/q v1.1.0
+)
+-- /mc/example.com/e@v1.0.0/e.go --
+package e
+
+const V = "v1.0.0"
+-- /mc/example.com/p@v1.0.0/go.mod --
+module example.com/p
+
+go 1.21
+-- /mc/example.com/p@v1.0.0/p.go --
+package p
+
+const V = "v1.0.0"
+-- /mc/example.com/p@v1.1.0/go.mod --
+module example.com/p
+
+go 1.21
+
+require (
+	example.com/e v1.0.0
+)
+-- /mc/example.com/p@v1.1.0/p.go --
+package p
+
+const V = "v1.1.0"
+-- /mc/example.com/q@v1.0.0/go.mod --
+module example.com/q
+
+go 1.21
+
+require (
+	example.com/p v1.1.0
+)
+-- /mc/example.com/q@v1.0.0/q.go --
+package q
+
+const V = "v1.0.0"
+-- /mc/example.com/q@v1.1.0/go.mod --
+module example.com/q
+
+go 1.21
+-- /mc/example.com/q@v1.1.0/q.go --
+package q
+
+const V = "v1.1.0"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/u v1.0.0
+
+require example.com/a v1.0.0
+-- a.go --
+package a
+
+import (
+	_ "example.com/p"
+)
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/u@v1.0.0/go.mod --
+module example.com/u
+
+go 1.16
+
+require (
+	example.com/p v1.0.0
+)
+-- /mc/example.com/u@v1.0.0/u.go --
+package u
+
+const V = "v1.0.0"
+-- /mc/example.com/a@v1.0.0/go.mod --
+module example.com/a
+
+go 1.21
+
+require (
+	example.com/p v1.1.0
+)
+-- /mc/example.com/a@v1.0.0/a.go --
+package a
+
+const V = "v1.0.0"
+-- /mc/example.com/p@v1.0.0/go.mod --
+module example.com/p
+
+go 1.21
+-- /mc/example.com/p@v1.0.0/p.go --
+package p
+
+const V = "v1.0.0"
+-- /mc/example.com/p@v1.1.0/go.mod --
+module example.com/p
+
+go 1.21
+-- /mc/example.com/p@v1.1.0/p.go --
+package p
+
+const V = "v1.1.0"
+==== m ./... builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0
+
+require example.com/z v1.0.0
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const V = "v1.1.0"
+-- /mc/example.com/z@v1.0.0/go.mod --
+module example.com/z
+
+go 1.21
+-- /mc/example.com/z@v1.0.0/z.go --
+package z
+
+const V = "v1.0.0"
+-- go.sum --
+example.com/y v1.1.0 h1:?
+example.com/y v1.1.0/go.mod h1:?
+==== . $R/out builtin
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+require example.com/nosuch v1.0.0
+-- /b/b.go --
+package b
+-- /out/o.go --
+package o
+==== m ./... builtin declined=go.mod, go.sum or the module cache stops the go command
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/y v1.1.0
+-- a.go --
+package a
+
+import (
+	_ "example.com/y"
+)
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const V = "v1.1.0"
+-- /b/go.sum/keep --
+==== m ./... builtin declined=the directive replace in go.mod
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+require example.com/y v1.1
+
+replace example.com/y => ../y
+-- /b/b.go --
+package b
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./b
+use ./m
+-- go.mod --
+module fmt
+
+go 1.27
+-- a.go --
+package a
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+require example.com/nosuch v1.0.0
+-- /b/b.go --
+package b
