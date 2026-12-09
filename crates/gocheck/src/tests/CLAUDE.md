@@ -9,12 +9,14 @@
   the package of `GOCHECK_ONE` and `GOCHECK_VERSION` to the file of
   `GOCHECK_OUT`, to be put beside Go's `-run` answer.
 - `render.rs` writes the answer of the checker as the recorder writes
-  Go's: `answer` gives the six parts of a record, or one of the
+  Go's: `answer` gives the seven parts of a record, or one of the
   words below.
+- `sets.rs` writes the last part, the type sets of the interface
+  types as written: `type_sets`.
 - `ring.rs` is `names_ring`, the recorder's rule for the packages on
   which Go may never end.
 - `recorded.tsv` is what the recorder wrote with `-gate hand`: Go's
-  answers for the 522 packages written by hand, each at two Go
+  answers for the 662 packages written by hand, each at two Go
   versions. `random.tsv` is what it wrote with `-gate random`: 1,200
   random packages. They are two files because one may not pass a
   million bytes.
@@ -34,13 +36,16 @@
 - `shapes.rs` tests what no record shows of struct and function
   types: a function type keeps the scope of its parameters, and a
   field belongs to the package that writes it.
+- `faces.rs` tests what no record shows of interface types: when a
+  check is done, the store notes nothing more of the type sets that
+  are computed.
 - `words.rs` tests what no record shows: the texts of `Unchecked`, the
   reason for a package outside the slice, that a package inside it is
   not declined, Go's number and name of each `Mode`, and that many shallow constants are not counted as depth.
 
 A record is `check`, `v=` and the Go version, and one word per file
 (the source with `%xx` for every byte that is not a visible ASCII
-character). The answer is one word or six parts. The words are
+character). The answer is one word or seven parts. The words are
 `unbuilt` for a package outside the slice, `endless` for one on which
 Go may never end (`names_ring` here says the same without checking),
 and `panic` where Go panicked, which is what `render.rs` writes for
@@ -49,7 +54,7 @@ checker declines when it reaches it (a call of something named like
 a built-in function or of what may be a value of a function type, a
 tag that is no UTF-8) is recorded with `unbuilt` as a second answer,
 because nobody knows whether Go would have reached that place. The
-six parts have ` | ` between them: the errors (position, reach, code,
+seven parts have ` | ` between them: the errors (position, reach, code,
 soft or not, message), each expression that has a record (reach,
 mode, type, value), the identifiers that declare, the identifiers
 that use, the scopes with their objects, each followed by the scopes
@@ -57,7 +62,10 @@ inside it (where it is, whether it is the scope of a function, its
 names, each with the place from which it is seen) and then the order of the values of the variables (`init`,
 the variables, the place and the text of the value), and last the
 fields that declare a variable without a name and the function types
-with their scopes. A variable is written with the number of its kind
+with their scopes, and at the end the type set of every interface
+type that is written with an element (where it is written, its
+methods in order with their places, its terms or `all`, and whether
+it is comparable). A variable is written with the number of its kind
 (`kind=4` is a parameter, 5 a result, 6 a field) and `embedded`. A
 part over 64 bytes is its hash and its length, so a difference is
 found with `one_package_in_full`.

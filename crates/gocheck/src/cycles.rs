@@ -1,9 +1,7 @@
 //! Declarations that lead back to themselves: Go's `cycles.go` and
 //! `validtype.go`, and `validCycle` and `cycleError` of `decl.go`.
 
-use gotypes::{
-    Basic, ObjId, ObjKind, Struct, Type, TypeId, is_alias, resolve_alias, set_rhs, unalias,
-};
+use gotypes::{Basic, ObjId, ObjKind, Type, TypeId, is_alias, resolve_alias, set_rhs, unalias};
 
 use crate::built::{Built, kind};
 use crate::checker::{Checker, Decl};
@@ -268,8 +266,8 @@ fn holds_no(check: &mut Checker<'_>, mut typ: TypeId, nest: &mut Vec<TypeId>) ->
             typ = array.elem;
             continue;
         }
-        if let Type::Struct(written) = node {
-            return fields_hold_no(check, written, nest);
+        if matches!(node, Type::Struct(_) | Type::Interface(_) | Type::Union(_)) {
+            return parts_hold_no(check, node, nest);
         }
         let Type::Named(at) = node else {
             return true;
@@ -295,17 +293,45 @@ fn holds_no(check: &mut Checker<'_>, mut typ: TypeId, nest: &mut Vec<TypeId>) ->
     }
 }
 
-/// [`holds_no`] for each field of the struct type `written`. The
-/// fields are read one at a time, so that no list of them is made
-/// for the way down.
-fn fields_hold_no(check: &mut Checker<'_>, written: Struct, nest: &mut Vec<TypeId>) -> bool {
-    let field = |check: &Checker<'_>, at: usize| {
-        let fields = written.fields.of(&check.store.types.pools().objs);
-        fields.get(at).map(|&field| type_of(check, field))
-    };
+/// The type at the place `at` among the fields of a struct type, the
+/// embedded types of an interface type or the terms of a union, each
+/// of which is `node`. `None` is the end, and a field without a type
+/// has the invalid type.
+fn part(check: &Checker<'_>, node: Type, at: usize) -> Option<TypeId> {
+    let types = &check.store.types;
+    let pools = types.pools();
+    match node {
+        Type::Struct(written) => {
+            let field = written.fields.of(&pools.objs).get(at)?;
+            Some(type_of(check, *field).unwrap_or(Basic::Invalid.id()))
+        }
+        Type::Interface(interface) => {
+            let embeddeds = types.interface(interface).embeddeds;
+            embeddeds.of(&pools.types).get(at).copied()
+        }
+        Type::Union(terms) => Some(terms.of(&pools.terms).get(at)?.typ),
+        Type::Basic(_)
+        | Type::Array(_)
+        | Type::Slice(_)
+        | Type::Pointer(_)
+        | Type::Tuple(_)
+        | Type::Signature(_)
+        | Type::Map(_)
+        | Type::Chan(_)
+        | Type::Named(_)
+        | Type::TypeParam(_)
+        | Type::Alias(_) => None,
+    }
+}
+
+/// [`holds_no`] for each field of a struct type, each embedded type
+/// of an interface type or each term of a union, which `node` is.
+/// They are read one at a time, so that no list of them is made for
+/// the way down.
+fn parts_hold_no(check: &mut Checker<'_>, node: Type, nest: &mut Vec<TypeId>) -> bool {
     let mut at = 0;
-    while let Some(typ) = field(check, at) {
-        if !typ.is_none_or(|typ| inside(check, typ, nest)) {
+    while let Some(typ) = part(check, node, at) {
+        if !inside(check, typ, nest) {
             return false;
         }
         at += 1;
@@ -317,7 +343,19 @@ fn fields_hold_no(check: &mut Checker<'_>, written: Struct, nest: &mut Vec<TypeI
 /// what [`holds_no`] looks into.
 fn holds_values(check: &Checker<'_>, typ: TypeId) -> bool {
     let node = check.store.types.get(unalias(check.store, typ));
-    matches!(node, Type::Array(_) | Type::Struct(_) | Type::Named(_))
+    match node {
+        Type::Array(_) | Type::Struct(_) | Type::Named(_) | Type::Union(_) => true,
+        Type::Interface(interface) => !check.store.types.interface(interface).embeddeds.is_empty(),
+        Type::Basic(_)
+        | Type::Slice(_)
+        | Type::Pointer(_)
+        | Type::Tuple(_)
+        | Type::Signature(_)
+        | Type::Map(_)
+        | Type::Chan(_)
+        | Type::TypeParam(_)
+        | Type::Alias(_) => false,
+    }
 }
 
 /// [`holds_no`] one level further down.

@@ -132,6 +132,36 @@ func shaped(n int) string {
 	return src.String()
 }
 
+// faced is a file of n declarations of eight kinds: an interface of
+// two methods, two that embed the ones before, a constraint, and four
+// variables of such types with an assignment, a conversion and a
+// comparison as their values.
+func faced(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		switch at % 8 {
+		case 0:
+			fmt.Fprintf(&src, "type I%d interface { Read(p []byte) (n int, err error); Close() error }\n", at)
+		case 1:
+			fmt.Fprintf(&src, "type J%d interface { I%d; Write(p []byte) (n int, err error) }\n", at, at-1)
+		case 2:
+			fmt.Fprintf(&src, "type K%d interface { I%d; J%d; String() string }\n", at, at-2, at-1)
+		case 3:
+			fmt.Fprintf(&src, "type C%d interface { ~int | ~string | ~float64; comparable }\n", at)
+		case 4:
+			fmt.Fprintf(&src, "var v%d K%d\n", at, at-2)
+		case 5:
+			fmt.Fprintf(&src, "var w%d I%d = v%d\n", at, at-5, at-1)
+		case 6:
+			fmt.Fprintf(&src, "var x%d = J%d(v%d) == w%d\n", at, at-5, at-2, at-1)
+		default:
+			fmt.Fprintf(&src, "var y%d interface { Close() error; Read(p []byte) (n int, err error) } = w%d\n", at, at-2)
+		}
+	}
+	return src.String()
+}
+
 // variables is a file of n variables of eight kinds that refer to
 // variables before them and after them.
 func variables(n int) string {
@@ -265,4 +295,5 @@ func main() {
 	timed("check/vars", variables(count))
 	timed("check/types", typed(count))
 	timed("check/shapes", shaped(count))
+	timed("check/faces", faced(count))
 }

@@ -6,6 +6,7 @@ use gotypes::ObjId;
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::operand::{OK_VALUE, Operand};
+use crate::typesets::settle;
 
 /// An error of the checker: Go's `types.Error`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,6 +116,7 @@ pub fn soft_error(check: &mut Checker<'_>, at: Span, code: Code, msg: String) {
 /// the first part is the error and the others say more, each at
 /// its own place.
 pub fn report(check: &mut Checker<'_>, code: Code, soft: bool, parts: &[(Span, String)]) {
+    settle(check);
     let Some((first, more)) = parts.split_first() else {
         return;
     };

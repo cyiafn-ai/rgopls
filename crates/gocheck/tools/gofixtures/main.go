@@ -7,11 +7,11 @@
 // package: its source with every byte that is not a visible ASCII
 // character, the percent sign and the colon written as % and two
 // hexadecimal digits. The answer is "unbuilt" for a package outside
-// what the Rust checker checks, or six parts with " | " between them:
-// the errors, what is recorded for each expression, the identifiers
-// that declare, the identifiers that use, the scopes, and the objects
-// without a name. A part over 64 bytes is written as its hash and its
-// length.
+// what the Rust checker checks, or seven parts with " | " between
+// them: the errors, what is recorded for each expression, the
+// identifiers that declare, the identifiers that use, the scopes, the
+// objects without a name, and the type sets of the interface types. A
+// part over 64 bytes is written as its hash and its length.
 //
 //	go run . -n 300000 > /tmp/gocheck.tsv
 //	go run . -gate hand > ../../src/tests/recorded.tsv

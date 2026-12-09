@@ -21,9 +21,12 @@ pub enum Since {
     /// Underscores in numbers, binary and octal prefixes, signed shift
     /// counts.
     Go1_13,
+    /// Interfaces that embed one method twice.
+    Go1_14,
     /// The conversion of a slice to a pointer to an array.
     Go1_17,
-    /// Type parameters, `any` and `comparable`.
+    /// Type parameters, `any` and `comparable`, and interfaces that
+    /// embed what is no interface.
     Go1_18,
     /// The conversion of a slice to an array.
     Go1_20,
@@ -32,9 +35,10 @@ pub enum Since {
 impl Since {
     /// Every version that is asked for, in the order of the bits of
     /// [`Lang`].
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Go1_9,
         Self::Go1_13,
+        Self::Go1_14,
         Self::Go1_17,
         Self::Go1_18,
         Self::Go1_20,
@@ -45,6 +49,7 @@ impl Since {
         match self {
             Self::Go1_9 => ("go1.9", 1),
             Self::Go1_13 => ("go1.13", 2),
+            Self::Go1_14 => ("go1.14", 32),
             Self::Go1_17 => ("go1.17", 4),
             Self::Go1_18 => ("go1.18", 8),
             Self::Go1_20 => ("go1.20", 16),

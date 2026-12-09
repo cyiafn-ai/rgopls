@@ -21,10 +21,32 @@ func plain(n ast.Node) bool {
 	case *ast.BadExpr, *ast.Ident, *ast.BasicLit, *ast.ParenExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.StarExpr, *ast.CallExpr:
 	case *ast.ArrayType, *ast.MapType, *ast.ChanType, *ast.Ellipsis:
 	case *ast.StructType, *ast.FieldList, *ast.Field, *ast.FuncType:
+	case *ast.InterfaceType:
+		return sortable(n)
 	default:
 		return false
 	}
 	return true
+}
+
+// sortable reports whether the methods of an interface type stay in
+// an order that the Rust checker knows when go/types sorts them by
+// name: there are no more than 12, or no two have one name. Go
+// reports the second of two methods of one name, and for more than 12
+// its sort, which is not stable, decides which that is.
+func sortable(written *ast.InterfaceType) bool {
+	names := map[string]bool{}
+	kept, twice := 0, false
+	for _, field := range written.Methods.List {
+		for _, name := range field.Names {
+			if name.Name != "_" {
+				kept++
+				twice = twice || names[name.Name]
+				names[name.Name] = true
+			}
+		}
+	}
+	return kept <= 12 || !twice
 }
 
 // plainFiles reports whether the Rust checker checks the files, as

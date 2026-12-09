@@ -30,6 +30,7 @@ fn typed_along(tree: &Tree, x: ExprId, constant: bool) -> Option<[Option<ExprId>
         | Built::Chan(_)
         | Built::Struct(_)
         | Built::Func(_)
+        | Built::Interface(_)
         | Built::Ellipsis(_)
         | Built::Other => return None,
         Built::Paren(paren) => [Some(tree.get(paren).x), None],

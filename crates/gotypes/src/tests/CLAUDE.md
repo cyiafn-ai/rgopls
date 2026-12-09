@@ -67,10 +67,16 @@
   as many as the parameters, more type arguments than type
   parameters, a method without a type, and the room of a walk for
   type parameters that a second walk uses.
+- `watched.rs` tests what a checker of source tells the computation
+  of a type set and hears from it: nothing is noted while no checker
+  reads, a method twice is noted and taken once, and an element that
+  is no interface is left out before go1.18.
 - `late.rs` tests the types that a checker declares before it reads
   their right-hand sides: that every type on the way keeps what was
   found under it, that a type nobody asked follows its right-hand
-  side, and the three questions after which a store is stuck. No
+  side, the three questions after which a store is stuck, and that
+  two aliases without a right-hand side are identical to each other
+  alone. No
   record reaches them: the recorder makes types through Go's
   constructors.
 - `exprs.rs` is Go's `TestExprString`, which reads the table of

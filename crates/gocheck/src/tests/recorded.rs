@@ -53,6 +53,6 @@ fn one_package_in_full() {
     };
     let version = std::env::var("GOCHECK_VERSION").unwrap_or_default();
     let texts: Vec<Vec<u8>> = source.split(' ').filter_map(recorded::unescape).collect();
-    let parts = answer(&version, texts).unwrap_or_else(|unbuilt| [(); 6].map(|()| unbuilt.clone()));
+    let parts = answer(&version, texts).unwrap_or_else(|unbuilt| [(); 7].map(|()| unbuilt.clone()));
     std::fs::write(out, parts.join("\n--\n")).unwrap();
 }

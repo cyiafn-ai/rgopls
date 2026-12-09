@@ -8,7 +8,7 @@ use gotypes::{Ids, Name, ObjId, Object, TypeId};
 use crate::built::{Built, Unchecked, kind};
 use crate::checker::Checker;
 use crate::code::Code;
-use crate::delayed::Delayed;
+use crate::delayed::{Delayed, later};
 use crate::report::{at_obj, error, span};
 use crate::resolve::ident_text;
 use crate::scope::redeclared;
@@ -65,7 +65,7 @@ fn embed(check: &mut Checker<'_>, fields: &mut Fields, field: Field, (typ, tag):
     add(check, fields, name, (typ, tag, true));
     let file = check.env.file;
     let expr = field.ty;
-    check.delayed.push(Delayed::Embedded { file, expr, typ });
+    later(check, Delayed::Embedded { file, expr, typ });
 }
 
 /// Adds the field `ident` of the type `typ` with `tag`, unless

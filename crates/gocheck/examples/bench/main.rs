@@ -127,6 +127,41 @@ fn shaped(at: usize) -> String {
     }
 }
 
+/// The declaration `at` of a table of interface types, which is one
+/// of eight kinds: an interface of two methods, two that embed the
+/// ones before, a constraint, and four variables of such types with
+/// an assignment, a conversion and a comparison as their values.
+fn faced(at: usize) -> String {
+    let before = |back: usize| at - back;
+    match at % 8 {
+        0 => {
+            format!("type I{at} interface {{ Read(p []byte) (n int, err error); Close() error }}\n")
+        }
+        1 => format!(
+            "type J{at} interface {{ I{}; Write(p []byte) (n int, err error) }}\n",
+            before(1)
+        ),
+        2 => format!(
+            "type K{at} interface {{ I{}; J{}; String() string }}\n",
+            before(2),
+            before(1)
+        ),
+        3 => format!("type C{at} interface {{ ~int | ~string | ~float64; comparable }}\n"),
+        4 => format!("var v{at} K{}\n", before(2)),
+        5 => format!("var w{at} I{} = v{}\n", before(5), before(1)),
+        6 => format!(
+            "var x{at} = J{}(v{}) == w{}\n",
+            before(5),
+            before(2),
+            before(1)
+        ),
+        _ => format!(
+            "var y{at} interface {{ Close() error; Read(p []byte) (n int, err error) }} = w{}\n",
+            before(2)
+        ),
+    }
+}
+
 /// A file of `count` constants, each with an error of one of three
 /// kinds.
 fn wrong(count: usize) -> String {
@@ -233,5 +268,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     timed("check/files", files.collect())?;
     timed("check/vars", vec![file((0..COUNT).map(variable))])?;
     timed("check/types", vec![file((0..COUNT).map(typed))])?;
-    timed("check/shapes", vec![file((0..COUNT).map(shaped))])
+    timed("check/shapes", vec![file((0..COUNT).map(shaped))])?;
+    timed("check/faces", vec![file((0..COUNT).map(faced))])
 }

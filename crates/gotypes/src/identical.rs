@@ -118,6 +118,9 @@ fn both(cx: &mut Compare<'_>, x: In, y: In, how: How<'_>) -> bool {
             _ => false,
         },
         (Type::TypeParam(_), Type::TypeParam(_)) => cx.stands_for(x) == cx.stands_for(y),
+        // Two aliases that a checker has not read to their ends: Go
+        // takes each for nil, and nil is identical to nil.
+        (Type::Alias(_), Type::Alias(_)) => true,
         _ => of_elements(first, second, true, |a, b| {
             both(cx, x.inner(a), y.inner(b), how)
         }),

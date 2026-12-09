@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"runtime/debug"
 	"strings"
+	"unsafe"
 )
 
 // unbuilt is the answer for a package that the Rust checker does not
@@ -157,6 +158,54 @@ func (c *checked) implicits() string {
 	return strings.Join(out, "\n")
 }
 
+// sets lists the type set that each interface type as written ended
+// with: its methods, each with the place that declares it, its terms,
+// and whether it is limited to comparable types. go/types computes a
+// type set when it is first asked for and keeps it, so the set of an
+// interface inside itself says who asked first.
+func (c *checked) sets() string {
+	var out []string
+	c.walk(func(n ast.Node) {
+		written, ok := n.(*ast.InterfaceType)
+		if !ok {
+			return
+		}
+		face, ok := c.info.Types[written].Type.(*types.Interface)
+		if !ok {
+			return
+		}
+		var methods []string
+		for i := range face.NumMethods() {
+			m := face.Method(i)
+			methods = append(methods, types.ObjectString(m, nil)+"@"+c.at(m.Pos()))
+		}
+		set := reflect.ValueOf(face).Elem().FieldByName("tset").Elem()
+		out = append(out, fmt.Sprintf("%s:%s [%s] %s comparable=%v", c.at(n.Pos()), c.at(n.End()),
+			strings.Join(methods, "; "), terms(set.FieldByName("terms")), set.FieldByName("comparable").Bool()))
+	})
+	return strings.Join(out, "\n")
+}
+
+// terms writes the list of terms of a type set, which go/types does
+// not export: "all" for every type, or the terms in braces.
+func terms(list reflect.Value) string {
+	var out []string
+	for i := range list.Len() {
+		term := list.Index(i).Elem()
+		typ := term.FieldByName("typ")
+		if typ.IsNil() {
+			return "all"
+		}
+		tilde := ""
+		if term.FieldByName("tilde").Bool() {
+			tilde = "~"
+		}
+		of := reflect.NewAt(typ.Type(), unsafe.Pointer(typ.UnsafeAddr())).Elem().Interface().(types.Type)
+		out = append(out, tilde+types.TypeString(of, nil))
+	}
+	return "{" + strings.Join(out, " | ") + "}"
+}
+
 // errors lists what the checker reported, in the order it did. A byte
 // of a message that is no UTF-8 is written as U+FFFD, which is what a
 // message is in JSON.
@@ -254,9 +303,10 @@ func (c *checked) scopes() string {
 // observeCheck is the answer of a record "check": the program is
 // v=VERSION and one escaped source per file. The answer has a part for
 // the errors, the expressions, the identifiers that declare, the
-// identifiers that use, the scopes, and the objects without a name
-// with the scopes of the function types, each shortened by itself so
-// that a difference names its part.
+// identifiers that use, the scopes, the objects without a name with
+// the scopes of the function types, and the type sets of the
+// interface types, each shortened by itself so that a difference
+// names its part.
 func observeCheck(_ string, program []string) (answer string) {
 	version := strings.TrimPrefix(program[0], "v=")
 	var sources []string
@@ -285,7 +335,7 @@ func observeCheck(_ string, program []string) (answer string) {
 	if !built(c) {
 		return unbuilt
 	}
-	parts := []string{c.errors(), c.typesOf(), c.idents(c.info.Defs), c.idents(c.info.Uses), c.scopes(), c.implicits()}
+	parts := []string{c.errors(), c.typesOf(), c.idents(c.info.Defs), c.idents(c.info.Uses), c.scopes(), c.implicits(), c.sets()}
 	if full {
 		return strings.Join(parts, "\n--\n")
 	}

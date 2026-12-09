@@ -7,8 +7,9 @@
   strings, 2,000 constants that each refer to the next, 20 files of
   200, 1,000 variables of eight kinds that refer to earlier and
   later ones, 1,000 lines of types made of names, pointers, arrays,
-  maps and channels, and 1,000 lines of struct and function types
-  with variables of them. Its first line is the memory that the answer for 100,000 constants
+  maps and channels, 1,000 lines of struct and function types
+  with variables of them, and 1,000 lines of interface types that
+  embed each other with variables of them. Its first line is the memory that the answer for 100,000 constants
   holds. `../../tools/gobench/main.go` is the same program for Go's
   `go/types`.
 
