@@ -9,7 +9,9 @@ use crate::id::{List, ObjId, TypeId};
 use crate::object::{ObjKind, Object};
 use crate::store::Store;
 use crate::types::{Signature, Type};
-use crate::typestring::{Qualifier, ROOM, write_signature, write_type, write_type_params};
+use crate::typestring::{
+    Qualifier, ROOM, write_bare_signature, write_signature, write_type, write_type_params,
+};
 use crate::under::{unalias, under};
 
 /// Whether the type name `obj` declares an alias, as Go's
@@ -88,6 +90,27 @@ pub fn full_name(store: &Store, obj: ObjId) -> String {
         write_func_name(store, &mut out, object, Qualifier::Path);
     }
     out
+}
+
+/// The name of the function `obj` and its type without the names of
+/// parameters, as Go's error messages write a method: `funcString`.
+///
+/// With `packages` the paths are full and the first field that is not
+/// exported has its package after it. `None` where Go panics: the
+/// function has no function type, or that field no package.
+#[must_use]
+pub fn func_string(
+    store: &Store,
+    obj: ObjId,
+    qualifier: Qualifier,
+    packages: bool,
+) -> Option<String> {
+    let object = store.objects.get(obj)?;
+    let signature = signature_of(store, object)?;
+    let qualifier = (!packages).then_some(qualifier);
+    let mut out = String::with_capacity(ROOM);
+    out.push_str(store.names.get(object.name));
+    write_bare_signature(store, &mut out, signature, qualifier).then_some(out)
 }
 
 /// The text of `obj`, as Go's `ObjectString`.

@@ -6,6 +6,8 @@
 
 mod arena;
 mod basic;
+mod causes;
+mod commonunder;
 mod compare;
 mod construct;
 mod declare;
@@ -14,6 +16,7 @@ mod expand;
 mod id;
 mod identical;
 mod ids;
+mod implements;
 mod instance;
 mod instantiate;
 mod lookup;
@@ -39,11 +42,14 @@ mod tparams;
 mod typehash;
 mod types;
 mod typeset;
+mod typesteps;
 mod typestring;
 mod under;
 
 pub use arena::{Pools, Types};
 pub use basic::{Basic, Info};
+pub use causes::{missing_cause, unmet_cause};
+pub use commonunder::{NoCommon, common_under};
 pub use compare::{Env, In};
 pub use construct::{
     add_method, new_alias, new_interface, new_named, new_signature, new_struct, new_type_param,
@@ -59,15 +65,16 @@ pub use id::{
 };
 pub use identical::{identical, identical_ignore_tags};
 pub use ids::{same_id, same_pkg};
+pub use implements::{Unmet, assertable_to, assertion_lacks, implements, satisfies, unmet};
 pub use instance::{Instance, Instances, Need};
-pub use instantiate::{instance_of, instantiate, new_context};
+pub use instantiate::{Refused, instance_of, instantiate, instantiate_checked, new_context};
 pub use lookup::{Lookup, lookup_field_or_method};
 pub use methods::{expand_method, num_methods};
 pub use methodset::{MethodSet, method_set};
 pub use missing::{Missing, Why, missing_method};
 pub use names::{BuildMix, Mix, Name, Names};
 pub use object::{Builtin, ObjKind, Object, Objects, VarKind};
-pub use objstring::{full_name, is_alias, object_string};
+pub use objstring::{full_name, func_string, is_alias, object_string};
 pub use package::{Package, Packages};
 pub use path::Path;
 pub use predicates::{

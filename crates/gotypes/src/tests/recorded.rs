@@ -7,7 +7,7 @@ use gosyntax::literal::quote;
 use gosyntax::token::is_exported;
 
 use super::machine::{Item, Machine};
-use super::{generic, members, scopes, sets, sizes};
+use super::{generic, implementing, members, scopes, sets, sizes};
 use crate::{
     Basic, ObjId, ObjKind, Qualifier, Type, TypeId, TypeParam, fulfil, full_name, id, instance_of,
     is_alias, name, object_string, path, type_string, unalias, under,
@@ -27,6 +27,10 @@ const GENERICS: &[u8] = include_bytes!("generics.tsv");
 /// Go's answers for the programs of the gate about the methods of
 /// instances.
 const METHODS: &[u8] = include_bytes!("methods.tsv");
+
+/// Go's answers for the programs of the gate about what implements
+/// what, shared underlying types and validated instances.
+const IMPLEMENTS: &[u8] = include_bytes!("implements.tsv");
 
 /// The text of an object or a type, with full paths and as package 1
 /// sees it.
@@ -152,6 +156,8 @@ fn observed(machine: &mut Machine, what: &str, program: &str, top: Option<Item>)
     match (what, top?) {
         ("same", top) => sets::of_pair(machine, top),
         ("missing", top) => members::of_missing(machine, top),
+        ("impl" | "sat", top) => implementing::of_impl(machine, top, what == "sat"),
+        ("assert", top) => implementing::of_assert(machine, top),
         (_, Item::Type(None)) => Some("nil".to_owned()),
         ("set", Item::Type(Some(typ))) => sets::of_type(machine, typ),
         ("size", Item::Type(Some(typ))) => Some(sizes::of_type(machine, typ)),
@@ -159,8 +165,20 @@ fn observed(machine: &mut Machine, what: &str, program: &str, top: Option<Item>)
         ("mset", Item::Type(Some(typ))) => Some(members::of_mset(machine, typ, program)),
         ("inst", Item::Type(Some(typ))) => generic::of_inst(machine, typ),
         ("meth", Item::Type(Some(typ))) => generic::of_meth(machine, typ),
+        ("core", Item::Type(Some(typ))) => implementing::of_core(machine, typ),
         (_, item) => observe(machine, what, item),
     }
+}
+
+/// The answer of a `valid` record: its program but for the last word,
+/// which says what to instantiate.
+fn validated(machine: &mut Machine, program: &str) -> String {
+    let answer = program.rsplit_once(' ').and_then(|(program, last)| {
+        let top = machine.run(program)?;
+        machine.stack.push(top);
+        implementing::of_valid(machine, last)
+    });
+    answer.unwrap_or_else(|| "panic".to_owned())
 }
 
 /// The answer for the input of a record.
@@ -174,6 +192,9 @@ fn answer(input: &[u8]) -> String {
         return sizes::of_compiler(program).unwrap_or_else(|| "panic".to_owned());
     }
     let mut machine = Machine::new();
+    if what == "valid" {
+        return recorded::shorten(validated(&mut machine, program));
+    }
     let top = machine.run(program);
     let below = machine.stack.last().copied();
     // Go expands an instance and makes its methods when it asks for
@@ -216,6 +237,12 @@ fn the_recorded_instances_of_the_gate_agree() {
 fn the_recorded_methods_of_the_gate_agree() {
     let count = recorded::compare_within(LIMIT, METHODS, answer).unwrap();
     assert!(count > 1200, "only {count} records");
+}
+
+#[test]
+fn the_recorded_implements_of_the_gate_agree() {
+    let count = recorded::compare_within(LIMIT, IMPLEMENTS, answer).unwrap();
+    assert!(count > 3000, "only {count} records");
 }
 
 #[test]

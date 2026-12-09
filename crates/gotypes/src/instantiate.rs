@@ -1,16 +1,19 @@
 //! Instances of generic types: Go's `Instantiate`, `Checker.instance`
 //! and the lookup of a `Context`.
 
+use crate::causes::unmet_cause;
 use crate::compare::Compare;
 use crate::expand::settled;
 use crate::id::{CtxId, List, PkgId, TypeId, append};
 use crate::identical::identical;
+use crate::implements::{Unmet, check};
 use crate::instance::{Entry, Instance};
 use crate::store::Store;
 use crate::subst::Subst;
 use crate::tparams::type_params;
 use crate::typehash::instance_hash;
 use crate::types::{Alias, Named, Signature, Type};
+use crate::typestring::{Qualifier, type_string};
 use crate::under::unalias;
 
 /// A new context, as Go's `NewContext`. `None` when a store has four
@@ -39,6 +42,126 @@ pub fn instantiate(
     }
     let ctxt = ctxt.or_else(|| store.instances.new_context())?;
     instance(store, (orig, targs), None, ctxt)
+}
+
+/// Why [`instantiate_checked`] makes no instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// The type has no type parameters.
+    NotGeneric,
+    /// There are `got` type arguments for `want` type parameters.
+    Count {
+        /// How many type arguments there are.
+        got: usize,
+        /// How many type parameters the type has.
+        want: usize,
+    },
+    /// The type argument `index` does not satisfy its constraint.
+    Argument {
+        /// Which type argument.
+        index: usize,
+        /// The type argument.
+        arg: TypeId,
+        /// The constraint with the type arguments in place.
+        bound: TypeId,
+        /// Why it is not satisfied.
+        unmet: Unmet,
+    },
+}
+
+impl Refused {
+    /// The text of Go's error for the generic type `orig`. `None`
+    /// where Go panics for the text.
+    #[must_use]
+    pub fn text(&self, store: &Store, orig: TypeId) -> Option<String> {
+        let orig = type_string(store, Some(orig), Qualifier::Path);
+        Some(match *self {
+            Self::NotGeneric => {
+                format!("cannot instantiate non-generic {orig}: has no type parameters")
+            }
+            Self::Count { got, want } => format!(
+                "cannot instantiate {orig}: got {got} type arguments but have {want} type parameters"
+            ),
+            Self::Argument {
+                arg, bound, unmet, ..
+            } => unmet_cause(store, (arg, bound), &unmet, true, Qualifier::Path)?,
+        })
+    }
+}
+
+/// Whether each type argument satisfies the constraint of its type
+/// parameter, and the first that does not, as Go's `Checker.verify`.
+/// `None` where Go panics.
+fn verify(
+    store: &mut Store,
+    orig: TypeId,
+    targs: &[TypeId],
+    ctxt: CtxId,
+) -> Option<Result<(), Refused>> {
+    let tparams = type_params(store, orig);
+    let tparams = tparams.of(&store.types.pools().types).to_vec();
+    for (index, (&tparam, &arg)) in tparams.iter().zip(targs).enumerate() {
+        let Type::TypeParam(param) = store.types.get(tparam) else {
+            return None;
+        };
+        // The constraint names the type parameters, which stand for
+        // the type arguments here.
+        let bound = substituted(store, (orig, param.bound?), targs, None, ctxt)?;
+        let (unmet, broken) = settled(store, |store| {
+            let mut cx = Compare::new(store);
+            (check(&mut cx, arg, bound, true), cx.broken())
+        });
+        if broken {
+            return None;
+        }
+        if let Some(unmet) = unmet {
+            let refused = Refused::Argument {
+                index,
+                arg,
+                bound,
+                unmet,
+            };
+            return Some(Err(refused));
+        }
+    }
+    Some(Ok(()))
+}
+
+/// The instance of the generic type `orig` with `targs`, as Go's
+/// `Instantiate` when it validates.
+///
+/// `orig` has type parameters, as many as there are type arguments,
+/// and each type argument satisfies its constraint. `None` where Go
+/// panics.
+///
+/// # Errors
+///
+/// What is not so, as [`Refused`].
+pub fn instantiate_checked(
+    store: &mut Store,
+    ctxt: Option<CtxId>,
+    orig: TypeId,
+    targs: &[TypeId],
+) -> Option<Result<TypeId, Refused>> {
+    let generic = matches!(
+        store.types.get(orig),
+        Type::Named(_) | Type::Alias(_) | Type::Signature(_)
+    );
+    if targs.is_empty() || !generic {
+        return None;
+    }
+    let ctxt = ctxt.or_else(|| store.instances.new_context())?;
+    let (got, want) = (targs.len(), type_params(store, orig).len());
+    if want == 0 {
+        return Some(Err(Refused::NotGeneric));
+    }
+    if got != want {
+        return Some(Err(Refused::Count { got, want }));
+    }
+    if let Err(refused) = verify(store, orig, targs, ctxt)? {
+        return Some(Err(refused));
+    }
+    instance(store, (orig, targs), None, ctxt).map(Ok)
 }
 
 /// A new instance and its type arguments as a list.

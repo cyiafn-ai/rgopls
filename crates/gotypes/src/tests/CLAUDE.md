@@ -43,6 +43,13 @@
   not reach: a lookup makes the one method it finds, a method set is
   asked once more for all methods of an instance, and a type that is
   not defined has no methods.
+- `implementing.rs` says what is observed for `impl`, `sat` and
+  `assert` of the two types on top, for `core` of the type on top and
+  for `valid` of an instantiation.
+- `satisfies.rs` tests what implements what where the records do not
+  reach: the functions as a caller has them, the texts as a package
+  sees them, with full paths where Go writes those, and what is asked
+  with a type that Go's functions do not take.
 - `recorded.rs` says what is observed of a result and compares it with
   Go's answers.
 - `recorded.tsv` is what the recorder wrote with `-gate types`, and
@@ -50,9 +57,11 @@
   `look`, `mset` and `missing` of the same run. `generics.tsv` is
   what it wrote with `-gate generics`: the programs of the same run
   that make instances. `methods.tsv` is what it wrote with
-  `-gate methods`: the programs of generic types with methods. They
-  are four files because one would be over the megabyte that a file
-  read into a test may have.
+  `-gate methods`: the programs of generic types with methods.
+  `implements.tsv` is what it wrote with `-gate implements`: the
+  records of `impl`, `sat`, `assert`, `core` and `valid`. They are
+  five files because one would be over the megabyte that a file read
+  into a test may have.
 - `text.rs` tests what Go's API cannot make or the records do not
   reach: a type nested 100,000 deep, a type inside itself or inside any
   type around it, an empty union, many names, the places names start
@@ -149,6 +158,23 @@ A program of methods is recorded as `meth`, `look` and `mset`, a
 struct that embeds its instances as `look` and `mset`, and each with
 an interface as `missing`.
 
+`impl` takes a type under what it is to implement and records two
+answers: what `Implements` says, or `-` where the type on top has no
+interface under it, and what the checker's `implements` says with
+its cause, as `true` or `false` and the whole error. `sat` is the
+same for `Satisfies` and a constraint. `assert` takes a type under
+an interface and records `AssertableTo` and the checker's
+`assertableTo` with its cause. A `!` stands where Go panics for one
+of the two. `core` records the underlying type that the type set of
+the type on top shares, or `none` and Go's error. `valid` ends in a
+word of its own, `check:2:1`, which takes two type arguments and the
+generic type below them and instantiates with validation by context
+1: `ok` and the instance, `arg=1` and the error for the type
+argument 1, or `refused` and the error for a count that is wrong.
+Every program of members and of methods with an interface is
+recorded as `impl`, `sat` and `assert` too, every program of types
+as `core`, and every program that ends in `inst` again as `valid`.
+
 The answers are compared after making what a question left wanted,
 as often as it takes: `fulfil` after each answer, which is what
 `settled` does.
@@ -168,8 +194,9 @@ under the crate's `tools/gofixtures`) and in `machine.rs`, `words.rs`
 or `scopes.rs`. A break of the sources that no test catches gets a
 program in `written`, `fixedScopes`, `writtenSets`, `writtenPairs`, `writtenSizes`,
 `writtenMembers`, `writtenMissing`, `builtMembers`, `writtenGenerics`,
-`writtenGenericPairs`, `writtenMethods`, `writtenEmbedded` or
-`writtenWanting` of the recorder, and the gate's files are recorded
+`writtenGenericPairs`, `writtenMethods`, `writtenEmbedded`,
+`writtenWanting`, `writtenImplements`, `writtenCores` or
+`writtenValid` of the recorder, and the gate's files are recorded
 again.
 
 A word that keeps what it reads on the stack is easy to get wrong:

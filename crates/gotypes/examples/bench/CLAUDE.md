@@ -25,3 +25,9 @@ group of cases.
   1,000 instances of a generic struct with three methods and each of
   their methods, selecting a method of an instance, its method set,
   and the method of an interface that it lacks.
+- `implementing.rs` has the cases named impl, assert, core and valid:
+  whether a type with five methods implements an interface of them
+  and one of six, whether a type satisfies three terms and
+  `comparable`, whether a value of an interface can have a type, the
+  underlying type that two terms share, and making 1,000 instances of
+  a generic struct whose type argument is checked.

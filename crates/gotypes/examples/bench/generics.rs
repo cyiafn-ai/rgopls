@@ -51,7 +51,7 @@ fn function(store: &mut Store, pkg: PkgId) -> Option<TypeId> {
 }
 
 /// `[len]int`, a type argument that no other length has.
-fn argument(store: &mut Store, len: usize) -> TypeId {
+pub fn argument(store: &mut Store, len: usize) -> TypeId {
     let len = Len::new(i64::try_from(len).unwrap_or(0));
     store.types.push(Type::Array(Array {
         elem: Basic::Int.id(),

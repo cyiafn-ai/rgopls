@@ -24,21 +24,26 @@ and the diagnostics print them, so the texts are held to Go's own.
   `generics.go` what is recorded of an instance and makes the programs
   for them, `methods.go` what is recorded of the methods of a defined
   type and makes the programs of generic types with methods,
+  `implements.go` what is recorded of a type and an interface it may
+  implement, of the underlying type a type set shares and of an
+  instance that is validated, and makes the constraints for them,
   `programs.go` makes the programs, the ones written by hand
   first, and `pairs.go` makes those of two types and of type sets. It
   is its own Go module. Nothing in the gate builds it.
 - `tools/gobench/` is the benchmark again, for Go's `go/types`:
   `main.go` is the program, `members.go` its cases of fields and
-  methods, `generics.go` its cases of instances and `methods.go` its
-  cases of the methods of instances. It is its own Go module.
+  methods, `generics.go` its cases of instances, `methods.go` its
+  cases of the methods of instances and `implementing.go` its cases
+  of what implements what. It is its own Go module.
 
 ## Checking against Go
 
 Of Go's own tests only `TestIsAlias` runs without the checker. It is
 ported in `src/tests/alias.rs`. The gate compares with Go's recorded
-answers for 11,217 observations, in `src/tests/recorded.tsv`,
-`src/tests/members.tsv`, `src/tests/generics.tsv` and
-`src/tests/methods.tsv`, without needing Go. After a change, compare
+answers for 14,326 observations, in `src/tests/recorded.tsv`,
+`src/tests/members.tsv`, `src/tests/generics.tsv`,
+`src/tests/methods.tsv` and `src/tests/implements.tsv`, without
+needing Go. After a change, compare
 on a large recorded file too:
 
 ```sh
@@ -47,28 +52,31 @@ GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -n 300000 > /tmp/gotypes
 GOTYPES_FIXTURES=/tmp/gotypes.tsv cargo test --release -p gotypes recorded
 ```
 
-That takes Go eighty seconds and the comparison nearly as long. `-seed`
+That takes Go two minutes and the comparison a minute and a half. `-seed`
 picks other programs, and `-run "same basic:2 basic:3"` prints Go's
 answer for one record, with what Go panicked for on standard error
 when `GOFIXTURES_WHY` is set. After changing the recorder, record the
-gate's files again, which are the four parts of one run:
+gate's files again, which are the five parts of one run:
 
 ```sh
 GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate types > ../../src/tests/recorded.tsv
 GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate members > ../../src/tests/members.tsv
 GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate generics > ../../src/tests/generics.tsv
 GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate methods > ../../src/tests/methods.tsv
+GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . -gate implements > ../../src/tests/implements.tsv
 ```
 
 `generics.tsv` has the first 960 of the 1,500 random programs of
-instances that a gate run makes, and `methods.tsv` the programs of
-methods of its first 720 rounds, of which every fourth makes them.
-That keeps each under the megabyte that a file read into a test may
-have.
+instances that a gate run makes, `methods.tsv` the programs of
+methods of its first 720 rounds, of which every fourth makes them,
+and `implements.tsv` the records of `implements.go` of its first 220
+rounds. That keeps each under the megabyte that a file read into a
+test may have.
 
-The flag lets `sets.go` and `members.go` reach by `//go:linkname` the
-predicates, the type set and the checker's `missingMethod`, which
-`go/types` does not export.
+The flag lets `sets.go`, `members.go` and `implements.go` reach by
+`//go:linkname` the predicates, the type set, the checker's
+`missingMethod`, `implements` and `assertableTo`, and `commonUnder`
+with the text of its error, which `go/types` does not export.
 
 On 2026-12-08 all 562,801 answers of the command above agreed. The first
 comparison of the gate's file had 92 of 3,384 that differed, and the
@@ -142,21 +150,37 @@ first, and it cut the name of a method with type parameters of its
 own at the wrong place. The recorder now runs a program again before
 the question that follows a panic.
 
+What implements what came on 2026-12-09 too, with the underlying
+type that a type set shares and the instances that are validated:
+all 7,955,943 answers agree for seeds 1 and 2, and 4,034,134 of them
+are of the five new kinds. Every program of members and of methods
+is also asked whether its type implements its interface, every
+program of instances is made again with validation, and every second
+round makes a constraint of its own (methods, terms, `comparable`,
+embedded interfaces) with a type to hold against it and a generic
+type to instantiate. Every recording also has 119 pairs, 35 type
+parameters and 32 instantiations written by hand. The gate's file
+agreed but for 3 of 3,098 at the first comparison, which were the
+test's own: Go's API asks a type parameter without a constraint for
+its interface and panics. The two large files agreed at once.
+
 The recorder leaves out a `set` and a `size` of something that is no
-type, and a `same` or an `inst` where Go panics while it compares two
-generic function types of which one has a type parameter without a
-constraint.
+type, an `impl`, `sat` or `assert` where one of the two is no type,
+and a `same`, an `inst` or a `valid` where Go panics while it
+compares two generic function types of which one has a type
+parameter without a constraint.
 
 ## Benchmark
 
 ```sh
 cargo run --release -p gotypes --example bench > /tmp/rust.tsv
-(cd crates/gotypes/tools/gobench && GOTOOLCHAIN=go1.27.0 go run . > /tmp/go.tsv)
+(cd crates/gotypes/tools/gobench && GOTOOLCHAIN=go1.27.0 go run -ldflags=-checklinkname=0 . > /tmp/go.tsv)
 join -t "$(printf '\t')" /tmp/rust.tsv /tmp/go.tsv
 ```
 
 `crates/stopwatch/CLAUDE.md` says how to read the lines. Both programs
-must print the same work.
+must print the same work. The flag lets the Go program reach
+`commonUnder`, which `go/types` does not export.
 
 Lowest medians of three runs each on 2026-12-08, in nanoseconds, on a
 shared machine where numbers moved by up to a half between runs. The
@@ -219,6 +243,13 @@ names up. The three `held` lines are bytes.
 | `inst/select` | 63 | 80 | 1.3 |
 | `inst/mset` | 228 | 2,699 | 11.8 |
 | `inst/missing` | 238 | 357 | 1.5 |
+| `impl/methods` | 232 | 561 | 2.4 |
+| `impl/lacks` | 326 | 729 | 2.2 |
+| `impl/terms` | 139 | 252 | 1.8 |
+| `impl/comparable` | 97 | 221 | 2.3 |
+| `assert/to` | 225 | 563 | 2.5 |
+| `core/union` | 28 | 27 | 1.0 |
+| `valid/make` | 237,729 | 1,743,102 | 7.3 |
 
 The `same` cases compare two types that were made the same way and are
 identical: a struct of eight fields, `func(a int, b string) (bool,
@@ -276,8 +307,52 @@ medians of five runs on 2026-12-09, when the machine was slower than
 for the rows above: `inst/make` read 538,747 and 5,082,585 in the same
 runs, and `member/method` 53 and 91.
 
-What bounds them: a method of an instance is the substitution in its
-function type, a copy of the receiver and a copy of the function,
+The last seven rows ask what an assignment to an interface, a type
+assertion and a checked instantiation ask. `impl/methods` asks
+whether the defined type with five methods implements the interface
+of the five, and `impl/lacks` an interface of six. `impl/terms` asks
+whether a defined type over `float64` satisfies
+`~int | ~string | ~float64`, and `impl/comparable` whether the struct
+of eight `int` satisfies `comparable`. `assert/to` asks whether a
+value of the interface of five can have the defined type.
+`core/union` asks for the underlying type that `~[]int | S` shares,
+where `S` is defined over `[]int`. `valid/make` makes 1,000 instances
+of `H[P comparable]`, a struct of a `P` and seven `int`, each with an
+array type of its own, and checks the argument, without asking for
+the underlying type. Both programs print 1 for yes and the 1,000
+instances. Their rows are lowest medians of five runs on 2026-12-09,
+when the machine was slower again: `inst/make` read 525,582 and
+5,481,652 in the same runs, `member/method` 49 and 95, and
+`missing/none` 182 and 502.
+
+What bounds these: `impl/methods` is `missing/none`, the search for
+each of five methods, and 720 instructions around it of 3,730 for
+the underlying types, the type set and the tests that come first.
+`impl/terms` compares the type with three terms and then asks
+whether the terms and the type are comparable, 2,150 instructions,
+and `impl/comparable` walks the eight fields in 1,710. Go takes the
+same steps, and its side was not profiled. `valid/make` is the
+substitution in the constraint, the check, and the hash and the entry
+of an instance, 240 ns for each, where Go writes the instance as a
+text to find it. `core/union` read 44 ns at first against 28 for
+Go: the terms of the type set were copied out of the store for each
+question. `specific` now hands out the kept set, which also spares
+`has_nil` and `all_basic` of a type parameter the copy, and the case
+runs 436 instructions. It is level with Go, because both read a kept
+set and compare two slice types.
+
+The older cases were counted with callgrind against a build of the
+commit before, in a program built like the workspace. The text of a
+function type and of a function run 4.0 and 3.0 in 100 fewer
+instructions, because a parameter without a name is one step where
+it was two. The text of a struct and of a map of structs run 0.6 and
+0.5 in 100 more (26 of 4,150), which is the test for a field to mark
+with its package. The lookups, method sets, missing methods,
+identity and `comparable/struct` run the same instructions as
+before.
+
+What bounds the methods of instances: a method of an instance is the
+substitution in its function type, a copy of the receiver and a copy of the function,
 160 to 170 ns here on top of the instance and 630 to 1,050 in Go
 over two runs, which allocates each and takes a lock. A lookup finds the name among the methods of
 the generic type and then reads the place of the instance, 12 ns more
@@ -566,3 +641,36 @@ one method of an instance in the middle of a program. With it Go
 showed that an instance which has made all its methods keeps them
 when the generic type gets another, which the first version had
 wrong.
+
+For what implements what, 241 one-line breaks of the lines that were
+added or changed in nine files of `src/` (implements, causes,
+commonunder, instantiate, typestring, objstring, predicates, terms
+and construct) were run the same day: 87 fail a test, 154 do not
+compile, and none passes. A one-line break cannot take a whole test
+out of `implements`, so 43 larger ones were made by hand (a test
+dropped, a branch dropped, two arguments the other way round): 39
+fail a test and 4 pass. The 4 change no answer:
+
+- 1 drops the test that a term is of a type that is its own
+  underlying type before the term is tried with a tilde. No type is
+  under a defined type, so the try fails without it.
+- 1 asks the type itself where its underlying type is asked whether
+  it points to an interface, which asks the underlying type again.
+- 1 reads the element of the second channel type under the
+  substitution of the first, and a type set that is kept has none.
+- 1 writes the methods of "have" and "want" as package `unsafe` sees
+  them where full paths are written, which differs for
+  `unsafe.Pointer` alone.
+
+The first run had 6 of 237 that passed, and the first 42 by hand had
+10. What they showed to be unneeded is gone: a second test for a
+struct in the search for embedded invalid types, the way a missing
+method is asked for a type assertion (`lacking` now asks one way),
+the test whether the interface of a missing method points to an
+interface, a branch for terms with a tilde in `src/commonunder.rs` and
+in `has_nil`, and one of two tests for full paths in the writer. 7
+programs for the recorder and 5 unit tests were added: a type whose
+type set Go panics for under the interface of every type and as a
+type argument, two channel types of one direction, `~N` of a defined
+type, the functions of the API with what is no interface, and the
+texts as a package sees them.

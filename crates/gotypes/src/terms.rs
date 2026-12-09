@@ -135,7 +135,7 @@ pub fn intersect(cx: &mut Compare<'_>, x: &Terms, y: &Terms) -> Terms {
 }
 
 /// Whether every type of `x` is one of `y`, as Go's `termlist.subsetOf`.
-fn subset(cx: &mut Compare<'_>, x: &Terms, y: &Terms) -> bool {
+pub fn subset(cx: &mut Compare<'_>, x: &Terms, y: &Terms) -> bool {
     if y.is_empty() {
         return x.is_empty();
     }

@@ -13,6 +13,7 @@
 //! cases and the same output.
 
 mod generics;
+mod implementing;
 mod members;
 mod methods;
 mod sizes;
@@ -352,10 +353,16 @@ fn limited(store: &mut Store, pkg: PkgId) -> Option<TypeId> {
 /// What makes one type of a kind.
 type Make<'a> = &'a mut dyn FnMut(&mut Store) -> Option<TypeId>;
 
+/// A store with the package and the function type `func()`.
+fn with_plain() -> Option<(Store, PkgId, TypeId)> {
+    let (mut store, pkg, _) = package()?;
+    let plain = new_signature(&mut store, Signature::EMPTY, &[], &[])?;
+    Some((store, pkg, plain))
+}
+
 /// Compares two types of each kind that were made the same way.
 fn comparing() -> Result<(), Box<dyn Error>> {
-    let (mut store, pkg, _) = package().ok_or("the store is full")?;
-    let plain = new_signature(&mut store, Signature::EMPTY, &[], &[]).ok_or("no signature")?;
+    let (mut store, pkg, plain) = with_plain().ok_or("the store is full")?;
     let mut twice = |make: Make<'_>| {
         let (first, second) = (make(&mut store), make(&mut store));
         first.zip(second).ok_or("no type")
@@ -429,5 +436,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     sizes::measuring()?;
     members::selecting()?;
     generics::instantiating()?;
-    methods::selecting()
+    methods::selecting()?;
+    implementing::implementing()
 }
