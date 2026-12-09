@@ -1,6 +1,6 @@
 //! A package as `go list` reports it.
 
-use gobuild::{List, Listed};
+use gobuild::{DebugLine, List, Listed};
 
 use super::gopathmode::Expected;
 
@@ -118,8 +118,6 @@ pub enum Build {
     Lists,
     /// It stops at once: a file says `//go:binary-only-package`.
     BinaryOnly,
-    /// It checks the `//go:debug` lines, which is not done here.
-    ChecksGoDebug,
 }
 
 /// A package while it is loaded: what is listed of it, and what only
@@ -139,6 +137,9 @@ pub struct Loading {
     /// What the `go` command makes of the package when it builds it,
     /// before it compiles anything.
     pub build: Build,
+    /// The `//go:debug` lines of the files that are built, which the
+    /// build checks first: Go's `Directives`.
+    pub debug_lines: Vec<DebugLine>,
     /// What the import comment of the directory asks, in a listing
     /// without modules.
     pub expected: Option<Box<Expected>>,
@@ -152,6 +153,18 @@ pub struct Loading {
 }
 
 impl Package {
+    /// Go's `Desc` for a package that is built for a test: the import
+    /// path with the test in brackets.
+    #[must_use]
+    pub fn described(&self) -> Option<String> {
+        let Self {
+            import_path,
+            for_test,
+            ..
+        } = self;
+        (!for_test.is_empty()).then(|| format!("{import_path} [{for_test}.test]"))
+    }
+
     /// The names of the files on `list`.
     pub fn listed(&self, list: List) -> impl Iterator<Item = &str> {
         self.files

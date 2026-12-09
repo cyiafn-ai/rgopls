@@ -14,6 +14,7 @@ mod embed;
 mod fault;
 mod files;
 mod glob;
+mod godebug;
 mod gomod;
 mod gopathmode;
 mod importer;

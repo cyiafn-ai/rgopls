@@ -1,7 +1,7 @@
 //! Reading the directory of a package in the second walk: Go's
 //! `loadPackageData` and `copyBuild`.
 
-use gobuild::{Declared, Part};
+use gobuild::{DebugLine, Declared, Part};
 use gosyntax::literal::quote;
 
 use super::fault::DataFault;
@@ -82,11 +82,12 @@ pub fn read<F: Files>(
     package.public.files.clone_from(&built.files);
     package.standard = standard;
     package.expected = expected;
-    package.build = match (built.binary_only, built.go_debug.contains(&Part::Package)) {
-        (true, _) => Build::BinaryOnly,
-        (false, true) => Build::ChecksGoDebug,
-        (false, false) => Build::Lists,
+    package.build = if built.binary_only {
+        Build::BinaryOnly
+    } else {
+        Build::Lists
     };
+    package.debug_lines = debug_lines(&built, Part::Package);
     let texts = |part| -> Vec<Box<str>> {
         let declared = built.declared(Declared::Import, part);
         declared
@@ -101,4 +102,10 @@ pub fn read<F: Files>(
         loader.set_data_error(id, import, fault)?;
     }
     Ok(Some(built))
+}
+
+/// The `//go:debug` lines of one part of the package `built`.
+pub fn debug_lines(built: &gobuild::Package, part: Part) -> Vec<DebugLine> {
+    let of_part = built.debug_lines.iter().filter(|line| line.part == part);
+    of_part.cloned().collect()
 }

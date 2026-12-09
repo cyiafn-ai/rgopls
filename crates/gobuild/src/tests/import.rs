@@ -8,7 +8,7 @@ use gosyntax::literal::{quote, quote_bytes};
 use recorded::{compare, compare_file};
 
 use super::super::{
-    Declared, DirImports, Fault, Flavour, List, Package, Part, Raw, ScanFault, Scanned,
+    DebugLine, Declared, DirImports, Fault, Flavour, List, Package, Part, Raw, ScanFault, Scanned,
 };
 use super::context;
 
@@ -230,28 +230,75 @@ fn an_import_comment_is_read_only_when_asked() {
 }
 
 #[test]
-fn a_go_debug_line_above_the_package_clause_is_noted() {
+fn the_go_debug_lines_above_the_package_clause_are_kept() {
     // From reading Go: `readGoInfo` keeps the `//go:` comments above
-    // the package clause, and the builder checks those that start with
-    // `//go:debug`. `crates/golist` compares the outcome with `go list`.
+    // the package clause with their positions, and the builder checks
+    // those that start with `//go:debug`. `crates/golist` compares the
+    // outcome with `go list`.
     let context = context("linux amd64 1 27 - -");
-    let parts = |name: &str, source: &str| {
+    let lines = |name: &str, source: &str| -> Vec<String> {
         let scanned = [Scanned::scan(name, || Ok(source.as_bytes())).unwrap()];
-        Package::import(&context, Flavour::Build, "/d", &scanned).go_debug
+        let package = Package::import(&context, Flavour::Build, "/d", &scanned);
+        let shown = |line: &DebugLine| {
+            let part = match line.part {
+                Part::Package => "package",
+                Part::Test => "test",
+                Part::XTest => "xtest",
+            };
+            format!("{part} {} {}", line.position, line.text)
+        };
+        package.debug_lines.iter().map(shown).collect()
     };
-    let noted = |name: &str, source: &str| parts(name, source) == [Part::Package];
-    assert!(noted("a.go", "//go:debug panicnil=1\npackage p\n"));
-    assert!(noted("a.go", "// Doc.\n\n//go:debugx\n\npackage p\n"));
-    assert!(!noted("a.go", "package p\n//go:debug panicnil=1\n"));
-    assert!(!noted("a.go", "/*\n//go:debug panicnil=1\n*/\npackage p\n"));
-    assert!(!noted("a.go", "// go:debug panicnil=1\npackage p\n"));
+    assert_eq!(
+        lines("a.go", "//go:debug panicnil=1\r\npackage p\n"),
+        ["package /d/a.go:1:1 //go:debug panicnil=1"]
+    );
+    assert_eq!(
+        lines(
+            "a.go",
+            "// Doc.\n\n  //go:debugx\n//go:debug a=b\n\npackage p\n"
+        ),
+        [
+            "package /d/a.go:3:3 //go:debugx",
+            "package /d/a.go:4:1 //go:debug a=b"
+        ]
+    );
+    // Go takes the carriage returns out of a comment before it looks.
+    assert_eq!(
+        lines("a.go", "//\rgo:debug a=b\n//\rgood\n// go\npackage p\n"),
+        ["package /d/a.go:1:1 //go:debug a=b"]
+    );
+    // A `//line` directive moves what follows it, and names a file
+    // relative to the directory.
+    assert_eq!(
+        lines("a.go", "//line x/../y.go:7\n//go:debug a=b\npackage p\n"),
+        ["package /d/y.go:7 //go:debug a=b"]
+    );
+    let none: [&str; 0] = [];
+    assert_eq!(lines("a.go", "package p\n//go:debug panicnil=1\n"), none);
+    assert_eq!(
+        lines("a.go", "/*\n//go:debug panicnil=1\n*/\npackage p\n"),
+        none
+    );
+    assert_eq!(lines("a.go", "// go:debug panicnil=1\npackage p\n"), none);
+    assert_eq!(lines("a.go", "//go:embed x\npackage p\n"), none);
     let line = "//go:debug panicnil=1\npackage p";
-    assert_eq!(parts("a_test.go", &format!("{line}\n")), [Part::Test]);
-    assert_eq!(parts("a_test.go", &format!("{line}_test\n")), [Part::XTest]);
-    assert!(!noted(
-        "a.go",
-        "//go:build ignore\n\n//go:debug panicnil=1\npackage p\n"
-    ));
+    assert_eq!(
+        lines("a_test.go", &format!("{line}\n")),
+        ["test /d/a_test.go:1:1 //go:debug panicnil=1"]
+    );
+    assert_eq!(
+        lines("a_test.go", &format!("{line}_test\n")),
+        ["xtest /d/a_test.go:1:1 //go:debug panicnil=1"]
+    );
+    // A file that is not for the build has no lines to check.
+    assert_eq!(
+        lines(
+            "a.go",
+            "//go:build ignore\n\n//go:debug panicnil=1\npackage p\n"
+        ),
+        none
+    );
 }
 
 #[test]

@@ -19,14 +19,15 @@ var (
 	}
 	workLines = []string{
 		"replace example.com/x => ./x\n", "godebug panicnil=1\n", "godebug nosuch=1\n", "toolchain go1.27.0\n",
-		"toolchain go1.21.0\n", "bogus\n", "use\n", "// A comment.\n",
+		"toolchain go1.21.0\n", "bogus\n", "use\n", "// A comment.\n", "godebug tlskyber=0\n", "godebug tlskyber=1\n",
+		"godebug default=go1.21\n", "godebug default=go1.99\n", "godebug (\n\tpanicnil=1\n\thttp2client=0\n)\n",
 	}
 	workModules = []string{
 		"example.com/b", "example.com/b", "example.com/m", "example.com/m/sub", "example.com/x", "b",
 		"example.com/b.", "go", "example.com/.b", "example.com/bbbbbbbb", "example.com/c", "example.com/d",
 		"example.com/b/lib", "example.com/x/y", "example.com/e", "x",
 	}
-	workGoMods  = []string{"", "go 1.16\n", "go 1.20\n", "go 1.20\n", "go 1.21\n", "go 1.22\n", "go 1.27\n", "go 1.27\n", "go 1.99\n"}
+	workGoMods  = []string{"", "go 1.16\n", "go 1.20\n", "go 1.20\n", "go 1.21\n", "go 1.22\n", "go 1.27\n", "go 1.27\n", "go 1.99\n", "go 1.27\n\ngodebug nosuch=1\n"}
 	moduleDirs  = []string{"b", "b", "x", "m/sub", "m/x", "c", ""}
 	goworkPaths = []string{"", "", "off", "$K/go.work", "$K/none.work", "$K/m", "$K/x/other.work"}
 	workImports = []string{"", "", "/sub", "/lib", "/nosuch", "/internal/x", "/x"}

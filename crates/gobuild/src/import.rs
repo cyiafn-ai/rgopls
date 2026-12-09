@@ -16,7 +16,9 @@ use super::context::Context;
 use super::gofile::{GoFile, Located, Place, Wrong};
 use super::header::{Unread, wrong_go_build};
 use super::list::{Declared, Kind, List, Part};
-use super::package::{Clash, Declaration, Fault, Listed, Package, Position, SyntaxError};
+use super::package::{
+    Clash, DebugLine, Declaration, Fault, Listed, Package, Position, SyntaxError,
+};
 use super::scan::{Scanned, Top};
 
 /// Which of Go's two readers of a directory to follow.
@@ -296,8 +298,13 @@ impl<'a> Importing<'a> {
         let Some(part) = part else {
             return;
         };
-        if go.go_debug && !self.package.go_debug.contains(&part) {
-            self.package.go_debug.push(part);
+        for line in &go.debug_lines {
+            let position = self.package.position_in(name, &line.place);
+            self.package.debug_lines.push(DebugLine {
+                part,
+                text: line.text.clone(),
+                position,
+            });
         }
         let imports = go.imports.iter().map(|located| (Declared::Import, located));
         let embeds = go.embeds.iter().map(|located| (Declared::Embed, located));
@@ -412,7 +419,7 @@ pub fn import(context: &Context, reading: Reading, dir: &str, files: &[&Scanned]
             name: "".into(),
             binary_only: false,
             import_comment: None,
-            go_debug: Vec::new(),
+            debug_lines: Vec::new(),
             fault: None,
             files: Vec::with_capacity(files.len()),
             declarations: Vec::new(),

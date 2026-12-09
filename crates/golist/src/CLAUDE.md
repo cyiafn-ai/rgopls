@@ -24,6 +24,12 @@ The request and its answer:
   errors, and `Loading`, the same package with what only the loader
   needs to know.
 - `print.rs` writes a package as `go list -json` does.
+- `godebug.rs` is the table of GODEBUG settings of Go 1.27 (`KNOWN`,
+  `REMOVED`) and the checks of the `go` command that use it: `check`
+  is Go's `CheckGodebug` for one setting, `stops_over` asks it for the
+  `godebug` lines of a `go.mod` or `go.work` file, and `build_error`
+  is what the build says of the `//go:debug` lines of a package, in
+  the words and with the shortened paths of the `go` command.
 
 The steps:
 
@@ -246,12 +252,31 @@ Ports of small Go packages that the steps use:
   Go reads the test files and makes the copies of several packages at
   the same time. That shows in nothing it prints: each such step
   changes only the packages of its own test.
-- The build in `list.rs` asks `needs_tools` before it looks for Go
-  files, as the build of the `go` command runs SWIG first: a package
-  with SWIG files and test files alone that another package imports
-  is `NeedsGo::Swig`, not a package with an error. A package that is
-  not built, because it has an error from loading or nothing that is
-  built imports it, is not asked.
+- The build in `list.rs` asks `build_error` of `godebug.rs`, then
+  `needs_tools`, then looks for Go files, as the build of the `go`
+  command checks the `//go:debug` lines, then runs SWIG, then looks:
+  a package with a wrong line and SWIG files has the error of the
+  line, and a package with SWIG files and test files alone that
+  another package imports is `NeedsGo::Swig`, not a package with an
+  error. A package that is not built, because it has an error from
+  loading or nothing that is built imports it, is not asked.
+- The table of settings is the toolchain's, so `godebug.rs` answers
+  for Go 1.27 alone (`is_known_to`). With another toolchain a
+  `godebug` line or a `//go:debug` line of a built package is left to
+  the `go` command, wrong or not. `tests/godebug.rs` holds the table
+  against Go's own: for a new Go, record `godebugs.tsv` again, change
+  the table until the test passes, and change `TABLE_GO`.
+- In a workspace the `go` command checks the `godebug` lines of
+  `go.work` and passes over those of the modules, wrong or not. The
+  lines of a required module's `go.mod` are never checked. A line
+  that is fine changes nothing gopls asks for: it would show in
+  `DefaultGODEBUG`, which is not among the fields.
+- The paths in the error of a `//go:debug` line are shortened as Go's
+  `reportCmd` does it, by replacing text and not by reading paths:
+  the directory of the package and each one above it becomes its path
+  from the working directory where that is shorter, so with the
+  working directory `/m/sub` a file `/m/subway/z.go` is `.way/z.go`.
+
 - `has_open_cycle` is asked without modules only. The `go` command
   can lose the error of an import cycle only to the error for a path
   that is not clean, and with modules it refuses such a path before

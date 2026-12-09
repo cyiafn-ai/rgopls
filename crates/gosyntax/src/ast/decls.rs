@@ -25,10 +25,15 @@ pub struct Comment {
 
 impl Comment {
     /// The comment as Go's `Comment.Text` has it: the source text without
-    /// its carriage returns.
+    /// its carriage returns. A comment that the parser found none to
+    /// strip from is not read again.
     #[must_use]
     pub fn text(self, src: &[u8]) -> Cow<'_, [u8]> {
-        strip_carriage_returns(text(src, self.slash, self.end))
+        let written = text(src, self.slash, self.end);
+        if self.carriage_returns == 0 {
+            return Cow::Borrowed(written);
+        }
+        strip_carriage_returns(written)
     }
 }
 
