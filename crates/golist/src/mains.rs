@@ -5,9 +5,10 @@
 use gopath::join;
 
 use super::files::Files;
-use super::gomod::{Module, above, read};
+use super::gomod::{Module, above, read, unplaced};
 use super::needs::{NeedsGo, Step};
 use super::paths::in_dir;
+use super::replace::Replacements;
 use super::request::{ModuleMode, Request};
 use super::tree::Tree;
 use super::work;
@@ -20,6 +21,9 @@ pub struct Mains {
     pub modules: Vec<Module>,
     /// The directory of the `go.work` file, or `None` without one.
     pub work_dir: Option<Box<str>>,
+    /// The directories that `replace` lines of the modules put in the
+    /// place of modules.
+    pub replacements: Replacements,
     /// Why the `go` command does not build from the vendor directory
     /// beside `go.mod` or `go.work`, in Go's words, or `None` without
     /// such a directory.
@@ -108,6 +112,7 @@ pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Mai
             at_cwd: nearest.and_then(|root| modules.iter().position(|module| module.root == root)),
             modules,
             work_dir: Some(work.dir),
+            replacements: work.replacements,
             vendor_unused: work.vendor_unused,
         });
     }
@@ -130,8 +135,12 @@ pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Mai
         return Err(NeedsGo::InModuleCache);
     }
     let alone = read(tree, request, &root)?;
+    let modules = vec![alone.module];
+    let replacements = Replacements::new(&modules, None)?;
+    unplaced(&modules, &replacements).map_or(Ok(()), Err)?;
     Ok(Mains {
-        modules: vec![alone.module],
+        replacements,
+        modules,
         work_dir: None,
         vendor_unused: alone.vendor_unused,
         at_cwd: Some(0),

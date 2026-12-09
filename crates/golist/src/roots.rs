@@ -66,7 +66,11 @@ fn path_in_cache<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<Opti
         if is_toolchain(&release.path) {
             return Ok(None);
         }
-        let root = whole_dir(session, release)?;
+        let replaced = session.mains.replacements.of(release);
+        let root = match replaced.map(|target| target.dir.to_string()) {
+            Some(dir) => Some(dir),
+            None => whole_dir(session, release)?,
+        };
         let below = root.as_deref().and_then(|root| in_dir(dir, root));
         let is_package = |below: &&str| {
             !below.contains("/vendor/") && !below.starts_with("vendor/") && !below.contains('@')

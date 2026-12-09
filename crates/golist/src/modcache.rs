@@ -53,15 +53,20 @@ fn escape(text: &str) -> String {
 /// that Go's `module.CheckPath` takes and its version is a semantic
 /// version in full.
 pub fn has_place(release: &Release) -> bool {
-    let version = &*release.version;
-    // Go's `module.CanonicalVersion` keeps the one build text that the
-    // `go` command gives a meaning.
+    is_full(&release.version) && is_module_path(&release.path)
+}
+
+/// Whether `version` is a semantic version in full, which the `go`
+/// command takes as it is written: Go's `module.CanonicalVersion`
+/// gives it back.
+pub fn is_full(version: &str) -> bool {
+    // Go keeps the one build text that the `go` command gives a
+    // meaning.
     let build = gosemver::build(version);
     let full = gosemver::canonical(version);
-    let is_full = gosemver::is_valid(version)
+    gosemver::is_valid(version)
         && matches!(build, "" | "+incompatible")
-        && version.strip_suffix(build) == Some(&*full);
-    is_full && is_module_path(&release.path)
+        && version.strip_suffix(build) == Some(&*full)
 }
 
 /// The directory of the files of `release` in the module cache `cache`:

@@ -9,10 +9,11 @@ use gopath::join;
 
 use super::files::Files;
 use super::godebug::{is_known_to, stops_over};
-use super::modcache::{Release, has_place};
+use super::modcache::{Release, has_place, is_full};
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
 use super::paths::{parent, relative};
+use super::replace::{Line, Replacements, lines};
 use super::request::Request;
 use super::tree::Tree;
 use gover::{compare, from_toolchain, is_toolchain, mod_compare};
@@ -56,6 +57,9 @@ pub struct Module {
     pub roots: Vec<Root>,
     /// The toolchain that its `toolchain` directive names.
     pub toolchain: Option<Box<str>>,
+    /// Its `replace` lines, each for a module or a version of one
+    /// that no line before it is for.
+    pub replaces: Vec<Line>,
 }
 
 impl Module {
@@ -119,9 +123,9 @@ pub fn above<F: Files>(
 }
 
 /// The verb of the first directive that the loader does not handle.
+/// A `replace` line has rules of its own, see `replace.rs`.
 pub fn unhandled(file: &File) -> Option<&'static str> {
     [
-        ("replace", file.replaces.is_empty()),
         ("exclude", file.excludes.is_empty()),
         ("retract", file.retracts.is_empty()),
         ("tool", file.tools.is_empty()),
@@ -132,14 +136,14 @@ pub fn unhandled(file: &File) -> Option<&'static str> {
 }
 
 /// A text of a `go.mod` file as a string.
-fn text(file: &File, text: gomodfile::Text) -> Step<&str> {
+pub fn text(file: &File, text: gomodfile::Text) -> Step<&str> {
     str::from_utf8(file.syntax.text(text)).or(Err(NeedsGo::ModulePath))
 }
 
 /// Whether the line `written` of a `go.mod` file spells `version` in
 /// full. The parser reads `v1.2` as `v1.2.0`, where the `go` command
 /// asks a server for the newest `v1.2`.
-fn is_spelled(written: &[u8], version: &str) -> bool {
+pub fn is_spelled(written: &[u8], version: &str) -> bool {
     let is_edge = |byte: Option<&u8>| {
         byte.is_none_or(|byte| byte.is_ascii_whitespace() || matches!(byte, b'"' | b'`'))
     };
@@ -154,8 +158,10 @@ fn is_spelled(written: &[u8], version: &str) -> bool {
 
 /// The modules that `file`, whose bytes are `data`, requires: Go's
 /// `rootsFromModFile`, sorted as Go's `gover.ModSort` sorts them. A
-/// requirement that the `go` command would first ask a server about is
-/// left to it.
+/// requirement whose version the `go` command would first ask a server
+/// about is left to it. So is one whose module path no server can
+/// have, unless a directory replaces the module: [`unplaced`] finds
+/// that once the `replace` lines of all main modules are known.
 pub fn roots(file: &File, data: &[u8]) -> Step<Vec<Root>> {
     let root = |require: &Require| {
         let path = text(file, require.module.path)?;
@@ -163,7 +169,7 @@ pub fn roots(file: &File, data: &[u8]) -> Step<Vec<Root>> {
         let line = file.syntax.line(require.syntax);
         let written = line.and_then(|line| data.get(line.start.byte()..line.end.byte()));
         let release = Release::new(path, version);
-        if !written.is_some_and(|written| is_spelled(written, version)) || !has_place(&release) {
+        if !written.is_some_and(|written| is_spelled(written, version)) || !is_full(version) {
             return Err(NeedsGo::Requirement(path.into()));
         }
         Ok(Root {
@@ -182,6 +188,18 @@ pub fn roots(file: &File, data: &[u8]) -> Step<Vec<Root>> {
         by_path.then_with(|| mod_compare(&one.path, &one.version, &other.version))
     });
     Ok(roots)
+}
+
+/// Why the main modules `modules` are left to the `go` command over a
+/// requirement: the first one whose module the module cache has no
+/// place for and no line of `replacements` puts a directory in the
+/// place of. The `go` command would ask a server for it, and none has
+/// such a path.
+pub fn unplaced(modules: &[Module], replacements: &Replacements) -> Option<NeedsGo> {
+    let mut roots = modules.iter().flat_map(|module| &module.roots);
+    let odd =
+        roots.find(|root| !has_place(&root.release) && replacements.of(&root.release).is_none());
+    odd.map(|root| NeedsGo::Requirement(root.release.path.clone()))
 }
 
 /// Why the `go` command does not build from the vendor directory in
@@ -207,20 +225,35 @@ pub fn vendor_unused<F: Files>(
     Ok(Some(reason.into()))
 }
 
+/// Whether the `go` command keeps the toolchain line `toolchain` of a
+/// `go.mod` file whose go line says `go_version`. It takes out a line
+/// that says what the go line says, or names a Go from before there
+/// were such lines, and it refuses to work until that is done. A line
+/// for an older Go than the go line stays until the graph is read,
+/// which asks for the toolchain of the go line.
+fn is_kept(toolchain: &str, go_version: &str) -> bool {
+    toolchain.strip_prefix("go") != Some(go_version)
+        && compare(from_toolchain(toolchain), FIRST_STRICT_GO) != Ordering::Less
+}
+
+/// Parses the `go.mod` file `name`, whose bytes are `data`. Its errors
+/// name the file as the `go` command does, as seen from where it runs.
+fn parse(request: &Request<'_>, name: &str, data: &[u8]) -> Step<File> {
+    let short = relative(request.dir, name);
+    let shown = if short.len() < name.len() {
+        &short
+    } else {
+        name
+    };
+    File::parse(shown, data).map_err(|errors| NeedsGo::GoMod(errors.to_string().into()))
+}
+
 /// Reads the `go.mod` file of the module in `root`, the main module of
 /// a listing without a `go.work` file.
 pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str) -> Step<Alone> {
     let name = join(root, "go.mod");
     let data = tree.read(&name)?;
-    // The `go` command names the file as seen from where it runs.
-    let short = relative(request.dir, &name);
-    let shown = if short.len() < name.len() {
-        &short
-    } else {
-        &name
-    };
-    let file =
-        File::parse(shown, &data).map_err(|errors| NeedsGo::GoMod(errors.to_string().into()))?;
+    let file = parse(request, &name, &data)?;
     if let Some(verb) = unhandled(&file) {
         return Err(NeedsGo::Directive(verb));
     }
@@ -236,29 +269,35 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str)
     if is_newer(go_version) || is_newer(from_toolchain(toolchain)) {
         return Err(NeedsGo::NewerGo);
     }
-    let roots = roots(&file, &data)?;
     let module = file.module.ok_or(NeedsGo::ModulePath)?;
     let path = text(&file, module.value)?;
-    if is_toolchain(path) || check_import_path(path).is_err() {
+    if is_toolchain(path) {
         return Err(NeedsGo::ModulePath);
     }
-    if !roots.is_empty() && compare(go_version, FIRST_PRUNED_GO) == Ordering::Less {
-        return Err(NeedsGo::Unpruned);
+    let replaces = lines(tree, &file, &data, root, local)?;
+    if let Some(dir) = replaces.unread.filter(|_| !file.requires.is_empty()) {
+        return Err(NeedsGo::Replacement(dir));
     }
-    // The `go` command takes out a toolchain line that says what the
-    // go line says, or names a Go from before there were such lines,
-    // and it refuses to work until that is done. A line for an older
-    // Go than the go line stays until the graph is read, which asks
-    // for the toolchain of the go line.
-    let is_kept = toolchain.strip_prefix("go") != Some(go_version)
-        && compare(from_toolchain(toolchain), FIRST_STRICT_GO) != Ordering::Less;
-    if file.toolchain.is_some() && !is_kept {
-        return Err(NeedsGo::Stops);
-    }
+    let roots = roots(&file, &data)?;
+    let is_unpruned = !roots.is_empty() && compare(go_version, FIRST_PRUNED_GO) == Ordering::Less;
     let settings = file.godebugs.iter();
     let settings = settings.map(|line| (file.syntax.text(line.key), file.syntax.text(line.value)));
-    if stops_over(settings, local) {
-        // A `godebug` line that is fine changes nothing of a listing.
+    // The `go` command stops over a wrong `godebug` line and over two
+    // directories for one module before it checks the module path. A
+    // `godebug` line that is fine changes nothing of a listing. A stop
+    // yields to requirements under an old go line, which are a reason
+    // of their own.
+    let stops_first = replaces.clash || stops_over(settings, local);
+    if stops_first && !is_unpruned {
+        return Err(NeedsGo::Stops);
+    }
+    if !stops_first && check_import_path(path).is_err() {
+        return Err(NeedsGo::ModulePath);
+    }
+    if is_unpruned {
+        return Err(NeedsGo::Unpruned);
+    }
+    if file.toolchain.is_some() && !is_kept(toolchain, go_version) {
         return Err(NeedsGo::Stops);
     }
     let written = file.go.is_some().then_some(go_version);
@@ -268,6 +307,7 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str)
         go_version: go_version.into(),
         roots,
         toolchain: file.toolchain.is_some().then(|| toolchain.into()),
+        replaces: replaces.taken,
     };
     Ok(Alone {
         module,

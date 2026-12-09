@@ -6,15 +6,38 @@ use super::modcache::{Release, dir, file, read_info};
 use super::modules::{Trouble, go_mod_key, summary};
 use super::needs::{NeedsGo, Step};
 use super::package::{Loading, Owner, PackageId};
+use super::replace::Target;
 use super::session::Session;
+use gopath::join;
 
-/// A module that the build takes from the module cache.
+/// The directory that a `replace` line of a main module puts in the
+/// place of a module.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Replaced {
+    /// The directory as `go list` names it: as the line spells it, or
+    /// in a workspace as seen from the `go.work` file.
+    pub path: Box<str>,
+    /// The directory.
+    pub dir: Box<str>,
+    /// Its `go.mod` file.
+    pub go_mod: Box<str>,
+    /// The version of the `go` line of that file, or nothing without
+    /// one.
+    pub go_version: Box<str>,
+}
+
+/// A module that the build takes from the module cache, or from the
+/// directory that a `replace` line puts in its place.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Required {
     /// Its path.
     pub path: Box<str>,
     /// Its version.
     pub version: Box<str>,
+    /// The directory that replaces it. Such a module has no time and
+    /// no hashes, and its directory, `go.mod` file and Go version are
+    /// those of the replacement.
+    pub replace: Option<Replaced>,
     /// When the version was made, as the module cache has it.
     pub time: Box<str>,
     /// Whether no line of a main module's `go.mod` file requires it
@@ -43,6 +66,9 @@ fn describe<F: Files>(
     session: &mut Session<'_, F>,
     release: &Release,
 ) -> Step<Result<Required, Trouble>> {
+    if let Some(target) = session.mains.replacements.of(release).cloned() {
+        return replaced(session, release, target).map(Ok);
+    }
     let cache = session.request.module_cache;
     let name = file(cache, release, "info");
     if !session.tree.is_file(&name)? {
@@ -58,6 +84,7 @@ fn describe<F: Files>(
     Ok(Ok(Required {
         path: release.path.clone(),
         version: info.version,
+        replace: None,
         time: info.time,
         is_indirect: session.modules.is_indirect(&release.path),
         dir: dir(cache, release).into(),
@@ -66,6 +93,33 @@ fn describe<F: Files>(
         sum: shown(&release.version).into(),
         go_mod_sum: shown(&go_mod_key(&release.version)).into(),
     }))
+}
+
+/// What `go list` says of `release`, which the directory `target`
+/// replaces: Go asks no server and no `.info` file for such a module.
+fn replaced<F: Files>(
+    session: &mut Session<'_, F>,
+    release: &Release,
+    target: Target,
+) -> Step<Required> {
+    let read = summary(session, release)?.ok().ok_or(NeedsGo::Internal)?;
+    let go_version = read.go_version.clone().unwrap_or_default();
+    let go_mod: Box<str> = join(&target.dir, "go.mod").into();
+    Ok(Required {
+        path: release.path.clone(),
+        version: release.version.clone(),
+        is_indirect: session.modules.is_indirect(&release.path),
+        dir: target.dir.clone(),
+        go_mod: go_mod.clone(),
+        go_version: go_version.clone(),
+        replace: Some(Replaced {
+            path: target.shown,
+            dir: target.dir,
+            go_mod,
+            go_version,
+        }),
+        ..Required::default()
+    })
 }
 
 /// The module that the walk used as number `used`, described. Trouble

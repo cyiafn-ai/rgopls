@@ -47,6 +47,9 @@ fn check_element(element: &str, kind: PathKind) -> Result<(), String> {
     if element.bytes().all(|byte| byte == b'.') {
         return Err(format!("invalid path element {}", quote(element)));
     }
+    if element.starts_with('.') && kind == PathKind::Module {
+        return Err("leading dot in path element".into());
+    }
     if element.ends_with('.') {
         return Err("trailing dot in path element".into());
     }
@@ -262,6 +265,9 @@ mod tests {
             ("gopkg.in/yaml", false),
             ("example.com/x.", false),
             ("example.com//x", false),
+            ("example.com/.d/x", false),
+            ("example.com/x/.d", false),
+            ("example.com/d./x", false),
             ("", false),
         ] {
             assert_eq!(is_module_path(path), wanted, "{path}");

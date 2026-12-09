@@ -41,6 +41,10 @@ type names struct {
 	deps, dirs []string
 	// others are the paths of the modules of a workspace.
 	others []string
+	// local are the import paths of the directories with a file that
+	// replace lines put in the place of modules, and localDirs those
+	// directories below the root of the input.
+	local, localDirs []string
 }
 
 // namesOf finds the names of an input.
@@ -60,12 +64,16 @@ func namesOf(in input) names {
 			}
 		}
 	}
+	addReplaced(in, &found)
 	return found
 }
 
 // imported is an import path for a file: one of the pool, or a package
 // of the module cache.
 func (n names) imported(random *rand.Rand) string {
+	if len(n.local) > 0 && random.Intn(3) == 0 {
+		return pick(random, n.local) + pick(random, []string{"", "", "", "", "/nosuch"})
+	}
 	if len(n.deps) > 0 && random.Intn(3) == 0 {
 		return pick(random, n.deps) + pick(random, []string{"", "", "", "", "/nosuch"})
 	}
@@ -78,6 +86,16 @@ func (n names) imported(random *rand.Rand) string {
 // pattern is a pattern for the command line: one of the pool, or a
 // package or directory of the module cache.
 func (n names) pattern(random *rand.Rand) string {
+	if len(n.local) > 0 && random.Intn(4) == 0 {
+		at := random.Intn(len(n.local))
+		switch random.Intn(4) {
+		case 0:
+			return inK("$K/" + n.localDirs[at])
+		case 1:
+			return inK("$K/" + n.localDirs[at] + "/...")
+		}
+		return n.local[at]
+	}
 	if len(n.deps) > 0 && random.Intn(3) == 0 {
 		at := random.Intn(len(n.deps))
 		cache := *work + "/k0/mc/"
@@ -316,6 +334,10 @@ func editModules(random *rand.Rand, in *input, n names) {
 	goMod := "m/go.mod"
 	if roots, _ := moduleRoots(*in); isWorkspace(*in) && len(roots) > 0 {
 		goMod = path.Join(pick(random, roots), "go.mod")
+	}
+	if random.Intn(5) == 0 || len(n.local) > 0 && random.Intn(3) == 0 {
+		editReplace(random, in, goMod, n)
+		return
 	}
 	choice := random.Intn(8)
 	switch {

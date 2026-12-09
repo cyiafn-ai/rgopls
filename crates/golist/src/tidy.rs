@@ -7,11 +7,13 @@
 //! the hashes it keeps.
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use super::files::Files;
+use super::gomod::Module;
 use super::modcache::Release;
 use super::modgraph::Graph as ModuleGraph;
-use super::modules::{graph, graph_if_read, passes_spot_check};
+use super::modules::{Spot, graph, graph_if_read, spot_check};
 use super::needs::{NeedsGo, Step};
 use super::package::Owner;
 use super::resolve::Graph;
@@ -69,6 +71,51 @@ fn checked<F: Files>(
         .collect()
 }
 
+/// Whether `module` requires itself at two versions. The `go` command
+/// passes over a requirement of the module itself when it selects
+/// versions, but it writes one line for a path, so it wants such a
+/// file changed.
+fn requires_itself_twice(module: &Module) -> bool {
+    let own = module
+        .roots
+        .iter()
+        .filter(|root| root.release.path == module.path);
+    let mut versions = own.map(|root| &root.release.version);
+    versions
+        .next()
+        .is_some_and(|first| versions.any(|version| version != first))
+}
+
+/// Go's `spotCheckRoots` for the modules `spot`, which packages came
+/// from, where the graph is not read. The `go` command checks their
+/// `go.mod` files, and reads the graph where one asks for more than
+/// the main module does. The graph then selects that version, which
+/// is not the one of the main module's `go.mod`, so the file would
+/// change. A file that asks for the main module itself fails the
+/// check and changes nothing: the graph is read, any trouble with it
+/// stops the `go` command, and else the graph is the answer.
+fn spot_checked<F: Files>(
+    session: &mut Session<'_, F>,
+    spot: &[Release],
+) -> Step<Option<Rc<ModuleGraph>>> {
+    let mut names_main = false;
+    for release in spot {
+        match spot_check(session, release)? {
+            Spot::Fails => return Err(NeedsGo::Stops),
+            Spot::NamesMain => names_main = true,
+            Spot::Passes => {}
+        }
+    }
+    if !names_main {
+        return Ok(None);
+    }
+    let read = graph(session)?;
+    if read.trouble().is_some() {
+        return Err(NeedsGo::Stops);
+    }
+    Ok(Some(read))
+}
+
 /// Checks that the `go.mod` file of the main module needs no change for
 /// the packages that `graph` found for the packages of the command
 /// line, `roots`: Go's `updatePrunedRoots`. Every module that a package
@@ -81,18 +128,10 @@ pub fn check_requirements<F: Files>(
     roots: &[Box<str>],
 ) -> Step<()> {
     let spot = checked(session, found, roots)?;
-    let modules = graph_if_read(session);
-    if modules.is_none() {
-        // Go checks the `go.mod` files of the modules that packages
-        // came from, and reads the graph where one asks for more than
-        // the main module does. The graph then selects that version,
-        // which is not the one of the main module's `go.mod`.
-        for release in &spot {
-            if !passes_spot_check(session, release)? {
-                return Err(NeedsGo::Stops);
-            }
-        }
-    }
+    let modules = match graph_if_read(session) {
+        Some(modules) => Some(modules),
+        None => spot_checked(session, &spot)?,
+    };
     // Without the graph, a version is higher than a requirement only
     // where the file requires one module twice.
     let module = session.main()?;
@@ -107,6 +146,9 @@ pub fn check_requirements<F: Files>(
         if selected != Some(&*root.version) {
             return Err(NeedsGo::Stops);
         }
+    }
+    if requires_itself_twice(module) {
+        return Err(NeedsGo::Stops);
     }
     if found.has_stray() {
         // The graph is read for its files alone. One that does not

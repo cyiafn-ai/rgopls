@@ -12,10 +12,10 @@
 // and the test can hold the whole standard library in memory.
 //
 // With -seeds and the name of a file of seeds, which is seeds, outside,
-// work, files or godebug, it records the seeds of that file alone, which
-// is what the gate compares on: see ../../CLAUDE.md. Otherwise it also
-// edits the seeds of all five at random until it has -n inputs, or with
-// -base the seeds of one.
+// work, files, godebug or replace, it records the seeds of that file
+// alone, which is what the gate compares on: see ../../CLAUDE.md.
+// Otherwise it also edits the seeds of all six at random until it has
+// -n inputs, or with -base the seeds of one.
 //
 // With -godebugs it records instead what the go command says of each
 // GODEBUG setting of its table: see godebugs.go.
@@ -45,9 +45,9 @@ import (
 )
 
 var (
-	seedsOnly  = flag.String("seeds", "", "record the seeds of this file alone: seeds, outside, work, files or godebug")
+	seedsOnly  = flag.String("seeds", "", "record the seeds of this file alone: seeds, outside, work, files, godebug or replace")
 	count      = flag.Int("n", 20000, "how many inputs to record")
-	baseOnly   = flag.String("base", "", "edit the seeds of this file alone: seeds, outside, work, files or godebug")
+	baseOnly   = flag.String("base", "", "edit the seeds of this file alone: seeds, outside, work, files, godebug or replace")
 	seed       = flag.Int64("seed", 1, "the seed of the random edits")
 	workers    = flag.Int("j", runtime.NumCPU(), "how many go commands run at once")
 	gorootFile = flag.String("goroot", "../../src/tests/testdata/goroot.txtar", "the made-up GOROOT")
@@ -301,8 +301,9 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 			continue
 		}
 		content := f.content
-		if filepath.Base(f.path) == "go.work" {
-			// A go.work file may name a module by its whole path.
+		if base := filepath.Base(f.path); base == "go.work" || base == "go.mod" {
+			// A go.work file may name a module by its whole path, and
+			// a go.mod file a directory that replaces a module.
 			content = strings.ReplaceAll(content, filepath.Join(*work, "k0"), root)
 		}
 		write(filepath.Join(root, f.path), content)
@@ -407,7 +408,10 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 			// rgopls looks at the module before it reads the files.
 			why = vendors
 		}
-		return "needs go: " + why
+		if isOutside {
+			return "needs go: " + why
+		}
+		return replaced("needs go: "+why, command.Dir, *seedsOnly != "")
 	}
 	if kind == namedNotGo {
 		return canonical(wentOut, stderr.String(), stdout.Bytes(), cache)
@@ -419,9 +423,12 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 		if !filepath.IsAbs(dir) {
 			dir = filepath.Join(command.Dir, dir)
 		}
-		return placed(answer, dir, root, goroot, *seedsOnly != "")
+		answer = placed(answer, dir, root, goroot, *seedsOnly != "")
 	}
-	return answer
+	if isOutside || workFile != "" {
+		return answer
+	}
+	return replaced(answer, command.Dir, *seedsOnly != "")
 }
 
 // settled is the answer for an input that the go command listed as
@@ -543,6 +550,7 @@ func reason(stderr string) string {
 	// for rgopls: the go command meets these in an order of its own.
 	for _, stop := range []string{
 		"error loading go.mod", "updates to go.mod needed", "checksum mismatch", "malformed go.sum",
+		"conflicting replacements", "used for two different module paths",
 		"missing go.sum entry", "404 Not Found", " requires go >= ", "verifying ",
 	} {
 		if strings.Contains(stderr, stop) {
@@ -600,28 +608,33 @@ type packageError struct {
 	Err         string
 }
 
+// A listedModule is the go command's modinfo.ModulePublic, as far as it
+// fills it for a package.
+type listedModule struct {
+	Path      string        `json:",omitempty"`
+	Version   string        `json:",omitempty"`
+	Replace   *listedModule `json:",omitempty"`
+	Time      string        `json:",omitempty"`
+	Main      bool          `json:",omitempty"`
+	Indirect  bool          `json:",omitempty"`
+	Dir       string        `json:",omitempty"`
+	GoMod     string        `json:",omitempty"`
+	GoVersion string        `json:",omitempty"`
+	Error     *struct {
+		Err string
+	} `json:",omitempty"`
+	Sum      string `json:",omitempty"`
+	GoModSum string `json:",omitempty"`
+}
+
 // A listed is the go command's load.PackagePublic, as far as gopls asks
 // for it, with the fields in the order the go command prints them.
 type listed struct {
-	Dir        string `json:",omitempty"`
-	ImportPath string `json:",omitempty"`
-	Name       string `json:",omitempty"`
-	ForTest    string `json:",omitempty"`
-	Module     *struct {
-		Path      string `json:",omitempty"`
-		Version   string `json:",omitempty"`
-		Time      string `json:",omitempty"`
-		Main      bool   `json:",omitempty"`
-		Indirect  bool   `json:",omitempty"`
-		Dir       string `json:",omitempty"`
-		GoMod     string `json:",omitempty"`
-		GoVersion string `json:",omitempty"`
-		Error     *struct {
-			Err string
-		} `json:",omitempty"`
-		Sum      string `json:",omitempty"`
-		GoModSum string `json:",omitempty"`
-	} `json:",omitempty"`
+	Dir               string            `json:",omitempty"`
+	ImportPath        string            `json:",omitempty"`
+	Name              string            `json:",omitempty"`
+	ForTest           string            `json:",omitempty"`
+	Module            *listedModule     `json:",omitempty"`
 	DepOnly           bool              `json:",omitempty"`
 	GoFiles           []string          `json:",omitempty"`
 	CgoFiles          []string          `json:",omitempty"`

@@ -177,6 +177,15 @@ fn write_required(out: &mut String, module: &Required) {
     let mut object = Object::open(out, 1);
     object.text("Path", &module.path);
     object.text("Version", &module.version);
+    if let Some(replace) = &module.replace {
+        object.name("Replace");
+        let mut inner = Object::open(object.out, 2);
+        inner.text("Path", &replace.path);
+        inner.text("Dir", &replace.dir);
+        inner.text("GoMod", &replace.go_mod);
+        inner.text("GoVersion", &replace.go_version);
+        inner.close();
+    }
     object.text("Time", &module.time);
     object.flag("Indirect", module.is_indirect);
     object.text("Dir", &module.dir);
