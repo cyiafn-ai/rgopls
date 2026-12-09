@@ -6,6 +6,7 @@
 
 mod arena;
 mod basic;
+mod bindings;
 mod causes;
 mod commonunder;
 mod compare;
@@ -45,6 +46,8 @@ mod typeset;
 mod typesteps;
 mod typestring;
 mod under;
+mod unify;
+mod unifyfaces;
 
 pub use arena::{Pools, Types};
 pub use basic::{Basic, Info};
@@ -94,3 +97,4 @@ pub use types::{
 pub use typeset::{Method, TypeSet, type_set};
 pub use typestring::{Qualifier, type_string, write_signature, write_type, write_type_params};
 pub use under::{as_named, unalias, under};
+pub use unify::{Mode, Unifier};

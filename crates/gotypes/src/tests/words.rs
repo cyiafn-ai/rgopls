@@ -222,6 +222,14 @@ pub fn other(machine: &mut Machine, name: &str, word: &Word<'_>) -> Option<Item>
             let obj = machine.obj()?;
             Some(Item::Type(machine.store.objects.get(obj)?.typ))
         }
+        "settype" => {
+            // Gives a variable a type after what it is in was made,
+            // which is how a type gets inside itself.
+            let typ = machine.typ()?;
+            let obj = machine.obj()?;
+            machine.store.objects.get_mut(obj)?.typ = typ.0;
+            Some(Item::Obj(obj))
+        }
         "swap" => {
             let (top, below) = (machine.stack.pop()?, machine.stack.pop()?);
             machine.stack.push(top);

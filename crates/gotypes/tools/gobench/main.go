@@ -360,4 +360,5 @@ func main() {
 	instantiating()
 	selectingMethods()
 	implementing()
+	unifying()
 }

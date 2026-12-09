@@ -49,7 +49,9 @@
   `typelists.go`.
 - `typeset.rs` is the type set of an interface: Go's `typeset.go`.
 - `identical.rs` is `identical` and `identical_ignore_tags`: Go's
-  `comparer`.
+  `comparer`. The unifier shares `Pair`, the two interfaces a
+  comparison is inside, `of_elements`, the kinds of type that are
+  made of element types alone, `matching_fields` and `same_origin`.
 - `predicates.rs` is the predicates of Go's `predicates.go`:
   `comparable`, `has_nil`, `default_type`, `max_type` and the tests of
   what kind a type is, and for the crate `specific`, the type set
@@ -95,6 +97,14 @@
 - `commonunder.rs` is `common_under` and `NoCommon`: Go's
   `commonUnder`, the underlying type that all types of a type set
   share.
+- `unify.rs` is `Unifier` and `Mode`: Go's `unifier` with its `unify`
+  and `nify`, which holds two types against each other to find what
+  type parameters stand for.
+- `unifyfaces.rs` is the half of it for interfaces: two that are to
+  be the same, two of which one has the methods of the other, and an
+  interface against a type that has its methods.
+- `bindings.rs` is `Bindings`, what the type parameters of a unifier
+  stand for and which of them share a type: Go's `handles`.
 - `expand.rs` is `expand`, which gives an instance its underlying
   type, and `settled` and `fulfil`, which ask a question again after
   making what it needed: Go's `Named.Underlying` for an instance.
@@ -451,6 +461,45 @@ constraint with the arguments in place can be a new instance. The
 first argument that does not is the answer, as `Refused::Argument`
 with what `unmet_cause` needs for Go's text.
 
+## Unification
+
+A `Unifier` is made for the type parameters to find types for, with
+the types that some have already, and is then asked pair after pair
+with `unify(x, y, mode)`. It keeps what it found between the
+questions. `at` reads what a type parameter stands for, `joined`
+whether two share one type, and `unknowns` how many have none. A
+type is an `Option<TypeId>`, because Go's unifier is handed nil types
+and answers for them.
+
+`nify` is Go's `nify`, case by case in its order: the defined type
+goes second, a type that is written out meets the underlying type of
+a defined one when the mode is inexact, then the type parameters of
+the unifier (two are joined, one with a type meets it, one without
+takes the other type), then interfaces when they are inferred from,
+then a type parameter that is not bound through the underlying type
+its type set shares, then kind against kind. `Mode` is Go's two bits,
+`assign` and `exact`, as four values, and `inside` is the mode of
+what a type is made of, where a function type gives its parameters
+`exact` in an assignment.
+
+It reads the store through a `Compare`, as every question does, so
+an instance that is not made is noted and the question fails. On a
+store with instances make the unifier and ask all its pairs inside
+`settled`, so that all of it is asked again once the instance is
+there: what a unifier found is not kept across a question that
+failed. Where Go panics the `Compare` fails and `broken` says so.
+
+`Bindings` is a list of the type parameters, each with the place
+whose type it shares. Joining two points one at the other's place,
+for each that pointed at the first. That is a walk over the list,
+which has as many entries as a function has type parameters.
+
+Two interfaces that are to be the same keep the pair they are, as
+the comparer does, so an interface inside itself ends. Two that are
+held loosely have one walk over both lists of methods, which are
+sorted by id: the methods of the one with fewer are found in order
+among those of the other.
+
 ## Differences from Go
 
 - Where Go panics a constructor returns `None` or `false`:
@@ -625,10 +674,32 @@ with what `unmet_cause` needs for Go's text.
 - With a cause Go panics where it does not without: the text of a
   type without an underlying type that is no interface, and the
   package of a field without one.
+- The unifier panics more than 50 types deep, for a union, for a
+  type parameter that is to take no type, and where it asks no type
+  for its interface. It counts a level for each call, also the ones
+  that end at once because the two types are one, but tests the
+  depth after that, so two types that are one never panic. The
+  parameters of a function type count one level for the tuple.
+- With interfaces inferred from, the unifier looks up each method of
+  the interface in the other type as a value without an address, so
+  a method of the pointer is not found. A method that is found must
+  be a function with a type (the checker declares it there and
+  asserts that) and without type parameters of its own.
+- When Go's unifier meets two interfaces loosely, it looks for the
+  pair among the interfaces it is inside. It is inside none there:
+  only interfaces that are to be the same are kept, everything
+  inside those is to be the same too, and the one loose step inside,
+  the underlying type that the type set of a type parameter shares,
+  is no interface. `loosely` takes no pair.
+- No type against a defined type without an underlying type unifies
+  loosely when interfaces are not inferred from: both are nil then.
+  A type that is written out is, for Go, any type that is not
+  defined and no type parameter, which no type is too.
+- A type parameter that is listed twice for a unifier is the later
+  one, with its type.
 
 ## Not here yet
 
-Unification and inference, and the checker. Go's `sizes_test.go`
-checks sources and is ported with the checker. `Identical` with a
-`Context`, and the `ignoreInvalids` mode of the comparer that
-unification uses, come with those.
+Inference (Go's `infer.go`) and the checker. Go's `sizes_test.go`
+checks sources and is ported with the checker. The comparer's
+`ignoreInvalids` mode is set nowhere in `go/types` and is left out.

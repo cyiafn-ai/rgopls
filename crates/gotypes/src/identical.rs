@@ -16,14 +16,18 @@ use crate::typeset::union_set;
 /// way, as the result of a method. A pair that is met again is equal:
 /// had it differed, the comparison would have ended.
 #[derive(Clone, Copy)]
-struct Pair<'a> {
-    x: (IfaceRef, Env),
-    y: (IfaceRef, Env),
-    around: Option<&'a Self>,
+pub struct Pair<'a> {
+    /// The first interface and where it is read.
+    pub x: (IfaceRef, Env),
+    /// The second.
+    pub y: (IfaceRef, Env),
+    /// The pair this one is inside.
+    pub around: Option<&'a Self>,
 }
 
 impl Pair<'_> {
-    fn met(&self) -> bool {
+    /// Whether the pair is inside the same pair, either way round.
+    pub fn met(&self) -> bool {
         let mut around = self.around;
         while let Some(pair) = around {
             if (pair.x == self.x && pair.y == self.y) || (pair.x == self.y && pair.y == self.x) {
@@ -61,6 +65,29 @@ fn alike(cx: &mut Compare<'_>, x: Option<In>, y: Option<In>, how: How<'_>) -> bo
     }
 }
 
+/// Whether two types of one of the kinds that are made of element
+/// types alone agree: basic types, arrays, slices, pointers, maps and
+/// channels, whose directions count where `directed`. `inner` says
+/// whether two element types agree. `false` for the other kinds and
+/// for two kinds.
+#[inline]
+pub fn of_elements<F>(x: Type, y: Type, directed: bool, mut inner: F) -> bool
+where
+    F: FnMut(TypeId, TypeId) -> bool,
+{
+    match (x, y) {
+        (Type::Basic(a), Type::Basic(b)) => a.kind() == b.kind(),
+        (Type::Array(a), Type::Array(b)) => {
+            let (first, second) = (a.len.get(), b.len.get());
+            (first < 0 || second < 0 || first == second) && inner(a.elem, b.elem)
+        }
+        (Type::Slice(a), Type::Slice(b)) | (Type::Pointer(a), Type::Pointer(b)) => inner(a, b),
+        (Type::Map(a), Type::Map(b)) => inner(a.key, b.key) && inner(a.elem, b.elem),
+        (Type::Chan(a), Type::Chan(b)) => (!directed || a.dir == b.dir) && inner(a.elem, b.elem),
+        _ => false,
+    }
+}
+
 /// Whether two types that are not nil are identical.
 fn both(cx: &mut Compare<'_>, x: In, y: In, how: How<'_>) -> bool {
     if x == y {
@@ -71,16 +98,7 @@ fn both(cx: &mut Compare<'_>, x: In, y: In, how: How<'_>) -> bool {
         return true;
     }
     let types = &cx.store().types;
-    let mut inner = |a, b| both(cx, x.inner(a), y.inner(b), how);
     match (first, second) {
-        (Type::Basic(a), Type::Basic(b)) => a.kind() == b.kind(),
-        (Type::Array(a), Type::Array(b)) => {
-            let (first, second) = (a.len.get(), b.len.get());
-            (first < 0 || second < 0 || first == second) && inner(a.elem, b.elem)
-        }
-        (Type::Slice(a), Type::Slice(b)) | (Type::Pointer(a), Type::Pointer(b)) => inner(a, b),
-        (Type::Map(a), Type::Map(b)) => inner(a.key, b.key) && inner(a.elem, b.elem),
-        (Type::Chan(a), Type::Chan(b)) => a.dir == b.dir && inner(a.elem, b.elem),
         (Type::Struct(a), Type::Struct(b)) => same_structs(cx, (x.env, a), (y.env, b), how),
         (Type::Tuple(_), Type::Tuple(_)) => same_tuples(cx, Some(x), Some(y), how),
         (Type::Signature(a), Type::Signature(b)) => {
@@ -100,8 +118,27 @@ fn both(cx: &mut Compare<'_>, x: In, y: In, how: How<'_>) -> bool {
             _ => false,
         },
         (Type::TypeParam(_), Type::TypeParam(_)) => cx.stands_for(x) == cx.stands_for(y),
-        _ => false,
+        _ => of_elements(first, second, true, |a, b| {
+            both(cx, x.inner(a), y.inner(b), how)
+        }),
     }
+}
+
+/// Whether two defined types were declared by one declaration, as Go's
+/// `identicalOrigin`: they have one name, and where one was made from
+/// an instance, which has a name of its own in Go, the other was made
+/// from the same one.
+pub fn same_origin(store: &Store, x: &Named, y: &Named) -> bool {
+    let orig = |named: &Named| Some(store.instances.get(named.inst?)?.orig);
+    x.obj == y.obj && origins_agree(store, orig(x), orig(y))
+}
+
+/// Whether what two defined types of one name were made from, if they
+/// are instances, lets them be one declaration.
+#[inline]
+fn origins_agree(store: &Store, first: Option<TypeId>, second: Option<TypeId>) -> bool {
+    let nested = |orig: Option<TypeId>| orig.and_then(|orig| instance_of(store, orig)).is_some();
+    first == second || !(nested(first) || nested(second))
 }
 
 /// Whether two defined types of one name, of which one at least is an
@@ -118,10 +155,8 @@ fn same_instances(cx: &mut Compare<'_>, x: (In, Named), y: (In, Named)) -> bool 
     };
     let pool = &store.types.pools().types;
     let (targs, others) = (first.targs.of(pool), second.targs.of(pool));
-    // An instance of an instance has a name of its own in Go.
-    let nested = |orig| instance_of(store, orig).is_some();
     targs.len() == others.len()
-        && (first.orig == second.orig || !(nested(first.orig) || nested(second.orig)))
+        && origins_agree(store, Some(first.orig), Some(second.orig))
         && targs
             .iter()
             .zip(others)
@@ -139,11 +174,23 @@ fn same_typed(cx: &mut Compare<'_>, x: (Env, ObjId), y: (Env, ObjId), how: How<'
     alike(cx, typ(x), typ(y), how)
 }
 
-fn same_structs(cx: &mut Compare<'_>, x: (Env, Struct), y: (Env, Struct), how: How<'_>) -> bool {
-    let store = cx.store();
+/// Whether two structs have as many fields with the same names in the
+/// same places, embedded or not alike, with the same tags where `tags`
+/// asks, and `same_types` holds for each two fields. A field is asked
+/// before the next one is looked at.
+pub fn matching_fields<F>(
+    store: &Store,
+    x: Struct,
+    y: Struct,
+    tags: bool,
+    mut same_types: F,
+) -> bool
+where
+    F: FnMut(ObjId, ObjId) -> bool,
+{
     let pools = store.types.pools();
-    let (fields, others) = (x.1.fields.of(&pools.objs), y.1.fields.of(&pools.objs));
-    let (tags, other_tags) = (x.1.tags().of(&pools.tags), y.1.tags().of(&pools.tags));
+    let (fields, others) = (x.fields.of(&pools.objs), y.fields.of(&pools.objs));
+    let (first_tags, other_tags) = (x.tags().of(&pools.tags), y.tags().of(&pools.tags));
     let tag = |tags: &[Name], index: usize| tags.get(index).copied().unwrap_or(Name::EMPTY);
     let same_field = |index: usize, f: ObjId, g: ObjId| {
         let (Some(first), Some(second)) = (store.objects.get(f), store.objects.get(g)) else {
@@ -151,15 +198,20 @@ fn same_structs(cx: &mut Compare<'_>, x: (Env, Struct), y: (Env, Struct), how: H
         };
         let exported = store.names.is_exported(first.name);
         first.is_embedded() == second.is_embedded()
-            && (!how.tags || tag(tags, index) == tag(other_tags, index))
+            && (!tags || tag(first_tags, index) == tag(other_tags, index))
             && first.name == second.name
             && (exported || same_pkg(store, first.pkg, second.pkg))
     };
     let mut pairs = fields.iter().zip(others).enumerate();
     fields.len() == others.len()
-        && pairs.all(|(index, (&f, &g))| {
-            same_field(index, f, g) && same_typed(cx, (x.0, f), (y.0, g), how)
-        })
+        && pairs.all(|(index, (&f, &g))| same_field(index, f, g) && same_types(f, g))
+}
+
+fn same_structs(cx: &mut Compare<'_>, x: (Env, Struct), y: (Env, Struct), how: How<'_>) -> bool {
+    let store = cx.store();
+    matching_fields(store, x.1, y.1, how.tags, |f, g| {
+        same_typed(cx, (x.0, f), (y.0, g), how)
+    })
 }
 
 /// Whether two tuples have identical types in the same places. No
