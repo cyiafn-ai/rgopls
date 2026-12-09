@@ -1395,15 +1395,6 @@ package only
 package imp
 
 import _ "example.com/m/only"
-==== m ./... declined=the directive exclude in go.mod
--- go.mod --
-module example.com/m
-
-go 1.27
-
-exclude example.com/x v1.0.0
--- a.go --
-package a
 ==== m ./...
 -- go.mod --
 module example.com/m

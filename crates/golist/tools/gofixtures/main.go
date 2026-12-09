@@ -45,9 +45,9 @@ import (
 )
 
 var (
-	seedsOnly  = flag.String("seeds", "", "record the seeds of this file alone: seeds, outside, work, files, godebug, replace, unpruned or lines")
+	seedsOnly  = flag.String("seeds", "", "record the seeds of this file alone: seeds, outside, work, files, godebug, replace, unpruned, lines or exclude")
 	count      = flag.Int("n", 20000, "how many inputs to record")
-	baseOnly   = flag.String("base", "", "edit the seeds of this file alone: seeds, outside, work, files, godebug, replace, unpruned or lines")
+	baseOnly   = flag.String("base", "", "edit the seeds of this file alone: seeds, outside, work, files, godebug, replace, unpruned, lines or exclude")
 	seed       = flag.Int64("seed", 1, "the seed of the random edits")
 	workers    = flag.Int("j", runtime.NumCPU(), "how many go commands run at once")
 	gorootFile = flag.String("goroot", "../../src/tests/testdata/goroot.txtar", "the made-up GOROOT")

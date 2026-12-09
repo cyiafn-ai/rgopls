@@ -19,11 +19,12 @@
   `TestModuleDeprecated`, and a table of what the `go` command of Go
   1.27 says of the `retract` directives of a main module, taken from
   the recorded answers of `crates/golist`.
-- `rules.rs` has the `dump` of the directives: both halves of the answer,
-  the text as a `go.mod` file and as a `go.work` file. It compares with
+- `rules.rs` has the `dump` of the directives: the three parts of the
+  answer, the text as a `go.mod` file, as a `go.work` file and as the
+  `go.mod` file of a dependency, which is `File::parse_lax`. It compares with
   `rules.tsv` in the gate, and with a file of 120,000 answers when
   `GOMODFILE_RULES` names one.
-- `rules.tsv` is Go's answers for the 217 seeds of
+- `rules.tsv` is Go's answers for the 244 seeds of
   `../../tools/gofixtures`: every directive in its good and bad forms.
   It is written by that program with `-rules -seeds`, never by hand.
 - `edits.rs` is Go's `TestSetRequire` and `TestSortBlocks`, and has the

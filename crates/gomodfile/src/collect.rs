@@ -1,5 +1,5 @@
 //! Reading the directives off the tree: Go's `parseToFile`, `ParseWork`,
-//! `File.add` and `WorkFile.add`, with no version fixer and never lax.
+//! `File.add` and `WorkFile.add`, with no version fixer.
 
 use gounicode::{fields, lossy};
 
@@ -9,15 +9,19 @@ use crate::parse::{check_size, parse};
 use crate::replace;
 use crate::rule::{Entry, Exclude, File, Godebug, ModVersion, Require};
 use crate::tree::{FileSyntax, LineId, Pos, Run, Stmt, Text};
-use crate::word::{self, is_go_version, is_toolchain};
+use crate::word::{self, is_go_version, is_toolchain, lax_go_version};
 
-/// Which of the two files is read. They share most directives.
+/// How a file is read. The two files share most directives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// A `go.mod` file.
     Mod,
     /// A `go.work` file.
     Work,
+    /// A `go.mod` file for what it says to a module that requires it:
+    /// Go's `ParseLax`. A statement that only a main module is asked
+    /// about, or that is not known, is passed over.
+    Lax,
 }
 
 /// The first word of a directive.
@@ -53,11 +57,17 @@ impl Verb {
             b"use" => Self::Use,
             _ => return None,
         };
-        let shared = matches!(
-            verb,
-            Self::Go | Self::Toolchain | Self::Godebug | Self::Replace
-        );
-        let known = shared || (verb == Self::Use) == (kind == Kind::Work);
+        let known = match kind {
+            Kind::Mod => verb != Self::Use,
+            Kind::Work => matches!(
+                verb,
+                Self::Go | Self::Toolchain | Self::Godebug | Self::Replace | Self::Use
+            ),
+            Kind::Lax => matches!(
+                verb,
+                Self::Go | Self::Module | Self::Require | Self::Retract | Self::Ignore
+            ),
+        };
         known.then_some(verb)
     }
 
@@ -149,15 +159,15 @@ pub fn read(name: &str, data: &[u8], kind: Kind) -> Result<Rules, ParseErrors> {
     finish(name, scan(name, data, kind)?)
 }
 
-/// Reads the directives of the `go.mod` file `data` as [`read`] does,
-/// and then holds its `retract` directives to its module path as the
-/// `go` command does: see [`replace::fix_retracts`].
+/// Reads the directives of the `go.mod` file `data` as [`read`] does
+/// for `kind`, and then holds its `retract` directives to its module
+/// path as the `go` command does: see [`replace::fix_retracts`].
 ///
 /// # Errors
 ///
 /// The fault of syntax, or every directive that is wrong.
-pub fn read_main(name: &str, data: &[u8]) -> Result<Rules, ParseErrors> {
-    let mut rules = scan(name, data, Kind::Mod)?;
+pub fn read_main(name: &str, data: &[u8], kind: Kind) -> Result<Rules, ParseErrors> {
+    let mut rules = scan(name, data, kind)?;
     replace::fix_retracts(&mut rules);
     finish(name, rules)
 }
@@ -199,20 +209,24 @@ impl Rules {
             let id = LineId::alone(index);
             let args = head.skip(1);
             return match verb {
-                Some(verb) => self.add(verb, Site { id, start, args }),
+                Some(verb) => self.add(verb, Site { id, start, args }, kind),
+                None if kind == Kind::Lax => (),
                 None => self.fail(start, &Reason::plain(self.unknown("directive", head, 1))),
             };
         };
         let heads_block = !matches!(verb, None | Some(Verb::Go | Verb::Toolchain));
         let Some(verb) = verb.filter(|_| heads_block && head.len() == 1) else {
-            let message = self.unknown("block type", head, head.len());
-            return self.fail(start, &Reason::plain(message));
+            if kind != Kind::Lax {
+                let message = self.unknown("block type", head, head.len());
+                self.fail(start, &Reason::plain(message));
+            }
+            return;
         };
         for line in 0..lines {
             let id = LineId::in_block(index, line);
             if let Some(&found) = self.found.syntax.line(id) {
                 let (start, args) = (found.start, found.tokens);
-                self.add(verb, Site { id, start, args });
+                self.add(verb, Site { id, start, args }, kind);
             }
         }
     }
@@ -232,15 +246,15 @@ impl Rules {
         self.errors.push(error.about(&reason.directive));
     }
 
-    /// Reads one directive, as Go's `add`.
-    fn add(&mut self, verb: Verb, site: Site) {
+    /// Reads one directive of a file of `kind`, as Go's `add`.
+    fn add(&mut self, verb: Verb, site: Site, kind: Kind) {
         let done = match verb {
-            Verb::Go | Verb::Toolchain => self.format_line(verb, site),
+            Verb::Go | Verb::Toolchain => self.format_line(verb, site, kind),
             Verb::Module => self.module(site),
             Verb::Godebug => self.godebug(site),
             Verb::Require | Verb::Exclude => self.requirement(verb, site),
             Verb::Replace => replace::replace(self, site),
-            Verb::Retract => replace::retract(self, site),
+            Verb::Retract => replace::retract(self, site, kind),
             Verb::Tool | Verb::Ignore | Verb::Use => self.path_line(verb, site),
         };
         if let Err(reason) = done {
@@ -259,8 +273,11 @@ impl Rules {
         self.found.syntax.text(self.found.syntax.token(index))
     }
 
-    /// A `go` or `toolchain` line: one word of a fixed form, once.
-    fn format_line(&mut self, verb: Verb, site: Site) -> Result<(), Reason> {
+    /// A `go` or `toolchain` line: one argument in the right form, once.
+    /// The lax reading of a `go` line takes the start of a version that
+    /// is not in that form, see [`lax_go_version`], and the line then
+    /// says that much.
+    fn format_line(&mut self, verb: Verb, site: Site, kind: Kind) -> Result<(), Reason> {
         let (name, go) = (verb.name(), verb == Verb::Go);
         let taken = if go {
             self.found.go
@@ -274,19 +291,28 @@ impl Rules {
             let message = format!("{name} directive expects exactly one argument");
             return Err(Reason::plain(message));
         };
-        let text = self.token_text(index);
+        let (text, whole) = (self.token_text(index), self.found.syntax.token(index));
         let (fits, form) = if go {
             (is_go_version(text), "1.23.0")
         } else {
             (is_toolchain(text), "go1.23.0 or default")
         };
-        if !fits {
+        // The lax reading has no `toolchain` lines.
+        let lax = || lax_go_version(text).filter(|_| kind == Kind::Lax);
+        let value = if fits {
+            Some(whole)
+        } else {
+            lax().map(|(from, to)| whole.part(from, to))
+        };
+        let Some(value) = value else {
             let text = lossy(text);
             let message = format!("invalid {name} version '{text}': must match format {form}");
             return Err(Reason::plain(message));
-        }
+        };
+        // Go writes the version it took into the line.
+        self.found.syntax.set_token(index, value);
         let entry = Some(Entry {
-            value: self.found.syntax.token(index),
+            value,
             syntax: site.id,
         });
         if go {

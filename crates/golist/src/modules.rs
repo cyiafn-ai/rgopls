@@ -324,7 +324,14 @@ pub fn summary<F: Files>(session: &mut Session<'_, F>, release: &Release) -> Ste
         Some(dir) => in_directory(session, &dir)?,
         None => in_cache(session, release)?,
     };
-    let read = read.map(Rc::new);
+    // No `go.mod` file requires a version that a main module excludes.
+    let mains = &session.mains;
+    let read = read.map(|mut summary| {
+        summary
+            .requires
+            .retain(|required| !mains.excludes(required));
+        Rc::new(summary)
+    });
     session
         .modules
         .summaries

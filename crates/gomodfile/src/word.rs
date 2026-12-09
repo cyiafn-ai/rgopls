@@ -68,6 +68,21 @@ pub fn is_go_version(text: &[u8]) -> bool {
     rest.is_empty() || (letters > 0 && digits > 0 && letters + digits == rest.len())
 }
 
+/// Where the Go version is in a text that [`is_go_version`] refuses,
+/// for the lax reading: Go's `laxGoVersionRE`. It is the two numbers
+/// that a text like `1.21.0-rc1` or `v1.21x` starts with, where
+/// something that is no digit follows them.
+pub fn lax_go_version(text: &[u8]) -> Option<(usize, usize)> {
+    let from = usize::from(text.starts_with(b"v"));
+    let body = text.get(from..)?;
+    let after_major = number(body).filter(|_| !body.starts_with(b"0"))?;
+    let after_minor = number(after_major.strip_prefix(b".")?)?;
+    let is_ended = after_minor
+        .first()
+        .is_some_and(|byte| !byte.is_ascii_digit());
+    is_ended.then(|| (from, text.len().saturating_sub(after_minor.len())))
+}
+
 /// What follows the number that `text` starts with: `0`, or digits that
 /// do not start with `0`.
 fn number(text: &[u8]) -> Option<&[u8]> {

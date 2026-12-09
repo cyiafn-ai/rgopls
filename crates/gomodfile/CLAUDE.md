@@ -23,6 +23,21 @@ the module path. `File::parse_main` reads a file that way, for
 fixer is the `go` command's: the recorder of `golist` does, with the
 seeds of its `lines.txt`.
 
+`File::parse_lax` is Go's `ParseLax` with no version fixer, which is
+how the `go` command reads the `go.mod` file of a module that is no
+main module. Only the `module`, `go`, `require`, `retract` and
+`ignore` directives are read. Every other line or block is passed
+over, known or not, and so is a `retract` directive whose versions do
+not read. A Go version that is not in the form of the `go` directive
+counts as the two numbers it starts with, `1.21` for `1.21.0-rc1`,
+and the line is rewritten to say that much. `File::parse_main_lax` is
+that reading with the `retract` directives held to the module path:
+the `go` command reads the file of a main module that way when the
+first reading has errors, and says that the file is for a newer Go
+where the second reading is sound and its Go version is newer than
+the toolchain. `crates/golist` asks that. Nothing reads the file of a
+dependency with `parse_lax` yet.
+
 - `Cargo.toml` inherits everything from the workspace. `gosyntax` quotes
   and unquotes strings as Go does, `gounicode` says which characters are
   printable or white space, `gosemver` completes a version, `txtar` is
@@ -60,14 +75,19 @@ After changing how directives are read, compare those too:
 GOMODFILE_RULES=/tmp/modrules.tsv cargo test --release -p gomodfile rules
 ```
 
-Each of these 120,000 texts is read as a `go.mod` file and as a `go.work`
-file. On 2026-12-08 every answer agreed: 30,324 sound `go.mod` files and
-12,649 sound `go.work` files with every directive, its line and the file
-as `format` prints it after the rewrite, and for the rest every error
-with its position and both of its texts.
+Each of these 120,000 texts is read as a `go.mod` file, as a `go.work`
+file and as the `go.mod` file of a dependency, which is `ParseLax`. On
+2026-12-09 every answer agreed: 26,951 sound `go.mod` files, 8,258
+sound `go.work` files and 82,587 files that are sound for `ParseLax`,
+55,636 of them with errors for `Parse`, with every directive, its line
+and the file as `format` prints it after the rewrite, and for the rest
+every error with its position and both of its texts.
 
 The gate has a small part of this without Go. `src/tests/rules.tsv` holds
-Go's answers for the 217 seeds of the recorder. Write it again after
+Go's answers for the 244 seeds of the recorder. The last 27 are for
+`ParseLax`. Of 38 deliberate breaks of that reading, the seeds here
+and those of `crates/golist` catch 36, and the other 2 change no
+answer, see "Deliberate breaks" there. Write it again after
 adding a seed, and never edit it:
 
 ```sh
@@ -196,13 +216,22 @@ Making room for a block's lines ahead of time, and shrinking the lists
 at the end, were tried and dropped: neither saved instructions worth
 the code, and both raised the memory of the process.
 
+The lax reading, `Kind::Lax`, cost the other readings nothing: 200
+readings of the large file with `File::parse` run 1,447.07 million
+instructions before and after it, and take 91 and 88 ms. The
+benchmark itself showed every row 3% to 13% slower for the build
+with it, `parse` and `format` too, whose code did not change, and
+two runs of one binary differ by 5% on this machine. Count
+instructions before believing such a row.
+
 ## What is left out
 
 - `ModulePath`, which the `go` command uses and gopls does not.
 - `Comments.After`. Nothing in x/mod or gopls ever fills it, so a node
   has `before` and `suffix` only.
-- `ParseLax` and version fixers. gopls calls `Parse` and `ParseWork` with
-  no fixer, and nothing else.
+- Version fixers, but for what `File::parse_main` and
+  `File::parse_main_lax` take of the one of the `go` command. gopls
+  calls `Parse` and `ParseWork` with no fixer.
 - `module.CheckPath` and the rest of x/mod's `module` package. `Parse`
   does not check a module path beyond the major version at its end.
 - Go's other edits: `AddRequire`, `AddGoStmt`, `AddExclude`,

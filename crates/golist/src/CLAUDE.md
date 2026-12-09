@@ -55,14 +55,25 @@ The steps:
   knows the module the command runs in (`at_cwd`), why a vendor
   directory is not used, and the import path of a directory among the
   main modules (`dir_import_path`, Go's `DirImportPath`).
+  `excludes` says whether an `exclude` line of any main module names
+  a version, and `needs_change` that the file of a module that is
+  alone required one, which the `go` command wants changed.
 - `gomod.rs` is `Module`, a main module, and reads the `go.mod` file
   of the one above the working directory, with the modules it requires
   (`Root`, which keeps the place of its line, because a workspace
   reads them in the order of the file), its `replace` lines, the
   packages of its `tool` lines (`tools`, which refuses a path as the
-  `go` command does) and its `ignore` lines. It reads the file as
+  `go` command does), its `ignore` lines and the versions of its
+  `exclude` lines (`Requirements`, which `roots` reads from the
+  file: `as_written` takes the version of a `require` or `exclude`
+  line only where it is written in full, as the version fixer of
+  the `go` command leaves it). `drop_excluded` takes from every
+  main module the requirements on a version that any of them
+  excludes. It reads the file as
   the `go` command reads the one of a main module
-  (`gomodfile::File::parse_main`) and declines what the module asks
+  (`gomodfile::File::parse_main`, and for a file with errors a
+  second time with `parse_main_lax`, to see whether it is for a
+  newer Go) and declines what the module asks
   for that is not done here (`unhandled`). `unplaced` finds a
   required module that the module cache has no place for and no
   `replace` line stands in for.
@@ -112,15 +123,16 @@ The steps:
 - `importer.rs` is `Chains`, Go's `buildStacks`: the shortest chain of
   imports from the command line to each package, which says what main
   module needs a package that no module has.
-- `modules.rs` is `Modules`, what is known of the required modules,
-  and the two questions the `go` command asks the module cache: where
-  the directory of a module is (`fetch`) and what its `go.mod` file
-  says (`summary`). It reads the files with hashes when one is first
-  asked for. A module that a directory replaces is that directory,
-  and needs no hash. `graph` reads the graph when it is first
-  needed, and `graph_first` reads it before any package for a main
-  module that is alone and older than Go 1.17, where any trouble
-  with it stops the `go` command.
+- `modules.rs` is `Modules`, what is known of the required modules, and
+  the two questions the `go` command asks the module cache: where the
+  directory of a module is (`fetch`) and what its `go.mod` file says
+  (`summary`). It reads the files with hashes when one is first asked
+  for. A module that a directory replaces is that directory, and needs
+  no hash. `summary` leaves out every requirement on a version that a
+  main module excludes, as Go's `goModSummary` does. `graph` reads the
+  graph when it is first needed, and `graph_first` reads it before any
+  package for a main module that is alone and older than Go 1.17, where
+  any trouble with it stops the `go` command.
 - `summary.rs` is `Summary`, what the `go.mod` file of a module that
   is no main module says, read from the module cache (`in_cache`) or
   from a directory that replaces a module (`in_directory`): Go's
@@ -139,7 +151,9 @@ The steps:
   it decides whether the `go` command would want `go.mod` changed,
   and stops there: Go's `updatePrunedRoots`, and the graph that
   `keepSums` reads. The packages of its `tool` lines count as its
-  imports where they are loaded (`in_all`). A main module older than Go 1.17 is held to
+  imports where they are loaded (`in_all`). A requirement on a
+  version that the file excludes is such a change
+  (`Mains::needs_change`). A main module older than Go 1.17 is held to
   Go's `updateUnprunedRoots` instead: a package may come from a
   module that `go.mod` does not name, and `check_imports` gives a
   package of the main module Go's error for one import from such a

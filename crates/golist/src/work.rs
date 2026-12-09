@@ -16,8 +16,8 @@ use gopath::{clean, is_abs, join};
 use super::files::Files;
 use super::godebug::{is_known_to, stops_over};
 use super::gomod::{
-    DEFAULT_GO, FIRST_STRICT_GO, Module, above, ignores, roots as required, tools, unhandled,
-    unplaced, vendor_unused,
+    DEFAULT_GO, FIRST_STRICT_GO, Module, Requirements, above, drop_excluded, ignores,
+    roots as required, tools, unhandled, unplaced, vendor_unused,
 };
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
@@ -113,9 +113,9 @@ fn member<F: Files>(
         };
     // A requirement that is not written as the `go` command writes it
     // is left to it, as for a module that is alone.
-    let (roots, odd) = match required(&file, &data) {
-        Ok(roots) => (roots, None),
-        Err(reason) => (Vec::new(), Some(reason)),
+    let (required, odd) = match required(&file, &data) {
+        Ok(required) => (required, None),
+        Err(reason) => (Requirements::default(), Some(reason)),
     };
     let place = || {
         let within = |dir: &str, reason| in_dir(root, dir).map(|_| reason);
@@ -127,7 +127,8 @@ fn member<F: Files>(
             path: path.into(),
             root: root.into(),
             go_version: written.unwrap_or_default().into(),
-            roots,
+            roots: required.roots,
+            excludes: required.excludes,
             toolchain: None,
             replaces,
             tools,
@@ -206,6 +207,7 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, file: &str)
         requires |= member.requires;
         modules.push(member.module);
     }
+    drop_excluded(&mut modules);
     // A `replace` line of `go.work` comes first: it settles what the
     // lines of two modules say of its module, however they differ.
     if let Some(verb) = undone(&work, &roots) {
