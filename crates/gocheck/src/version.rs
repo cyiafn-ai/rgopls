@@ -1,0 +1,118 @@
+//! The Go version a file is checked for and what it allows: Go's
+//! `version.go`, and the version a `//go:build` line asks for.
+
+use std::cmp::Ordering;
+
+use gosyntax::ast::{Comment, Tree};
+use gover::version::{compare, lang};
+
+/// The newest Go version this checker knows: Go's `go_current`.
+pub const CURRENT: &str = "go1.27";
+
+/// The oldest version that a `//go:build` line can ask for: a line
+/// that names an older one gets this one, as in Go.
+const FILE_FLOOR: &str = "go1.21";
+
+/// A Go version from which the language has a feature.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Since {
+    /// Underscores in numbers, binary and octal prefixes, signed shift
+    /// counts.
+    Go1_13,
+    /// Type parameters, `any` and `comparable`.
+    Go1_18,
+}
+
+impl Since {
+    /// Every version that is asked for, in the order of the bits of
+    /// [`Lang`].
+    const ALL: [Self; 2] = [Self::Go1_13, Self::Go1_18];
+
+    /// The version as Go writes it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Go1_13 => "go1.13",
+            Self::Go1_18 => "go1.18",
+        }
+    }
+
+    /// The bit of the version in a [`Lang`].
+    const fn bit(self) -> u8 {
+        match self {
+            Self::Go1_13 => 1,
+            Self::Go1_18 => 2,
+        }
+    }
+}
+
+/// Which features the language version of a file has: one bit for each
+/// [`Since`], worked out once so that a check costs no comparison of
+/// versions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lang(u8);
+
+impl Lang {
+    /// What the Go version `version` allows, as Go's `allowVersion`
+    /// for each feature: no version at all allows everything.
+    pub fn of(version: &str) -> Self {
+        let lang = lang(version);
+        let allowed =
+            |since: &Since| lang.is_empty() || compare(&lang, since.name()) != Ordering::Less;
+        let bits = Since::ALL.iter().filter(|since| allowed(since));
+        Self(bits.fold(0, |bits, since| bits | since.bit()))
+    }
+
+    /// Whether the version has the language of `since`.
+    pub const fn allows(self, since: Since) -> bool {
+        self.0 & since.bit() != 0
+    }
+}
+
+/// Whether `version` is a Go version: Go's `asGoVersion(..).isValid`.
+pub fn is_version(version: &str) -> bool {
+    !lang(version).is_empty()
+}
+
+/// Whether the language of `version` is newer than this checker
+/// knows.
+pub fn too_new(version: &str) -> bool {
+    compare(&lang(version), CURRENT) == Ordering::Greater
+}
+
+/// The Go version that the `//go:build` lines of a file ask for:
+/// Go's `File.GoVersion`.
+///
+/// Go's parser reads it from each such comment before the first
+/// token that is no comment, and the last one that is well formed
+/// decides, also when it names no version.
+pub fn asked(tree: &Tree, src: &[u8]) -> String {
+    let first_token = tree.file().package_pos;
+    let top = tree
+        .all::<Comment>()
+        .iter()
+        .take_while(|comment| comment.slash < first_token);
+    let mut version = String::new();
+    for comment in top {
+        let text = comment.text(src);
+        if text.starts_with(b"//go:build")
+            && let Ok(constraint) = buildconstraint::parse(&text)
+        {
+            version = constraint.go_version();
+        }
+    }
+    version
+}
+
+/// The version a file is checked for: the one of the package, or the
+/// one its `//go:build` line asks for, which is never older than
+/// Go 1.21.
+pub fn of_file(package: &str, asked: &str) -> String {
+    let asked = lang(asked);
+    if asked.is_empty() {
+        package.to_owned()
+    } else if compare(&asked, FILE_FLOOR) == Ordering::Less {
+        FILE_FLOOR.to_owned()
+    } else {
+        asked.into_owned()
+    }
+}

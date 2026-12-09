@@ -6,11 +6,13 @@ use gopath::{clean, join};
 
 use super::files::{Files, Kind};
 use super::gomod::above;
-use super::modules::path_in_cache;
+use super::modcache::Release;
+use super::modules::{graph, whole_dir};
 use super::needs::{NeedsGo, Step};
 use super::paths::{base, in_dir, parent};
 use super::pattern::{Matcher, Pattern};
 use super::session::Session;
+use gover::is_toolchain;
 
 /// Why a pattern, or a directory it names, gives no package.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +56,53 @@ enum Resolved {
     Fault(MatchFault),
 }
 
+/// The import path of the package in the directory `dir`, where that
+/// is a directory of a module of the module cache that the build takes
+/// packages from: Go's `pathInModuleCache`. The modules that a main
+/// module which is alone requires are asked first. For any other
+/// directory the graph is read, and stays read.
+fn path_in_cache<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<Option<String>> {
+    let holds = |session: &mut Session<'_, F>, release: &Release| -> Step<Option<String>> {
+        if is_toolchain(&release.path) {
+            return Ok(None);
+        }
+        let root = whole_dir(session, release)?;
+        let below = root.as_deref().and_then(|root| in_dir(dir, root));
+        let is_package = |below: &&str| {
+            !below.contains("/vendor/") && !below.starts_with("vendor/") && !below.contains('@')
+        };
+        Ok(below
+            .filter(is_package)
+            .map(|below| join(&release.path, below)))
+    };
+    // A workspace has no such modules: its graph is asked at once.
+    // Nor is a line that requires the main module itself one of them:
+    // the build takes the main module as it is.
+    let single = session.mains.single().into_iter();
+    let roots = single.flat_map(|module| {
+        let others = module
+            .roots
+            .iter()
+            .filter(|root| root.release.path != module.path);
+        others.map(|root| root.release.clone())
+    });
+    let roots: Vec<Release> = roots.collect();
+    // Go passes over a root that the file requires at a higher version
+    // as well. Such a file stops it in any case.
+    for root in &roots {
+        if let Some(path) = holds(session, root)? {
+            return Ok(Some(path));
+        }
+    }
+    let graph = graph(session)?;
+    for release in graph.build_list() {
+        if let Some(path) = holds(session, &release)? {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
+}
+
 /// Go's `resolveLocalPackage`: the import path of the package in the
 /// directory `dir`.
 fn resolve_local<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<Resolved> {
@@ -86,11 +135,7 @@ fn resolve_local<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<Reso
         }
         Some(rest) if rest != "." && !rest.contains('@') => Resolved::Package(rest.into()),
         Some(_) | None => {
-            if !session.mains.is_workspace()
-                && let Some(path) = path_in_cache(session, &abs)?
-            {
-                // The modules of a workspace that gets this far
-                // require nothing, so none is in the module cache.
+            if let Some(path) = path_in_cache(session, &abs)? {
                 return Ok(Resolved::Package(path));
             }
             Resolved::Fault(MatchFault::Other(outside(session, &abs)?.into()))
@@ -168,10 +213,7 @@ fn match_dirs<F: Files>(session: &mut Session<'_, F>, matched: &mut Matched) -> 
     let nearest = above(&mut session.tree, &prefix_dir, "go.mod", "")?;
     let is_ours = nearest.is_some_and(|root| session.mains.of_root(&root).is_some());
     let is_cached = |session: &mut Session<'_, F>| -> Step<bool> {
-        // The modules of a workspace that gets this far require
-        // nothing, so none is in the module cache.
-        let is_asked = !session.mains.is_workspace();
-        Ok(is_asked && path_in_cache(session, &prefix_dir)?.is_some())
+        Ok(path_in_cache(session, &prefix_dir)?.is_some())
     };
     if !is_ours && in_dir(&prefix_dir, &session.goroot_src).is_none() && !is_cached(session)? {
         let short = session.short_path(&prefix_dir)?;

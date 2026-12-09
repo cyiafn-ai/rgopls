@@ -7,8 +7,14 @@ use crate::types::{Named, Type};
 
 /// The type the alias chain of `typ` ends in, as Go's `Unalias`: `typ`
 /// itself when it is no alias.
+///
+/// A basic type is answered at once: the checker asks about one most
+/// of the time.
 #[must_use]
 pub fn unalias(store: &Store, typ: TypeId) -> TypeId {
+    if matches!(store.types.get(typ), Type::Basic(_)) {
+        return typ;
+    }
     Compare::new(store).open(In::plain(typ)).typ
 }
 
@@ -49,9 +55,13 @@ fn behind_alias(store: &Store, alias: TypeId) -> Option<(TypeId, &Named)> {
 /// defined type that has none yet.
 ///
 /// The underlying type of a type parameter is the interface of its
-/// constraint, and of one without a constraint, none.
+/// constraint, and of one without a constraint, none. A basic type
+/// is its own and is answered at once.
 #[must_use]
 pub fn under(store: &Store, typ: TypeId) -> Option<TypeId> {
+    if matches!(store.types.get(typ), Type::Basic(_)) {
+        return Some(typ);
+    }
     let under = Compare::new(store).under(In::plain(typ));
     under.map(|under| under.typ)
 }

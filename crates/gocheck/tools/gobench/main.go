@@ -1,0 +1,178 @@
+// Command gobench is the benchmark of the Rust checker again, for Go's
+// go/types: how long it takes for packages of constant declarations,
+// and the memory its answer holds.
+//
+// Each line is a case: its name, the median, the lowest and the highest
+// time of one check in nanoseconds, and the work, which is the errors
+// plus the names of the package. The Rust program is the example bench
+// of the crate.
+//
+//	GOTOOLCHAIN=go1.27.0 go run .
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"runtime"
+	"strings"
+
+	"rgopls.local/stopwatch"
+)
+
+const (
+	// count is how many constants the large cases declare.
+	count = 1000
+	// many is how many constants the case of held/ declares.
+	many = 100_000
+)
+
+// small is a block of ten typed constants that count up.
+func small() string {
+	var src strings.Builder
+	src.WriteString("package p\n\nconst (\n\tA0 uint8 = iota\n")
+	for at := 1; at < 10; at++ {
+		fmt.Fprintf(&src, "\tA%d\n", at)
+	}
+	src.WriteString(")\n")
+	return src.String()
+}
+
+// entry declares the constant at of a table, which is one of eight
+// kinds and refers to the ones before it.
+func entry(src *strings.Builder, name string, at int) {
+	switch at % 8 {
+	case 0:
+		fmt.Fprintf(src, "const %s%d = %d*3 + 1\n", name, at, at)
+	case 1:
+		fmt.Fprintf(src, "const %s%d int64 = %s%d<<2 | 1\n", name, at, name, at-1)
+	case 2:
+		fmt.Fprintf(src, "const %s%d = \"s%d\" + \"t\"\n", name, at, at)
+	case 3:
+		fmt.Fprintf(src, "const %s%d = float64(%s%d) / 3\n", name, at, name, at-3)
+	case 4:
+		fmt.Fprintf(src, "const %s%d = %s%d == %d\n", name, at, name, at-4, at)
+	case 5:
+		fmt.Fprintf(src, "const %s%d uint16 = %d %% 60000\n", name, at, at)
+	case 6:
+		fmt.Fprintf(src, "const %s%d = 2i * %d\n", name, at, at)
+	default:
+		fmt.Fprintf(src, "const %s%d = ^%s%d&0xff + 'a'\n", name, at, name, at-2)
+	}
+}
+
+// table is a file of n constants of eight kinds, named with name.
+func table(name string, n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		entry(&src, name, at)
+	}
+	return src.String()
+}
+
+// wrong is a file of n constants, each with an error of one of three
+// kinds.
+func wrong(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		switch at % 3 {
+		case 0:
+			fmt.Fprintf(&src, "const e%d int8 = %d + 1000\n", at, at)
+		case 1:
+			fmt.Fprintf(&src, "const e%d = undefined%d\n", at, at)
+		default:
+			fmt.Fprintf(&src, "const e%d = \"a\" + %d\n", at, at)
+		}
+	}
+	return src.String()
+}
+
+// joined is a file with one constant that joins n strings.
+func joined(n int) string {
+	return "package p\n\nconst s = \"a\"" + strings.Repeat(" + \"a\"", n-1) + "\n"
+}
+
+// forward is a file of n constants, each of which refers to the next.
+func forward(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		fmt.Fprintf(&src, "const f%d = f%d + 1\n", at, at+1)
+	}
+	fmt.Fprintf(&src, "const f%d = 0\n", n)
+	return src.String()
+}
+
+// pkg is the files of a package after the parser.
+type pkg struct {
+	fset  *token.FileSet
+	files []*ast.File
+}
+
+// parse parses texts as gopls parses a file.
+func parse(texts []string) *pkg {
+	p := &pkg{fset: token.NewFileSet()}
+	for _, text := range texts {
+		file, _ := parser.ParseFile(p.fset, "p.go", text, parser.AllErrors|parser.ParseComments|parser.SkipObjectResolution)
+		p.files = append(p.files, file)
+	}
+	return p
+}
+
+// check checks the package and records what gopls asks the checker to
+// record. The answer is what the checker found and the work: the errors
+// plus the names of the package.
+func (p *pkg) check() (*types.Package, *types.Info, int) {
+	errors := 0
+	conf := types.Config{Error: func(error) { errors++ }}
+	info := &types.Info{
+		Types:        map[ast.Expr]types.TypeAndValue{},
+		Defs:         map[*ast.Ident]types.Object{},
+		Uses:         map[*ast.Ident]types.Object{},
+		Scopes:       map[ast.Node]*types.Scope{},
+		FileVersions: map[*ast.File]string{},
+	}
+	checked, _ := conf.Check("p", p.fset, p.files, info)
+	return checked, info, errors + len(checked.Scope().Names())
+}
+
+// timed times the check of the package of texts and prints the line of
+// the case name.
+func timed(name string, texts ...string) {
+	p := parse(texts)
+	stopwatch.Report(name, func() int {
+		_, _, work := p.check()
+		return work
+	})
+}
+
+// held prints by how much the heap grows while a package of many
+// constants is checked and its answer is held.
+func held() {
+	p := parse([]string{table("c", many)})
+	before := stopwatch.Heap()
+	checked, info, work := p.check()
+	after := stopwatch.Heap()
+	stopwatch.Weigh("held/table", after-before, work)
+	runtime.KeepAlive(checked)
+	runtime.KeepAlive(info)
+	runtime.KeepAlive(p)
+}
+
+func main() {
+	held()
+	timed("check/small", small())
+	timed("check/table", table("c", count))
+	timed("check/errors", wrong(count))
+	timed("check/joined", joined(10*count))
+	timed("check/forward", forward(2*count))
+	var files []string
+	for file := range 20 {
+		files = append(files, table(fmt.Sprintf("c%dx", file), count/5))
+	}
+	timed("check/files", files...)
+}

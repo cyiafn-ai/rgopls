@@ -1,0 +1,42 @@
+//! The type checker of Go packages: a port of the checker of Go's
+//! `go/types`, on the types of the crate `gotypes`.
+//!
+//! [`check`] takes the parsed files of one package and answers what
+//! Go's `Config.Check` answers: the package with its objects, the
+//! errors, and for every expression and identifier what it is. The
+//! checker is built in slices, and [`check`] declines a package that
+//! needs more than is built.
+
+mod assign;
+mod binary;
+mod built;
+mod call;
+mod checker;
+mod code;
+mod comparison;
+mod constant;
+mod conversion;
+mod decl;
+mod deep;
+mod expr;
+mod ident;
+mod info;
+mod initorder;
+mod operand;
+mod report;
+mod resolve;
+mod shift;
+mod source;
+#[cfg(test)]
+mod tests;
+mod unary;
+mod untyped;
+mod version;
+
+pub use built::Unchecked;
+pub use checker::{Checked, Config, check};
+pub use code::Code;
+pub use info::{Declared, FileInfo, TypeAndValue};
+pub use operand::Mode;
+pub use report::Error;
+pub use source::Source;

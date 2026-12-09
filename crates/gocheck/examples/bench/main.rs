@@ -1,0 +1,163 @@
+//! The benchmark: how long the checker takes for packages of constant
+//! declarations, and the memory its answer holds.
+//!
+//! `tools/gobench` is the same program for Go's `go/types`. Each line
+//! is a case: its name, the median, the lowest and the highest time of
+//! one check in nanoseconds, and the work, which is the errors plus
+//! the names of the package and so says that both did the same.
+
+use std::error::Error;
+use std::hint::black_box;
+
+use gocheck::{Checked, Config, Source, check};
+use gosyntax::parser::{Mode, Parsed, parse_file};
+use gotypes::{Store, names};
+use stopwatch::{memory, report, weigh};
+
+/// How many constants the large cases declare.
+const COUNT: usize = 1000;
+
+/// How many constants the case of `held/` declares.
+const MANY: usize = 100_000;
+
+/// A block of ten typed constants that count up.
+fn small() -> String {
+    let rows = ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9"];
+    format!(
+        "package p\n\nconst (\n\tA0 uint8 = iota\n\t{}\n)\n",
+        rows.join("\n\t")
+    )
+}
+
+/// The declaration of the constant `at` of a table, which is one of
+/// eight kinds and refers to the ones before it.
+fn entry(name: &str, at: usize) -> String {
+    let before = |back: usize| at - back;
+    match at % 8 {
+        0 => format!("const {name}{at} = {at}*3 + 1\n"),
+        1 => format!("const {name}{at} int64 = {name}{}<<2 | 1\n", before(1)),
+        2 => format!("const {name}{at} = \"s{at}\" + \"t\"\n"),
+        3 => format!("const {name}{at} = float64({name}{}) / 3\n", before(3)),
+        4 => format!("const {name}{at} = {name}{} == {at}\n", before(4)),
+        5 => format!("const {name}{at} uint16 = {at} % 60000\n"),
+        6 => format!("const {name}{at} = 2i * {at}\n"),
+        _ => format!("const {name}{at} = ^{name}{}&0xff + 'a'\n", before(2)),
+    }
+}
+
+/// A file of package `p` with the declarations `rows`.
+fn file<R: Iterator<Item = String>>(rows: R) -> String {
+    let rows: String = rows.collect();
+    format!("package p\n\n{rows}")
+}
+
+/// A file of `count` constants of eight kinds, named with `name`.
+fn table(name: &str, count: usize) -> String {
+    file((0..count).map(|at| entry(name, at)))
+}
+
+/// A file of `count` constants, each with an error of one of three
+/// kinds.
+fn wrong(count: usize) -> String {
+    file((0..count).map(|at| match at % 3 {
+        0 => format!("const e{at} int8 = {at} + 1000\n"),
+        1 => format!("const e{at} = undefined{at}\n"),
+        _ => format!("const e{at} = \"a\" + {at}\n"),
+    }))
+}
+
+/// A file with one constant that joins `count` strings.
+fn joined(count: usize) -> String {
+    format!(
+        "package p\n\nconst s = \"a\"{}\n",
+        " + \"a\"".repeat(count - 1)
+    )
+}
+
+/// A file of `count` constants, each of which refers to the next.
+fn forward(count: usize) -> String {
+    let rows = (0..count).map(|at| format!("const f{at} = f{} + 1\n", at + 1));
+    file(rows.chain([format!("const f{count} = 0\n")]))
+}
+
+/// The store, what the checker found and the work: the errors plus
+/// the names of the package.
+type Answer = (Store, Checked, usize);
+
+/// The files of a package after the parser.
+struct Package {
+    /// The texts.
+    texts: Vec<String>,
+    /// What the parser made of each.
+    parsed: Vec<Parsed>,
+}
+
+impl Package {
+    /// Parses `texts` as gopls parses a file.
+    fn of(texts: Vec<String>) -> Self {
+        let mode = Mode::ALL_ERRORS | Mode::PARSE_COMMENTS;
+        let parsed = texts
+            .iter()
+            .map(|text| parse_file(text.as_bytes(), mode))
+            .collect();
+        Self { texts, parsed }
+    }
+
+    /// Checks the package in a new store.
+    fn check(&self) -> Result<Answer, Box<dyn Error>> {
+        let sources: Vec<Source<'_>> = self.texts.iter().zip(&self.parsed).map(source).collect();
+        let mut store = Store::new();
+        let checked = check(&mut store, &Config::default(), "p", &sources)?;
+        let package = store.packages.get(checked.pkg).ok_or("no package")?;
+        let work = checked.errors.len() + names(&store, package.scope).len();
+        Ok((store, checked, work))
+    }
+}
+
+/// A file as the checker takes it.
+const fn source<'a>((text, parsed): (&'a String, &'a Parsed)) -> Source<'a> {
+    Source {
+        name: "p.go",
+        src: text.as_bytes(),
+        parsed,
+    }
+}
+
+/// Times the check of the package of `texts` and prints the line of the
+/// case `name`.
+fn timed(name: &str, texts: Vec<String>) -> Result<(), Box<dyn Error>> {
+    let package = Package::of(texts);
+    package.check()?;
+    report(name, || {
+        black_box(&package)
+            .check()
+            .map_or(usize::MAX, |(.., work)| work)
+    })?;
+    Ok(())
+}
+
+/// Prints by how much the memory of the process grows while a package
+/// of [`MANY`] constants is checked and its answer is held. Prints
+/// nothing where the system does not report it.
+fn held() -> Result<(), Box<dyn Error>> {
+    let package = Package::of(vec![table("c", MANY)]);
+    let before = memory("VmRSS:");
+    let answer = package.check()?;
+    let after = memory("VmRSS:");
+    black_box(&answer);
+    if let Some((before, after)) = before.zip(after) {
+        weigh("held/table", after.saturating_sub(before), answer.2)?;
+    }
+    Ok(())
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    held()?;
+    timed("check/small", vec![small()])?;
+    timed("check/table", vec![table("c", COUNT)])?;
+    timed("check/errors", vec![wrong(COUNT)])?;
+    timed("check/joined", vec![joined(10 * COUNT)])?;
+    timed("check/forward", vec![forward(2 * COUNT)])?;
+    let files = (0..20).map(|file| table(&format!("c{file}x"), COUNT / 5));
+    timed("check/files", files.collect())
+}

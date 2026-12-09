@@ -26,7 +26,7 @@ pub struct Session<'a, F> {
     pub asked: Asked,
     /// The main modules, none for a listing without modules.
     pub mains: Mains,
-    /// The modules that the main module requires.
+    /// The modules that the main modules require.
     pub modules: Modules,
     /// `GOROOT/src`.
     pub goroot_src: String,
@@ -63,7 +63,7 @@ impl<'a, F: Files> Session<'a, F> {
             request,
             tree,
             asked,
-            modules: Modules::new(mains.single()),
+            modules: Modules::new(&mains),
             mains,
             goroot_src: request.goroot_src(),
             gopath_src,
@@ -71,8 +71,8 @@ impl<'a, F: Files> Session<'a, F> {
     }
 
     /// The main module of a listing without a `go.work` file. Only
-    /// the steps that deal with what a module requires ask for it, and
-    /// a workspace that gets this far has no module that requires one.
+    /// the steps that the `go` command leaves out in a workspace ask
+    /// for it.
     pub(crate) fn main(&self) -> Step<&Module> {
         self.mains.single().ok_or(NeedsGo::Internal)
     }

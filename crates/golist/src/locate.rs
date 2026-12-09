@@ -1,9 +1,10 @@
 //! Where the package of an import path is: Go's `importFromModules`.
 //!
-//! The main modules and the modules they require are asked first, each
-//! module whose path starts the import path. Only when none of them has
-//! the package is the graph of all `go.mod` files read, and the modules
-//! it selects are asked.
+//! The main modules and the modules that a main module which is alone
+//! requires are asked first, each module whose path starts the import
+//! path. Only when none of them has the package is the graph of all
+//! `go.mod` files read, and the modules it selects are asked. In a
+//! workspace that is every module but the main ones.
 
 use std::rc::Rc;
 
@@ -290,9 +291,7 @@ pub fn locate<F: Files>(session: &mut Session<'_, F>, path: &str) -> Step<Option
         if let Some(hit) = search.hits.pop() {
             return held(session, hit).map(Some);
         }
-        if graph.is_some() || session.mains.is_workspace() {
-            // The modules of a workspace that gets this far require
-            // nothing, so its graph has no module to ask.
+        if graph.is_some() {
             return Ok(missing(session, path));
         }
         let read = module_graph(session)?;

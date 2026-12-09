@@ -1,0 +1,244 @@
+//! What an expression is once it is checked: Go's `operand`.
+
+use goconstant::{Value, make_unknown};
+use gosyntax::ast::ExprId;
+use gotypes::{
+    Basic, Builtin, Type, TypeId, expr_string, is_typed, type_string, under, write_expr, write_type,
+};
+
+use crate::checker::Checker;
+
+/// What kind of thing an operand is: Go's `operandMode`, with Go's
+/// numbers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum Mode {
+    /// The operand is invalid.
+    #[default]
+    Invalid,
+    /// No value: the result of a call of a function without results.
+    NoValue,
+    /// A built-in function.
+    Builtin,
+    /// A type.
+    TypeExpr,
+    /// A constant. Its type is a basic type.
+    Constant,
+    /// A variable that has an address.
+    Variable,
+    /// An index expression of a map.
+    MapIndex,
+    /// A computed value.
+    Value,
+    /// The nil value. Only Go's compiler has this mode.
+    NilValue,
+    /// A value that can be used with a second, boolean result.
+    CommaOk,
+    /// A value whose second result is an error.
+    CommaErr,
+    /// A cgo function.
+    CgoFunc,
+}
+
+impl Mode {
+    /// Go's number of the mode and what Go calls it in a message.
+    const fn described(self) -> (u8, &'static str) {
+        match self {
+            Self::Invalid => (0, "invalid operand"),
+            Self::NoValue => (1, "no value"),
+            Self::Builtin => (2, "built-in"),
+            Self::TypeExpr => (3, "type"),
+            Self::Constant => (4, "constant"),
+            Self::Variable => (5, "variable"),
+            Self::MapIndex => (6, "map index expression"),
+            Self::Value => (7, "value"),
+            Self::NilValue => (8, "nil"),
+            Self::CommaOk => (9, "comma, ok expression"),
+            Self::CommaErr => (10, "comma, error expression"),
+            Self::CgoFunc => (11, "cgo function"),
+        }
+    }
+
+    /// Go's number of the mode.
+    #[must_use]
+    pub const fn number(self) -> u8 {
+        self.described().0
+    }
+
+    /// What Go calls the mode in a message.
+    #[must_use]
+    pub const fn text(self) -> &'static str {
+        self.described().1
+    }
+
+    /// Whether an operand of the mode has a type that a message
+    /// names.
+    const fn is_typed_value(self) -> bool {
+        !matches!(
+            self,
+            Self::Invalid | Self::NoValue | Self::Builtin | Self::TypeExpr
+        )
+    }
+}
+
+/// An expression after it is checked: Go's `operand`.
+#[derive(Clone, Debug)]
+pub struct Operand {
+    /// What the operand is.
+    pub mode: Mode,
+    /// The expression, once it is known.
+    pub expr: Option<ExprId>,
+    /// The type. The invalid type where Go has none.
+    pub typ: TypeId,
+    /// The value of a constant, and the unknown value otherwise.
+    pub val: Value,
+    /// Which built-in function it is.
+    pub id: Option<Builtin>,
+}
+
+impl Operand {
+    /// An invalid operand: Go's zero operand.
+    pub const fn new() -> Self {
+        Self {
+            mode: Mode::Invalid,
+            expr: None,
+            typ: Basic::Invalid.id(),
+            val: make_unknown(),
+            id: None,
+        }
+    }
+
+    /// Whether the operand is not invalid.
+    pub fn is_valid(&self) -> bool {
+        self.mode != Mode::Invalid
+    }
+
+    /// Makes the operand invalid.
+    pub const fn invalidate(&mut self) {
+        self.mode = Mode::Invalid;
+    }
+
+    /// Whether the operand is `nil`: Go's `isNil` for `go/types`,
+    /// where nil is a value of the untyped nil type.
+    pub fn is_nil(&self) -> bool {
+        self.mode == Mode::Value && self.typ == Basic::UntypedNil.id()
+    }
+
+    /// Whether the operand is a constant.
+    pub fn is_const(&self) -> bool {
+        self.mode == Mode::Constant
+    }
+}
+
+/// What Go calls a type by the kind of its underlying type, and
+/// nothing for a basic type: Go's `compositeKind`.
+pub const fn composite_kind(node: Type) -> &'static str {
+    match node {
+        Type::Basic(_) | Type::Named(_) | Type::Alias(_) | Type::TypeParam(_) => "",
+        Type::Array(_) => "array",
+        Type::Slice(_) => "slice",
+        Type::Struct(_) => "struct",
+        Type::Pointer(_) => "pointer",
+        Type::Signature(_) => "func",
+        Type::Interface(_) => "interface",
+        Type::Map(_) => "map",
+        Type::Chan(_) => "chan",
+        Type::Tuple(_) => "tuple",
+        Type::Union(_) => "union",
+    }
+}
+
+/// The text of the type `typ` in a message of this package.
+pub fn type_text(check: &Checker<'_>, typ: TypeId) -> String {
+    type_string(check.store, Some(typ), check.qualifier())
+}
+
+/// The text of the expression `x` of the file that is checked:
+/// Go's `ExprString`.
+pub fn expr_text(check: &Checker<'_>, x: Option<ExprId>) -> String {
+    let source = check.env.source;
+    expr_string(&source.parsed.tree, source.src, x)
+}
+
+/// The kind of the underlying type of `typ`: Go's `compositeKind`.
+pub fn kind_of(check: &Checker<'_>, typ: TypeId) -> &'static str {
+    under(check.store, typ).map_or("", |under| composite_kind(check.store.types.get(under)))
+}
+
+/// What a message says of the operand `x`: Go's `operandString`.
+///
+/// The expression comes first and the rest follows in parentheses:
+/// the mode, the value of a constant unless the expression says
+/// it, and the type.
+pub fn operand_text(check: &Checker<'_>, x: &Operand) -> String {
+    if x.is_nil() {
+        return "nil".to_owned();
+    }
+    let expr = match (x.expr, x.mode) {
+        (Some(_), _) => expr_text(check, x.expr),
+        (None, Mode::Builtin) => x.id.map_or("", Builtin::name).to_owned(),
+        (None, Mode::TypeExpr) => type_text(check, x.typ),
+        (None, Mode::Constant) => x.val.to_string(),
+        (None, _) => String::new(),
+    };
+    let mut out = String::with_capacity(expr.len() + 48);
+    if !expr.is_empty() {
+        out.push_str(&expr);
+        out.push_str(" (");
+    }
+    let untyped = x.mode.is_typed_value() && !is_typed(check.store, x.typ);
+    if untyped && let Type::Basic(basic) = check.store.types.get(x.typ) {
+        out.push_str(basic.name());
+        out.push(' ');
+    }
+    out.push_str(x.mode.text());
+    if x.is_const() {
+        let val = x.val.to_string();
+        if !says(check, x, &expr, &val) {
+            out.push(' ');
+            out.push_str(&val);
+        }
+    }
+    if x.mode.is_typed_value() && !untyped {
+        write_typed(check, &mut out, x.typ);
+    }
+    if !expr.is_empty() {
+        out.push(')');
+    }
+    out
+}
+
+/// Whether the text `expr` of the operand `x` is the text `val` of
+/// its value byte for byte. A message shows a byte that is no
+/// UTF-8 as U+FFFD, and Go compares before that.
+fn says(check: &Checker<'_>, x: &Operand, expr: &str, val: &str) -> bool {
+    if expr != val {
+        return false;
+    }
+    let mut raw = Vec::with_capacity(expr.len());
+    let source = check.env.source;
+    if x.expr.is_some() {
+        write_expr(&mut raw, &source.parsed.tree, source.src, x.expr);
+    }
+    x.expr.is_none() || raw == val.as_bytes()
+}
+
+/// Appends what Go says of the type of an operand: `of type` and
+/// the type, with the kind of a named type before it. A valid
+/// operand has a valid type, and no type is generic yet, so Go's
+/// words for those are not built.
+fn write_typed(check: &Checker<'_>, out: &mut String, typ: TypeId) {
+    out.push_str(" of ");
+    if matches!(check.store.types.get(typ), Type::Alias(_) | Type::Named(_)) {
+        let kind = kind_of(check, typ);
+        let basic = under(check.store, typ).map(|under| check.store.types.get(under));
+        let what = match basic {
+            Some(Type::Basic(basic)) => basic.name(),
+            Some(_) | None => kind,
+        };
+        out.push_str(what);
+        out.push(' ');
+    }
+    out.push_str("type ");
+    write_type(check.store, out, Some(typ), check.qualifier());
+}

@@ -60,9 +60,10 @@ The steps:
   (`Root`). It declines what the module asks for that is not done
   here.
 - `work.rs` reads a `go.work` file and the `go.mod` file of every
-  module it names: Go's `FindGoWork`, `LoadWorkFile` and the half of
-  `loadModFile` for a workspace. It looks for what stops the `go`
-  command first and for what is not done here after that.
+  module it names, with what each requires: Go's `FindGoWork`,
+  `LoadWorkFile` and the half of `loadModFile` for a workspace. It
+  looks for what stops the `go` command first and for what is not
+  done here after that.
 - `gopathmode.rs` is the listing without modules: what the patterns
   name (Go's `ImportPathsQuiet`), what an import resolves to (the
   resolving half of `loadPackageData` and the search of
@@ -75,13 +76,15 @@ The steps:
   for an argument that is no Go file. `COMMAND_LINE` is the import
   path of the package the files make.
 - `roots.rs` turns patterns into packages: Go's `MatchDirs` and its
-  resolving of a directory to an import path, over every main module.
+  resolving of a directory to an import path, over every main module
+  and, for a directory of the module cache, over the modules the build
+  takes (`path_in_cache`).
 - `resolve.rs` is the first walk, Go's module loader, and `lookup`,
   which the second walk asks what an import resolves to.
 - `locate.rs` finds the package of one import path for the first walk:
-  Go's `importFromModules`, over the main modules, the modules the
-  main module requires and, when none of them has the package, the
-  graph. For a package that no module has it answers `None`, and
+  Go's `importFromModules`, over the main modules, the modules that a
+  main module which is alone requires and, when none of them has the
+  package, the graph. For a package that no module has it answers `None`, and
   `missing_text` has Go's error once the walk is done.
 - `importer.rs` is `Chains`, Go's `buildStacks`: the shortest chain of
   imports from the command line to each package, which says what main
@@ -89,19 +92,26 @@ The steps:
 - `modules.rs` is `Modules`, what is known of the required modules,
   and the two questions the `go` command asks the module cache: where
   the directory of a module is (`fetch`) and what its `go.mod` file
-  says (`summary`). It also turns a directory of the cache into an
-  import path (`path_in_cache`).
+  says (`summary`). It reads the files with hashes when one is first
+  asked for.
 - `modgraph.rs` reads the graph of all `go.mod` files and selects a
-  version of each module: Go's `readModGraph`.
-- `tidy.rs` decides after the first walk whether the `go` command
-  would want `go.mod` changed, and stops there: Go's
-  `updatePrunedRoots`, and the graph that `keepSums` reads.
+  version of each module: Go's `readModGraph`, with the second
+  reading that a workspace gets (`Reading::reload`).
+- `tidy.rs` is what comes after the first walk. For one main module
+  it decides whether the `go` command would want `go.mod` changed,
+  and stops there: Go's `updatePrunedRoots`, and the graph that
+  `keepSums` reads. For a workspace (`check_workspace`) it reads the
+  graph as `keepSums` does, notes which modules the main modules
+  import from and gives Go's error for an import from a module that
+  only a required module names.
 - `modinfo.rs` is `Required`, what `go list` prints of a required
   module. It describes every module the walk found a package in, also
   one that the listing does not show, because the `go` command may:
   see "The read-ahead of the `go` command" in the crate's briefing.
-- `sums.rs` is `go.sum`: its lines, the hash of a `go.mod` file, and
-  the checks against both.
+- `sums.rs` is `Sums`, the files with hashes: `go.sum` of one main
+  module, or `go.work.sum` with the `go.sum` file of every module of
+  a workspace, the hash of a `go.mod` file, and the checks against
+  them.
 - `modcache.rs` is the layout of the module cache: `Release`, a module
   at a version, where its files are, and the `.info` file.
 - `loader.rs` is `Loader`, what the second walk has so far: packages,
@@ -222,12 +232,23 @@ Ports of small Go packages that the steps use:
   directory is read with `go/build` and its import comments, never
   through the index.
 - `Session::main` is the one main module of a listing without a
-  `go.work` file. Only the code that deals with what a module requires
-  asks for it: the module cache, the graph, `go.sum`, the check of
-  `go.mod` after the first walk. A workspace must not get there, and
-  one that is answered has no module that requires another
-  (`NeedsGo::WorkRequires`). `locate.rs`, `roots.rs` and `resolve.rs`
-  each say so at the place where a workspace turns off.
+  `go.work` file. Only the check of `go.mod` after the first walk
+  asks for it (`check_requirements` in `tidy.rs`), and a workspace
+  must not get there: `resolve.rs` sends it to `check_workspace`.
+  Everything else that deals with requirements works for both and
+  asks `Mains::single` where one main module has a rule of its own:
+  the versions that `go.mod` names are known before the graph is read
+  (`Modules::root_version`), a hash is asked for before the module
+  cache is looked into (`lacks_sum_first` in `modules.rs`), and the
+  modules of `go.mod` are asked for a directory of the cache before
+  the graph is (`path_in_cache` in `roots.rs`).
+- In a workspace a hash that no file has does not wait for a package
+  to show it. `lacks_sum` in `modules.rs` notes it (`Modules::owe`)
+  and the listing is left to the `go` command when the walk is done,
+  because the `go` command would write `go.work.sum`. A `go.mod` file
+  that is not in the module cache is the trouble of a workspace's
+  graph wherever it stands (`Graph::read`), since Go's order of the
+  main modules is not kept.
 - In a workspace the reasons have an order: whatever stops the `go`
   command (`NeedsGo::WorkStops`), in `go.work` or in any module, comes
   before a reason of this crate. The recorder gives a workspace that

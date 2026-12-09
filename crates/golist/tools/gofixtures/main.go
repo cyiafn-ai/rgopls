@@ -377,8 +377,14 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	asked := modules.count(filepath.Base(root))
+	sumsBefore := workSum(workFile)
 	err := command.Run()
 	wentOut := modules.count(filepath.Base(root)) > asked
+	saw := seen{
+		wentOut:   wentOut,
+		wroteSums: workFile != "" && workSum(workFile) != sumsBefore,
+		lacksSum:  lacksSum(in.files),
+	}
 	checkNamed(kind, err != nil, stderr.String(), in)
 	if err != nil {
 		if _, isExit := err.(*exec.ExitError); !isExit {
@@ -391,7 +397,7 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 			return endless(*seedsOnly != "")
 		}
 		if workFile != "" {
-			return workAnswer(workFile, "", stderr.String(), true, *seedsOnly != "")
+			return workAnswer(workFile, "", stderr.String(), true, saw, *seedsOnly != "")
 		}
 		why := reason(stderr.String())
 		switch {
@@ -407,7 +413,7 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 		return canonical(wentOut, stderr.String(), stdout.Bytes(), cache)
 	}
 	listing := canonical(wentOut, stderr.String(), stdout.Bytes(), cache)
-	answer := settled(in, root, goroot, command.Dir, workFile, isOutside, stdout.Bytes(), listing, wentOut)
+	answer := settled(in, root, goroot, command.Dir, workFile, isOutside, stdout.Bytes(), listing, saw)
 	if kind == namedFiles {
 		dir := filepath.Dir(arguments[0])
 		if !filepath.IsAbs(dir) {
@@ -423,7 +429,7 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 // command even so. The go command ran in dir, with the go.work file
 // workFile or with none, and isOutside says that it ran without
 // modules.
-func settled(in input, root, goroot, dir, workFile string, isOutside bool, stdout []byte, listing string, wentOut bool) string {
+func settled(in input, root, goroot, dir, workFile string, isOutside bool, stdout []byte, listing string, saw seen) string {
 	// Without modules the go command does not read the go.mod file, and
 	// with a go.work file it has other rules for one.
 	hasMain := !isOutside && workFile == ""
@@ -435,7 +441,10 @@ func settled(in input, root, goroot, dir, workFile string, isOutside bool, stdou
 	}
 	answer := listing
 	if workFile != "" && answer != dropped {
-		return workAnswer(workFile, answer, "", false, *seedsOnly != "")
+		answer = workAnswer(workFile, answer, "", false, saw, *seedsOnly != "")
+		if strings.HasPrefix(answer, "needs go: ") {
+			return answer
+		}
 	}
 	if isOutside && answer != dropped {
 		// rgopls gives the reason that it meets first.
@@ -456,7 +465,7 @@ func settled(in input, root, goroot, dir, workFile string, isOutside bool, stdou
 			return strings.Join(reasons, "\nor\n")
 		}
 	}
-	if !wentOut && *seedsOnly == "" && answer != dropped && lacksInfo(in.files) {
+	if !saw.wentOut && *seedsOnly == "" && answer != dropped && lacksInfo(in.files) {
 		answer += "\nor\n" + downloads
 	}
 	return answer

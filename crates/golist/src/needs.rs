@@ -56,11 +56,6 @@ pub enum NeedsGo {
     WorkDirective(&'static str),
     /// The `go.work` file names no module.
     WorkWithoutModules,
-    /// A module of the `go.work` file requires a module. The `go`
-    /// command then reads the `go.mod` file of every module that is
-    /// required, from the module cache or a server, whether a package
-    /// is imported from it or not. That is not done yet.
-    WorkRequires,
     /// The module is inside GOROOT.
     InGoroot,
     /// The module is inside the module cache.
@@ -117,7 +112,9 @@ pub enum NeedsGo {
     /// the `go` command would download.
     Download,
     /// `go.sum` has no line for a module or for its `go.mod` file. The
-    /// `go` command gives the packages that need it an error.
+    /// `go` command gives the packages that need it an error. In a
+    /// workspace no file has a line for it, and the `go` command asks
+    /// the checksum database and writes `go.work.sum`.
     Sums,
     /// A package has a `//go:debug` line, which the `go` command checks
     /// when it builds the package, and the toolchain is one whose
@@ -164,7 +161,6 @@ impl Display for NeedsGo {
             }
             Self::WorkDirective(verb) => write!(f, "the directive {verb} in go.work"),
             Self::WorkWithoutModules => f.write_str("a go.work file that names no module"),
-            Self::WorkRequires => f.write_str("requirements in a module of a go.work file"),
             Self::InGoroot => f.write_str("a module inside GOROOT"),
             Self::InModuleCache => f.write_str("a module inside the module cache"),
             Self::Vendor => f.write_str("a vendor directory"),

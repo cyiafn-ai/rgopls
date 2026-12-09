@@ -5,21 +5,21 @@
 //! either, or would stop, the listing is left to it.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use gomodfile::File;
 use gopath::join;
 
 use super::files::{Files, Kind};
-use super::gomod::{FIRST_PRUNED_GO, FIRST_STRICT_GO, Module};
+use super::gomod::{FIRST_PRUNED_GO, FIRST_STRICT_GO};
+use super::mains::Mains;
 use super::modcache::{Release, dir, file, has_place};
 use super::modgraph::Graph;
 use super::needs::{NeedsGo, Step};
-use super::paths::in_dir;
 use super::session::Session;
 use super::sums::{Sums, go_mod_hash, is_hash_shaped};
-use gover::{compare, go_line, is_toolchain, mod_compare};
+use gover::{compare, go_line, mod_compare};
 
 /// What a `go.mod` file starts with that an early `go` command wrote
 /// for a module without one. The `go` command fetches such a file anew.
@@ -32,7 +32,9 @@ const OLD_PREFIX: &[u8] = b"//vgo 0.0.";
 /// come.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Trouble {
-    /// `go.sum` has no line for it.
+    /// `go.sum` has no line for it. In a workspace the `go` command
+    /// then asks the checksum database and writes `go.work.sum`, so
+    /// such a listing is left to it.
     Sum,
     /// The module cache lacks a file or the directory, which the `go`
     /// command would download.
@@ -71,13 +73,18 @@ pub type Fetched = Result<Box<str>, Trouble>;
 /// command from reading it.
 pub type Read = Result<Rc<Summary>, Trouble>;
 
-/// What is known of the modules that the main module requires.
+/// What is known of the modules that the main modules require.
 #[derive(Debug, Default)]
 pub struct Modules {
     /// The highest version of each module that the main module
-    /// requires: Go's `maxRootVersion`.
+    /// requires: Go's `maxRootVersion`. A workspace has none: there the
+    /// `go` command asks the graph for every module.
     highest: HashMap<Box<str>, Box<str>>,
-    /// `go.sum`, once it was needed.
+    /// The modules that a main module requires in a line without the
+    /// comment `// indirect`, and in a workspace those that a package
+    /// of a main module imports from: Go's `direct`.
+    direct: HashSet<Box<str>>,
+    /// The files with hashes, once they were needed.
     sums: Option<Sums>,
     /// The directory of each module that was looked for in the cache.
     fetched: HashMap<Release, Fetched>,
@@ -92,12 +99,12 @@ pub struct Modules {
 }
 
 impl Modules {
-    /// The modules of the main module `module`, or none for a listing
-    /// without modules. What the main module says of Go counts as a
-    /// requirement of the modules `go` and `toolchain`.
-    pub(crate) fn new(module: Option<&Module>) -> Self {
+    /// The modules of the main modules `mains`. What a main module that
+    /// is alone says of Go counts as a requirement of the modules `go`
+    /// and `toolchain`.
+    pub(crate) fn new(mains: &Mains) -> Self {
         let mut highest: HashMap<Box<str>, Box<str>> = HashMap::new();
-        let required = module.into_iter().flat_map(|module| {
+        let required = mains.single().into_iter().flat_map(|module| {
             let roots = module.roots.iter().map(|root| root.release.clone());
             roots.chain(module.go_roots())
         });
@@ -105,10 +112,30 @@ impl Modules {
             // The roots are sorted, so the last of a path is the highest.
             highest.insert(release.path, release.version);
         }
+        let roots = mains.modules.iter().flat_map(|module| &module.roots);
+        let direct = roots.filter(|root| !root.indirect);
         Self {
             highest,
+            direct: direct.map(|root| root.release.path.clone()).collect(),
             ..Self::default()
         }
+    }
+
+    /// Notes that a package of a main module of a workspace imports
+    /// from the module at `place` among those that packages were found
+    /// in.
+    pub(crate) fn import_directly(&mut self, place: usize) {
+        if let Some(release) = self.used.get(place)
+            && !self.direct.contains(&release.path)
+        {
+            self.direct.insert(release.path.clone());
+        }
+    }
+
+    /// Whether `go list` says of the module `path` that it is required
+    /// indirectly.
+    pub(crate) fn is_indirect(&self, path: &str) -> bool {
+        !self.direct.contains(path)
     }
 
     /// The version at which the main module requires the module `path`:
@@ -158,21 +185,59 @@ impl Modules {
     }
 }
 
-/// Reads `go.sum` when it was not read yet. The `go` command reads it
-/// when it first looks for a hash, so a file that is not needed may be
-/// malformed.
+/// The contents of the file `name` with hashes, or of a file without
+/// lines where there is none. The `go` command stops over a directory.
+fn sum_file<F: Files>(session: &mut Session<'_, F>, name: &str) -> Step<Vec<u8>> {
+    match session.tree.kind(name)? {
+        Some(Kind::File) => session.tree.read(name),
+        Some(Kind::Dir | Kind::Other) => Err(NeedsGo::Stops),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// Reads the files with hashes when they were not read yet: `go.sum`
+/// of the main module, or `go.work.sum` and the `go.sum` file of every
+/// module of a workspace. The `go` command reads them when it first
+/// looks for a hash, so a file that is not needed may be malformed.
 fn read_sums<F: Files>(session: &mut Session<'_, F>) -> Step<()> {
     if session.modules.sums.is_some() {
         return Ok(());
     }
-    let name = join(&session.main()?.root, "go.sum");
-    let sums = match session.tree.kind(&name)? {
-        Some(Kind::File) => Sums::parse(&session.tree.read(&name)?)?,
-        Some(Kind::Dir | Kind::Other) => return Err(NeedsGo::Stops),
-        None => Sums::default(),
+    let roots = session.mains.modules.iter();
+    let mut members: Vec<String> = roots.map(|module| join(&module.root, "go.sum")).collect();
+    let own = match &session.mains.work_dir {
+        Some(dir) => join(dir, "go.work.sum"),
+        None => members.pop().ok_or(NeedsGo::Internal)?,
     };
+    let mut sums = Sums::parse(&sum_file(session, &own)?)?;
+    for member in &members {
+        sums.add(&sum_file(session, member)?)?;
+    }
     session.modules.sums = Some(sums);
     Ok(())
+}
+
+/// Whether no file with hashes has a line for a module path and
+/// version. A workspace without the line is left to the `go` command
+/// when the walk is done.
+fn lacks_sum<F: Files>(session: &mut Session<'_, F>, path: &str, version: &str) -> Step<bool> {
+    read_sums(session)?;
+    let lacks = !session.modules.sums().has(path, version);
+    if lacks && session.mains.is_workspace() {
+        session.modules.owe(Trouble::Sum);
+    }
+    Ok(lacks)
+}
+
+/// Whether the `go` command asks for the hash of a module path and
+/// version before it looks into the module cache, and finds none: Go's
+/// `mustHaveSums`. In a workspace it looks into the cache first.
+fn lacks_sum_first<F: Files>(
+    session: &mut Session<'_, F>,
+    path: &str,
+    version: &str,
+) -> Step<bool> {
+    Ok(!session.mains.is_workspace() && lacks_sum(session, path, version)?)
 }
 
 /// The directory of `release` in the module cache, where the `go`
@@ -218,6 +283,9 @@ fn find_dir<F: Files>(session: &mut Session<'_, F>, release: &Release) -> Step<F
             NeedsGo::Stops
         });
     }
+    if lacks_sum(session, &release.path, &release.version)? {
+        return Ok(Err(Trouble::Sum));
+    }
     let sums = session.modules.sums();
     sums.check(&release.path, &release.version, hash)?;
     let go_mod = join(&found, "go.mod");
@@ -237,8 +305,7 @@ fn find_dir<F: Files>(session: &mut Session<'_, F>, release: &Release) -> Step<F
 /// The directory of `release` in the module cache: Go's `fetch` for a
 /// module that is not the main one.
 pub fn fetch<F: Files>(session: &mut Session<'_, F>, release: &Release) -> Step<Fetched> {
-    read_sums(session)?;
-    if !session.modules.sums().has(&release.path, &release.version) {
+    if lacks_sum_first(session, &release.path, &release.version)? {
         return Ok(Err(Trouble::Sum));
     }
     if let Some(known) = session.modules.fetched.get(release) {
@@ -276,8 +343,11 @@ fn read_summary<F: Files>(
     if data.starts_with(OLD_PREFIX) {
         return Ok(Err(Trouble::Download));
     }
-    let sums = session.modules.sums();
     let version = go_mod_key(&release.version);
+    if lacks_sum(session, &release.path, &version)? {
+        return Ok(Err(Trouble::Sum));
+    }
+    let sums = session.modules.sums();
     sums.check(&release.path, &version, &go_mod_hash(&data))?;
     // The `go` command reads the file with a parser that passes over
     // what only a main module may say. Where the two parsers may differ
@@ -316,9 +386,7 @@ fn read_summary<F: Files>(
 /// What the `go.mod` file of `release` says: Go's `goModSummary` for a
 /// module that is not the main one.
 pub fn summary<F: Files>(session: &mut Session<'_, F>, release: &Release) -> Step<Read> {
-    read_sums(session)?;
-    let version = go_mod_key(&release.version);
-    if !session.modules.sums().has(&release.path, &version) {
+    if lacks_sum_first(session, &release.path, &go_mod_key(&release.version))? {
         return Ok(Err(Trouble::Sum));
     }
     if let Some(known) = session.modules.summaries.get(release) {
@@ -362,43 +430,6 @@ pub fn graph<F: Files>(session: &mut Session<'_, F>) -> Step<Rc<Graph>> {
     }
     session.modules.graph = Some(Rc::clone(&graph));
     Ok(graph)
-}
-
-/// The import path of the package in the directory `dir`, where that
-/// is a directory of a module of the module cache that the build takes
-/// packages from: Go's `pathInModuleCache`. The modules that the main
-/// module requires are asked first. For any other directory the graph
-/// is read, and stays read.
-pub fn path_in_cache<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<Option<String>> {
-    let holds = |session: &mut Session<'_, F>, release: &Release| -> Step<Option<String>> {
-        if is_toolchain(&release.path) {
-            return Ok(None);
-        }
-        let root = whole_dir(session, release)?;
-        let below = root.as_deref().and_then(|root| in_dir(dir, root));
-        let is_package = |below: &&str| {
-            !below.contains("/vendor/") && !below.starts_with("vendor/") && !below.contains('@')
-        };
-        Ok(below
-            .filter(is_package)
-            .map(|below| join(&release.path, below)))
-    };
-    let roots = session.main()?.roots.iter();
-    let roots: Vec<Release> = roots.map(|root| root.release.clone()).collect();
-    // Go passes over a root that the file requires at a higher version
-    // as well. Such a file stops it in any case.
-    for root in &roots {
-        if let Some(path) = holds(session, root)? {
-            return Ok(Some(path));
-        }
-    }
-    let graph = graph(session)?;
-    for release in graph.build_list() {
-        if let Some(path) = holds(session, &release)? {
-            return Ok(Some(path));
-        }
-    }
-    Ok(None)
 }
 
 /// The graph, when something has made the loader read it.

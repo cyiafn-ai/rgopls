@@ -32,6 +32,9 @@ pub fn is_basic(store: &Store, typ: TypeId, info: Info) -> bool {
 /// Go's `allNumeric`.
 #[must_use]
 pub fn all_basic(store: &Store, typ: TypeId, info: Info) -> bool {
+    if let Type::Basic(basic) = store.types.get(typ) {
+        return basic.info().any(info);
+    }
     let set = specific(&mut Compare::new(store), In::plain(typ));
     set.map_or_else(
         || is_basic(store, typ, info),

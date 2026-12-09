@@ -1,12 +1,16 @@
-//! What the `go` command checks of the `go.mod` file once the module
-//! loader has found every package: Go's `updateRequirements` for a
-//! command that may not write the file. Where the file would have to
-//! change, the `go` command stops.
+//! What the `go` command checks once the module loader has found every
+//! package. For a main module that is alone it is whether the `go.mod`
+//! file would have to change: Go's `updateRequirements` for a command
+//! that may not write the file. Where it would, the `go` command
+//! stops. A workspace has no such check. There the `go` command notes
+//! which modules the main modules import from, and reads the graph for
+//! the hashes it keeps.
 
 use std::collections::HashSet;
 
 use super::files::Files;
 use super::modcache::Release;
+use super::modgraph::Graph as ModuleGraph;
 use super::modules::{graph, graph_if_read, passes_spot_check};
 use super::needs::{NeedsGo, Step};
 use super::package::Owner;
@@ -109,6 +113,81 @@ pub fn check_requirements<F: Files>(
         // match `go.sum` stops the `go` command, and it downloads one
         // that is missing. Any other trouble with it goes unsaid.
         graph(session)?;
+    }
+    Ok(())
+}
+
+/// What the imports of the package `path` of a main module of a
+/// workspace say, where `found` has what the module loader found and
+/// `modules` is the graph. The place of each module of the module
+/// cache that the package imports from is put into `direct`. The
+/// answer is Go's error for the package where it imports from a module
+/// whose `go.mod` file the graph does not hold, because only a
+/// required module names it: the error of the last such import. The
+/// import of a test file has none, since the `go` command never shows
+/// that error.
+fn implicit_import<F: Files>(
+    session: &Session<'_, F>,
+    found: &Graph,
+    modules: &ModuleGraph,
+    path: &str,
+    direct: &mut Vec<usize>,
+) -> Step<Option<String>> {
+    let Some(edges) = found.edges(path) else {
+        return Ok(None);
+    };
+    let plain = edges.imports.iter().map(|import| (import, false));
+    let of_tests = edges.test_imports.iter().map(|import| (import, true));
+    let mut last = None;
+    for (import, is_of_test) in plain.chain(of_tests) {
+        let Owner::Required(place) = found.owner(import) else {
+            continue;
+        };
+        let release = session.modules.all_used().get(place);
+        let release = release.ok_or(NeedsGo::Internal)?;
+        if !is_of_test && !modules.has_read(release) {
+            last = Some(format!(
+                "package {path} imports {import} from implicitly required module; \
+                 to add missing requirements, run:\n\tgo get {}@{}",
+                release.path, release.version
+            ));
+        }
+        direct.push(place);
+    }
+    Ok(last)
+}
+
+/// What the `go` command does for a workspace when the module loader
+/// has found the packages `found`: Go's `updateRequirements` and
+/// `keepSums` there. The graph is read for every listing with a
+/// package of a module, needed or not, so a `go.mod` file that is not
+/// in the module cache or has no hash leaves the listing to the `go`
+/// command. A module that a package of a main module imports from is
+/// required directly from then on, whatever the `go.mod` files say,
+/// and a package that imports from a module which only a required
+/// module names gets Go's error for that.
+pub fn check_workspace<F: Files>(session: &mut Session<'_, F>, found: &mut Graph) -> Step<()> {
+    if !found.has_owned() && !found.has_stray() {
+        return Ok(());
+    }
+    let modules = graph(session)?;
+    let mut direct: Vec<usize> = Vec::new();
+    let mut refused: Vec<Box<str>> = Vec::new();
+    let mut texts: Vec<String> = Vec::new();
+    let of_mains = found
+        .owners()
+        .filter(|(_, owner)| matches!(owner, Owner::Main(_)));
+    for (path, _) in of_mains {
+        if let Some(text) = implicit_import(session, found, &modules, path, &mut direct)? {
+            refused.push(path.into());
+            texts.push(text);
+        }
+    }
+    for place in direct {
+        session.modules.import_directly(place);
+    }
+    for (path, text) in refused.iter().zip(texts) {
+        found.refuse(path, text);
     }
     Ok(())
 }

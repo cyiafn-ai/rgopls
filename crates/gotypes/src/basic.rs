@@ -34,6 +34,13 @@ impl Info {
         self.0 & flags.0 != 0
     }
 
+    /// The flags of both: a type with any of them is of one kind or of
+    /// the other.
+    #[must_use]
+    pub const fn or(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
     /// The flags as Go numbers them.
     #[must_use]
     pub const fn bits(self) -> u8 {
