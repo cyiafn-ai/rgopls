@@ -41,7 +41,9 @@ It runs the `go` command (`goListDriver`, `getSizesForArgs`,
 - `replay.rs` gives the loads of `listed.tsv` to `list`, each against
   the shell script of its record, and compares with what go/packages
   made of them. With `RGOPLS_LISTED=FILE` it does the same for the
-  loads `record.sh listed` wrote. It is for Unix.
+  loads `record.sh listed` wrote. Its `Stage`, the directory such
+  loads run in one after the other, is also what the replay of
+  `crate::metadata` loads with. It is for Unix.
 - `listed.tsv` is 206 loads with what go/packages' `Load` gave for
   each, written by `record.sh seeds`. A record is the query, the files
   that exist, the files with an unsaved text and the build flags, each
@@ -157,7 +159,8 @@ It runs the `go` command (`goListDriver`, `getSizesForArgs`,
 - A load is not cancelled. gopls loads a new view on a context of its
   own, with a limit of ten minutes that is not kept here.
 - The server does not read the packages yet: it treats a load that
-  was asked for a package and got one as not built.
+  was asked for a package and got one as not built. `crate::metadata`
+  makes of them what gopls keeps.
 
 ## Differences from go/packages
 

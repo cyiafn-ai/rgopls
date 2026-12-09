@@ -41,22 +41,35 @@ impl Error for UriError {}
 /// path whatever the system, as in gopls.
 #[must_use]
 pub fn uri_from_path(path: &str) -> String {
+    let mut uri = String::new();
+    push_uri(&mut uri, path);
+    uri
+}
+
+/// Writes the URI of the file at `path` behind `uri`: what
+/// [`uri_from_path`] gives, into a text that is there already, for
+/// one who makes many.
+pub fn push_uri(uri: &mut String, path: &str) {
     if path.is_empty() {
-        return String::new();
+        return;
     }
     let path = if is_drive_path(path.as_bytes()) {
         let (drive, rest) = path.split_at(1);
-        format!("/{}{rest}", drive.to_ascii_uppercase())
+        Cow::Owned(format!("/{}{rest}", drive.to_ascii_uppercase()))
     } else if path.starts_with('/') {
-        gopath::clean(path)
+        gopath::cleaned(path)
     } else {
         let here = env::current_dir().unwrap_or_default();
-        gopath::clean(&format!("{}/{path}", here.display()))
+        Cow::Owned(gopath::clean(&format!("{}/{path}", here.display())))
     };
-    let mut uri = String::with_capacity(SCHEME.len() + path.len());
+    uri.reserve(SCHEME.len() + path.len());
     uri.push_str(SCHEME);
-    escape_into(&mut uri, path.as_bytes());
-    uri
+    // Most paths have no byte to escape.
+    if path.bytes().all(is_path_byte) {
+        uri.push_str(&path);
+    } else {
+        escape_into(uri, path.as_bytes());
+    }
 }
 
 /// The path of the file a `file://` URI names, as gopls's
@@ -264,23 +277,37 @@ const fn is_drive_path(path: &[u8]) -> bool {
 
 /// Whether Go's `net/url` leaves `byte` as it is in the path of a URL.
 const fn is_path_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric()
-        || matches!(
-            byte,
-            b'-' | b'_'
-                | b'.'
-                | b'~'
-                | b'$'
-                | b'&'
-                | b'+'
-                | b','
-                | b'/'
-                | b':'
-                | b';'
-                | b'='
-                | b'@'
-        )
+    byte < 128 && PATH_BYTES >> byte & 1 == 1
 }
+
+/// The bytes that stay as they are in the path of a URL, each as the
+/// bit of its number: all of them are ASCII.
+const PATH_BYTES: u128 = {
+    let (mut bytes, mut byte) = (0, 0_u8);
+    while byte < 128 {
+        let stays = byte.is_ascii_alphanumeric()
+            || matches!(
+                byte,
+                b'-' | b'_'
+                    | b'.'
+                    | b'~'
+                    | b'$'
+                    | b'&'
+                    | b'+'
+                    | b','
+                    | b'/'
+                    | b':'
+                    | b';'
+                    | b'='
+                    | b'@'
+            );
+        if stays {
+            bytes |= 1 << byte;
+        }
+        byte += 1;
+    }
+    bytes
+};
 
 /// The upper-case hexadecimal digit for a value under 16.
 fn hex_digit(value: u8) -> char {

@@ -13,8 +13,10 @@
 #                              taken.tsv and retuned.tsv there,
 #                              src/settings/tests/seeds.tsv, the seeds
 #                              alone, src/settings/tests/defaults.tsv
-#                              and src/settings/tests/changes.tsv, and
-#                              src/load/listed.tsv
+#                              and src/settings/tests/changes.tsv,
+#                              src/load/listed.tsv,
+#                              src/metadata/graphs.tsv and
+#                              src/filters/seeds.tsv
 #   record.sh all > FILE       records 30,000 argument lists for RGOPLS_LINES
 #   record.sh sessions > FILE  records 12,000 sessions for RGOPLS_SESSIONS
 #   record.sh settings > FILE  records 100,000 inputs of Options.Set for
@@ -29,6 +31,11 @@
 #   record.sh listed > FILE    records what go/packages' Load makes of
 #                              20,000 made-up answers of the go command,
 #                              for RGOPLS_LISTED
+#   record.sh graphs > FILE    records the package graphs gopls makes of
+#                              20,000 made-up loads, for RGOPLS_GRAPHS
+#   record.sh filters > FILE   records what gopls's directory filters
+#                              say of 100,000 made-up cases, for
+#                              RGOPLS_FILTERS
 #   record.sh bench            times gopls's choice of views on the cases
 #                              of examples/views.rs and go/packages'
 #                              Load on those of examples/load.rs, in the
@@ -50,7 +57,7 @@ if [ ! -x "$work/gopls" ] || [ ! -d "$work/src" ]; then
 fi
 if [ ! -x "$work/dump" ] || [ -n "$(find "$here/dump" "$here/cmd" "$here/cache" -name '*.go' -newer "$work/dump")" ]; then
     cp "$here/cmd/rgopls_decide.go" "$work/src/internal/cmd/"
-    cp "$here/cache/rgopls_views.go" "$work/src/internal/cache/"
+    cp "$here"/cache/*.go "$work/src/internal/cache/"
     rm -rf "$work/src/rgoplsdump"
     mkdir "$work/src/rgoplsdump"
     cp "$here"/dump/*.go "$work/src/rgoplsdump/"
@@ -79,6 +86,8 @@ seeds)
     "$work/dump" -views=0 > "$crate/src/views/tests/views.tsv"
     "$work/dump" -constraints=0 > "$crate/src/views/tests/constraints.tsv"
     "$work/dump" -listed=0 > "$crate/src/load/listed.tsv"
+    "$work/dump" -graphs=0 > "$crate/src/metadata/graphs.tsv"
+    "$work/dump" -filters=0 > "$crate/src/filters/seeds.tsv"
     ;;
 bench) "$work/dump" -bench ;;
 all) "$work/dump" -gopls "$work/gopls" ;;
@@ -88,8 +97,10 @@ changes) "$work/dump" -src "$work/src" -changes=60000 ;;
 views) "$work/dump" -views=200000 ;;
 constraints) "$work/dump" -constraints=300000 ;;
 listed) "$work/dump" -listed=20000 ;;
+graphs) "$work/dump" -graphs=20000 ;;
+filters) "$work/dump" -filters=100000 ;;
 *)
-    echo "usage: record.sh table|seeds|all|sessions|settings|changes|views|constraints|listed|bench" >&2
+    echo "usage: record.sh table|seeds|all|sessions|settings|changes|views|constraints|listed|graphs|filters|bench" >&2
     exit 2
     ;;
 esac

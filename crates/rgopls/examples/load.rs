@@ -7,15 +7,22 @@
 //! and up to eight imports. The work of a case is the number of its
 //! packages.
 //!
+//! `graph/200` is what gopls makes of those packages: the packages of
+//! its graph and a graph of them. `regraph/200` is that graph again
+//! when its last package comes anew, as after a change to its imports.
+//!
 //! `record.sh bench` in `tools/gofixtures` times `packages.Load` of
-//! go/packages, as gopls calls it, against the same command.
+//! go/packages, as gopls calls it, against the same command, and the
+//! graph of gopls for the same packages.
 
 use std::fs;
 use std::io;
 use std::time::SystemTime;
 
+use rgopls::filters::Folder;
 use rgopls::gocommand::Surroundings;
-use rgopls::load::{Request, list};
+use rgopls::load::{Loaded, Request, list};
+use rgopls::metadata::{Graph, Package, Scope, build};
 
 /// What `go list` prints for `count` packages of one module: package
 /// `index` has five files and imports the eight packages before it.
@@ -35,6 +42,30 @@ fn listing(count: usize) -> String {
     };
     let packages: Vec<String> = (0..count).map(package).collect();
     packages.concat()
+}
+
+/// Times the graph of the packages of `loaded`.
+fn graphs(loaded: &Loaded) -> io::Result<()> {
+    let rules: [&str; 0] = [];
+    let filter = Folder::new("/w", "/cache/mod", &rules);
+    let scope = Scope {
+        dir: "/tmp",
+        standalone: false,
+        modules: &[],
+        filter: &filter,
+    };
+    let found = || {
+        build(loaded, &scope)
+            .outcome
+            .map_or_else(|_| Vec::new(), |found| found.packages)
+    };
+    let count = loaded.packages.len();
+    let graph = || Graph::default().with(found());
+    stopwatch::report(&format!("graph/{count}"), || graph().packages().len())?;
+    let whole = graph();
+    let last: Vec<Package> = found().pop().into_iter().collect();
+    let again = || whole.with(last.clone()).packages().len();
+    stopwatch::report(&format!("regraph/{count}"), again)
 }
 
 fn main() -> io::Result<()> {
@@ -61,6 +92,9 @@ fn main() -> io::Result<()> {
         };
         let load = || list(&request).map_or(0, |loaded| loaded.packages.len());
         stopwatch::report(&format!("load/{count}"), load)?;
+        if let Some(loaded) = list(&request).ok().filter(|_| count > 0) {
+            graphs(&loaded)?;
+        }
     }
     fs::remove_dir_all(home)
 }
