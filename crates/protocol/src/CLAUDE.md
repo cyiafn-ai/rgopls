@@ -11,7 +11,8 @@
 - `lines_tests.rs` tests `Lines`: a scan against a reading byte by
   byte, and a table kept through 20,000 edits against a scan of the
   edited text.
-- `uri.rs` is `uri_from_path`, `path_of` and `parse_document_uri`, with
+- `uri.rs` is `uri_from_path`, `push_uri`, which writes the same into a
+  text that is there already, `path_of` and `parse_document_uri`, with
   the path escaping of Go's `net/url`, and what gopls asks of a URI:
   `cleaned`, `dir_path`, and `base` for the name of a folder. Paths are
   cleaned by the `gopath` crate.

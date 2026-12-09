@@ -135,10 +135,9 @@ func loadConfig(dir string, env []string) *packages.Config {
 // every run.
 var address = regexp.MustCompile(`0x[0-9a-f]+`)
 
-// run loads l in the directory ws of home and returns what came of
-// it: "E" and the error, or the packages, and then what the command
-// was started with.
-func (l listing) run(home string) string {
+// load loads l in the directory ws of home, which it returns after
+// what packages.Load gave.
+func (l listing) load(home string) ([]*packages.Package, error, string) {
 	ws := filepath.Join(home, "ws")
 	bin := filepath.Join(home, "bin")
 	must(os.RemoveAll(ws))
@@ -166,9 +165,23 @@ func (l listing) run(home string) string {
 		query[i] = here(word)
 	}
 	pkgs, err := packages.Load(cfg, query...)
+	return pkgs, err, ws
+}
+
+// failure is the error of a load as text, with the address Go prints
+// for a pointer made the same in every run.
+func failure(err error) string {
+	return address.ReplaceAllString(err.Error(), "0xc000000000")
+}
+
+// run loads l in the directory ws of home and returns what came of
+// it: "E" and the error, or the packages, and then what the command
+// was started with.
+func (l listing) run(home string) string {
+	pkgs, err, ws := l.load(home)
 	var out string
 	if err != nil {
-		out = "E " + address.ReplaceAllString(err.Error(), "0xc000000000")
+		out = "E " + failure(err)
 	} else {
 		out = loaded(pkgs)
 	}

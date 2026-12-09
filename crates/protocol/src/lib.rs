@@ -21,5 +21,6 @@ pub use lines::Lines;
 pub use mapper::{MapError, Mapper};
 pub use place::{Location, Position, Range};
 pub use uri::{
-    ParseError, UriError, base, cleaned, dir_path, parse_document_uri, path_of, uri_from_path,
+    ParseError, UriError, base, cleaned, dir_path, parse_document_uri, path_of, push_uri,
+    uri_from_path,
 };

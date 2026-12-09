@@ -1,6 +1,8 @@
 //! File paths as Go's `path` and `path/filepath` clean and join them, for
 //! paths with `/` between their elements.
 
+use std::borrow::Cow;
+
 /// The shortest path that names what `path` names without looking at the
 /// file system: Go's `Clean`.
 ///
@@ -8,8 +10,15 @@
 /// `..` at the start of a rooted path goes, and the empty path is `.`.
 #[must_use]
 pub fn clean(path: &str) -> String {
+    cleaned(path).into_owned()
+}
+
+/// [`clean`] without a copy of a path that is clean as it stands, as
+/// most paths are.
+#[must_use]
+pub fn cleaned(path: &str) -> Cow<'_, str> {
     if is_clean(path) {
-        return path.to_owned();
+        return Cow::Borrowed(path);
     }
     let rooted = is_abs(path);
     let mut kept: Vec<&str> = Vec::new();
@@ -30,13 +39,13 @@ pub fn clean(path: &str) -> String {
         }
     }
     let cleaned = kept.join("/");
-    if rooted {
+    Cow::Owned(if rooted {
         format!("/{cleaned}")
     } else if cleaned.is_empty() {
         ".".to_owned()
     } else {
         cleaned
-    }
+    })
 }
 
 /// `dir` and `name` as one clean path: Go's `Join` of the two. An empty
@@ -67,10 +76,19 @@ pub fn join(dir: &str, name: &str) -> String {
 /// from one that is not clean.
 fn is_clean(path: &str) -> bool {
     let elements = path.strip_prefix('/').unwrap_or(path);
-    !elements.is_empty()
-        && elements
-            .split('/')
-            .all(|element| !matches!(element, "" | "." | ".."))
+    // How long the element is so far, and whether it is dots alone.
+    let (mut len, mut dots) = (0_usize, true);
+    for byte in elements.bytes() {
+        if byte != b'/' {
+            dots &= byte == b'.';
+            len += 1;
+        } else if len == 0 || (dots && len <= 2) {
+            return false;
+        } else {
+            (len, dots) = (0, true);
+        }
+    }
+    len > 2 || (len > 0 && !dots)
 }
 
 /// `path` without its last element, cleaned: Go's `filepath.Dir`. A

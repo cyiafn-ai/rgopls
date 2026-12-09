@@ -4,9 +4,11 @@
 
 pub mod cli;
 mod duration;
+pub mod filters;
 pub mod gocommand;
 pub mod kind;
 pub mod load;
+pub mod metadata;
 mod oserror;
 mod platform;
 pub mod serve;

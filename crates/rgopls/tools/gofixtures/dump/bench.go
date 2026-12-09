@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/gopls/internal/cache"
+	"golang.org/x/tools/gopls/internal/cache/metadata"
 	"golang.org/x/tools/gopls/rgoplsstopwatch"
 )
 
@@ -68,8 +69,31 @@ func benchListing(count int) string {
 	return b.String()
 }
 
+// benchGraph times what gopls makes of the packages of a load: under
+// graph the packages of the graph and a graph of them, and under
+// regraph that graph again when its last package comes anew.
+func benchGraph(pkgs []*packages.Package) {
+	filter := cache.RgoplsFilter("/w", "/cache/mod", nil)
+	build := func() map[metadata.PackageID]*metadata.Package {
+		return cache.RgoplsBuild(pkgs, "/tmp", false, nil, filter).Updates
+	}
+	rgoplsstopwatch.Report(fmt.Sprintf("graph/%d", len(pkgs)), func() int {
+		return len((&metadata.Graph{}).Update(build()).Packages)
+	})
+	whole := (&metadata.Graph{}).Update(build())
+	last := metadata.PackageID("")
+	for id := range whole.Packages {
+		last = max(last, id)
+	}
+	one := map[metadata.PackageID]*metadata.Package{last: build()[last]}
+	rgoplsstopwatch.Report(fmt.Sprintf("regraph/%d", len(pkgs)), func() int {
+		return len(whole.Update(one).Packages)
+	})
+}
+
 // benchLoad times packages.Load, as gopls calls it, against a go
-// command that prints a listing of count packages.
+// command that prints a listing of count packages, and then what
+// gopls makes of the packages.
 func benchLoad(home string, count int) {
 	file := filepath.Join(home, fmt.Sprintf("listing%d", count))
 	must(os.WriteFile(file, []byte(benchListing(count)), 0o644))
@@ -85,6 +109,11 @@ func benchLoad(home string, count int) {
 		packages.Visit(pkgs, nil, func(*packages.Package) { reached++ })
 		return reached
 	})
+	if count > 0 {
+		pkgs, err := packages.Load(cfg, "./...")
+		must(err)
+		benchGraph(pkgs)
+	}
 }
 
 // bench times the choice of the views of each case and a load of

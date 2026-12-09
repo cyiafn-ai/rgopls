@@ -113,6 +113,8 @@ func main() {
 	chosen := flag.Int("views", -1, "record the views gopls chooses for the seed cases and this many more, instead of argument lists")
 	judged := flag.Int("constraints", -1, "record the build constraints gopls reads off the seed files and this many more, instead of argument lists")
 	listedMore := flag.Int("listed", -1, "record what packages.Load makes of the seed loads and of this many more, against a go command that says what it is told to, instead of argument lists")
+	graphs := flag.Int("graphs", -1, "record the package graphs gopls makes of the seed loads and of this many more, instead of argument lists")
+	filters := flag.Int("filters", -1, "record what gopls's directory filters say of the seeds and of this many more, instead of argument lists")
 	timed := flag.Bool("bench", false, "time the choice of views on the cases of examples/views.rs and a load of packages on those of examples/load.rs, instead of recording")
 	flag.Parse()
 	if *timed {
@@ -127,6 +129,14 @@ func main() {
 	}
 	if *listedMore >= 0 {
 		recordListed(out, *listedMore)
+		return
+	}
+	if *graphs >= 0 {
+		recordGraphs(out, *graphs)
+		return
+	}
+	if *filters >= 0 {
+		recordFilters(out, *filters)
 		return
 	}
 	if *judged >= 0 {

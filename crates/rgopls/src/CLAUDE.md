@@ -21,6 +21,10 @@
 - `load/` asks the `go` command for the packages of a view as
   `go/packages` does and gives what `packages.Load` gives gopls: the
   packages with their files, errors, modules and imports.
+- `filters/` is which files of a folder a view leaves out: the setting
+  `directoryFilters` and the module cache.
+- `metadata/` is the packages of a view as gopls keeps them: what it
+  makes of the packages of a load, and the graph they are in.
 - `duration.rs` is Go's `time.ParseDuration`, with its three errors,
   and `Duration.String`. A flag and a setting can be a length of time.
 - `oserror.rs` words an error of the system as Go does.
