@@ -272,9 +272,12 @@ folders views and then lists no packages.
   there.
 - gopls sends diagnostics after the answer they follow and rgopls
   before it. `lsp-same.sh` does not compare the order.
-- A `same` drive on a busy machine once showed a gopls that said
-  nothing and ended with code 0. Three runs after it were the same.
-  Run a `different` again before reading it as a difference.
+- Both servers stop when the input ends, in the middle of an answer
+  too. `lsp.sh` pauses after each message and then ends the input, so
+  a server that is slow to start on a busy machine may say little or
+  nothing and end with code 0. That happened to gopls once in a
+  `same` drive. Run a `different` again before reading it as a
+  difference, with a longer `LSP_PAUSE` if need be.
 - The directory of a fake `go` is named from the root with `$PWD`,
   which the shell of the sandbox fills in: a directory named from the
   working directory is the `relative` drive.
