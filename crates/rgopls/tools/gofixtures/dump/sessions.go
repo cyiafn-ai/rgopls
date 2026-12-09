@@ -703,6 +703,11 @@ const viewLog = " Created View (#"
 // the JSON text of the message.
 var ofView = regexp.MustCompile(`view_id=\\"(\d+)\\"`)
 
+// overlaid finds the directory gopls makes up for the unsaved texts
+// it hands a go command, whose name the log of the command has with
+// the setting verboseOutput.
+var overlaid = regexp.MustCompile(`gocommand-\d+`)
+
 // spent finds how long a go command took in the JSON text of the log
 // message that gopls writes of it with the setting verboseOutput.
 var spent = regexp.MustCompile(` 15:04:05 [^ ]+ for GOROOT=`)
@@ -750,6 +755,9 @@ func ordered(got []string, gopls, ws string, sent message) []string {
 				// The commands of a load run side by side.
 				verbose = true
 				body = spent.ReplaceAllString(body, " 15:04:05 0s for GOROOT=")
+			}
+			if strings.Contains(body, " GOROOT=") {
+				body = overlaid.ReplaceAllLiteralString(body, "gocommand-$N")
 			}
 			logs = append(logs, body)
 		case sent.Method == "$/cancelRequest" && m.isResponse() && bytes.Equal(m.ID, sent.ID):
@@ -968,6 +976,7 @@ func seedGroups() map[string][][][]step {
 		"asked":     {askedSeeds()},
 		"taken":     {takenSeeds()},
 		"retuned":   {retunedSeeds()},
+		"landed":    {landedSeeds()},
 	}
 }
 
@@ -975,7 +984,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)
@@ -997,15 +1006,24 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 	// come and go and settings that change.
 	inViews := rand.New(rand.NewSource(3))
 	moves := rand.New(rand.NewSource(4))
+	// One in eight has a go command that lists packages. With the
+	// group landed named, all have.
+	landed := rand.New(rand.NewSource(5))
 	for n := 0; n < count; n++ {
 		script := randomSession(rng)
-		switch n % 8 {
+		kind := n % 8
+		if about == "landed" {
+			kind = 6
+		}
+		switch kind {
 		case 1:
 			script = movedSession(moves)
 		case 3:
 			script = append(randomStart(tools), script...)
 		case 5:
 			script = fileSession(inViews)
+		case 6:
+			script = landedSession(landed)
 		case 7:
 			script = loadSession(tools)
 		}

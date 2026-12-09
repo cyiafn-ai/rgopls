@@ -58,6 +58,11 @@ impl<Name: Borrow<str> + Hash + Eq> Index<Name> {
             .unwrap_or_default();
         self.places.get(place(from)..place(to)).unwrap_or_default()
     }
+
+    /// The names of the table, in no order.
+    pub(super) fn names(&self) -> impl Iterator<Item = &Name> {
+        self.numbers.keys()
+    }
 }
 
 /// What is known of one name while its places come in.

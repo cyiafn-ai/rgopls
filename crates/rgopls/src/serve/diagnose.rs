@@ -1,8 +1,9 @@
 //! What a view says of its `go.work` and `go.mod` files, before and
 //! after its packages are asked for: gopls's `diagnose` up to the
-//! point where it has no package to look at, with `work.Diagnostics`,
-//! `mod.ParseDiagnostics`, the load of `Snapshot.initialize` for a
-//! view that has none behind it, and `extractGoCommandErrors`.
+//! point where it has no package of the workspace to look at, with
+//! `work.Diagnostics`, `mod.ParseDiagnostics`, the load of
+//! `Snapshot.initialize` for a view that has none behind it, and
+//! `extractGoCommandErrors`.
 
 use std::io::{ErrorKind, Write};
 use std::path::Path;
@@ -13,6 +14,7 @@ use protocol::{Mapper, Range};
 use super::client::Level;
 use super::diagnostics::{Diagnostic, ERROR, LIST, Report};
 use super::loading;
+use super::packages::{self, Landed, Stopped, UNCHECKED};
 use super::server::Server;
 use super::view::{Failure, View};
 use crate::settings::Choice;
@@ -39,6 +41,7 @@ fn faults(content: &[u8], errors: &ParseErrors) -> Vec<Diagnostic> {
             severity: ERROR,
             source: SYNTAX,
             message: error.message().to_owned(),
+            data: String::new(),
         })
     };
     errors.list().iter().filter_map(fault).collect()
@@ -130,6 +133,7 @@ fn missing<W>(
             severity: ERROR,
             source: "go.work file",
             message: format!("directory {written} does not contain a module"),
+            data: String::new(),
         })
     };
     let each = file.uses.iter().zip(used);
@@ -173,34 +177,56 @@ fn of_mods<W: Write>(server: &Server<W>, view: &View, report: &mut Report) {
     }
 }
 
-/// Where the `go.mod` file whose text is `content` names its module,
-/// or its very start if it names none or cannot be parsed, in which
-/// case nothing is returned.
-fn module_line(name: &str, content: &[u8]) -> Option<Range> {
+/// The module of a `go.mod` file.
+struct Named {
+    /// Where the file names its module, or its very start if it
+    /// names none.
+    range: Range,
+    /// The path of the module.
+    module: Option<String>,
+}
+
+/// What the `go.mod` file whose text is `content` says of its module.
+/// Nothing is returned for a file that cannot be parsed.
+fn module_line(name: &str, content: &[u8]) -> Option<Named> {
     let file = File::parse(name, content).ok()?;
     let line = file
         .module
         .and_then(|module| file.syntax.line(module.syntax));
     let (start, end) = line.map_or((0, 0), |line| (line.start.byte(), line.end.byte()));
-    Mapper::new(content).offset_range(start, end).ok()
+    let range = Mapper::new(content).offset_range(start, end).ok()?;
+    let path = |module: gomodfile::Entry| {
+        String::from_utf8_lossy(file.syntax.text(module.value)).into_owned()
+    };
+    Some(Named {
+        range,
+        module: file.module.map(path),
+    })
 }
 
-/// What `view` says of its `go.mod` files after the `go` command
-/// failed to list its packages with `error`: the error, at the line
-/// that names the module of each. gopls's `extractGoCommandErrors`.
-/// It says nothing when one of the files cannot be read or parsed,
-/// which is said elsewhere, or when the command says so itself.
-fn of_failure<W: Write>(server: &Server<W>, view: &View, error: &str, report: &mut Report) {
+/// What `view` says of its `go.mod` files after its load failed with
+/// `error`: the error, at the line that names the module of each.
+/// When the `go` command could not load modules, each `go.mod` gets
+/// the last thing the command said of its own module, if it said
+/// any. gopls's `extractGoCommandErrors`. It says nothing when one of
+/// the files cannot be read or parsed, which is said elsewhere, or
+/// when the command says so itself.
+fn of_failure<W: Write>(server: &Server<W>, view: &View, error: &Stopped, report: &mut Report) {
+    let text = error.text();
     let mut found = Vec::new();
     for gomod in view.mod_files() {
         let read = server.session.read(gomod).ok();
-        let range = read.and_then(|content| module_line(&path(gomod), &content));
-        let Some(range) = range else {
+        let line = read.and_then(|content| module_line(&path(gomod), &content));
+        let Some(Named { range, module }) = line else {
             return;
         };
-        found.push((gomod, range));
+        let message = match error {
+            Stopped::Modules(errors) => module.and_then(|module| errors.last_of(&module)),
+            Stopped::Nothing | Stopped::Because(_) => Some(text.clone()),
+        };
+        found.extend(message.map(|message| (gomod, range, message)));
     }
-    if found.is_empty() || error.contains("errors parsing go.mod") {
+    if found.is_empty() || text.contains("errors parsing go.mod") {
         return;
     }
     // gopls looks for a module with its version in the error, puts
@@ -211,12 +237,14 @@ fn of_failure<W: Write>(server: &Server<W>, view: &View, error: &str, report: &m
         "updates to go.sum needed",
         "missing go.sum entry",
     ];
-    if error.contains('@') || special.iter().any(|text| error.contains(text)) {
+    let fixed =
+        |message: &str| message.contains('@') || special.iter().any(|text| message.contains(text));
+    if found.iter().any(|(_, _, message)| fixed(message)) {
         let text = "rgopls: errors of the go command about a module are not built yet";
         server.link.log(Level::Error, text);
         return;
     }
-    for (gomod, range) in found {
+    for (gomod, range, message) in found {
         report
             .entry(gomod.to_owned())
             .or_default()
@@ -224,7 +252,8 @@ fn of_failure<W: Write>(server: &Server<W>, view: &View, error: &str, report: &m
                 range,
                 severity: ERROR,
                 source: LIST,
-                message: error.to_owned(),
+                message,
+                data: String::new(),
             });
     }
 }
@@ -257,24 +286,31 @@ fn unnamed<W>(server: &Server<W>, view: &View) -> Option<String> {
 }
 
 /// Loads the packages of `view` as the load with the number `id`, and
-/// returns why the view has none: the error of the load with what it
-/// says of the `go.mod` files, or else what is wrong with the files
-/// that say what to load. gopls's `Snapshot.initialize`.
-fn initialize<W: Write + Send>(server: &Server<W>, view: &View, id: u32) -> Option<Failure> {
+/// returns what the load leaves for the view and why the view does
+/// not work: the error of the load with what it says of the `go.mod`
+/// files, or else what is wrong with the files that say what to
+/// load. gopls's `Snapshot.initialize`.
+fn initialize<W: Write + Send>(
+    server: &Server<W>,
+    view: &View,
+    id: u32,
+) -> (Landed, Option<Failure>) {
     let mut report = Report::new();
-    let main = if let Some(error) = loading::workspace(server, view, id) {
-        of_failure(server, view, &error, &mut report);
-        error
-    } else {
+    let landed = loading::workspace(server, view, id).unwrap_or_default();
+    let files = || {
         let modules = view.definition.modules.as_ref();
-        modules.err().cloned().or_else(|| unnamed(server, view))?
+        modules.err().cloned().or_else(|| unnamed(server, view))
     };
-    Some(Failure { main, report })
+    let main = landed.error.as_ref().map_or_else(files, |error| {
+        of_failure(server, view, error, &mut report);
+        Some(error.text())
+    });
+    (landed, main.map(|main| Failure { main, report }))
 }
 
 /// Loads the packages of the view at `place` if they were not asked
 /// for since the files that say what to load last changed: gopls's
-/// `awaitLoaded`, for a view that loads nothing.
+/// `awaitLoaded`.
 pub fn await_loaded<W: Write + Send>(server: &mut Server<W>, place: usize) {
     if server.views.get(place).is_none_or(|view| view.loaded) {
         return;
@@ -284,10 +320,11 @@ pub fn await_loaded<W: Write + Send>(server: &mut Server<W>, place: usize) {
     let Some(view) = server.views.get(place) else {
         return;
     };
-    let failure = initialize(server, view, server.loads);
+    let (landed, failure) = initialize(server, view, server.loads);
     if let Some(view) = server.views.get_mut(place) {
         view.loaded = true;
         view.failure = failure;
+        packages::take(&server.session, view, landed);
     }
 }
 
@@ -313,6 +350,11 @@ pub fn whole<W: Write + Send>(server: &mut Server<W>, place: usize) -> Report {
     for (uri, diagnostics) in said {
         let known = report.entry(uri.clone()).or_default();
         known.extend(diagnostics.iter().cloned());
+    }
+    if !view.packages.workspace.is_empty() {
+        // gopls then tidies the `go.mod` files and checks the types
+        // of the packages the view works on.
+        server.link.log(Level::Error, UNCHECKED);
     }
     report
 }

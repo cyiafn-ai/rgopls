@@ -198,6 +198,25 @@ fn named(body: String, tokens: &mut Vec<String>) -> String {
     body
 }
 
+/// What the directory is called that the server makes for the unsaved
+/// texts it hands a `go` command, before the number it draws.
+const OVERLAID: &str = "gocommand-";
+
+/// `body` with `$N` in place of the number of each such directory,
+/// which the log of a command names with the setting `verboseOutput`.
+fn unnumbered(body: String) -> String {
+    if !body.contains(OVERLAID) {
+        return body;
+    }
+    let mut parts = body.split(OVERLAID);
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        out.extend([OVERLAID, "$N"]);
+        out.push_str(part.trim_start_matches(|digit: char| digit.is_ascii_digit()));
+    }
+    out
+}
+
 /// The step `body` with the token the server made up where the step
 /// names one by its place among `tokens`, as the recorder sent it.
 fn unnamed(body: String, tokens: &[String]) -> String {
@@ -432,7 +451,7 @@ fn play(input: &str, places: &Places, host: Surroundings) -> String {
         let silent = got.len() < count || got.last().is_some_and(|last| last == SILENCE);
         let got = got.into_iter().map(|body| places.named(&body));
         let got = got.map(|body| sorted_watchers(&sorted_folders(&body)));
-        let got = got.map(|body| named(body, &mut tokens));
+        let got = got.map(|body| unnumbered(named(body, &mut tokens)));
         lines.push(ordered(&body, got.collect()).join(" "));
         if silent {
             waits = false;

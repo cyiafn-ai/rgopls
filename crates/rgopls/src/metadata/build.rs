@@ -13,6 +13,10 @@ use crate::filters::Folder;
 use crate::load::{self, ARGUMENTS, Loaded, Problem};
 use crate::views::in_dir;
 
+/// The error of a load for which the `go` command listed nothing
+/// that gopls takes: its `errNoPackages` as `Snapshot.load` wraps it.
+pub const NOTHING: &str = "packages.Load error: no packages returned";
+
 /// What a load was for, as far as its packages go.
 #[derive(Clone, Copy, Debug)]
 pub struct Scope<'a> {
@@ -55,6 +59,14 @@ impl ModuleErrors {
         let lines: Vec<String> = lines.collect();
         format!("{} modules have errors:\n{}", lines.len(), lines.concat())
     }
+
+    /// The last thing the `go` command said of the module with the
+    /// path `module`, as an error of the load.
+    #[must_use]
+    pub fn last_of(&self, module: &str) -> Option<String> {
+        let found = self.by_module.iter().find(|known| known.path == module)?;
+        found.errors.last().map(Problem::text)
+    }
 }
 
 /// The packages a load found.
@@ -73,6 +85,11 @@ pub struct Built {
     /// The file of the package `builtin`, if the load listed it
     /// before it failed.
     pub builtin: Option<String>,
+    /// The packages that were asked for and that gopls logs with the
+    /// setting `verboseOutput`, by their places in the load and in
+    /// its order: all up to the one that ends the load, but those
+    /// that stand for a module.
+    pub told: Vec<usize>,
     /// The packages, or the error that ends the load before the graph
     /// changes.
     pub outcome: Result<Found, String>,
@@ -331,17 +348,22 @@ enum Fate {
     Builtin(String),
     /// It stands for a module that failed to load.
     Module(ModuleError),
+    /// It ends the load before gopls logs it: its module has a name
+    /// gopls does not take.
+    Banned(String),
+    /// It ends the load after gopls logged it: it is the package
+    /// `builtin` with more or fewer files than one.
+    Crowded(String),
 }
 
-/// What gopls does with `package`, one that was asked for, or the
-/// error that ends the load.
-fn fate(package: &load::Package, scope: &Scope<'_>) -> Result<Fate, String> {
+/// What gopls does with `package`, one that was asked for.
+fn fate(package: &load::Package, scope: &Scope<'_>) -> Fate {
     if let Some(module) = package
         .module
         .as_ref()
         .filter(|module| of_arguments(&module.path))
     {
-        return Err(format!(
+        return Fate::Banned(format!(
             "load failed: module name in {} contains \"command-line-arguments\", which is disallowed",
             module.go_mod
         ));
@@ -353,18 +375,18 @@ fn fate(package: &load::Package, scope: &Scope<'_>) -> Result<Fate, String> {
         .iter()
         .find(|(query, _)| *query == package.pkg_path);
     if let Some((_, module)) = query.filter(|(_, module)| !module.is_empty()) {
-        return Ok(Fate::Module(ModuleError {
+        return Fate::Module(ModuleError {
             path: module.clone(),
             errors: package.errors.clone(),
-        }));
+        });
     }
     if package.go_files.is_empty() && package.compiled_go_files.is_empty() {
-        return Ok(Fate::Skipped);
+        return Fate::Skipped;
     }
     if package.pkg_path == "builtin" {
         return match package.go_files.as_slice() {
-            [file] => Ok(Fate::Builtin(file.clone())),
-            files => Err(format!(
+            [file] => Fate::Builtin(file.clone()),
+            files => Fate::Crowded(format!(
                 "only expected 1 file for builtin, got {}",
                 files.len()
             )),
@@ -374,9 +396,9 @@ fn fate(package: &load::Package, scope: &Scope<'_>) -> Result<Fate, String> {
     let left_out = |file: &String| scope.filter.leaves_out(&gopath::cleaned(file));
     let left_out = package.go_files.iter().all(left_out);
     if left_out || package.for_test == "builtin" || is_test_main(package) {
-        return Ok(Fate::Skipped);
+        return Fate::Skipped;
     }
-    Ok(Fate::Kept)
+    Fate::Kept
 }
 
 /// What gopls makes of the packages of `loaded`, a load for `scope`.
@@ -384,7 +406,8 @@ fn fate(package: &load::Package, scope: &Scope<'_>) -> Result<Fate, String> {
 pub fn build(loaded: &Loaded, scope: &Scope<'_>) -> Built {
     let mut built = Built {
         builtin: None,
-        outcome: Err("packages.Load error: no packages returned".to_owned()),
+        told: Vec::new(),
+        outcome: Err(NOTHING.to_owned()),
     };
     let asked = match asked(loaded, scope.standalone) {
         Ok(asked) if asked.is_empty() => return built,
@@ -409,18 +432,22 @@ pub fn build(loaded: &Loaded, scope: &Scope<'_>) -> Built {
         .into_iter()
         .filter_map(|at| Some((at, loaded.packages.get(at)?)))
     {
-        match fate(package, scope) {
-            Ok(Fate::Kept) => walk.from(at, scope.standalone),
-            Ok(Fate::Skipped) => {}
-            Ok(Fate::Builtin(file)) => built.builtin = Some(file),
+        let fate = fate(package, scope);
+        if !matches!(fate, Fate::Module(_) | Fate::Banned(_)) {
+            built.told.push(at);
+        }
+        match fate {
+            Fate::Kept => walk.from(at, scope.standalone),
+            Fate::Skipped => {}
+            Fate::Builtin(file) => built.builtin = Some(file),
             // The last errors of a module count, and a package
             // without any says nothing of its module.
-            Ok(Fate::Module(module)) if module.errors.is_empty() => {}
-            Ok(Fate::Module(module)) => {
+            Fate::Module(module) if module.errors.is_empty() => {}
+            Fate::Module(module) => {
                 by_module.retain(|known| known.path != module.path);
                 by_module.push(module);
             }
-            Err(error) => {
+            Fate::Banned(error) | Fate::Crowded(error) => {
                 built.outcome = Err(error);
                 return built;
             }

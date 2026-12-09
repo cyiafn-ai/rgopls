@@ -12,7 +12,8 @@ use std::io::Write;
 
 use super::client::Level;
 use super::diagnose;
-use super::head::{self, Head, Marks};
+use super::head::{self, Head, Marks, Regroup, Regrouped};
+use super::packages::{self, UNSETTLED};
 use super::server::Server;
 use super::session::{self, Action, Modification};
 use super::view::{self, View};
@@ -87,6 +88,13 @@ fn decides_load(uri: &str) -> bool {
     session::is_named(uri, &["go.mod", "go.sum", "go.work.sum"])
 }
 
+/// Whether a view has a package of the file `uri`: gopls read the
+/// files of every package a load found.
+fn listed<W>(server: &Server<W>, uri: &str) -> bool {
+    let has = |view: &View| view.packages.graph.for_file(uri).next().is_some();
+    server.views.iter().any(has)
+}
+
 /// How the views knew the file of `change` before it is made. gopls
 /// keeps the last state of every file a view has read, and a view
 /// reads every file that changes or that something is said of.
@@ -102,7 +110,7 @@ fn was<W>(server: &mut Server<W>, change: &Modification<'_>) -> Was {
         None
     } else if open.is_some() {
         server.session.part_with(uri)
-    } else if server.told.contains_key(uri) {
+    } else if server.told.contains_key(uri) || listed(server, uri) {
         self::on_disk(uri)
     } else {
         None
@@ -123,9 +131,10 @@ enum Presence {
 /// What a change did to one file, for the views.
 #[derive(Clone, Copy, Default)]
 struct Effect {
-    /// The file may have another package or other imports now, so
-    /// that the `go` command may have another answer about it.
-    regroups: bool,
+    /// Whether the file may have another package or other imports
+    /// now, so that the `go` command may have another answer about
+    /// it.
+    regrouped: Regrouped,
     /// The file is one a load depends on and changed on disk, as far
     /// as gopls can tell: its `changedOnDisk`.
     on_disk: bool,
@@ -159,7 +168,7 @@ fn effect<W>(server: &Server<W>, change: &Modification<'_>, was: &Was) -> Effect
             .seen
             .as_ref()
             .map(|(head, marks)| (head, marks.as_slice()));
-        effect.regroups = head::regroups(before, now);
+        effect.regrouped = head::regrouped(before, now);
     }
     if decides_load(uri) {
         // A file on disk is what the disk holds. gopls tells one
@@ -202,6 +211,39 @@ fn loads_by(view: &View, uri: &str) -> bool {
 /// anew after any change to such a file, also one that is only opened.
 const VENDORED: &str = "/vendor/modules.txt";
 
+/// Whether gopls asks `view` for all its packages anew after a change
+/// that did `effect` to the file `uri`.
+fn reloads(view: &View, uri: &str, effect: Effect) -> bool {
+    (effect.on_disk && loads_by(view, uri)) || uri.ends_with(VENDORED)
+}
+
+/// Whether gopls would drop packages from the graph of `view` after
+/// `changes`, which did `effects` to their files, to ask the `go`
+/// command for them again: the part of its `Snapshot.clone` that
+/// finds the packages a change makes stale. All of them are when
+/// the view is asked for its packages anew. Else those of a file
+/// that may have another package or other imports now, and those
+/// beside it. A file that may have lost an import can mend any
+/// package with an error, and a file that is new to the view any
+/// package that lacks an import.
+fn unsettles(view: &View, changes: &[Modification<'_>], effects: &[Effect]) -> bool {
+    let packages = &view.packages;
+    if packages.graph.packages().is_empty() {
+        return false;
+    }
+    let (mut came, mut unimports) = (false, false);
+    for (change, effect) in changes.iter().zip(effects) {
+        let (uri, shift) = (change.uri, effect.regrouped.how);
+        if reloads(view, uri, *effect) || packages.loses(uri, shift) {
+            return true;
+        }
+        let seen = view.read.contains(uri) || view.parses(uri);
+        came |= shift == Regroup::Moves || (effect.presence == Presence::There && !seen);
+        unimports |= effect.regrouped.unimports;
+    }
+    (unimports && packages.erring) || (came && packages.lacking)
+}
+
 /// Gives `view` its next snapshot after `changes`, which did `effects`
 /// to their files, and returns whether the view is to be diagnosed
 /// for them: gopls's `invalidateViewLocked`.
@@ -216,17 +258,18 @@ fn invalidate(view: &mut View, changes: &[Modification<'_>], effects: &[Effect])
         } else {
             view.read.insert(uri.into());
         }
-        if effect.regroups {
+        let regroups = effect.regrouped.how != Regroup::Stays;
+        if regroups {
             view.unloadable.remove(uri);
         }
-        if (effect.on_disk && loads_by(view, uri)) || uri.ends_with(VENDORED) {
+        if reloads(view, uri, *effect) {
             // The packages are asked for anew, and so is every file
             // that had none.
             view.loaded = false;
             view.unloadable.clear();
             needs = true;
         }
-        needs |= effect.regroups || view.parses(uri);
+        needs |= regroups || view.parses(uri);
     }
     needs
 }
@@ -291,11 +334,23 @@ pub fn apply<W: Write + Send>(
     let effects: Vec<Effect> = effects
         .map(|(change, was)| effect(server, change, was))
         .collect();
+    let opens =
+        |change: &Modification<'_>| matches!(change.action, Action::Open(..) | Action::Close);
+    let opened = changes.iter().any(opens);
+    let mut unsettled = false;
     for view in &mut server.views {
+        unsettled |= unsettles(view, changes, &effects);
         let needs = invalidate(view, changes, &effects);
         if (needs || regroup) && !turns.iter().any(|(id, _)| *id == view.id) {
             turns.push((view.id, Vec::new()));
         }
+        if opened {
+            // An open file makes its packages the user's own.
+            packages::reckon(&server.session, view);
+        }
+    }
+    if unsettled {
+        server.link.log(Level::Error, UNSETTLED);
     }
     Ok(turns)
 }

@@ -13,7 +13,7 @@ mod replay;
 mod shared;
 mod workspace;
 
-pub use build::{Built, Found, ModuleError, ModuleErrors, Scope, build};
+pub use build::{Built, Found, ModuleError, ModuleErrors, NOTHING, Scope, build};
 pub use graph::Graph;
 pub use names::{Id, ImportPath, PkgPath, Uri};
 pub use package::{Import, Package, of_arguments};

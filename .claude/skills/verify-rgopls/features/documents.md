@@ -49,9 +49,16 @@ gopls does when the command then fails to list the packages.
   package fails the load with `JSON decoding failed: <why>`, a
   package without an import path with `package missing import path:
   &{<the package>}`, and a list in which no package was asked for
-  with `packages.Load error: no packages returned`. For a list with a
-  package that was asked for rgopls says `rgopls: packages that the go
-  command lists are not built yet`, where gopls goes on.
+  with `packages.Load error: no packages returned`.
+- A list with a package that was asked for loads: the log message of
+  the load says `packages=<how many>`, and the view keeps the
+  packages. A view whose packages are all from other modules is
+  diagnosed as by gopls. Where gopls would check the types of a
+  package of the folder's own module, rgopls logs a message of type 1
+  `rgopls: checking the types of packages is not built yet`. Where
+  gopls would drop packages after a change to ask the `go` command
+  for them again, it logs `rgopls: changes to the files of loaded
+  packages are not built yet`.
 - In a folder with a view, `textDocument/didOpen`, `didChange`,
   `didSave` and `didClose` are answered `null`, and the view is
   diagnosed after each: with a `diagnosticsDelay` above zero rgopls
@@ -187,6 +194,10 @@ $C capture "$RUN" documents-same-listed-unasked -- sh -c "LSP_SERVER_PATH=\$PWD/
 $C capture "$RUN" documents-listed-nameless -- sh -c "printf '{\"Name\":\"lost\"}\n' > target/verify-answers/listing && LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/listed.jsonl target/release/rgopls"
 $C capture "$RUN" documents-same-listed-nameless -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/listed.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" documents-listed-asked -- sh -c "printf '{\"ImportPath\":\"example.com/verify\",\"Name\":\"verify\"}\n' > target/verify-answers/listing && LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/listed.jsonl target/release/rgopls"
+$C capture "$RUN" documents-same-listed-asked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/listed.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" documents-listed-far -- sh -c "printf '{\"ImportPath\":\"example.com/far\",\"Name\":\"far\",\"Dir\":\"/tmp/verify-rgopls/far\",\"GoFiles\":[\"far.go\"],\"CompiledGoFiles\":[\"far.go\"],\"Module\":{\"Path\":\"example.com/far\",\"Dir\":\"/tmp/verify-rgopls/far\",\"GoMod\":\"/tmp/verify-rgopls/far/go.mod\"}}\n' > target/verify-answers/listing && LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/listed.jsonl target/release/rgopls"
+$C capture "$RUN" documents-same-listed-far -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/listed.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" documents-listed-own -- sh -c "printf '{\"ImportPath\":\"example.com/verify\",\"Name\":\"verify\",\"Dir\":\"/tmp/verify-rgopls/mod\",\"GoFiles\":[\"a.go\"],\"CompiledGoFiles\":[\"a.go\"],\"Module\":{\"Path\":\"example.com/verify\",\"Main\":true,\"Dir\":\"/tmp/verify-rgopls/mod\",\"GoMod\":\"/tmp/verify-rgopls/mod/go.mod\"}}\n' > target/verify-answers/listing && LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/listed.jsonl target/release/rgopls"
 $C capture "$RUN" documents-listed-clear -- sh -c ': > target/verify-answers/listing'
 $C capture "$RUN" documents-relative -- env LSP_SERVER_PATH=target/verify-go $V/scripts/lsp.sh $V/sessions/folders.jsonl target/release/rgopls
 $C capture "$RUN" documents-no-path -- sh -c "cd target/verify-go && LSP_SERVER_PATH= ../../$V/scripts/lsp.sh ../../$V/sessions/folders.jsonl ../release/rgopls"
@@ -373,10 +384,17 @@ $C capture "$RUN" documents-same-moved -- env LSP_SERVER_PATH=target/verify-none
   \u0026{ImportPath: Dir: Name:lost Target: Export: GoFiles:[]` and so
   on for every member, with `Module:\u003cnil\u003e` and
   `DepsErrors:[]}` at its end.
-- Expected for `listed-asked`: exit code 0 and 10 lines: those of
-  `listed-unasked` with the log message of type 1 `rgopls: packages
-  that the go command lists are not built yet` before the log message
-  of the load.
+- Expected for `listed-asked` and `listed-far`: exit code 0 and 7
+  lines. After `Created View (#1)`: the log message `go/packages.Load
+  #1` of type 3 with `packages=1`, `Finished loading packages.`,
+  `Shutdown session` and `null` for id 2. No error and no
+  diagnostics: the package is not one of the folder's module.
+- Expected for `same-listed-asked` and `same-listed-far`: exit code 0
+  and one line, `same: 8 lines, the last is "exit code 0"`.
+- Expected for `listed-own`: exit code 0 and 8 lines: those of
+  `listed-far` with the log message of type 1 `rgopls: checking the
+  types of packages is not built yet` after the log message of the
+  load. gopls checks the package there, so there is no `same` drive.
 - Expected for `same-listed-junk`, `same-listed-unasked` and
   `same-listed-nameless`: exit code 0 and one line, `same: 10 lines,
   the last is "exit code 0"`.

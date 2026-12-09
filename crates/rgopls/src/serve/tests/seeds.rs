@@ -112,3 +112,13 @@ fn the_seeds_with_settings_changed_under_views_get_the_answers_of_gopls() {
     let recorded = include_bytes!("retuned.tsv");
     assert_eq!(recorded::compare_on(8, recorded, answer), Ok(16));
 }
+
+/// And every seed with a `go` command that lists packages, none of
+/// them one a view works on: the view keeps a graph of them, and an
+/// open file without a package is told why.
+#[cfg(unix)]
+#[test]
+fn the_seeds_with_listed_packages_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("landed.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(30));
+}

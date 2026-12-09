@@ -3,9 +3,9 @@
 `gopls serve` over the standard streams: one editor, one session. This is
 gopls's `internal/cmd/serve.go`, `internal/lsprpc`, and of
 `internal/server` the lifecycle, what an editor tells of its files, the
-views of its folders up to a load of packages that fails or lists
-nothing, and the diagnosis of those views after each change to the
-files.
+views of its folders with the packages their loads list, up to where
+gopls checks the types of a package or asks for packages again, and
+the diagnosis of those views after each change to the files.
 
 - `mod.rs` is `run`: it starts the thread that reads and the thread that
   answers, and returns the exit of the program. `refusal` says why a
@@ -30,8 +30,12 @@ files.
   one edit of a range, which an overlay makes in place. A session is
   a `views::Source`: where the choice of views reads files from.
 - `head.rs` reads the head of a Go file: whether it says it is
-  generated, the build constraints that the choice of views goes by,
-  and whether it is a program of its own (`is_standalone`).
+  generated, its package name and imports, and the build constraints
+  that the choice of views goes by. `regrouped` says what a change
+  to a head means for the packages: gopls's `metadataChanges`.
+- `constrained.rs` reads the build constraint of a Go file as gopls
+  does for itself: whether a file has one (`is_constrained`) and
+  whether it is a program of its own (`is_standalone`).
 - `changed.rs` is `apply`, gopls's `Session.DidModifyFiles` for a
   session with views: the files take the changes, every view gets its
   next snapshot, and the answer is which views are diagnosed again
@@ -43,8 +47,18 @@ files.
   requests. `After` says what it follows: after views made anew, the
   packages of each are asked for first.
 - `orphans.rs` is the look for the package of an open file (`seek`,
-  gopls's `MetadataForFile`) and `diagnose`, what is said of the open
-  files that have none.
+  gopls's `MetadataForFile`) and `diagnose`, which finds the open
+  files that have none: gopls's `OrphanedFileDiagnostics`.
+- `unowned.rs` is `said`, the words for such a file in a view that
+  loaded: a module that is not in the workspace, with the fixes
+  gopls offers, a file the `go` command leaves out, or no package.
+- `packages.rs` is `Packages`, the graph of a view with the packages
+  the view works on, `land`, what a load puts into the graph
+  (gopls's `Snapshot.load` after `packages.Load`), `reckon`, which
+  finds the packages the view works on again, and the two messages
+  for what is not built: `UNCHECKED` and `UNSETTLED`. Its own test is
+  of `narrowest`: every package of an open file is one the view works
+  on, so no session shows which of several it picks.
 - `status.rs` is `Status`, the work `Error loading workspace` that
   stays for as long as a view with open files fails to load, gopls's
   `updateCriticalErrorStatus`. While the editor has not made the
@@ -66,11 +80,12 @@ files.
 - `loading.rs` is the loads of a view: `workspace` for all its
   packages and `file` for the package of one file. What the `go`
   command is asked to list, with which variables and unsaved texts,
-  and what gopls logs of a load that fails or lists nothing.
+  and what gopls logs of a load. Each returns `packages::Landed`.
 - `diagnose.rs` is `whole`, the diagnosis of a view: what is wrong
   with its `go.work` and `go.mod` files, the load if the view has
   none (`await_loaded`), and the error of the load at the module line
-  of each `go.mod`.
+  of each `go.mod` (`of_failure`): for modules that do not load, the
+  error of each module at its own file.
 - `diagnostics.rs` keeps what each view says of each file, and what
   is said of files without a package, and sends
   `textDocument/publishDiagnostics` when that changes (`update`,
@@ -356,10 +371,12 @@ on the folder unended and counts no failure.
   env` told it or else `auto`, and what the view adds
   (`crate::load`). A failure is logged with type 1: `go/packages.Load
   #<n>: <error>`, the labels of the view (`view_id`, `snapshot=0`,
-  `directory`), `query=[...]`, `packages=0` and `duration`. A list of
-  nothing is logged with type 3 and is the error `no packages
-  returned`. Then, type 1, `initial workspace load failed:
-  packages.Load error: <error>`. Loads are numbered like views.
+  `directory`), `query=[...]`, `packages=0` and `duration`. A list
+  is logged with type 3, with the number of packages that were asked
+  for, and what becomes of it is "The packages of a view" below. A
+  list of nothing is the error `packages.Load error: no packages
+  returned`. An error is logged with type 1: `initial workspace load
+  failed: <error>`. Loads are numbered like views.
 - That error is a diagnostic of source `go list` at the module line
   of every `go.mod` of the view, or at the start of one that names no
   module, unless one of them cannot be read or parsed or the command
@@ -443,6 +460,74 @@ on the folder unended and counts no failure.
   (`Status::Shown::by`).
 - `shutdown` drops the views.
 
+## The packages of a view
+
+A load that lists packages puts them into the graph of the view
+(`packages::land`, with `crate::metadata::build`), as gopls's
+`Snapshot.load` does after `packages.Load`.
+
+- A load for one file that is a program of its own must list exactly
+  one package `command-line-arguments` beside those made for its
+  test. A load that lists nothing ends with `packages.Load error: no
+  packages returned`, and so does one whose packages gopls leaves
+  out. A module named `command-line-arguments` ends the load, and so
+  does a package `builtin` with other than one file.
+- With the setting `verboseOutput` each package that was asked for is
+  logged with type 3 under the number of the load: `go/packages.Load
+  #<n>`, the labels of the view, `package="<id>"` and `files=[...]`,
+  its files for the compiler. After them comes, for a load that did
+  not end with an error, `go/packages.Load #<n>: updating metadata
+  for <count> packages`, the count of those the graph lacked.
+- Only a package whose ID the graph lacks joins it. The files for the
+  compiler of the new packages count as read by the view
+  (`View::read`), there or not. The file of the package `builtin` is
+  remembered.
+- When the `go` command could not load modules, the packages it
+  listed join the graph all the same, and the error of the load is
+  `<n> modules have errors:` with one line a module. Each `go.mod`
+  of the view is then told the last error of its own module, with
+  the position or `-` before it (`Stopped::Modules`).
+- The packages the view works on are found again after every load
+  and whenever a file is opened or closed (`packages::reckon`, with
+  `crate::metadata::workspace_packages`).
+- gopls checks the types of the packages a view works on when it
+  diagnoses the view, and before that those of the package of a
+  changed open file (`Packages::narrowest`) if the view works on it.
+  That is not built: the server says `UNCHECKED` there.
+- An open Go file that no package of the graph holds is asked about
+  (`orphans::seek`) unless it was asked about in vain since it last
+  said something else of its package, and the file of `builtin` is
+  never asked about. A file with a package that is not made for it,
+  or that is a program of its own, is no file without a package. One
+  with only a package made for it is one, and gopls checks the types
+  of that package: `UNCHECKED`.
+- What a file without a package is told (`unowned::said`), at its
+  package name with severity 2 and source `go list`: after a load
+  that failed, `initialization failed: <error>`. Else, when the nearest `go.mod` above the file is
+  neither the view's nor that of a listed package: `This file is
+  within module "<dir>", which is not included in your workspace.`
+  with how to add it, the directory as Go's `filepath.Rel` writes it
+  from the view (`gopath::rel`), and the fixes as `data` of the
+  diagnostic, a `go work use` command for
+  `gopls.run_go_work_command`, and a second one for every module
+  below the folder when the module is. A Go older than 1.18 is told
+  to upgrade and gets no fix. Else `No packages found for open file
+  <path>.`, and for a file a listed package names among those the
+  `go` command leaves out a second line: the words for a build
+  constraint in the file, for a name with `_`, or `This file is
+  ignored by your gopls build.`.
+- After a change gopls drops the packages the change makes stale and
+  asks for them again (`Snapshot.clone`). That is not built: the
+  server keeps its graph and says `UNSETTLED` (`changed::unsettles`)
+  when a view with packages is asked for all of them anew, when a
+  file that says something else of its package or its imports
+  (`head::regrouped`) has a package or lies in a directory with a
+  file of one (by what Go's `os.SameFile` says, `Packages::loses`),
+  when a file may have lost an import while a package has an error,
+  and when a file comes that the view has not read while a package
+  lacks an import. Any change to the package clause of a file, and a
+  file that comes or goes, counts as a lost import, as in gopls.
+
 ## Settings that change in a session with views
 
 `workspace/didChangeConfiguration` reads the settings of the session
@@ -508,7 +593,7 @@ it is `diagnoseChangedViews` (`round.rs`).
   file, if the views were chosen anew, if the change is to a `go.mod`
   or `go.work` the view reads, or if a Go file the view has seen now
   says something else of its package: another name, an import that
-  came or went, other build constraints (`head::regroups`). A view has
+  came or went, other build constraints (`head::regrouped`). A view has
   seen a file that was open, and one that something was said of. Such
   a file is asked about again, and so is every file, with all the
   packages, after a `go.mod` of the view or the `go.sum` beside one
@@ -539,7 +624,7 @@ it is `diagnoseChangedViews` (`round.rs`).
   number also when nothing is asked: for a file that is no Go or
   assembly file by its language, or that cannot be read. The query is
   `file=<path>`, or the path alone for a file that is a program of
-  its own (`head::is_standalone`): package `main` and a build
+  its own (`constrained::is_standalone`): package `main` and a build
   constraint that fails without the tags of the setting
   `standaloneTags` and may hold with them, whatever the other tags
   are. The constraint is the last `//go:build` line before the
@@ -563,8 +648,8 @@ it is `diagnoseChangedViews` (`round.rs`).
   (`orphans::diagnose`). Each is looked at in its view, found under
   its cleaned URI, or in the first view if none may hold it. A Go
   file with a package name there gets a diagnostic of severity 2 and
-  source `go list` at the name: `initialization failed: <error of the
-  load>`. Without any view it is the diagnostic of "Files and folders
+  source `go list` at the name, in the words of "The packages of a
+  view". Without any view it is the diagnostic of "Files and folders
   without a view".
 - With `verboseWorkDoneProgress` the work of a change ends when both
   the request and the diagnosis are over.
@@ -578,21 +663,22 @@ it is `diagnoseChangedViews` (`round.rs`).
   is not built yet`.
 - `initialize` reads the capabilities named above, the settings and
   the folders from its parameters and nothing else.
-- A view is built up to a load that fails or lists no package that
-  was asked for. Where
+- A view is built up to the graph of its packages. Where
   gopls goes further, the server logs with type 1 that it does not,
   and carries on as if nothing were there:
-  `rgopls: packages that the go command lists are not built yet` for
-  a load with a package that was asked for, `rgopls: views made for open files are
-  not built yet` when gopls would choose other views than the folders
+  `rgopls: checking the types of packages is not built yet` where
+  gopls checks types (a view that works on a package, a changed file
+  of such a package, a package made for a file), `rgopls: changes to
+  the files of loaded packages are not built yet` where gopls drops
+  packages from its graph to ask for them again, `rgopls: views made
+  for open files are not built yet` when gopls would choose other views than the folders
   have because of an open file (a file for another system, one in a
   module below the folder's, one that no view of a workspace builds),
   `rgopls: files that change on disk in a session with views are not
   built yet` for a `didChangeWatchedFiles`, `rgopls: saved files in a
   view with workspaceFiles are not built yet` for a `didSave` while a
-  view has the setting `workspaceFiles`, `rgopls: files without a
-  package in a view that loaded are not built yet`, `rgopls: errors of the go command about a module
-  are not built yet` for an error that names a module with its
+  view has the setting `workspaceFiles`, `rgopls: errors of the go
+  command about a module are not built yet` for an error that names a module with its
   version or is one of the three gopls has fixes for, `rgopls: the
   setting vulncheck is not built yet` for `Imports`, `rgopls:
   template files in a folder are not built yet` when the setting
