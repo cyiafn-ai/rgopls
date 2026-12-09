@@ -110,7 +110,8 @@ impl<'a> Decoder<'a> {
             | Shape::Int32
             | Shape::Uint32
             | Shape::Float64
-            | Shape::Uri => self.scalar(into, found, at, depth),
+            | Shape::Uri
+            | Shape::Time => self.scalar(into, found, at, depth),
         }
     }
 
@@ -188,6 +189,7 @@ impl<'a> Decoder<'a> {
             }
             (Shape::Text, Found::String) => Ok(Slot::Text(self.cursor.string()?)),
             (Shape::Uri, Found::String) => special::uri(self.cursor.string()?).map(Slot::Text),
+            (Shape::Time, Found::String) => special::time(self.cursor.string()?).map(Slot::Text),
             (Shape::Int32 | Shape::Uint32 | Shape::Float64, Found::Number) => {
                 number(into, self.cursor.number()?)
             }

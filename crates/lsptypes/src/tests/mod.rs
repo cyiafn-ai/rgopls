@@ -7,19 +7,12 @@ mod values;
 use std::collections::HashSet;
 
 use crate::schema::{Shape, fields, kinds, roots};
-use crate::{Failure, TypeId, decode};
+use crate::{Failure, Stream, Tree, TypeId, decode};
 
-/// What the decoder makes of `input`, the name of a type, a space and
-/// the parameters: `V` and the value, `E` and Go's error, or `P` and
-/// Go's panic.
-fn answer(input: &[u8]) -> String {
-    let space = input.iter().position(|&byte| byte == b' ');
-    let (root, params) = input.split_at(space.unwrap_or(input.len()));
-    let root = String::from_utf8_lossy(root);
-    let Some(kind) = TypeId::named(&root) else {
-        return format!("no type {root}");
-    };
-    match decode(kind, params.get(1..).unwrap_or_default()) {
+/// What a decode came to, as the recorder writes it: `V` and the
+/// value, `E` and Go's error, or `P` and Go's panic.
+fn written(decoded: Result<Tree<'_>, Failure>) -> String {
+    match decoded {
         Ok(tree) => {
             let mut out = String::from("V ");
             print::print(&mut out, tree.root());
@@ -30,10 +23,32 @@ fn answer(input: &[u8]) -> String {
     }
 }
 
+/// What the decoder makes of `input`, the name of a type, a space and
+/// the parameters. A plus sign after the name asks for the values of
+/// a stream, a line for each.
+fn answer(input: &[u8]) -> String {
+    let space = input.iter().position(|&byte| byte == b' ');
+    let (root, params) = input.split_at(space.unwrap_or(input.len()));
+    let root = String::from_utf8_lossy(root);
+    let params = params.get(1..).unwrap_or_default();
+    let (name, streamed) = root
+        .strip_suffix('+')
+        .map_or((&*root, false), |name| (name, true));
+    let Some(kind) = TypeId::named(name) else {
+        return format!("no type {root}");
+    };
+    if streamed {
+        let lines: Vec<String> = Stream::new(kind, params).map(written).collect();
+        lines.join("\n")
+    } else {
+        written(decode(kind, params))
+    }
+}
+
 #[test]
 fn the_seeds_decode_as_in_go() {
     let recorded = include_bytes!("seeds.tsv");
-    assert_eq!(recorded::compare(recorded, answer), Ok(196));
+    assert_eq!(recorded::compare(recorded, answer), Ok(324));
 }
 
 #[test]
@@ -52,10 +67,16 @@ fn every_place_in_the_table_holds_a_type() {
         // pointer or a map, which Go gives none. Those are found by a
         // name with a dot.
         let short = kind.get().short();
-        assert_eq!(short, if name.contains('.') { "" } else { name });
+        let wanted = match name {
+            "Go.List" => "jsonPackage",
+            "Go.ListM" => "ModuleJSON",
+            _ if name.contains('.') => "",
+            _ => name,
+        };
+        assert_eq!(short, wanted);
         open.push(kind);
     }
-    assert_eq!(open.len(), 76);
+    assert_eq!(open.len(), 78);
     assert_eq!(TypeId::named("NoSuchParams"), None);
     let mut seen = HashSet::new();
     while let Some(kind) = open.pop() {
@@ -65,7 +86,7 @@ fn every_place_in_the_table_holds_a_type() {
         assert_ne!(kind.get().name, "", "{kind:?}");
         open.extend(parts(kind));
     }
-    assert_eq!(seen.len(), 415);
+    assert_eq!(seen.len(), 427);
 }
 
 /// The types that the type `kind` is made of.
@@ -92,6 +113,7 @@ fn parts(kind: TypeId) -> Vec<TypeId> {
         | Shape::Any
         | Shape::Raw
         | Shape::Uri
+        | Shape::Time
         | Shape::Struct(_)
         | Shape::Change(_)
         | Shape::Replace(_) => {}

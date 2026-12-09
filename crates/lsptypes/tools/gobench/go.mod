@@ -5,13 +5,14 @@ module golang.org/x/tools/gopls/rgoplslsptypesbench
 go 1.27.0
 
 require (
+	golang.org/x/tools v0.51.1-0.20261014163302-24a65270771e
 	golang.org/x/tools/gopls v0.24.0
 	rgopls.local/stopwatch v0.0.0
 )
 
 require (
+	golang.org/x/mod v0.41.0 // indirect
 	golang.org/x/telemetry v0.0.0-20260924152758-ed294f943157 // indirect
-	golang.org/x/tools v0.51.1-0.20261014163302-24a65270771e // indirect
 )
 
 replace rgopls.local/stopwatch => ../../../stopwatch/tools/gostopwatch

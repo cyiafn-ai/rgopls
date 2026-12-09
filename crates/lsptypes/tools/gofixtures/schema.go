@@ -7,9 +7,12 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 
 	"golang.org/x/tools/gopls/internal/protocol"
+	"golang.org/x/tools/gopls/rgoplslsptypesfixtures/packages"
+	"golang.org/x/tools/internal/gocommand"
 )
 
 // A union is what the UnmarshalJSON of a union type does: the types it
@@ -31,6 +34,7 @@ const (
 	shapeAny     shape = "Any"
 	shapeRaw     shape = "Raw"
 	shapeURI     shape = "Uri"
+	shapeTime    shape = "Time"
 	shapePointer shape = "Pointer"
 	shapeSlice   shape = "Slice"
 	shapeMap     shape = "Map"
@@ -72,6 +76,7 @@ var (
 	documentURI     = reflect.TypeFor[protocol.DocumentURI]()
 	documentChange  = reflect.TypeFor[protocol.DocumentChange]()
 	insertReplace   = reflect.TypeFor[protocol.InsertReplaceEdit]()
+	timeTime        = reflect.TypeFor[time.Time]()
 )
 
 // The types gopls decodes parameters into, by name: those of the
@@ -118,11 +123,19 @@ func clientRoots(roots map[string]reflect.Type) map[string]reflect.Type {
 
 // commandRoots adds the types gopls decodes the output of the go
 // command into, each under "Go." and the name of the command: "Go.Env"
-// is the map that takes what `go env -json` prints.
+// is the map that takes what `go env -json` prints, "Go.List" one
+// package of `go list -json` and "Go.ListM" one module of
+// `go list -m -json`, both as go/packages reads them.
 func commandRoots(roots map[string]reflect.Type) map[string]reflect.Type {
 	roots["Go.Env"] = reflect.TypeFor[map[string]string]()
+	roots["Go.List"] = packages.Listed()
+	roots["Go.ListM"] = reflect.TypeFor[gocommand.ModuleJSON]()
 	return roots
 }
+
+// streamed says whether go/packages reads the root called name off a
+// stream of values, one after the other, with a json.Decoder.
+func streamed(name string) bool { return name == "Go.List" || name == "Go.ListM" }
 
 func newSchema(roots map[string]reflect.Type) *schema {
 	s := &schema{byTyp: map[reflect.Type]*node{}, roots: roots}
@@ -155,6 +168,8 @@ func (s *schema) visit(t reflect.Type) *node {
 		n.shape = shapeRaw
 	case t == documentURI:
 		n.shape = shapeURI
+	case t == timeTime:
+		n.shape = shapeTime
 	case t == documentChange:
 		n.shape = shapeChange
 		n.fields = s.fields(t)

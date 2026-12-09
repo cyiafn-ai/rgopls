@@ -35,6 +35,8 @@ pub enum Shape {
     Raw,
     /// A `protocol.DocumentURI`, which reads a string as a file URI.
     Uri,
+    /// A `time.Time`, which reads a string as a time of RFC 3339.
+    Time,
     /// A pointer to a type.
     Pointer(TypeId),
     /// A slice of a type.
@@ -76,6 +78,7 @@ impl Shape {
             | Self::Any
             | Self::Raw
             | Self::Uri
+            | Self::Time
             | Self::Pointer(_)
             | Self::Slice(_)
             | Self::Map(..)

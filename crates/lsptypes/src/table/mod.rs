@@ -5,6 +5,7 @@
 //! they are made of.
 
 mod fields_0;
+mod fields_1;
 mod types_0;
 mod types_1;
 mod types_2;
@@ -26,11 +27,11 @@ pub const TYPES: [&[Type]; 4] = [
 ];
 
 /// Every field, in parts: a name with the type it is read into.
-pub const FIELDS: [&[Field]; 1] = [&fields_0::PART];
+pub const FIELDS: [&[Field]; 2] = [&fields_0::PART, &fields_1::PART];
 
 /// The types that parameters and answers are decoded into, sorted by
 /// the name they are found by, each with its place in [`TYPES`].
-pub const ROOTS: [(&str, u16); 76] = [
+pub const ROOTS: [(&str, u16); 78] = [
     ("CallHierarchyIncomingCallsParams", 0),
     ("CallHierarchyOutgoingCallsParams", 12),
     ("CallHierarchyPrepareParams", 13),
@@ -75,36 +76,38 @@ pub const ROOTS: [(&str, u16); 76] = [
     ("ExecuteCommandParams", 172),
     ("FoldingRangeParams", 177),
     ("Go.Env", 178),
-    ("HoverParams", 179),
-    ("ImplementationParams", 180),
-    ("InitializedParams", 181),
-    ("InlayHint", 182),
-    ("InlayHintParams", 191),
-    ("InlineCompletionParams", 192),
-    ("InlineValueParams", 197),
-    ("InteractiveListEnumParams", 199),
-    ("LinkedEditingRangeParams", 200),
-    ("MonikerParams", 201),
-    ("ParamInitialize", 202),
-    ("PrepareRenameParams", 373),
-    ("ProgressParams", 374),
-    ("ReferenceParams", 375),
-    ("RenameFilesParams", 377),
-    ("RenameParams", 380),
-    ("SelectionRangeParams", 381),
-    ("SemanticTokensDeltaParams", 383),
-    ("SemanticTokensParams", 384),
-    ("SemanticTokensRangeParams", 385),
-    ("SetTraceParams", 386),
-    ("SignatureHelpParams", 387),
-    ("TextDocumentContentParams", 399),
-    ("TypeDefinitionParams", 400),
-    ("TypeHierarchyPrepareParams", 401),
-    ("TypeHierarchySubtypesParams", 402),
-    ("TypeHierarchySupertypesParams", 404),
-    ("WillSaveTextDocumentParams", 405),
-    ("WorkDoneProgressCancelParams", 407),
-    ("WorkspaceDiagnosticParams", 408),
-    ("WorkspaceSymbol", 411),
-    ("WorkspaceSymbolParams", 414),
+    ("Go.List", 179),
+    ("Go.ListM", 189),
+    ("HoverParams", 191),
+    ("ImplementationParams", 192),
+    ("InitializedParams", 193),
+    ("InlayHint", 194),
+    ("InlayHintParams", 203),
+    ("InlineCompletionParams", 204),
+    ("InlineValueParams", 209),
+    ("InteractiveListEnumParams", 211),
+    ("LinkedEditingRangeParams", 212),
+    ("MonikerParams", 213),
+    ("ParamInitialize", 214),
+    ("PrepareRenameParams", 385),
+    ("ProgressParams", 386),
+    ("ReferenceParams", 387),
+    ("RenameFilesParams", 389),
+    ("RenameParams", 392),
+    ("SelectionRangeParams", 393),
+    ("SemanticTokensDeltaParams", 395),
+    ("SemanticTokensParams", 396),
+    ("SemanticTokensRangeParams", 397),
+    ("SetTraceParams", 398),
+    ("SignatureHelpParams", 399),
+    ("TextDocumentContentParams", 411),
+    ("TypeDefinitionParams", 412),
+    ("TypeHierarchyPrepareParams", 413),
+    ("TypeHierarchySubtypesParams", 414),
+    ("TypeHierarchySupertypesParams", 416),
+    ("WillSaveTextDocumentParams", 417),
+    ("WorkDoneProgressCancelParams", 419),
+    ("WorkspaceDiagnosticParams", 420),
+    ("WorkspaceSymbol", 423),
+    ("WorkspaceSymbolParams", 426),
 ];

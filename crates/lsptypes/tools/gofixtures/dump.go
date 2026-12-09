@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -34,9 +35,36 @@ func (s *schema) answer(root string, params []byte) (text string) {
 	return out.String()
 }
 
+// answerStream decodes text as go/packages decodes what the go command
+// prints: one value of the type called root after the other, with a
+// json.Decoder, for as long as its More says there is one. It returns
+// a line for each value, "V " and the value, and "E " and the error
+// as the last line when a value did not decode.
+func (s *schema) answerStream(root string, text []byte) string {
+	t, ok := s.roots[root]
+	if !ok {
+		panic("no root " + root)
+	}
+	var lines []string
+	for dec := json.NewDecoder(bytes.NewReader(text)); dec.More(); {
+		v := reflect.New(t)
+		if err := dec.Decode(v.Interface()); err != nil {
+			lines = append(lines, "E "+err.Error())
+			break
+		}
+		var out strings.Builder
+		out.WriteString("V ")
+		s.dump(&out, v.Elem())
+		lines = append(lines, out.String())
+	}
+	return strings.Join(lines, "\n")
+}
+
 // dump writes v so that two values are written the same exactly when
 // no Go code can tell them apart: a nil slice is not an empty one, and
-// a field of a struct is left out when it is the zero value.
+// a field of a struct is left out when it is the zero value. A time is
+// the exception: the decoder in Rust keeps the text of one and not the
+// instant, so every time is written alike.
 func (s *schema) dump(out *strings.Builder, v reflect.Value) {
 	n := s.byTyp[v.Type()]
 	if n == nil {
@@ -47,6 +75,8 @@ func (s *schema) dump(out *strings.Builder, v reflect.Value) {
 		out.WriteString(strconv.FormatBool(v.Bool()))
 	case shapeText, shapeURI:
 		out.WriteString(strconv.Quote(v.String()))
+	case shapeTime:
+		out.WriteString("time")
 	case shapeInt32:
 		out.WriteString(strconv.FormatInt(v.Int(), 10))
 	case shapeUint32:
