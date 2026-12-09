@@ -15,7 +15,8 @@
 - `fault.rs` is `ParseError`, which prints as Go's `modfile.Error` does,
   and `ParseErrors`, Go's `ErrorList`.
 - `rule.rs` is the directives as values: `File` and `WorkFile` with
-  their `parse`, the small types of their fields, the two texts Go
+  their `parse`, the three other readings of a `File`, `parse_main`,
+  `parse_lax` and `parse_main_lax`, the small types of their fields, the two texts Go
   makes of comments, the rationale and the deprecation, and the edits
   of a `File` as methods.
 - `amend.rs` is the edits of a `File` that gopls makes: Go's
@@ -28,11 +29,15 @@
   compares them.
 - `collect.rs` reads the directives off the tree: Go's `parseToFile`,
   `ParseWork` and the two `add` methods as one, with a `Verb` and a `Kind`
-  of file in place of two copies. `read` is Go's `Parse` without a
+  of file in place of two copies. `Kind::Lax` is the reading of
+  `ParseLax`: a line or block with a verb it does not read is passed
+  over, and a `go` line takes a version in the form of
+  `lax_go_version`. `read` is Go's `Parse` or `ParseLax` without a
   version fixer, and `read_main` adds the check of the `retract`
   directives that the fixer of the `go` command makes.
 - `replace.rs` is the two directives with a grammar: `replace` and the
-  version interval of `retract`. It also has what the `go` command
+  version interval of `retract`, which the lax reading passes over
+  where it does not read. It also has what the `go` command
   adds for the file of a main module, `fix_retracts`: Go's
   `fixRetract` with the command's version fixer, as far as that fixer
   asks no server. For a module of `gopkg.in` the fixer looks at what
@@ -41,7 +46,9 @@
   `File::asks_about_retract` says where the fixer would ask one.
 - `word.rs` reads one token as a value: Go's `parseString`,
   `parseVersion` and `MustQuote`, the forms of a `go` version and a
-  toolchain name, and `is_directory_path`.
+  toolchain name, the form of a `go` version that only the lax
+  reading takes (`lax_go_version`, Go's `laxGoVersionRE`), and
+  `is_directory_path`.
 - `modpath.rs` is the three functions of Go's `x/mod/module` that the
   directives need: `CanonicalVersion`, the major version at the end of a
   module path, and `CheckPathMajor`. The crate exports `path_major`,
@@ -103,8 +110,11 @@ no-break space.
 ## Directives
 
 `File::parse` and `WorkFile::parse` are Go's `Parse` and `ParseWork` as
-gopls calls them: with no version fixer, and never lax. Lax mode and
-fixers are not ported, because nothing in gopls uses them.
+gopls calls them: with no version fixer. `File::parse_lax` is Go's
+`ParseLax`, the reading of the file of a dependency: `Kind::Lax` in
+`collect.rs`. Fixers are not ported, because nothing in gopls uses
+them, but for the two readings of the file of a main module that the
+`go` command makes, `File::parse_main` and `File::parse_main_lax`.
 
 A directive holds `Text`s and a `LineId`, not strings and a pointer: 28
 bytes for a requirement. Read a value with `FileSyntax::text` of the

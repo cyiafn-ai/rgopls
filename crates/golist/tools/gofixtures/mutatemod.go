@@ -195,12 +195,29 @@ var otherLines = []string{
 	"ignore ./internal/x\n", "ignore su\n", "ignore ./su\n", "ignore vendor\n",
 }
 
-// wrongLines are such lines that the go command refuses in the go.mod
-// file of a main module: those that do not parse, and tool lines for
-// what is no import path.
+// wrongLines are such lines, and exclude lines, that the go command
+// refuses in the go.mod file of a main module: those that do not
+// parse, and tool lines for what is no import path.
 var wrongLines = []string{
 	"retract v2.0.0\n", "retract [v1.0.0]\n", "retract\n", "tool ./sub\n", "tool $/..\n", "tool \"\"\n",
 	"tool a b\n", "tool $/a!\n", "tool /abs\n", "ignore\n", "ignore a b\n",
+	"exclude $ v2.0.0\n", "exclude $\n", "exclude $/v2 v1.0.0\n", "exclude $ v1.0.0 v1.1.0\n",
+	"frobnicate x\n", "frobnicate (\n\tx\n)\n", "toolchain x\n", "retract v1.0.0 because\n", "require $/x\n",
+}
+
+// newerGoLines are go lines for a Go newer than the toolchain, in the
+// form of the go line and in forms that only the reading of the go.mod
+// file of a dependency takes. The go command reads a go.mod file with
+// errors a second time that way, and where that reading is sound it
+// says that the file is for a newer Go and not what the errors are.
+var newerGoLines = []string{"go 1.28\n", "go 1.28\n", "go 1.99.0\n", "go 1.27.1\n", "go 1.28.0-x\n", "go v1.28x\n", "go v1.26x\n"}
+
+// withGoLine is the go.mod file text with line as its go line.
+func withGoLine(text, line string) string {
+	if wholeGoLine.MatchString(text) {
+		return wholeGoLine.ReplaceAllLiteralString(text, line)
+	}
+	return text + line
 }
 
 // writtenModule finds the path of the module of a go.mod file.
@@ -215,21 +232,37 @@ func withOtherLine(random *rand.Rand, text string, pool []string) string {
 	return text + strings.ReplaceAll(pick(random, pool), "$", module)
 }
 
-// editGoMod changes what a go.mod file requires, the Go it is written
-// for, its godebug lines, or its retract, tool and ignore lines.
+// excludeLineFor is a line that excludes a version of a module of the
+// cache, most often the one the cache has, or of a module that is
+// nowhere. It parses, so the go.mod file of a required module may have
+// one, where it counts for nothing.
+func excludeLineFor(random *rand.Rand, modules []*cached) string {
+	module, version := "example.com/nosuch", pick(random, versions)
+	if len(modules) > 0 && random.Intn(8) > 0 {
+		c := modules[random.Intn(len(modules))]
+		module = c.path()
+		if random.Intn(4) > 0 || majorSuffix.MatchString(module) {
+			version = unescape(c.version)
+		}
+	}
+	return "exclude " + module + " " + version + "\n"
+}
+
+// editGoMod changes what a go.mod file requires or excludes, the Go it
+// is written for, its godebug lines, or its retract, tool and ignore
+// lines.
 func editGoMod(random *rand.Rand, text string, modules []*cached, goLines []string) string {
-	switch random.Intn(6) {
+	switch random.Intn(8) {
 	case 0:
 		return editRequirement(random, text)
 	case 1:
-		if wholeGoLine.MatchString(text) {
-			return wholeGoLine.ReplaceAllLiteralString(text, pick(random, goLines))
-		}
-		return text + pick(random, goLines)
+		return withGoLine(text, pick(random, goLines))
 	case 2:
 		return text + pick(random, godebugLines)
 	case 3:
 		return withOtherLine(random, text, otherLines)
+	case 4, 5:
+		return text + excludeLineFor(random, modules)
 	}
 	return text + requireLineFor(random, modules)
 }
@@ -381,7 +414,11 @@ func editModules(random *rand.Rand, in *input, n names) {
 			if len(n.deps) > 0 && random.Intn(2) == 0 {
 				return text + "tool " + pick(random, n.deps) + "\n"
 			}
-			return withOtherLine(random, text, wrongLines)
+			text = withOtherLine(random, text, wrongLines)
+			if random.Intn(3) == 0 {
+				text = withGoLine(text, pick(random, newerGoLines))
+			}
+			return text
 		})
 		return
 	}

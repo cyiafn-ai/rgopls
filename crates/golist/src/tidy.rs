@@ -277,7 +277,7 @@ pub fn check_requirements<F: Files>(
     let modules = selection(session, found, roots)?;
     let module = session.main()?;
     roots_selected(session, module, modules.as_deref())?;
-    if requires_itself_twice(module) {
+    if requires_itself_twice(module) || session.mains.needs_change {
         return Err(NeedsGo::Stops);
     }
     if found.has_stray() {

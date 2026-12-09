@@ -5,7 +5,7 @@ use std::path::MAIN_SEPARATOR;
 
 use gosyntax::literal::quote_bytes;
 
-use crate::collect::{Reason, Rules, Site, Verb};
+use crate::collect::{Kind, Reason, Rules, Site, Verb};
 use crate::modpath::{InvalidVersion, canonical_version, check_path_major, path_major};
 use crate::rule::{File, ModVersion, Replace, Retract};
 use crate::tree::{Run, Text};
@@ -73,10 +73,17 @@ fn replacement(rules: &mut Rules, args: Run) -> Result<ModVersion, Reason> {
 }
 
 /// A `retract` line: one version, or `[low, high]`, and nothing after.
-pub fn retract(rules: &mut Rules, site: Site) -> Result<(), Reason> {
+/// The lax reading passes over a line whose versions it cannot read,
+/// and over what follows them.
+pub fn retract(rules: &mut Rules, site: Site, kind: Kind) -> Result<(), Reason> {
+    let is_lax = kind == Kind::Lax;
     let mut rest = site.args;
-    let (low, high) = interval(rules, &mut rest)?;
-    if let Some(index) = rest.first() {
+    let (low, high) = match interval(rules, &mut rest) {
+        Ok(bounds) => bounds,
+        Err(_) if is_lax => return Ok(()),
+        Err(reason) => return Err(reason),
+    };
+    if let Some(index) = rest.first().filter(|_| !is_lax) {
         let quoted = quote_bytes(rules.token_text(index));
         let message = format!("unexpected token after version: {quoted}");
         return Err(Reason::plain(message));

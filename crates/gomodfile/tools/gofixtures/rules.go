@@ -8,8 +8,9 @@ import (
 )
 
 // The rules answer is what modfile.Parse makes of the text as a go.mod
-// file, and then what modfile.ParseWork makes of it as a go.work file.
-// Each half is its errors, one per line with the position, the message
+// file, then what modfile.ParseWork makes of it as a go.work file, and
+// then what modfile.ParseLax makes of it, the reading of the go.mod file
+// of a dependency. Each part is its errors, one per line with the position, the message
 // gopls shows (Err.Error()) and the whole text (Error()), or one line for
 // each directive with its values and the place of its line, and then the
 // formatted file, which shows how Parse rewrote the tokens.
@@ -68,6 +69,14 @@ var ruleSeeds = []string{
 	"replace x.y/z/v1 v1.0.0 => ../a\n", "replace x.y/z/v1 bad => ../a\n", "module m\nmodule n\nmodule o\n",
 	"module m\x7f\n", "tool a\xc2\xa0b\n", "module \xc3\xa9\n", "require x.y/z bad+incompatible\n", "require x.y/z v1.2+incompatible\n",
 	"require x.y/z v2.0.0+incompatible.1\n",
+	// The lax reading: a Go version that only it takes, and what it
+	// passes over.
+	"go 1.21.0-rc1\n", "go v1.21x\n", "go v1.21\n", "go 1.05x\n", "go 0.5x\n", "go 1.2x 3\n", "go 1.21x\ngo 1.22\n", "go 1.2\xffx\n",
+	"go 1.21.\n", "go v1.2.3\n", "go vv1.2x\n", "go 1.x\n", "go \"1.2x\"\n", "go 1.20rc1x\n", "go 10.0-x\n", "go 1.2\x00\n",
+	"retract [v1.0.0, bad]\nrequire x.y/z v1.0.0\n", "retract v1.0.0 x y\n", "retract [v1, v2] x\nretract [v1,\n", "retract v1 // why\nretract bad\n",
+	"exclude x.y/z\nreplace w\ntool\ngodebug\ntoolchain y\nuse\nunknown\nrequire x.y/z v1.2.3\n", "unknown x (\n\ty\n)\nignore i\n",
+	"exclude (\n\tx\n)\nrequire (\n\tx.y/z v1\n)\nmodule (\n\tm\n)\nretract (\n\tbad\n\tv1\n)\n", "go (\n\t1.2\n)\ngo 1.3\n",
+	"toolchain x\ntoolchain y\ngo 1.2\n", "require x.y/z\nexclude x.y/z\n", "module m\nmodule n\ngo x\nignore\nrequire x\n",
 }
 
 var (
@@ -137,34 +146,42 @@ func shared(b *strings.Builder, version *modfile.Go, toolchain *modfile.Toolchai
 	}
 }
 
-// ruleAnswer is what the package makes of text as each kind of file.
+// modHalf writes what read, modfile.Parse or modfile.ParseLax, makes of
+// text as a go.mod file, as the part of the answer named half.
+func modHalf(b *strings.Builder, half, text string, read func(string, []byte, modfile.VersionFixer) (*modfile.File, error)) {
+	file, err := read("go.mod", []byte(text), nil)
+	if err != nil {
+		failures(b, half, err)
+		return
+	}
+	b.WriteString(half + " ok\n")
+	if m := file.Module; m != nil {
+		fmt.Fprintf(b, "module %q %q %s\n", m.Mod.Path, m.Deprecated, position(m.Syntax.Start))
+	}
+	shared(b, file.Go, file.Toolchain, file.Godebug, file.Replace)
+	for _, x := range file.Require {
+		fmt.Fprintf(b, "require %q %q %t %s\n", x.Mod.Path, x.Mod.Version, x.Indirect, position(x.Syntax.Start))
+	}
+	for _, x := range file.Exclude {
+		fmt.Fprintf(b, "exclude %q %q %s\n", x.Mod.Path, x.Mod.Version, position(x.Syntax.Start))
+	}
+	for _, x := range file.Retract {
+		fmt.Fprintf(b, "retract %q %q %q %s\n", x.Low, x.High, x.Rationale, position(x.Syntax.Start))
+	}
+	for _, x := range file.Tool {
+		fmt.Fprintf(b, "tool %q %s\n", x.Path, position(x.Syntax.Start))
+	}
+	for _, x := range file.Ignore {
+		fmt.Fprintf(b, "ignore %q %s\n", x.Path, position(x.Syntax.Start))
+	}
+	fmt.Fprintf(b, "format %q\n", modfile.Format(file.Syntax))
+}
+
+// ruleAnswer is what the package makes of text in each of its three
+// readings.
 func ruleAnswer(text string) string {
 	var b strings.Builder
-	if file, err := modfile.Parse("go.mod", []byte(text), nil); err != nil {
-		failures(&b, "mod", err)
-	} else {
-		b.WriteString("mod ok\n")
-		if m := file.Module; m != nil {
-			fmt.Fprintf(&b, "module %q %q %s\n", m.Mod.Path, m.Deprecated, position(m.Syntax.Start))
-		}
-		shared(&b, file.Go, file.Toolchain, file.Godebug, file.Replace)
-		for _, x := range file.Require {
-			fmt.Fprintf(&b, "require %q %q %t %s\n", x.Mod.Path, x.Mod.Version, x.Indirect, position(x.Syntax.Start))
-		}
-		for _, x := range file.Exclude {
-			fmt.Fprintf(&b, "exclude %q %q %s\n", x.Mod.Path, x.Mod.Version, position(x.Syntax.Start))
-		}
-		for _, x := range file.Retract {
-			fmt.Fprintf(&b, "retract %q %q %q %s\n", x.Low, x.High, x.Rationale, position(x.Syntax.Start))
-		}
-		for _, x := range file.Tool {
-			fmt.Fprintf(&b, "tool %q %s\n", x.Path, position(x.Syntax.Start))
-		}
-		for _, x := range file.Ignore {
-			fmt.Fprintf(&b, "ignore %q %s\n", x.Path, position(x.Syntax.Start))
-		}
-		fmt.Fprintf(&b, "format %q\n", modfile.Format(file.Syntax))
-	}
+	modHalf(&b, "mod", text, modfile.Parse)
 	if work, err := modfile.ParseWork("go.work", []byte(text), nil); err != nil {
 		failures(&b, "work", err)
 	} else {
@@ -175,5 +192,6 @@ func ruleAnswer(text string) string {
 		}
 		fmt.Fprintf(&b, "format %q\n", modfile.Format(work.Syntax))
 	}
+	modHalf(&b, "lax", text, modfile.ParseLax)
 	return b.String()
 }

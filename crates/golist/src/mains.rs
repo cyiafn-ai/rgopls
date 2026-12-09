@@ -5,7 +5,8 @@
 use gopath::join;
 
 use super::files::Files;
-use super::gomod::{Module, above, read, unplaced};
+use super::gomod::{Module, above, drop_excluded, read, unplaced};
+use super::modcache::Release;
 use super::needs::{NeedsGo, Step};
 use super::paths::in_dir;
 use super::replace::Replacements;
@@ -32,6 +33,11 @@ pub struct Mains {
     /// a `go.mod` file at or above the working directory: Go's
     /// `modContainingCWD`.
     pub at_cwd: Option<usize>,
+    /// Whether the `go.mod` file of a module that is alone requires a
+    /// version that it excludes. The `go` command passes over the
+    /// requirement, and when the packages are loaded it wants the file
+    /// changed. It asks no such thing of a workspace.
+    pub needs_change: bool,
 }
 
 impl Mains {
@@ -43,6 +49,13 @@ impl Mains {
     /// Whether the modules are those of a `go.work` file.
     pub(crate) const fn is_workspace(&self) -> bool {
         self.work_dir.is_some()
+    }
+
+    /// Whether an `exclude` line of a main module names `release`. The
+    /// `go` command then passes over every requirement of it.
+    pub(crate) fn excludes(&self, release: &Release) -> bool {
+        let mut modules = self.modules.iter();
+        modules.any(|module| module.excludes.contains(release))
     }
 
     /// The main module of a listing without a `go.work` file.
@@ -121,6 +134,7 @@ pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Mai
             work_dir: Some(work.dir),
             replacements: work.replacements,
             vendor_unused: work.vendor_unused,
+            needs_change: false,
         });
     }
     let Some(root) = nearest else {
@@ -142,7 +156,8 @@ pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Mai
         return Err(NeedsGo::InModuleCache);
     }
     let alone = read(tree, request, &root)?;
-    let modules = vec![alone.module];
+    let mut modules = vec![alone.module];
+    let needs_change = drop_excluded(&mut modules);
     let replacements = Replacements::new(&modules, None)?;
     unplaced(&modules, &replacements).map_or(Ok(()), Err)?;
     Ok(Mains {
@@ -151,5 +166,6 @@ pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Mai
         work_dir: None,
         vendor_unused: alone.vendor_unused,
         at_cwd: Some(0),
+        needs_change,
     })
 }

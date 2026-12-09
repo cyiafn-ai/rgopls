@@ -32,21 +32,21 @@ There is no third outcome: no listing is a guess.
 - `examples/` holds the benchmark, which also prints a listing.
 - `tools/gofixtures/` is a Go program that records what `go list`
   answers. `main.go` runs the `go` command on each input and writes the
-  answer down, `seeds.go` reads the seeds from `seeds.txt`, for the
-  ones without modules `outside.txt`, for the ones with a `go.work`
-  file `work.txt`, for the ones that name Go files `files.txt` and
-  for the ones with `godebug` and `//go:debug` lines `godebug.txt`,
-  for the ones with `replace` lines `replace.txt`, for the ones
-  with requirements under a go line older than 1.17 `unpruned.txt`
-  and for the ones with `retract`, `tool` and `ignore` lines
-  `lines.txt`, `modcache.go` adds to a seed what a download leaves
-  in the module cache and the lines of `go.sum`, `mutate.go` makes new
-  inputs by editing the seeds at random, `mutatemod.go` has the edits
-  of `go.mod`, `go.sum` and the module cache, `mutatework.go` the
-  edits of a workspace, `mutatereplace.go` the edits of `replace`
-  lines, `replace.go` knows where this crate leaves `replace` lines
-  to the `go` command, `gopath.go` knows where this crate leaves a
-  listing without modules to the `go` command, `work.go` where it
+  answer down, `seeds.go` reads the seeds from `seeds.txt`, for the ones
+  without modules `outside.txt`, for the ones with a `go.work` file
+  `work.txt`, for the ones that name Go files `files.txt` and for the
+  ones with `godebug` and `//go:debug` lines `godebug.txt`, for the ones
+  with `replace` lines `replace.txt`, for the ones with requirements
+  under a go line older than 1.17 `unpruned.txt`, for the ones with
+  `retract`, `tool` and `ignore` lines `lines.txt` and for the ones with
+  `exclude` lines `exclude.txt`. `modcache.go` adds to a seed what a
+  download leaves in the module cache and the lines of `go.sum`,
+  `mutate.go` makes new inputs by editing the seeds at random,
+  `mutatemod.go` has the edits of `go.mod`, `go.sum` and the module
+  cache, `mutatework.go` the edits of a workspace, `mutatereplace.go`
+  the edits of `replace` lines, `replace.go` knows where this crate
+  leaves `replace` lines to the `go` command, `gopath.go` knows where
+  this crate leaves a listing without modules to the `go` command, `work.go` where it
   leaves a workspace to it, `named.go` what the `go` command makes
   of Go files on its command line, and `godebugs.go` records what the
   `go` command says of each GODEBUG setting of its own table. It is
@@ -182,6 +182,10 @@ pattern `all` counts in, which matters where `go.mod` is checked
 after the walk. An `ignore` line keeps directories out of a pattern
 with `...` (`Module::ignores`, an `Ignores`, and `Module::tools`).
 
+The `exclude` lines of a main module are done here too, see "Exclude
+lines". No `go.mod` file of the build requires a version that such a
+line names (`Module::excludes`).
+
 The `godebug` lines of `go.mod` and `go.work` and the `//go:debug`
 lines of Go files are checked as the `go` command of Go 1.27 checks
 them, with its table of settings. A line that is fine changes nothing
@@ -210,10 +214,10 @@ gopls drops such a program when its file is in the build cache.
 
 The `go` command is needed, and `NeedsGo` says which of these it is, for:
 
-- a `go.mod` with an `exclude` line
-  (`NeedsGo::Directive("exclude")`), a `retract` line with a version
-  that is not written in full, which the `go` command asks a server
-  about (`NeedsGo::Directive("retract")`), a `replace` line that is not
+- a `go.mod` with an `exclude` or `retract` line whose version is not
+  written in full, which the `go` command asks a server about
+  (`NeedsGo::Directive("exclude")`, `NeedsGo::Directive("retract")`),
+  a `replace` line that is not
   done here (`NeedsGo::Directive("replace")`, `NeedsGo::Replacement`,
   see "Replace lines"), a module inside GOROOT or inside the module cache, no
   module where GO111MODULE is `on` or not set, and a `go.mod` file
@@ -576,9 +580,72 @@ nothing.
   `src/roots.rs`). The lines of a module of the module cache do not
   count where a pattern walks it.
 
+### Exclude lines
+
+What Go 1.27 does with the `exclude` lines of the `go.mod` file of a
+main module, found in its source (`modfile.go` and `init.go` of
+`cmd/go/internal/modload`) and by hand, and held by the seeds of
+`exclude.txt`. In the `go.mod` file of any other module they count
+for nothing.
+
+- No `go.mod` file of the build requires a version that a main
+  module excludes. Go's `goModSummary` takes such a line out of every
+  file it reads: that of a module of the module cache, that of a
+  directory a `replace` line names, and in a workspace that of
+  another main module too (`Mains::excludes`, used by `summary` in
+  `src/modules.rs`, and `drop_excluded` in `src/gomod.rs`). The
+  lines of every module of a workspace count for all of them.
+- Nothing takes the place of the version. A module that was only
+  required through such a line is not in the build, and an import of
+  one of its packages is the package's error `no required module
+  provides package`.
+- A line for a version that nobody requires changes nothing.
+- A main module's own requirement on a version that it excludes is
+  gone as well: Go's `rootsFromModFile` passes over it, with the
+  words `ignoring requirement on excluded version`
+  (`drop_excluded` in `src/gomod.rs`, for a module that is alone and
+  for a workspace). For a module that is alone the `go.mod` file
+  then needs a change, and the `go` command stops once the packages
+  are loaded (`Mains::needs_change`, asked by `check_requirements`
+  in `src/tidy.rs`, `NeedsGo::Stops`). A workspace is not stopped.
+- Such a requirement is no repeated one either. A file that names
+  the module itself, or one module twice, makes the `go` command
+  look at once whether the file needs a change, see "A main module
+  older than Go 1.17", and with the excluded line gone it does not:
+  Go files of the command line are then read first, and what stops
+  the `go` command there is the reason (`NeedsGo::FilesStop`).
+- The `go` command reads the version of an `exclude` line as it
+  reads that of a `require` line, with its version fixer. So both
+  go through `as_written` in `src/gomod.rs`: a version that is not
+  written in full is asked of a server
+  (`NeedsGo::Directive("exclude")`), and so is, here, one of a module
+  of `gopkg.in` with `-gopkgin-` in it, which the fixer cuts. A
+  version with the wrong major version for the path is an error of
+  the file in Go's words, which `gomodfile` gives.
+
+### A go.mod file with errors
+
+The `go` command reads a `go.mod` file of a main module that has
+errors a second time, as it reads the file of a dependency: Go's
+`ReadModFile`, which calls `ParseLax` after `Parse` fails. That
+reading passes over every line that is not a `module`, `go`,
+`require`, `retract` or `ignore` line, and takes a Go version like
+`1.28.0-x` or `v1.28x` for `1.28`. Where it is sound and its Go
+version is newer than the toolchain, the `go` command says that the
+file is for a newer Go and not what the errors are
+(`NeedsGo::NewerGo`, `parse` in `src/gomod.rs`, with
+`gomodfile::File::parse_main_lax`). Else it says the errors of the
+first reading. So `go 1.28` with a `tool` line of two words is a
+file for a newer Go, and with a `require` line of one word it is a
+file with an error. A file without a `go` line, or with one in a
+block, has no Go version for the second reading. The seeds are at
+the end of `exclude.txt`, because the recordings for `exclude`
+lines found the rule. A workspace is stopped either way.
+
 Still to come, in the order of what real modules ask for, see "Real
-modules": `exclude` lines, `replace` lines that name another module
-of the module cache, `vendor/modules.txt`. Then the `replace` lines
+modules": `replace` lines that name another module
+of the module cache, the `toolchain` line where GOTOOLCHAIN is
+`local`, `vendor/modules.txt`. Then the `replace` lines
 of `go.work`, patterns with `...` without modules, packages of
 GOPATH, the lax parser for the `go.mod` file of a dependency, the
 errors for a missing `go.sum` line in Go's words, and patterns with
@@ -685,27 +752,28 @@ off, which lists it as gopls asks, `./...` with tests, with the `go`
 command and with this crate, and compares the two byte for byte. All
 of it takes 20 GB and an hour the first time.
 
-On 2026-12-09 30 of the 38 were equal and none differed: `cobra` 155
+On 2026-12-09 31 of the 38 were equal and none differed: `cobra` 155
 packages, `gin` 377, `logrus`, `testify`, `mux`, `chi`, `fzf`,
 `lazygit` 497, `delve` 433, `caddy` 1,161, `hugo` 3,527,
 `prometheus` 1,864, `minio` 1,436, `rclone` 2,209, `nats-server`,
 `go-ethereum` 1,593, `pebble`, `badger`, `golangci-lint` 1,550,
-`containerd` 1,440, `helm` 1,465, `kind`, `client-go` 1,162, `grpc`
-1,164, `protobuf`, `x/tools` 850, `gopls` 971, `aws-sdk-go-v2`,
-`telegraf` 6,623, and the root module of the OpenTelemetry
-collector, which has no package of its own. Before `retract`, `tool`
-and `ignore` lines 23 were equal: 4 of the others have a `retract`
-line, 4 a `tool` line and 3 an `ignore` line. Of the 8 that are left
-to the `go` command, 4 have an `exclude` line (`compose`, `consul`,
-`loki`, `traefik`), 1 a `replace` line with a version on its right
-side (`syncthing`, and `loki` and `traefik` have one too) and 1 a
-`toolchain` line for a Go newer than 1.27.0 (`cli`, which the `go`
-command lists all the same where GOTOOLCHAIN is `local`). The last 2
-say nothing (`etcd`, `terraform`): a `replace` line names a
-directory of their repository, and the proxy's copy of a module has
-none of the modules nested in it and no `vendor` directory. So
-`replace` lines with a directory and `vendor` directories are not
-measured here.
+`containerd` 1,440, `compose` 1,381, `helm` 1,465, `kind`,
+`client-go` 1,162, `grpc` 1,164, `protobuf`, `x/tools` 850, `gopls`
+971, `aws-sdk-go-v2`, `telegraf` 6,623, and the root module of the
+OpenTelemetry collector, which has no package of its own. Before
+`retract`, `tool` and `ignore` lines 23 were equal: 4 of the others
+have a `retract` line, 4 a `tool` line and 3 an `ignore` line.
+Before `exclude` lines 30 were: 4 of the others have such a line,
+and `compose` asked for nothing else. Of the 7 that are left to the
+`go` command, 2 have a `replace` line with a version on its right
+side (`syncthing`, `loki`) and 2 a `toolchain` line for a Go newer
+than 1.27.0 (`cli`, and `traefik`, which has such a `replace` line
+too), which the `go` command lists all the same where GOTOOLCHAIN
+is `local`. The last 3 say nothing (`etcd`, `terraform`, `consul`):
+a `replace` line names a directory of their repository, and the
+proxy's copy of a module has none of the modules nested in it and
+no `vendor` directory. So `replace` lines with a directory and
+`vendor` directories are not measured here.
 
 ## Checking against Go
 
@@ -828,7 +896,27 @@ holds the versions of a `retract` line to the module path, and a
 requirement that no server could have, see "Replace lines in the
 recorder". The last recording was made after the break rounds had
 changed the rule for versions of `gopkg.in`, see "Deliberate
-breaks".
+breaks". With `exclude` lines all 748 seeds agreed, 233 of
+`seeds.txt` and 57 of `exclude.txt`, and 179,996 edited seeds in six
+recordings: two of 30,000 from the seeds of `exclude.txt` (random
+seeds 1111 and 1121), two of 39,998 from all seeds (1112 and 1122)
+and two of 20,000 from those of `work.txt` (1113 and 1123). 44,636
+of them have an `exclude` line in a `go.mod` file outside the module
+cache, 10,790 of those in a workspace, and in 37,350 the line names
+a version that a `go.mod` file of the input requires. Both answer
+20,549 of those, and 9,119 of the answers carry the error for an
+import that no required module provides. The first three recordings
+were made before the last two rules were known, and 6 of their
+89,998 inputs differed then: 4 for a requirement that is excluded
+and looked repeated, see "Exclude lines", and 2 for a file with
+errors that is for a newer Go, see "A go.mod file with errors". The
+last three were made with seeds and edits for both: 4,353 of their
+inputs are left to the `go` command for a newer Go, 3,404 of them
+with a line that the first reading refuses, and 1,350 have such a
+go line and the errors of the file all the same. Never run the
+recorder twice at once, also not for the seeds alone: a run clears
+the directory that every run works in, and the other one dies or
+records nonsense.
 `tools/std.sh` lists a module that imports the whole standard library
 of Go 1.27, and every package of that library with its tests, on the
 real GOROOT: 2,659 packages, 3,515,446 bytes of JSON, equal.
@@ -849,19 +937,20 @@ nobody has, gave 227 packages with `GOPROXY=off` and with an empty
 directory as the proxy, and 133 from its second module, equal.
 
 After adding a seed, record the gate's files again, and never edit
-them. There are eight, because the gate takes no file over a megabyte
+them. There are nine, because the gate takes no file over a megabyte
 into a test: the seeds of `seeds.txt`, the ones without modules of
 `outside.txt`, the ones with a `go.work` file of `work.txt`, the
 ones that name Go files of `files.txt`, the ones with `godebug`
 and `//go:debug` lines of `godebug.txt`, the ones with `replace`
 lines of `replace.txt`, the ones with requirements under an old
-go line of `unpruned.txt` and the ones with `retract`, `tool` and
-`ignore` lines of `lines.txt`. `seeds.tsv` is at 935,000
+go line of `unpruned.txt`, the ones with `retract`, `tool` and
+`ignore` lines of `lines.txt` and the ones with `exclude` lines,
+and with a `go.mod` file with errors, of `exclude.txt`. `seeds.tsv` is at 935,000
 bytes, so a new seed goes into one of the others. A seed is the
 start of random edits whichever file it is in, and `-base work`,
-`-base files`, `-base godebug`, `-base replace`, `-base unpruned`
-or `-base lines` makes every edited input start from a seed of that
-file, which is how to look hard at one kind.
+`-base files`, `-base godebug`, `-base replace`, `-base unpruned`,
+`-base lines` or `-base exclude` makes every edited input start
+from a seed of that file, which is how to look hard at one kind.
 
 A seed that says `declined=` is not run through Go: the recorder
 writes the reason as its answer. So a seed says it only where this
@@ -887,10 +976,12 @@ command printed.
     > ../../src/tests/testdata/unpruned.tsv)
 (cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds lines \
     > ../../src/tests/testdata/lines.tsv)
+(cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds exclude \
+    > ../../src/tests/testdata/exclude.tsv)
 ```
 
 The table of GODEBUG settings in `src/godebug.rs` is held against
-Go's own by a ninth file. With `-godebugs` the recorder takes the
+Go's own by a tenth file. With `-godebugs` the recorder takes the
 names of the settings from the source of the Go that runs it
 (`internal/godebugs/table.go`), writes each with five values and a
 few settings beside them as the `godebug` line of a `go.mod` file,
@@ -976,7 +1067,20 @@ The lines that the `go` command refuses (`wrongLines`) go to the
 `go.mod` file of the main module alone, one edit of that file in
 twelve, where a `tool` line for a package of the module cache is
 written as often. `reason` and `workFatal` take `malformed tool
-path` for a stop like the others.
+path` for a stop like the others. An `exclude` line is two edits
+of a main module's `go.mod` file in eight (`excludeLineFor`): most
+often for a module of the module cache at the version it has there,
+so that the line meets a requirement, else for a path nobody has.
+`wrongLines` has `exclude` lines that do not parse, and lines that
+only the first reading of a `go.mod` file refuses: a verb that is
+none, a `toolchain` line with a wrong name, a word after the version
+of a `retract` line. One file in three that gets a line of
+`wrongLines` gets a go line of `newerGoLines` too, most of them for
+a Go newer than the toolchain and some in a form that only the
+second reading takes, see "A go.mod file with errors". No such line
+has a version that is not written in full: the `go` command asks a
+server about it, and its answer then holds the words of a failed
+request.
 
 ### A workspace in the recorder
 
@@ -1450,6 +1554,33 @@ workspace, which no check reads, and the module whose `ignore`
 lines count for a walk that starts in no main module, which enters
 none.
 
+`exclude` lines got four rounds on 2026-12-09, 48 breaks in
+`src/gomod.rs`, `src/mains.rs`, `src/modules.rs`, `src/tidy.rs` and
+`src/work.rs`. The 29 seeds of `exclude.txt` of then let 7 pass. A
+recording of 39,997 edited seeds caught 6 of them, and each gave a
+seed: the lines of the second module of a workspace, the
+requirements of the other module, a second `exclude` line alone and
+in a workspace, and a module of `gopkg.in` with a version from
+before modules. The seventh passed the recording too. It kept a
+requirement that had been taken out of the file of a module that is
+alone, and such a module stops the `go` command whatever is listed.
+The code that took it out went, as dead, and that was a mistake
+that the next 90,000 edited seeds showed in 4 of them: with the
+requirement in place, a file that names its own module looked like
+one with a repeated requirement, and stopped before Go files of the
+command line were read. A break that changes no answer of 40,000
+records is not proof that the code does nothing. The requirement
+is taken out again, in one place for a module that is alone and for
+a workspace (`drop_excluded`), and five seeds with Go files hold it.
+That code and the second reading of a `go.mod` file with errors got
+61 breaks more, 23 here and 38 in `crates/gomodfile`. The seeds of
+then let 4 pass. One gave a seed, a file with an error whose go line
+is the toolchain's own version, which is not newer. The other 3
+change no answer: `Mains::needs_change` set for a workspace, which
+nothing asks, a `retract` line read the lax way in a `go.work` file,
+which has no such line, and a Go version without a dot, whose first
+number already takes every digit.
+
 ## Benchmark
 
 ```sh
@@ -1638,6 +1769,25 @@ all three kinds of line, `lazygit` of "Real modules" with its 497
 packages, took 112.3 ms here and 205.6 ms with the `go` command,
 GOPROXY off and caches warm, and at its peak 12.1 MB here against
 53.9 MB.
+
+`exclude` lines cost nothing that can be counted either. The second
+case with a block of four such lines, two of them for versions that
+its dependencies require, is 185.65 million instructions, and the
+second case itself 185.66. The nine cases above, without the
+eighth, and the first with the three blocks cost what they did.
+Three counts of each, lowest first for the code before and then for
+this one, in millions: 218.05 and 218.04, 185.69 and 185.66, 261.28
+and 261.51, 206.64 and 206.53, 180.02 and 180.03, 174.05 and 174.08,
+174.56 and 174.55, 223.42 and 223.44, 218.12 and 218.10. Timed in
+turns, lowest median of six runs, the first case took 47.1 ms here,
+48.2 ms with the code before and 62.9 ms with the `go` command. A
+real module with `exclude` lines, `compose` of "Real modules" with
+its 1,381 packages, took 208.3 ms here and 265.1 ms with the `go`
+command, GOPROXY off and caches warm, and at its peak 24.1 MB here
+against 91.9 MB. That is a smaller lead than `lazygit` has. A
+guess at why, not measured: 1,068 of those packages are in the
+module cache, in 184 modules, and the `go` command keeps an index
+of every module there.
 
 This crate starts from nothing each time: it lists every directory and
 reads every file whole, and the test files a second time for their

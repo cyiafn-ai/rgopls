@@ -11,8 +11,8 @@ recorded.
   of its first line, which also has GO111MODULE. GOPATH is the
   directory `gopath` among the files. `limited` runs a test under a
   time limit, for every test of the crate that walks or matches: a
-  mistake there may be a loop without end. Its nine tests compare
-  `list` with the eight files of seeds and, when `GOLIST_FIXTURES`
+  mistake there may be a loop without end. Its ten tests compare
+  `list` with the nine files of seeds and, when `GOLIST_FIXTURES`
   names a file, with the records of that file. The mode of a record
   has GOWORK after `,work=` where the recorder set it, and
   `,proxy=off` or `,proxy=dir` for a `Proxy` that is off or the
@@ -60,9 +60,11 @@ recorded.
   `//go:debug` lines of `godebug.txt`, `replace.tsv`, the ones
   for the seeds with `replace` lines of `replace.txt`,
   `unpruned.tsv`, the ones for the seeds with requirements under a
-  go line older than 1.17 of `unpruned.txt`, and `lines.tsv`, the
+  go line older than 1.17 of `unpruned.txt`, `lines.tsv`, the
   ones for the seeds with `retract`, `tool` and `ignore` lines of
-  `lines.txt`. They are eight files because
+  `lines.txt`, and `exclude.tsv`, the ones for the seeds with
+  `exclude` lines and with a `go.mod` file that has errors and is
+  for a newer Go of `exclude.txt`. They are nine files because
   the gate takes no file over a megabyte into a test.
   `godebugs.tsv` is what the `go` command of Go 1.27 says of every
   setting of its own table as a `godebug` line of `go.mod`, written

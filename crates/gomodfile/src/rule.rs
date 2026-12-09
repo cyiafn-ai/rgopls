@@ -138,7 +138,37 @@ impl File {
     /// As [`Self::parse`], with the errors of the `retract` directives
     /// after the others.
     pub fn parse_main(name: &str, data: &[u8]) -> Result<Self, ParseErrors> {
-        collect::read_main(name, data).map(|rules| rules.found)
+        collect::read_main(name, data, Kind::Mod).map(|rules| rules.found)
+    }
+
+    /// Reads a `go.mod` file for what it says to a module that
+    /// requires it, as Go's `modfile.ParseLax` with no version fixer.
+    /// Only the `module`, `go`, `require`, `retract` and `ignore`
+    /// directives are read. Every other line or block is passed over,
+    /// known or not, and so is a `retract` directive whose versions
+    /// do not read. A Go version that is not in the form of the `go`
+    /// directive counts as the two numbers it starts with: `1.21` for
+    /// `1.21.0-rc1`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::parse`], for the directives that are read.
+    pub fn parse_lax(name: &str, data: &[u8]) -> Result<Self, ParseErrors> {
+        collect::read(name, data, Kind::Lax).map(|rules| rules.found)
+    }
+
+    /// Reads the `go.mod` file of a main module as [`Self::parse_lax`],
+    /// with every `retract` directive held to the module path as
+    /// [`Self::parse_main`] holds it. The `go` command reads a file
+    /// that way when [`Self::parse_main`] fails, to see whether the
+    /// file is for a newer Go, which it says in place of the errors.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::parse_lax`], with the errors of the `retract`
+    /// directives after the others.
+    pub fn parse_main_lax(name: &str, data: &[u8]) -> Result<Self, ParseErrors> {
+        collect::read_main(name, data, Kind::Lax).map(|rules| rules.found)
     }
 
     /// Whether a `retract` directive names a version that is not

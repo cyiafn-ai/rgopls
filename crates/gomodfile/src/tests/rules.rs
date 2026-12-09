@@ -1,5 +1,5 @@
-//! The directives: the comparison with Go's `Parse` and `ParseWork` on
-//! recorded answers.
+//! The directives: the comparison with Go's `Parse`, `ParseWork` and
+//! `ParseLax` on recorded answers.
 
 use std::fmt::Write as _;
 
@@ -58,15 +58,16 @@ fn shared(out: &mut String, file: &FileSyntax, godebugs: &[Godebug], replaces: &
     }
 }
 
-/// What [`File::parse`] makes of `text`, in the form that
-/// `tools/gofixtures -rules` writes for Go's `Parse`.
-fn dump_mod(out: &mut String, text: &[u8]) {
-    let parsed = match File::parse("go.mod", text) {
+/// What `read`, [`File::parse`] or [`File::parse_lax`], makes of
+/// `text`, in the form that `tools/gofixtures -rules` writes for Go's
+/// `Parse` and `ParseLax` as the part of the answer named `half`.
+fn dump_mod(out: &mut String, half: &str, read: Result<File, ParseErrors>) {
+    let parsed = match read {
         Ok(parsed) => parsed,
-        Err(errors) => return failures(out, "mod", &errors),
+        Err(errors) => return failures(out, half, &errors),
     };
     let file = &parsed.syntax;
-    out.push_str("mod ok\n");
+    writeln!(out, "{half} ok").unwrap();
     if let Some(module) = parsed.module {
         let (path, why) = (value(file, module.value), quote_bytes(&parsed.deprecated()));
         writeln!(out, "module {path} {why} {}", place(file, module.syntax)).unwrap();
@@ -116,22 +117,24 @@ fn dump_work(out: &mut String, text: &[u8]) {
     writeln!(out, "format {}", quote_bytes(&format(file))).unwrap();
 }
 
-/// Both halves of the answer for `text`.
+/// The three parts of the answer for `text`.
 fn dump(text: &[u8]) -> String {
     let mut out = String::new();
-    dump_mod(&mut out, text);
+    dump_mod(&mut out, "mod", File::parse("go.mod", text));
     dump_work(&mut out, text);
+    dump_mod(&mut out, "lax", File::parse_lax("go.mod", text));
     out
 }
 
 /// Each text of `rules.tsv` gets the answer that Go 1.27.0 with x/mod
-/// v0.41.0 gave, as a `go.mod` file and as a `go.work` file: the same
+/// v0.41.0 gave, as a `go.mod` file, as a `go.work` file and as the
+/// `go.mod` file of a dependency: the same
 /// errors at the same places, or the same directives and the same
 /// formatted file. The texts are the seeds of `tools/gofixtures`: every
 /// directive in its good and bad forms.
 #[test]
 fn the_seeds_get_the_answers_of_go() {
-    compare_seeds(include_bytes!("rules.tsv"), dump, 217);
+    compare_seeds(include_bytes!("rules.tsv"), dump, 244);
 }
 
 /// With `GOMODFILE_RULES` naming the file that `tools/gofixtures -rules`
