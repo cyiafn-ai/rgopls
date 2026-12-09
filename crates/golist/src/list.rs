@@ -10,11 +10,12 @@ use super::files::Files;
 use super::gomod::Module;
 use super::load::load_import;
 use super::loader::{Import, Loaded, Loader};
+use super::modinfo::{Required, describe_all};
 use super::needs::{NeedsGo, Step};
 use super::order::{deps_of, is_set, mark, post_order};
 use super::package::{Build, Compiled, ErrorId, Loading, Mapped, Package, PackageError, PackageId};
-use super::print::write_package;
-use super::recompile::TestSet;
+use super::print::{Owners, write_package};
+use super::recompile::{TestSet, no_copy_of_a_cycle};
 use super::request::Request;
 use super::resolve::{resolve, resolve_tests};
 use super::roots::{MatchFault, Matched, matches};
@@ -31,6 +32,8 @@ pub struct Listing {
     pub errors: Vec<PackageError>,
     /// The main module.
     pub module: Module,
+    /// The modules of the module cache that packages are in.
+    pub required: Vec<Required>,
     /// What `go list` writes to its standard error.
     pub warnings: String,
 }
@@ -46,8 +49,12 @@ impl Listing {
     #[must_use]
     pub fn json(&self) -> String {
         let mut out = String::new();
+        let owners = Owners {
+            main: &self.module,
+            required: &self.required,
+        };
         for package in &self.packages {
-            write_package(&mut out, package, &self.module, |id| self.error(id));
+            write_package(&mut out, package, owners, |id| self.error(id));
         }
         out
     }
@@ -83,6 +90,7 @@ pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, Needs
         mut packages,
         mut errors,
     } = loader.done();
+    let required = describe_all(&mut session, &mut packages, &order)?;
     build(&mut packages, &mut errors, &order)?;
     name_for_tests(&mut packages, &order);
     for id in &order {
@@ -105,6 +113,7 @@ pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, Needs
         packages: listed,
         errors,
         module: session.module,
+        required,
         warnings: roots.warnings,
     })
 }
@@ -119,7 +128,8 @@ fn build(
     order: &[PackageId],
 ) -> Step<()> {
     one_copy_without_go_files(packages, order)?;
-    let is_built = built(packages, order);
+    no_copy_of_a_cycle(packages, errors, order)?;
+    let is_built = built(packages, errors, order);
     let mut failed = vec![true; packages.len()];
     for id in order {
         let deps = deps_of(packages, *id).to_vec();
@@ -128,8 +138,10 @@ fn build(
         };
         // The build of a package does not start when one it needs failed.
         let is_started = is_set(&is_built, *id) && !deps.iter().any(|dep| is_set(&failed, *dep));
-        if is_started && package.public.error.is_none() && !has_go_files(package) {
-            // The build finds nothing to compile.
+        let finds_nothing = package.build != Build::BinaryOnly && !has_go_files(package);
+        if is_started && package.public.error.is_none() && finds_nothing {
+            // The build finds nothing to compile. It does not look for a
+            // package that says it is binary-only.
             errors.push(PackageError {
                 err: no_go_text(&package.public).into(),
                 ..PackageError::default()
@@ -303,11 +315,17 @@ fn has_go_files(package: &Loading) -> bool {
 }
 
 /// The packages that the build of `go list -compiled` looks at beyond
-/// the ones with Go files: whatever one of those imports.
-fn built(packages: &[Loading], order: &[PackageId]) -> Vec<bool> {
+/// the ones with Go files: whatever one of those imports. The build
+/// does not look at the imports of a package in an import cycle.
+fn built(packages: &[Loading], errors: &[PackageError], order: &[PackageId]) -> Vec<bool> {
     let mut is_built = Vec::new();
+    let is_cyclic = |package: &Loading| {
+        let error = package.public.error.and_then(|id| errors.get(id.0));
+        error.is_some_and(|error| error.is_cycle)
+    };
     for id in order {
-        if packages.get(id.0).is_some_and(has_go_files) {
+        let package = packages.get(id.0);
+        if package.is_some_and(|package| has_go_files(package) && !is_cyclic(package)) {
             for dep in deps_of(packages, *id) {
                 mark(&mut is_built, *dep);
             }

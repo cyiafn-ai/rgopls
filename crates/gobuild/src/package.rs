@@ -70,6 +70,17 @@ pub struct SyntaxError {
     pub message: Box<str>,
 }
 
+impl SyntaxError {
+    /// What Go's `scanner.ErrorList.Sort` sorts the error by. Go shows
+    /// the first of the sorted errors of a file, and a `//line`
+    /// directive can give a later error the earlier file name.
+    #[must_use]
+    pub fn sort_key(&self) -> (&str, u32, u32, &str) {
+        let Position { file, line, column } = &self.at;
+        (file, *line, *column, &self.message)
+    }
+}
+
 impl Display for SyntaxError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {}", self.at, self.message)

@@ -1,0 +1,279 @@
+package main
+
+import (
+	"math/rand"
+	"path"
+	"regexp"
+	"strings"
+)
+
+// The pools for the edits of required modules. Every version is one
+// that the go command takes as it is written.
+var (
+	versions = []string{"v1.0.0", "v1.0.0", "v1.1.0", "v0.9.0", "v1.0.0-pre", "v2.0.0+incompatible"}
+	depGo    = []string{"", "go 1.16\n", "go 1.20\n", "go 1.21\n", "go 1.22\n", "go 1.27\n", "go 1.99\n"}
+	sumJunk  = []string{
+		"junk\n", "a b c d\n", "\n", "example.com/x v1.0.0 h2:zzz\n", "  \t\n",
+		"example.com/x v1.0.0/go.mod h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n",
+		"example.com/x v1.0.0 h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n",
+	}
+	wrongHash = "h1:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB="
+)
+
+// majorSuffix finds a module path that ends in a major version. Such a
+// module has no version of the pool, and a go.mod file that asks for
+// one does not parse.
+var majorSuffix = regexp.MustCompile(`/v[0-9]+\s*$`)
+
+// requirement finds a line of a go.mod file that requires a module, in
+// a block or alone, and its version.
+var requirement = regexp.MustCompile(`^(\s*(?:require\s+)?[^\s()]+\s+)(v[^\s/]+)(.*\n)$`)
+
+// wholeGoLine finds the go line of a go.mod file with its end.
+var wholeGoLine = regexp.MustCompile(`(?m)^go .*\n`)
+
+// names is what an edit may name: the path of the main module and the
+// packages and directories of the module cache.
+type names struct {
+	module string
+	// deps are the import paths of the directories of the module cache
+	// that hold a file, and dirs those directories below mc.
+	deps, dirs []string
+}
+
+// namesOf finds the names of an input.
+func namesOf(in input) names {
+	found := names{module: modulePath(in)}
+	seen := map[string]bool{}
+	for _, c := range cachedModules(in.files) {
+		for _, f := range c.files {
+			dir := c.escaped + "@" + c.version + "/" + path.Dir(f.path)
+			if !seen[dir] {
+				seen[dir] = true
+				found.dirs = append(found.dirs, path.Clean(dir))
+				found.deps = append(found.deps, path.Join(c.path(), path.Dir(f.path)))
+			}
+		}
+	}
+	return found
+}
+
+// imported is an import path for a file: one of the pool, or a package
+// of the module cache.
+func (n names) imported(random *rand.Rand) string {
+	if len(n.deps) > 0 && random.Intn(3) == 0 {
+		return pick(random, n.deps) + pick(random, []string{"", "", "", "", "/nosuch"})
+	}
+	return strings.ReplaceAll(pick(random, importPaths), "$", n.module)
+}
+
+// pattern is a pattern for the command line: one of the pool, or a
+// package or directory of the module cache.
+func (n names) pattern(random *rand.Rand) string {
+	if len(n.deps) > 0 && random.Intn(3) == 0 {
+		at := random.Intn(len(n.deps))
+		cache := *work + "/k0/mc/"
+		switch random.Intn(4) {
+		case 0:
+			return cache + n.dirs[at]
+		case 1:
+			return cache + n.dirs[at] + "/..."
+		}
+		return n.deps[at]
+	}
+	pattern := strings.ReplaceAll(pick(random, patterns), "$M", *work+"/k0/m")
+	return strings.ReplaceAll(pattern, "$", n.module)
+}
+
+// edit gives the file at path a new content, made from the old one, and
+// reports whether the file is there.
+func edit(in *input, path string, change func(string) string) bool {
+	for i, f := range in.files {
+		if f.path == path {
+			in.files[i].content = change(f.content)
+			return true
+		}
+	}
+	return false
+}
+
+// editLines changes one of the lines of text that fit, when one does.
+func editLines(random *rand.Rand, text string, fit *regexp.Regexp, change func([]string) string) string {
+	all := strings.SplitAfter(text, "\n")
+	var fitting []int
+	for i, line := range all {
+		if fit.MatchString(line) {
+			fitting = append(fitting, i)
+		}
+	}
+	if len(fitting) > 0 {
+		at := fitting[random.Intn(len(fitting))]
+		all[at] = change(fit.FindStringSubmatch(all[at]))
+	}
+	return strings.Join(all, "")
+}
+
+// editRequirement changes a line of a go.mod file that requires a
+// module: it takes the line out, asks for another version, or says
+// another thing about who needs it.
+func editRequirement(random *rand.Rand, text string) string {
+	return editLines(random, text, requirement, func(parts []string) string {
+		switch random.Intn(4) {
+		case 0:
+			return ""
+		case 1:
+			if !majorSuffix.MatchString(parts[1]) {
+				return parts[1] + pick(random, versions) + parts[3]
+			}
+		}
+		if strings.Contains(parts[3], "// indirect") {
+			return parts[1] + parts[2] + "\n"
+		}
+		return parts[1] + parts[2] + " // indirect\n"
+	})
+}
+
+// requireLineFor is a line that requires a module of the cache, or one
+// that is nowhere.
+func requireLineFor(random *rand.Rand, modules []*cached) string {
+	module, version := "example.com/nosuch", pick(random, versions)
+	if len(modules) > 0 && random.Intn(5) > 0 {
+		c := modules[random.Intn(len(modules))]
+		module = c.path()
+		if random.Intn(3) > 0 || majorSuffix.MatchString(module) {
+			version = unescape(c.version)
+		}
+	}
+	return "require " + module + " " + version + pick(random, []string{"", "", " // indirect"}) + "\n"
+}
+
+// editGoMod changes what a go.mod file requires, or the Go it is
+// written for.
+func editGoMod(random *rand.Rand, text string, modules []*cached, goLines []string) string {
+	switch random.Intn(4) {
+	case 0:
+		return editRequirement(random, text)
+	case 1:
+		if wholeGoLine.MatchString(text) {
+			return wholeGoLine.ReplaceAllLiteralString(text, pick(random, goLines))
+		}
+		return text + pick(random, goLines)
+	}
+	return text + requireLineFor(random, modules)
+}
+
+// editSums changes the go.sum file: a line less, a line with another
+// hash, or a line that is no line of go.sum.
+func editSums(random *rand.Rand, text string) string {
+	all := strings.SplitAfter(text, "\n")
+	at := random.Intn(len(all))
+	line := all[at]
+	other := line
+	if fields := strings.Fields(line); len(fields) == 3 {
+		other = fields[0] + " " + fields[1] + " " + wrongHash + "\n"
+	}
+	switch random.Intn(5) {
+	case 0:
+		all[at] = ""
+	case 1:
+		all[at] = other
+	case 2:
+		all[at] = other + line
+	case 3:
+		all[at] = line + other
+	default:
+		all[at] = pick(random, sumJunk) + line
+	}
+	return strings.Join(all, "")
+}
+
+// settle makes the module cache and go.sum agree with the files of the
+// module c, as they do after a download: the go.mod file beside the
+// download and the hashes.
+func settle(in *input, c *cached) {
+	download := "mc/cache/download/" + c.escaped + "/@v/" + c.version
+	keys, hashes := c.sums()
+	edit(in, download+".mod", func(string) string { return c.goMod() })
+	edit(in, download+".ziphash", func(string) string { return hashes[0] + "\n" })
+	edit(in, "m/go.sum", func(text string) string {
+		all := strings.SplitAfter(text, "\n")
+		for i, line := range all {
+			for k, key := range keys {
+				if strings.HasPrefix(line, key+" ") {
+					all[i] = key + " " + hashes[k] + "\n"
+				}
+			}
+		}
+		return strings.Join(all, "")
+	})
+}
+
+// editDependency changes the go.mod file of a module of the cache.
+// Most often the cache and go.sum follow, so that the go command takes
+// the new file. Otherwise it meets a file that it did not download.
+func editDependency(random *rand.Rand, in *input, modules []*cached) {
+	c := modules[random.Intn(len(modules))]
+	dir := "mc/" + c.escaped + "@" + c.version
+	text := editGoMod(random, c.goMod(), modules, depGo)
+	if !edit(in, dir+"/go.mod", func(string) string { return text }) {
+		in.files = append(in.files, file{dir + "/go.mod", text})
+	}
+	if random.Intn(4) > 0 {
+		for _, changed := range cachedModules(in.files) {
+			if changed.escaped == c.escaped && changed.version == c.version {
+				settle(in, changed)
+			}
+		}
+	}
+}
+
+// copyVersion puts another version of a module of the cache beside it,
+// with what a download leaves and its lines of go.sum.
+func copyVersion(random *rand.Rand, in *input, modules []*cached) {
+	c := modules[random.Intn(len(modules))]
+	version := pick(random, versions)
+	old, dir := "mc/"+c.escaped+"@"+c.version+"/", "mc/"+c.escaped+"@"+version+"/"
+	if version == c.version {
+		return
+	}
+	for _, f := range in.files {
+		if rest, isIn := strings.CutPrefix(f.path, old); isIn {
+			in.files = append(in.files, file{dir + rest, f.content})
+		}
+	}
+	*in = dedup(*in)
+	for _, added := range cachedModules(in.files) {
+		if added.escaped != c.escaped || added.version != version {
+			continue
+		}
+		download := "mc/cache/download/" + added.escaped + "/@v/" + version
+		keys, hashes := added.sums()
+		in.files = append(in.files,
+			file{download + ".mod", added.goMod()},
+			file{download + ".info", `{"Version":"` + version + `","Time":"2021-02-03T04:05:06Z"}` + "\n"},
+			file{download + ".ziphash", hashes[0] + "\n"})
+		edit(in, "m/go.sum", func(text string) string {
+			return text + keys[0] + " " + hashes[0] + "\n" + keys[1] + " " + hashes[1] + "\n"
+		})
+	}
+}
+
+// editModules changes what an input says about the modules that the
+// main module requires: its go.mod file, go.sum, and the module cache.
+func editModules(random *rand.Rand, in *input, n names) {
+	modules := cachedModules(in.files)
+	choice := random.Intn(8)
+	switch {
+	case choice < 3 || len(modules) == 0 && choice < 6:
+		edit(in, "m/go.mod", func(text string) string { return editGoMod(random, text, modules, goLines) })
+	case choice == 3 || len(modules) == 0:
+		edit(in, "m/go.sum", func(text string) string { return editSums(random, text) })
+	case choice == 4:
+		editDependency(random, in, modules)
+	case choice == 5:
+		copyVersion(random, in, modules)
+	default:
+		name := path.Join("mc", pick(random, n.dirs), pick(random, dirNames), pick(random, fileNames))
+		in.files = append(in.files, file{name, content(random, path.Base(name), n)})
+	}
+}

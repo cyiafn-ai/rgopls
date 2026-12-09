@@ -4,7 +4,7 @@
 use gopath::clean;
 use gosyntax::literal::quote;
 
-use super::package::{Loading, Package};
+use super::package::{Loading, Owner, Package};
 use super::paths::has_path_prefix;
 
 /// Where the element `internal` starts in an import path: Go's
@@ -58,7 +58,7 @@ fn disallow_internal(importer: &Package, loading: &Loading) -> Option<String> {
         true
     } else if has_path_prefix(from, fips) {
         has_path_prefix(path, "crypto/internal")
-    } else if package.in_main_module {
+    } else if package.module != Owner::None {
         has_path_prefix(from, path.get(..at.saturating_sub(1)).unwrap_or_default())
     } else {
         dir_above(package, at)

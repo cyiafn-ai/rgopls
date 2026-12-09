@@ -5,7 +5,8 @@ use gobuild::List;
 use json::write_str;
 
 use super::gomod::Module;
-use super::package::{Compiled, ErrorId, Mapped, Package, PackageError};
+use super::modinfo::Required;
+use super::package::{Compiled, ErrorId, Mapped, Owner, Package, PackageError};
 
 /// Where the `go` command keeps the files that the `cgo` tool makes. A
 /// listing made here names them by this word, for it has no such file.
@@ -170,6 +171,22 @@ fn write_module(out: &mut String, module: &Module) {
     object.close();
 }
 
+/// Writes a module of the module cache as the value of a member of a
+/// package.
+fn write_required(out: &mut String, module: &Required) {
+    let mut object = Object::open(out, 1);
+    object.text("Path", &module.path);
+    object.text("Version", &module.version);
+    object.text("Time", &module.time);
+    object.flag("Indirect", module.is_indirect);
+    object.text("Dir", &module.dir);
+    object.text("GoMod", &module.go_mod);
+    object.text("GoVersion", &module.go_version);
+    object.text("Sum", &module.sum);
+    object.text("GoModSum", &module.go_mod_sum);
+    object.close();
+}
+
 /// Writes the import map of a package, which is not empty.
 fn write_import_map(out: &mut String, map: &[Mapped]) {
     let mut object = Object::open(out, 1);
@@ -182,10 +199,18 @@ fn write_import_map(out: &mut String, map: &[Mapped]) {
     object.close();
 }
 
+/// The modules that the packages of a listing are in.
+#[derive(Clone, Copy, Debug)]
+pub struct Owners<'a> {
+    /// The main module.
+    pub main: &'a Module,
+    /// The modules of the module cache.
+    pub required: &'a [Required],
+}
+
 /// Appends `package` to `out` as `go list -json` prints it, with a line
-/// end after it. `module` is the main module and `error` finds an error
-/// of the listing.
-pub fn write_package<'e, E>(out: &mut String, package: &Package, module: &Module, error: E)
+/// end after it. `error` finds an error of the listing.
+pub fn write_package<'e, E>(out: &mut String, package: &Package, owners: Owners<'_>, error: E)
 where
     E: Fn(ErrorId) -> Option<&'e PackageError>,
 {
@@ -194,9 +219,16 @@ where
     object.text("ImportPath", &package.import_path);
     object.text("Name", &package.name);
     object.text("ForTest", &package.for_test);
-    if package.in_main_module {
+    let required = match package.module {
+        Owner::Required(place) => owners.required.get(place),
+        Owner::None | Owner::Main => None,
+    };
+    if package.module == Owner::Main {
         object.name("Module");
-        write_module(object.out, module);
+        write_module(object.out, owners.main);
+    } else if let Some(required) = required {
+        object.name("Module");
+        write_required(object.out, required);
     }
     object.flag("DepOnly", package.dep_only);
     object.list("GoFiles", package.listed(List::Go));

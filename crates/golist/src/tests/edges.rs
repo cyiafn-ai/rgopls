@@ -12,7 +12,7 @@ use gobuild::Context;
 use recorded::scratch;
 
 use super::{GOROOT, Memory, limited};
-use crate::{Disk, Files, Folder, Kind, Listing, NeedsGo, Request, Toolchain, list};
+use crate::{Disk, Files, Folder, Kind, Listing, NeedsGo, Owner, Request, Toolchain, list};
 
 /// A module with a command, and a package that imports what is not
 /// there.
@@ -71,6 +71,7 @@ fn listed_for<F: Files>(
             version: "1.27.0",
         },
         context,
+        module_cache: &format!("{root}/mc"),
         dir: &format!("{root}/m"),
         patterns: &[pattern],
         tests,
@@ -157,10 +158,13 @@ fn the_disk_is_read_as_the_memory_is() {
             "the error of what it imports"
         );
         assert!(
-            !lib.dep_only && lib.in_main_module,
+            !lib.dep_only && lib.module == Owner::Main,
             "matched by the pattern"
         );
-        assert!(missing.dep_only && !missing.in_main_module, "only imported");
+        assert!(
+            missing.dep_only && missing.module == Owner::None,
+            "only imported"
+        );
     });
 }
 
@@ -348,6 +352,7 @@ fn a_go_mod_file_is_named_by_the_shorter_of_its_paths() {
                 version: "1.27.0",
             },
             context: &context,
+            module_cache: "/r/mc",
             dir: "/r/m/deep",
             patterns: &["."],
             tests: false,

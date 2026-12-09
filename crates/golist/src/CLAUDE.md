@@ -12,7 +12,11 @@ The request and its answer:
   `Toolchain`.
 - `files.rs` is the file system the loader reads through: the trait
   `Files` with `Folder`, `Entry` and `Kind`.
-- `disk.rs` is `Disk`, the file system of the machine.
+- `disk.rs` is `Disk`, the file system of the machine. An entry that
+  is gone between the listing of its directory and the look at it is
+  left out. What is at a path is asked of the listing of its parent,
+  so the listing of a busy directory such as `/tmp` must not fail for
+  a file that came and went.
 - `needs.rs` is `NeedsGo`, the reasons to leave a request to the `go`
   command, and `Step`, the result every step of the loader gives.
 - `package.rs` is a package as it is listed, `Package`, with its
@@ -31,12 +35,34 @@ The steps:
   main module and the directories read so far.
 - `tree.rs` is `Tree`, the directories read so far. Each is listed once
   and its source files are scanned once.
-- `gomod.rs` finds and reads the `go.mod` file, and declines what the
-  module asks for that is not done here.
+- `gomod.rs` finds and reads the `go.mod` file, with the modules it
+  requires (`Root`), and declines what the module asks for that is not
+  done here.
 - `roots.rs` turns patterns into packages: Go's `MatchDirs` and its
   resolving of a directory to an import path.
 - `resolve.rs` is the first walk, Go's module loader, and `lookup`,
   which the second walk asks what an import resolves to.
+- `locate.rs` finds the package of one import path for the first walk:
+  Go's `importFromModules`, over the main module, the modules it
+  requires and, when none of them has the package, the graph.
+- `modules.rs` is `Modules`, what is known of the required modules,
+  and the two questions the `go` command asks the module cache: where
+  the directory of a module is (`fetch`) and what its `go.mod` file
+  says (`summary`). It also turns a directory of the cache into an
+  import path (`path_in_cache`).
+- `modgraph.rs` reads the graph of all `go.mod` files and selects a
+  version of each module: Go's `readModGraph`.
+- `tidy.rs` decides after the first walk whether the `go` command
+  would want `go.mod` changed, and stops there: Go's
+  `updatePrunedRoots`, and the graph that `keepSums` reads.
+- `modinfo.rs` is `Required`, what `go list` prints of a required
+  module. It describes every module the walk found a package in, also
+  one that the listing does not show, because the `go` command may:
+  see "The read-ahead of the `go` command" in the crate's briefing.
+- `sums.rs` is `go.sum`: its lines, the hash of a `go.mod` file, and
+  the checks against both.
+- `modcache.rs` is the layout of the module cache: `Release`, a module
+  at a version, where its files are, and the `.info` file.
 - `loader.rs` is `Loader`, what the second walk has so far: packages,
   errors, the stack of imports, and Go's ways of giving a package its
   error.
@@ -45,6 +71,9 @@ The steps:
   the command line: Go's `TestPackagesAndErrors`.
 - `testfuncs.rs` reads a test file whole and refuses a function that
   has the name of a test and not its signature: Go's `loadTestFuncs`.
+  It gives every error of the parser, and `variants.rs` shows the
+  first by file name, line, column and message as Go's sorted list
+  has it, because a `//line` directive names a file.
 - `recompile.rs` is `TestSet`, the packages that test one package, and
   Go's `recompileForTest`: the copies of the packages between the
   program that runs the tests and the tested package, and the import
@@ -60,10 +89,12 @@ The steps:
 Ports of small Go packages that the steps use:
 
 - `glob.rs` is `path.Match` and `filepath.Glob`.
-- `gover.rs` is the order of Go versions, `internal/gover`.
-- `modpath.rs` is `CheckImportPath` and `CheckFilePath` of
-  `golang.org/x/mod`, and the `go` command's checks of a name it would
-  hand to a tool.
+- `gover.rs` is the order of Go versions, `internal/gover`, with the
+  order of the versions of a module and the go line of a `go.mod` file
+  read as the `go` command reads it from a module directory.
+- `modpath.rs` is `CheckImportPath`, `CheckFilePath` and `CheckPath`
+  of `golang.org/x/mod`, and the `go` command's checks of a name it
+  would hand to a tool.
 - `paths.rs` cuts and compares file paths and import paths.
 - `pattern.rs` cleans the patterns of a command line and matches `...`.
 
@@ -110,6 +141,33 @@ Ports of small Go packages that the steps use:
   not. `list.rs` declines such a listing (`NeedsGo::TestCopies`), also
   where Go builds only one of the two, because the recorder cannot
   tell that from Go's answer.
+- The `go` command prepares the tests of the packages of the command
+  line in goroutines (`parallelizablePart` in its `load/test.go`).
+  This crate does them one after the other, which is one of the
+  orders the `go` command can take, and the only place found where
+  the order shows is the one `no_copy_of_a_cycle` in `recompile.rs`
+  declines (`NeedsGo::TestCycle`).
+- The copy that a package gets for a test follows Go's loop over the
+  imports step by step (`swap` in `recompile.rs`): an import of the
+  package itself is the copy only where it comes after the import
+  that made the copy.
+- The build that `-compiled` asks for does not look at the imports of
+  a package in an import cycle (`built` in `list.rs`), and stops at a
+  package that says it is binary-only before it asks for Go files.
+- The module walk keeps Go's order of questions, because the first
+  thing that stops the `go` command decides the answer. What stops it
+  after `go.mod` is read is one reason, `NeedsGo::Stops`: Go checks
+  several things at once and reports whichever fails first.
+- Trouble with a module that the `go` command answers with an error of
+  a package does not end the walk (`Trouble` in `modules.rs`). A
+  module that is not in the cache is noted (`Modules::owe`) and
+  declines the listing once the walk and its checks are done, whether
+  the error would show or not: the `go` command would download the
+  module, and what it finds then is unknown. A line that `go.sum`
+  lacks changes nothing but the error, so it declines only where the
+  second walk asks for the package (`Refusal::Sums`).
+- A directory of the module cache is always read through the module
+  index, whatever the times of its files.
 - The tests of one package are made whole before those of the next.
   Go reads the test files and makes the copies of several packages at
   the same time. That shows in nothing it prints: each such step

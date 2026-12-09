@@ -1,12 +1,14 @@
 //! The main module: the `go.mod` file above the working directory.
 
 use std::cmp::Ordering;
+use std::iter::once;
 
-use gomodfile::File;
+use gomodfile::{File, Require};
 use gopath::join;
 
 use super::files::Files;
-use super::gover::{compare, from_toolchain};
+use super::gover::{compare, from_toolchain, mod_compare};
+use super::modcache::{Release, has_place};
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
 use super::paths::{in_dir, parent, relative};
@@ -22,6 +24,21 @@ const FIRST_VENDOR_GO: &str = "1.14";
 /// The Go version of a module that names none.
 const DEFAULT_GO: &str = "1.16";
 
+/// The first Go whose modules name every module they build with, so
+/// that the `go.mod` files below those they name need not be read: Go's
+/// `ExplicitIndirectVersion`.
+pub const FIRST_PRUNED_GO: &str = "1.17";
+
+/// A module that the main module requires: a line of its `go.mod` file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Root {
+    /// The module and its version.
+    pub release: Release,
+    /// Whether the line says `// indirect`: no package of the main
+    /// module imports from the module.
+    pub indirect: bool,
+}
+
 /// The main module.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Module {
@@ -34,9 +51,25 @@ pub struct Module {
     /// Why the `go` command does not build from the vendor directory
     /// that the module has, in Go's words, or `None` without one.
     pub build_mod_reason: Option<Box<str>>,
+    /// The modules it requires, in Go's order: by path, and the
+    /// versions of one path from low to high.
+    pub roots: Vec<Root>,
+    /// The toolchain that its `toolchain` directive names.
+    pub toolchain: Option<Box<str>>,
 }
 
 impl Module {
+    /// What the module requires of Go itself, as the modules that the
+    /// `go` command has stand for it: `go` at the version of the go
+    /// line, and `toolchain` where a line names one.
+    #[must_use]
+    pub fn go_roots(&self) -> Vec<Release> {
+        let go = Release::new("go", &self.go_version);
+        let toolchain = self.toolchain.iter();
+        let toolchain = toolchain.map(|name| Release::new("toolchain", name));
+        once(go).chain(toolchain).collect()
+    }
+
     /// The path of its `go.mod` file.
     #[must_use]
     pub fn go_mod(&self) -> String {
@@ -67,7 +100,6 @@ fn above<F: Files>(
 /// The verb of the first directive that the loader does not handle.
 fn unhandled(file: &File) -> Option<&'static str> {
     [
-        ("require", file.requires.is_empty()),
         ("replace", file.replaces.is_empty()),
         ("exclude", file.excludes.is_empty()),
         ("retract", file.retracts.is_empty()),
@@ -82,6 +114,54 @@ fn unhandled(file: &File) -> Option<&'static str> {
 /// A text of a `go.mod` file as a string.
 fn text(file: &File, text: gomodfile::Text) -> Step<&str> {
     str::from_utf8(file.syntax.text(text)).or(Err(NeedsGo::ModulePath))
+}
+
+/// Whether the line `written` of a `go.mod` file spells `version` in
+/// full. The parser reads `v1.2` as `v1.2.0`, where the `go` command
+/// asks a server for the newest `v1.2`.
+fn is_spelled(written: &[u8], version: &str) -> bool {
+    let is_edge = |byte: Option<&u8>| {
+        byte.is_none_or(|byte| byte.is_ascii_whitespace() || matches!(byte, b'"' | b'`'))
+    };
+    let starts = 0..written.len();
+    starts.into_iter().any(|start| {
+        let (before, rest) = written.split_at(start);
+        rest.strip_prefix(version.as_bytes()).is_some_and(|after| {
+            is_edge(before.last()) && (is_edge(after.first()) || after.starts_with(b"//"))
+        })
+    })
+}
+
+/// The modules that `file`, whose bytes are `data`, requires: Go's
+/// `rootsFromModFile`, sorted as Go's `gover.ModSort` sorts them. A
+/// requirement that the `go` command would first ask a server about is
+/// left to it.
+fn roots(file: &File, data: &[u8]) -> Step<Vec<Root>> {
+    let root = |require: &Require| {
+        let path = text(file, require.module.path)?;
+        let version = text(file, require.module.version)?;
+        let line = file.syntax.line(require.syntax);
+        let written = line.and_then(|line| data.get(line.start.byte()..line.end.byte()));
+        let release = Release::new(path, version);
+        if !written.is_some_and(|written| is_spelled(written, version)) || !has_place(&release) {
+            return Err(NeedsGo::Requirement(path.into()));
+        }
+        Ok(Root {
+            release,
+            indirect: require.indirect,
+        })
+    };
+    let mut roots = file
+        .requires
+        .iter()
+        .map(root)
+        .collect::<Step<Vec<Root>>>()?;
+    roots.sort_by(|one, other| {
+        let (one, other) = (&one.release, &other.release);
+        let by_path = one.path.cmp(&other.path);
+        by_path.then_with(|| mod_compare(&one.path, &one.version, &other.version))
+    });
+    Ok(roots)
 }
 
 /// Why the `go` command does not build from the vendor directory of the
@@ -130,21 +210,24 @@ fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str) -> 
     if is_newer(go_version) || is_newer(from_toolchain(toolchain)) {
         return Err(NeedsGo::NewerGo);
     }
-    // The `go` command takes out a toolchain line that says what the
-    // go line says, or names a Go from before there were such lines,
-    // and it refuses to work until that is done. With a line for an
-    // older Go than the go line it refuses or not, depending on what
-    // the packages import, so that is left to it too.
-    let named = from_toolchain(toolchain);
-    let is_needed = compare(named, go_version) == Ordering::Greater
-        && compare(named, FIRST_STRICT_GO) != Ordering::Less;
-    if file.toolchain.is_some() && !is_needed {
-        return Err(NeedsGo::Untidy);
-    }
+    let roots = roots(&file, &data)?;
     let module = file.module.ok_or(NeedsGo::ModulePath)?;
     let path = text(&file, module.value)?;
     if matches!(path, "go" | "toolchain") || check_import_path(path).is_err() {
         return Err(NeedsGo::ModulePath);
+    }
+    if !roots.is_empty() && compare(go_version, FIRST_PRUNED_GO) == Ordering::Less {
+        return Err(NeedsGo::Unpruned);
+    }
+    // The `go` command takes out a toolchain line that says what the
+    // go line says, or names a Go from before there were such lines,
+    // and it refuses to work until that is done. A line for an older
+    // Go than the go line stays until the graph is read, which asks
+    // for the toolchain of the go line.
+    let is_kept = toolchain.strip_prefix("go") != Some(go_version)
+        && compare(from_toolchain(toolchain), FIRST_STRICT_GO) != Ordering::Less;
+    if file.toolchain.is_some() && !is_kept {
+        return Err(NeedsGo::Stops);
     }
     let written = file.go.is_some().then_some(go_version);
     Ok(Module {
@@ -152,6 +235,8 @@ fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str) -> 
         root: root.into(),
         go_version: go_version.into(),
         build_mod_reason: vendor_unused(tree, root, written)?,
+        roots,
+        toolchain: file.toolchain.is_some().then(|| toolchain.into()),
     })
 }
 
@@ -166,5 +251,37 @@ pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Mod
     if in_dir(&root, goroot).is_some() {
         return Err(NeedsGo::InGoroot);
     }
+    if in_dir(&root, request.module_cache).is_some() {
+        // The `go` command has rules of its own for a module that was
+        // downloaded, and gopls opens its files from the module that
+        // requires it.
+        return Err(NeedsGo::InModuleCache);
+    }
     read(tree, request, &root)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_spelled;
+
+    #[test]
+    fn a_version_is_spelled_when_the_line_has_it_whole() {
+        for (line, version, wanted) in [
+            ("require example.com/x v1.2.0", "v1.2.0", true),
+            ("\texample.com/x v1.2.0 // indirect", "v1.2.0", true),
+            ("\texample.com/x v1.2.0// indirect", "v1.2.0", true),
+            ("\texample.com/x\tv1.2.0\t", "v1.2.0", true),
+            ("require example.com/x \"v1.2.0\"", "v1.2.0", true),
+            ("require example.com/x `v1.2.0`", "v1.2.0", true),
+            ("require example.com/x v1.2", "v1.2.0", false),
+            ("require example.com/x v1.2.0.1", "v1.2.0", false),
+            ("require example.com/x v1.2.0/", "v1.2.0", false),
+            ("require example.com/xv1.2.0", "v1.2.0", false),
+            ("require example.com/x v1.2 // v1.2.0x", "v1.2.0", false),
+            ("require example.com/v1.2.0/x v1.2", "v1.2.0", false),
+            ("", "v1.2.0", false),
+        ] {
+            assert_eq!(is_spelled(line.as_bytes(), version), wanted, "{line}");
+        }
+    }
 }

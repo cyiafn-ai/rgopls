@@ -59,12 +59,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         tool_tags: TOOL_TAGS.into_iter().map(Box::from).collect(),
     };
     let patterns: Vec<&str> = patterns.iter().map(String::as_str).collect();
+    let module_cache = env::var("GOMODCACHE")
+        .or_else(|_| env::var("HOME").map(|home| format!("{home}/go/pkg/mod")))?;
     let request = Request {
         toolchain: Toolchain {
             goroot,
             version: &version,
         },
         context: &context,
+        module_cache: &module_cache,
         dir,
         patterns: &patterns,
         tests: true,

@@ -16,6 +16,8 @@ const WINDOWS_NAMES: [&str; 22] = [
 enum PathKind {
     /// An import path.
     Import,
+    /// The path of a module.
+    Module,
     /// The path of a file.
     File,
 }
@@ -29,6 +31,7 @@ const fn mod_path_ok(ch: char) -> bool {
 fn char_ok(ch: char, kind: PathKind) -> bool {
     match kind {
         PathKind::Import => mod_path_ok(ch) || ch == '+',
+        PathKind::Module => mod_path_ok(ch),
         PathKind::File if ch.is_ascii() => {
             ch.is_ascii_alphanumeric() || "!#$%&()+,-.=@[]^_{}~ ".contains(ch)
         }
@@ -97,6 +100,20 @@ pub fn check_import_path(path: &str) -> Result<(), String> {
         .map_err(|fault| format!("malformed import path {}: {fault}", quote(path)))
 }
 
+/// Whether Go's `module.CheckPath` takes `path` as the path of a module
+/// that can be downloaded: its first element looks like a host name, and
+/// a major version at its end is written as Go wants it.
+pub fn is_module_path(path: &str) -> bool {
+    let host = path.split_once('/').map_or(path, |(host, _)| host);
+    let is_host = host.contains('.')
+        && host
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '-' | '.'));
+    is_host
+        && check_path(path, PathKind::Module).is_ok()
+        && gomodfile::path_major(path.as_bytes()).is_some()
+}
+
 /// Whether Go's `module.CheckFilePath` takes `path`.
 pub fn is_file_path(path: &str) -> bool {
     check_path(path, PathKind::File).is_ok()
@@ -135,7 +152,7 @@ pub fn is_safe_arg(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_import_path, is_file_path, is_safe_arg, to_fold};
+    use super::{check_import_path, is_file_path, is_module_path, is_safe_arg, to_fold};
     use crate::tests::limited;
 
     #[test]
@@ -226,6 +243,29 @@ mod tests {
                 assert!(is_file_path(name), "{name}");
             }
         });
+    }
+
+    #[test]
+    fn a_module_path_starts_with_a_host_name() {
+        // Answers of Go's `module.CheckPath`.
+        for (path, wanted) in [
+            ("example.com/x", true),
+            ("example.com", true),
+            ("ex-ample.com/X/v2", true),
+            ("gopkg.in/yaml.v3", true),
+            ("example/x", false),
+            ("-example.com/x", false),
+            ("Example.com/x", false),
+            ("example.com:80/x", false),
+            ("example.com/x/v1", false),
+            ("example.com/x/v02", false),
+            ("gopkg.in/yaml", false),
+            ("example.com/x.", false),
+            ("example.com//x", false),
+            ("", false),
+        ] {
+            assert_eq!(is_module_path(path), wanted, "{path}");
+        }
     }
 
     #[test]

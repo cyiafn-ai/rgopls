@@ -9,7 +9,7 @@ use gopath::join;
 
 use super::files::{Entry, Files, Kind};
 use super::needs::{NeedsGo, Step};
-use super::paths::{base, parent};
+use super::paths::{base, in_dir, parent};
 
 /// A directory that was read.
 #[derive(Debug)]
@@ -80,6 +80,9 @@ pub struct Tree<'f, F> {
     known: HashMap<Box<str>, Option<DirId>>,
     /// The directories.
     dirs: Vec<Dir>,
+    /// The module cache. The `go` command reads a module there through
+    /// an index that it keeps for good, whenever the files were written.
+    module_cache: &'f str,
 }
 
 /// Whether an error says that nothing is there.
@@ -113,12 +116,14 @@ fn scan_files<F: Files>(files: &F, path: &str, entries: &[Entry]) -> Step<Vec<Sc
 }
 
 impl<'f, F: Files> Tree<'f, F> {
-    /// A tree with nothing read.
-    pub(crate) fn new(files: &'f F) -> Self {
+    /// A tree with nothing read. `module_cache` is the directory of
+    /// the module cache.
+    pub(crate) fn new(files: &'f F, module_cache: &'f str) -> Self {
         Self {
             files,
             known: HashMap::new(),
             dirs: Vec::new(),
+            module_cache,
         }
     }
 
@@ -133,7 +138,7 @@ impl<'f, F: Files> Tree<'f, F> {
                 self.dirs.push(Dir {
                     path: path.into(),
                     entries: folder.entries,
-                    fresh: folder.fresh,
+                    fresh: folder.fresh && in_dir(path, self.module_cache).is_none(),
                     scanned: Vec::new(),
                     is_scanned: false,
                 });

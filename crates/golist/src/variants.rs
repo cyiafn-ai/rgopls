@@ -3,7 +3,7 @@
 //! files, the package of its external tests and the program that runs
 //! both.
 
-use gobuild::{Declared, List, Listed, Part, Position};
+use gobuild::{Declared, List, Listed, Part, Position, SyntaxError};
 use gopath::join;
 
 use super::checks::{SIMD_BRIDGE, has_simd};
@@ -197,7 +197,7 @@ fn external<F: Files>(
             import_path: format!("{}_test", package.import_path).into(),
             name: format!("{}_test", package.name).into(),
             for_test: package.import_path.clone(),
-            in_main_module: package.in_main_module,
+            module: package.module,
             files,
             embed_files: followed.embed_files,
             imports: followed.resolved,
@@ -230,7 +230,7 @@ fn test_main<F: Files>(
         dir: package.dir.clone(),
         import_path: format!("{}.test", package.import_path).into(),
         name: "main".into(),
-        in_main_module: package.in_main_module,
+        module: package.module,
         files: vec![Listed {
             list: List::Go,
             name: TESTMAIN.into(),
@@ -294,8 +294,13 @@ fn check_funcs<F: Files>(
         return Ok(());
     }
     let error = match fault {
-        TestFault::Syntax(at, message) => {
-            let at = built.position_in(&name, &at);
+        TestFault::Syntax(errors) => {
+            let placed = errors.into_iter().map(|error| SyntaxError {
+                at: built.position_in(&name, &error.place),
+                message: error.text,
+            });
+            let first = placed.min_by(|one, other| one.sort_key().cmp(&other.sort_key()));
+            let SyntaxError { at, message } = first.ok_or(NeedsGo::Internal)?;
             let short = Position {
                 file: loader.session.short_path(&at.file)?.into(),
                 ..at

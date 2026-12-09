@@ -11,15 +11,16 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::mem::take;
 
 use gobuild::{DirImports, ScanFault};
-use gopath::{is_abs, join};
-use gosyntax::literal::quote;
+use gopath::join;
 
 use super::files::Files;
+use super::locate::locate;
 use super::modpath::check_import_path;
 use super::needs::Step;
-use super::package::Loading;
-use super::paths::{has_path_prefix, in_dir, is_local_import, is_standard_import_path};
+use super::package::{Loading, Owner};
+use super::paths::{has_path_prefix, in_dir, is_standard_import_path};
 use super::session::Session;
+use super::tidy::check_requirements;
 
 /// Why the module loader has no package for an import path.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +30,11 @@ pub enum Refusal {
     NoGo,
     /// Any other error, in Go's words.
     Text(Box<str>),
+    /// `go.sum` has no line for a module that the package may be in.
+    /// The `go` command says so in an error of the package, and only
+    /// where the second walk asks for the package. There the listing is
+    /// left to it.
+    Sums,
 }
 
 /// What the module loader found for an import path.
@@ -36,20 +42,31 @@ pub enum Refusal {
 pub struct Found {
     /// The directory of the package, or nothing where it has none.
     pub dir: Option<Box<str>>,
-    /// Whether the package is in the main module.
-    pub is_main: bool,
+    /// The module the package is in.
+    pub owner: Owner,
     /// Why there is no package.
     pub refusal: Option<Refusal>,
 }
 
 impl Found {
     /// No package, for the reason `text`.
-    fn refused(text: String) -> Self {
+    pub(crate) fn refused(text: String) -> Self {
         Self {
             refusal: Some(Refusal::Text(text.into())),
             ..Self::default()
         }
     }
+}
+
+/// What a package imports, as the module loader resolved the paths.
+#[derive(Debug, Default)]
+pub struct Edges {
+    /// What its files import.
+    pub imports: Vec<Box<str>>,
+    /// What its test files import, where the module loader followed
+    /// them: for a package of the command line that is asked for with
+    /// its tests.
+    pub test_imports: Vec<Box<str>>,
 }
 
 /// What an import path resolves to for the second walk: Go's
@@ -68,6 +85,8 @@ pub struct Lookup {
 pub struct Graph {
     /// What each path resolved to.
     found: HashMap<Box<str>, Found>,
+    /// What each package that was found imports.
+    edges: HashMap<Box<str>, Edges>,
 }
 
 /// Whether the module loader passes over an import: `C` and the paths
@@ -77,82 +96,6 @@ fn is_passed_over(path: &str) -> bool {
         || ["appengine", "appengine_internal"]
             .iter()
             .any(|name| has_path_prefix(path, name))
-}
-
-/// The error for an import path that is no package path at all.
-fn refuse_shape(path: &str) -> Option<String> {
-    let quoted = quote(path);
-    if path.contains('@') {
-        Some(format!("import path {quoted} should not have @version"))
-    } else if is_local_import(path) {
-        Some(format!(
-            "{quoted} is relative, but relative import paths are not supported in module mode"
-        ))
-    } else if is_abs(path) {
-        Some(format!(
-            "{quoted} is not a package path; see 'go help packages'"
-        ))
-    } else if matches!(path, "std" | "cmd" | "tool" | "work" | "all") {
-        Some(format!(
-            "{quoted} is not an importable package; see 'go help packages'"
-        ))
-    } else {
-        None
-    }
-}
-
-/// Go's `importFromModules` for a main module that requires nothing:
-/// where the package `path` is.
-fn locate<F: Files>(session: &mut Session<'_, F>, path: &str) -> Step<Found> {
-    if let Some(text) = refuse_shape(path) {
-        return Ok(Found::refused(text));
-    }
-    if path == "C" {
-        return Ok(Found::default());
-    }
-    if let Err(text) = check_import_path(path) {
-        return Ok(Found::refused(text));
-    }
-    let standard = session.standard_dir(path)?;
-    let ours = session.dir_in_module(path)?;
-    if let Some(found) = &ours
-        && !found.has_go
-        && session.tree.is_under_file(&found.dir)?
-    {
-        // Go asks the directory for its files, and an answer other than
-        // that nothing is there ends the search.
-        let text = format!("open {}: not a directory", found.dir);
-        return Ok(Found::refused(text));
-    }
-    let ours = ours.filter(|found| found.has_go).map(|found| found.dir);
-    Ok(match (standard, ours) {
-        (Some(standard), Some(ours)) => Found::refused(format!(
-            "ambiguous import: found package {path} in multiple modules:\n\t{} ({ours})\n\t ({standard})",
-            session.module.path
-        )),
-        (Some(dir), None) => Found {
-            dir: Some(dir.into()),
-            ..Found::default()
-        },
-        (None, Some(dir)) => Found {
-            dir: Some(dir.into()),
-            is_main: true,
-            refusal: None,
-        },
-        (None, None) if is_standard_import_path(path) => Found::refused(format!(
-            "package {path} is not in std ({})",
-            join(&session.goroot_src, path)
-        )),
-        (None, None) => Found::refused(session.module.build_mod_reason.as_deref().map_or_else(
-            || format!("no required module provides package {path}; to add it:\n\tgo get {path}"),
-            |reason| {
-                format!(
-                    "cannot find module providing package {path}: \
-                     import lookup disabled by -mod=readonly\n\t({reason})"
-                )
-            },
-        )),
-    })
 }
 
 /// Go's `stdVendor`: the path that the import `path` of the standard
@@ -175,51 +118,66 @@ pub fn std_vendor<F: Files>(
     Ok(if is_there { vendored } else { path.into() })
 }
 
-/// What the files of the package `path` in `found` import, each path
-/// as the module loader resolves it. The imports of its tests are among
-/// them only with `with_tests`: Go follows those for a package of the
-/// command line when it is asked with `-test`. A directory that cannot
-/// be scanned is refused.
+/// The import paths `raw` that the module loader follows.
+fn followed(raw: &[&[u8]]) -> Vec<Box<str>> {
+    // A path that is no UTF-8 is no path a package can be asked for.
+    let paths = raw.iter().filter_map(|raw| str::from_utf8(raw).ok());
+    let imports = paths.filter(|path| !is_passed_over(path));
+    imports.map(Box::from).collect()
+}
+
+/// The imports of the package `path` of the standard library as the
+/// module loader resolves them: the library keeps copies of other
+/// modules, and imports those.
+fn vendored<F: Files>(
+    session: &mut Session<'_, F>,
+    path: &str,
+    imports: &mut [Box<str>],
+) -> Step<()> {
+    for import in imports {
+        *import = std_vendor(session, path, import)?.into();
+    }
+    Ok(())
+}
+
+/// What the files of the package `path` in `found` import. The imports
+/// of its tests are read only with `with_tests`: Go follows those for a
+/// package of the command line when it is asked with `-test`. A
+/// directory that cannot be scanned is refused.
 fn imports_of<F: Files>(
     session: &mut Session<'_, F>,
     path: &str,
     found: &mut Found,
     with_tests: bool,
-) -> Step<Vec<String>> {
+) -> Step<Edges> {
     let Some(dir) = found.dir.clone() else {
-        return Ok(Vec::new());
+        return Ok(Edges::default());
     };
     let is_std = is_standard_import_path(path) && in_dir(&dir, &session.goroot_src).is_some();
     let context = session.request.context;
     let Some(scanned) = session.tree.scan(&dir)? else {
-        return Ok(Vec::new());
+        return Ok(Edges::default());
     };
-    let raw = match DirImports::scan(context, scanned.flavour(), &dir, &scanned.scanned) {
-        Ok(mut found) => {
-            if with_tests {
-                found.imports.append(&mut found.test_imports);
-            }
-            found.imports
-        }
+    let scan = match DirImports::scan(context, scanned.flavour(), &dir, &scanned.scanned) {
+        Ok(scan) => scan,
         Err(fault) => {
             found.refusal = Some(match fault {
                 ScanFault::NoGo => Refusal::NoGo,
                 ScanFault::Unread(text) => Refusal::Text(text),
             });
-            return Ok(Vec::new());
+            return Ok(Edges::default());
         }
     };
-    // A path that is no UTF-8 is no path a package can be asked for.
-    let paths = raw.into_iter().filter_map(|raw| str::from_utf8(raw).ok());
-    let imports = paths.filter(|path| !is_passed_over(path));
-    let imports: Vec<String> = imports.map(str::to_owned).collect();
-    if !is_std {
-        return Ok(imports);
+    let of_tests: &[&[u8]] = if with_tests { &scan.test_imports } else { &[] };
+    let mut edges = Edges {
+        imports: followed(&scan.imports),
+        test_imports: followed(of_tests),
+    };
+    if is_std {
+        vendored(session, path, &mut edges.imports)?;
+        vendored(session, path, &mut edges.test_imports)?;
     }
-    let vendored = imports.iter();
-    vendored
-        .map(|import| std_vendor(session, path, import))
-        .collect()
+    Ok(edges)
 }
 
 /// The first walk: resolves `roots` and everything they import, and
@@ -231,21 +189,20 @@ pub fn resolve<F: Files>(session: &mut Session<'_, F>, roots: &[Box<str>]) -> St
     } else {
         HashSet::new()
     };
-    let mut pending: Vec<String> = roots
-        .iter()
-        .rev()
-        .map(|root| String::from(&**root))
-        .collect();
+    let mut pending: Vec<Box<str>> = roots.iter().rev().cloned().collect();
     while let Some(path) = pending.pop() {
-        if graph.found.contains_key(path.as_str()) {
+        if graph.found.contains_key(&path) {
             continue;
         }
         let mut found = locate(session, &path)?;
-        let with_tests = tested.contains(path.as_str());
-        let imports = imports_of(session, &path, &mut found, with_tests)?;
-        graph.found.insert(path.into(), found);
-        pending.extend(imports);
+        let with_tests = tested.contains(&*path);
+        let edges = imports_of(session, &path, &mut found, with_tests)?;
+        pending.extend(edges.imports.iter().cloned());
+        pending.extend(edges.test_imports.iter().cloned());
+        graph.found.insert(path.clone(), found);
+        graph.edges.insert(path, edges);
     }
+    check_requirements(session, &graph, roots)?;
     Ok(graph)
 }
 
@@ -306,9 +263,31 @@ pub fn resolve_tests<F: Files>(
 }
 
 impl Graph {
-    /// Whether the module loader found the package `path` in the main
-    /// module.
-    pub(crate) fn is_main(&self, path: &str) -> bool {
-        self.found.get(path).is_some_and(|found| found.is_main)
+    /// Whether the walk has an error for a package that is in no
+    /// module. For such a package the `go` command reads the graph of
+    /// all `go.mod` files when the walk is done, to know which lines of
+    /// `go.sum` to keep: Go's `keepSums`.
+    pub(crate) fn has_stray(&self) -> bool {
+        self.found.iter().any(|(path, found)| {
+            found.owner == Owner::None && found.refusal.is_some() && check_import_path(path).is_ok()
+        })
+    }
+
+    /// The module that the module loader found the package `path` in.
+    pub(crate) fn owner(&self, path: &str) -> Owner {
+        self.found
+            .get(path)
+            .map_or(Owner::None, |found| found.owner)
+    }
+
+    /// The packages that were found, each with its module.
+    pub(crate) fn owners(&self) -> impl Iterator<Item = (&str, Owner)> {
+        let found = self.found.iter();
+        found.map(|(path, found)| (&**path, found.owner))
+    }
+
+    /// What the package `path` imports.
+    pub(crate) fn edges(&self, path: &str) -> Option<&Edges> {
+        self.edges.get(path)
     }
 }

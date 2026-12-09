@@ -107,7 +107,7 @@ impl<'a> Importing<'a> {
                 };
                 let mut errors: Vec<SyntaxError> = errors.iter().map(error).collect();
                 // The order of Go's `scanner.ErrorList.Sort`.
-                errors.sort_by(|one, other| sort_key(one).cmp(&sort_key(other)));
+                errors.sort_by(|one, other| one.sort_key().cmp(&other.sort_key()));
                 Fault::Syntax(errors)
             }
             Wrong::ImportPath(located) => {
@@ -330,12 +330,6 @@ impl<'a> Importing<'a> {
         }
         package
     }
-}
-
-/// What Go's `scanner.ErrorList.Sort` sorts an error by.
-fn sort_key(error: &SyntaxError) -> (&str, u32, u32, &str) {
-    let Position { file, line, column } = &error.at;
-    (file, *line, *column, &error.message)
 }
 
 /// Whether a listed file is assembly for the C compiler that was taken as

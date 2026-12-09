@@ -118,11 +118,75 @@ pub fn from_toolchain(name: &str) -> &str {
     }
 }
 
+/// Go's `gover.ModCompare`: the order of two versions of the module
+/// `path`. The versions of `go` and `toolchain`, which stand for the Go
+/// that a module asks for, are Go versions, and all others are semantic
+/// versions.
+pub fn mod_compare(path: &str, one: &str, other: &str) -> Ordering {
+    let of_toolchain = |name| {
+        if parse(name) == Version::default() {
+            from_toolchain(name)
+        } else {
+            name
+        }
+    };
+    match path {
+        "go" => compare(one, other),
+        "toolchain" => compare(of_toolchain(one), of_toolchain(other)),
+        _ => gosemver::compare(one, other),
+    }
+}
+
+/// Go's `gover.IsToolchain`: whether `path` stands for the Go that a
+/// module asks for and is no module.
+pub fn is_toolchain(path: &str) -> bool {
+    matches!(path, "go" | "toolchain")
+}
+
+/// Go's `gover.GoModLookup` for the key `go`: the Go version that a
+/// `go.mod` file names, read without parsing the file.
+pub fn go_line(go_mod: &[u8]) -> String {
+    let mut lines = go_mod.split(|&byte| byte == b'\n');
+    let found = lines.find_map(|line| {
+        let line = String::from_utf8_lossy(line);
+        let rest = line.trim().strip_prefix("go")?;
+        if !rest.starts_with([' ', '\t']) {
+            return None;
+        }
+        let value = rest.split_once("//").map_or(rest, |(value, _)| value);
+        Some(value.trim().to_owned())
+    });
+    found.unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use std::cmp::Ordering::{Equal, Greater, Less};
 
-    use super::{compare, from_toolchain};
+    use super::{compare, from_toolchain, go_line, is_toolchain, mod_compare};
+
+    #[test]
+    fn versions_of_a_module_sort_by_its_kind() {
+        assert_eq!(mod_compare("go", "1.9", "1.21"), Less);
+        assert_eq!(mod_compare("x.y/z", "v1.9.0", "v1.21.0"), Less);
+        assert_eq!(mod_compare("x.y/z", "v1.2.0", "v1.2.0-pre"), Greater);
+        assert_eq!(mod_compare("toolchain", "go1.21.0", "go1.9"), Greater);
+        assert_eq!(mod_compare("toolchain", "1.21.0", "go1.21.0-x"), Equal);
+        assert!(is_toolchain("go") && is_toolchain("toolchain") && !is_toolchain("go/ast"));
+    }
+
+    #[test]
+    fn the_go_line_is_found_without_parsing() {
+        for (text, wanted) in [
+            ("module m\n\ngo 1.21 // why\n", "1.21"),
+            ("go 1.22 // why // and why\n", "1.22"),
+            ("  go\t1.2rc1  \ngo 1.3\n", "1.2rc1"),
+            ("gopher 1\ngo1.2\ngo\n", ""),
+            ("go \n", ""),
+        ] {
+            assert_eq!(go_line(text.as_bytes()), wanted, "{text:?}");
+        }
+    }
 
     #[test]
     fn versions_sort_as_go_sorts_them() {

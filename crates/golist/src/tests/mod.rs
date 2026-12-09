@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use gobuild::Context;
-use recorded::{compare_file, compare_within, within};
+use recorded::{compare_file_among, compare_within, within};
 
 use super::{Entry, Files, Folder, Kind, Request, Toolchain, list};
 
@@ -147,6 +147,7 @@ fn answer(input: &[u8]) -> String {
             version: "1.27.0",
         },
         context: &context,
+        module_cache: &format!("{root}/mc"),
         dir: &gopath::join(&root, words[7]),
         patterns: &words[8..],
         tests: words[6] == "test",
@@ -159,12 +160,12 @@ fn answer(input: &[u8]) -> String {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds() {
-    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(182));
+    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(236));
 }
 
 #[test]
 fn listings_agree_with_go_on_recorded_fixtures() {
-    let compared = compare_file("GOLIST_FIXTURES", answer);
+    let compared = compare_file_among("GOLIST_FIXTURES", answer);
     assert!(
         matches!(compared, Ok(None | Some(10_000..))),
         "{compared:?}"

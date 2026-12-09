@@ -7,7 +7,8 @@ recorded.
 - `mod.rs` holds `Memory`, a file system in memory, and turns a record
   into a request: the made-up GOROOT of `testdata/goroot.txtar` under
   the directory the recorder worked in, the files of the record beside
-  it, and the build of its first line. `limited` runs a test under a
+  it, the module cache in the directory `mc` among them, and the build
+  of its first line. `limited` runs a test under a
   time limit, for every test of the crate that walks or matches: a
   mistake there may be a loop without end. Its two tests compare
   `list` with the seeds and, when `GOLIST_FIXTURES` names a file, with

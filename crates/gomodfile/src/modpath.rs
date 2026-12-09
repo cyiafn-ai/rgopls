@@ -38,9 +38,12 @@ pub fn canonical_version(version: &str) -> Cow<'_, str> {
 }
 
 /// The major version at the end of a module path, as Go's
-/// `module.SplitPathVersion` splits it off: `/v2` of `x.y/z/v2`, `.v2` of
-/// `gopkg.in/z.v2`, and nothing for a path without one. `None` when the
-/// path ends in what looks like one and is not, such as `/v1` or `/v2.1`.
+/// `module.SplitPathVersion` splits it off.
+///
+/// That is `/v2` of `x.y/z/v2`, `.v2` of `gopkg.in/z.v2`, and nothing
+/// for a path without one. `None` when the path ends in what looks like
+/// one and is not, such as `/v1` or `/v2.1`.
+#[must_use]
 pub fn path_major(path: &[u8]) -> Option<&str> {
     if path.starts_with(b"gopkg.in/") {
         return gopkg_major(path);

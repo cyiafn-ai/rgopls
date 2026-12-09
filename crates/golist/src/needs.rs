@@ -16,6 +16,8 @@ pub enum NeedsGo {
     Workspace,
     /// The module is inside GOROOT.
     InGoroot,
+    /// The module is inside the module cache.
+    InModuleCache,
     /// The module has a `vendor` directory.
     Vendor,
     /// The `go.mod` file does not parse. It holds Go's errors.
@@ -35,9 +37,34 @@ pub enum NeedsGo {
     /// A file or directory that cannot be read. It holds the path and
     /// the error.
     Unreadable(Box<str>),
-    /// The `go.mod` file is not as the `go` command would write it, so
-    /// the `go` command refuses to work with it.
-    Untidy,
+    /// The `go` command stops over what it finds once it has read the
+    /// `go.mod` file: the file is not as it would write it, `go.sum` is
+    /// malformed or does not agree with the module cache, the `go.mod`
+    /// files of the required modules cannot all be read, or one of them
+    /// asks for a newer Go. One reason covers them all, because the `go`
+    /// command meets them in an order of its own.
+    Stops,
+    /// The `go.mod` file requires modules and is written for a Go older
+    /// than 1.17, which reads the `go.mod` file of every module below
+    /// those. That is not done yet.
+    Unpruned,
+    /// A requirement of the `go.mod` file that the `go` command first
+    /// asks a server about: a version that is not written in full, or a
+    /// module path that no server has. It holds the module path.
+    Requirement(Box<str>),
+    /// The module cache holds something for a module that is not as the
+    /// `go` command leaves it. It holds the path of the file.
+    ModuleCache(Box<str>),
+    /// The `go.mod` file of a required module is one that the parser
+    /// for the main module's refuses. The `go` command reads it with a
+    /// parser that passes over more. It holds the module and version.
+    DependencyGoMod(Box<str>),
+    /// The module cache lacks a file or a directory of a module, which
+    /// the `go` command would download.
+    Download,
+    /// `go.sum` has no line for a module or for its `go.mod` file. The
+    /// `go` command gives the packages that need it an error.
+    Sums,
     /// A package has a `//go:debug` line, which the `go` command checks
     /// when it builds the package. It holds the import path.
     GoDebug(Box<str>),
@@ -50,6 +77,12 @@ pub enum NeedsGo {
     /// which one that is follows from the order of its build. It holds
     /// the import path.
     TestCopies(Box<str>),
+    /// A package that its own test makes import itself is built for
+    /// another test too. The `go` command gives the package the error
+    /// of the cycle while it copies the package for the other test,
+    /// both at once, so the copy has that error in some runs and the
+    /// one from before in others. It holds the import path.
+    TestCycle(Box<str>),
     /// The loader asked itself for a package it never made. That is a
     /// fault of the loader, which the `go` command then makes up for.
     Internal,
@@ -61,6 +94,7 @@ impl Display for NeedsGo {
             Self::NoModule => f.write_str("no go.mod file"),
             Self::Workspace => f.write_str("a go.work file"),
             Self::InGoroot => f.write_str("a module inside GOROOT"),
+            Self::InModuleCache => f.write_str("a module inside the module cache"),
             Self::Vendor => f.write_str("a vendor directory"),
             Self::GoMod(errors) => write!(f, "go.mod does not parse: {errors}"),
             Self::Directive(verb) => write!(f, "the directive {verb} in go.mod"),
@@ -69,10 +103,22 @@ impl Display for NeedsGo {
             Self::Pattern(pattern) => write!(f, "the pattern {pattern}"),
             Self::Irregular(path) => write!(f, "{path} is no file and no directory"),
             Self::Unreadable(text) => write!(f, "cannot read {text}"),
-            Self::Untidy => f.write_str("go.mod needs an update"),
+            Self::Stops => f.write_str("go.mod, go.sum or the module cache stops the go command"),
+            Self::Unpruned => f.write_str("requirements in a module older than go 1.17"),
+            Self::Requirement(path) => write!(f, "the requirement of {path} in go.mod"),
+            Self::ModuleCache(path) => write!(f, "{path} in the module cache"),
+            Self::DependencyGoMod(module) => write!(f, "the go.mod file of {module}"),
+            Self::Download => f.write_str("a module that is not in the module cache"),
+            Self::Sums => f.write_str("a module that go.sum has no line for"),
             Self::GoDebug(path) => write!(f, "a //go:debug line in {path}"),
             Self::Swig(path) => write!(f, "SWIG files in {path}"),
             Self::TestCopies(path) => write!(f, "two test copies of {path} without Go files"),
+            Self::TestCycle(path) => {
+                write!(
+                    f,
+                    "a test copy of {path}, whose own test has an import cycle"
+                )
+            }
             Self::Internal => f.write_str("a fault of the loader"),
         }
     }

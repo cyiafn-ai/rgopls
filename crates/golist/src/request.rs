@@ -20,6 +20,8 @@ pub struct Request<'a> {
     pub toolchain: Toolchain<'a>,
     /// What the build is for.
     pub context: &'a Context,
+    /// The module cache, GOMODCACHE, an absolute and clean path.
+    pub module_cache: &'a str,
     /// The working directory, an absolute and clean path.
     pub dir: &'a str,
     /// The patterns.

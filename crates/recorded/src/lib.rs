@@ -58,11 +58,14 @@ pub fn compare_among<F>(recorded: &[u8], answer: F) -> Result<usize, String>
 where
     F: FnMut(&[u8]) -> String,
 {
-    judge(recorded, answer, |go, got| {
-        let go = str::from_utf8(go).unwrap_or_default();
-        go.split(OR).any(|one| one.as_bytes() == got)
-    })
-    .result()
+    judge(recorded, answer, is_among).result()
+}
+
+/// Whether `got` is one of the answers of Go in `go`, which have a line
+/// `or` between two.
+fn is_among(go: &[u8], got: &[u8]) -> bool {
+    let go = str::from_utf8(go).unwrap_or_default();
+    go.split(OR).any(|one| one.as_bytes() == got)
 }
 
 /// What a comparison found.
@@ -260,10 +263,33 @@ pub fn compare_file<F>(variable: &str, answer: F) -> Result<Option<usize>, Strin
 where
     F: FnMut(&[u8]) -> String,
 {
+    judge_file(variable, answer, |go, got| go == got)
+}
+
+/// The same as [`compare_file`], for records whose answer may be one
+/// of several, as [`compare_among`] reads them.
+///
+/// # Errors
+///
+/// Returns the report of [`compare_file`].
+pub fn compare_file_among<F>(variable: &str, answer: F) -> Result<Option<usize>, String>
+where
+    F: FnMut(&[u8]) -> String,
+{
+    judge_file(variable, answer, is_among)
+}
+
+/// Compares as [`compare_file`] does, where `same` says whether Go's
+/// answer in a record and the answer given are the same.
+fn judge_file<F, S>(variable: &str, answer: F, same: S) -> Result<Option<usize>, String>
+where
+    F: FnMut(&[u8]) -> String,
+    S: Fn(&[u8], &[u8]) -> bool,
+{
     let Some(recorded) = file(variable)? else {
         return Ok(None);
     };
-    let judged = judge(&recorded, answer, |go, got| go == got);
+    let judged = judge(&recorded, answer, same);
     if let Some(record) = judged.shortest
         && let Some(path) = env::var_os(SHORTEST)
     {
@@ -304,7 +330,10 @@ pub fn scratch(label: &str) -> io::Result<PathBuf> {
 mod tests {
     use std::fs;
 
-    use super::{compare, compare_among, compare_file, compare_on, judge, keep, scratch, shorten};
+    use super::{
+        compare, compare_among, compare_file, compare_file_among, compare_on, judge, keep, scratch,
+        shorten,
+    };
 
     /// What the tests answer: the input in upper case.
     fn upper(input: &[u8]) -> String {
@@ -419,6 +448,7 @@ mod tests {
     #[test]
     fn a_variable_that_is_not_set_compares_nothing() {
         assert_eq!(compare_file("RECORDED_TEST_NOT_SET", upper), Ok(None));
+        assert_eq!(compare_file_among("RECORDED_TEST_NOT_SET", upper), Ok(None));
     }
 
     /// A directory that a stopped test left behind is not handed out
