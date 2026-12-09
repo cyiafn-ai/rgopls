@@ -13,11 +13,12 @@ use crate::assign::{init_const, init_var, init_vars, new_target};
 use crate::checker::{Checker, Declares};
 use crate::code::Code;
 use crate::cycles::valid_cycle;
-use crate::delayed::Delayed;
+use crate::delayed::{Delayed, later};
 use crate::expr::expr;
 use crate::operand::{Operand, type_text};
 use crate::report::{at, error, span};
-use crate::typexpr::{type_expr, var_type};
+use crate::typesets::{resume, settle};
+use crate::typexpr::{defined_type, type_expr, var_type};
 use crate::version::Since;
 
 /// Checks every object of the package scope: Go's `packageObjects`.
@@ -94,6 +95,7 @@ pub fn obj_decl(check: &mut Checker<'_>, at: usize) {
     }
     on_path(check, at, true);
     let outer = check.env.clone();
+    settle(check);
     check.enter(file);
     check.env.decl = Some(at);
     match what {
@@ -114,7 +116,7 @@ pub fn obj_decl(check: &mut Checker<'_>, at: usize) {
             }
         }
     }
-    check.env = outer;
+    resume(check, outer);
     on_path(check, at, false);
 }
 
@@ -140,7 +142,7 @@ fn on_path(check: &mut Checker<'_>, at: usize, on: bool) {
 /// the type can be inside itself. That it is not inside itself in a
 /// way no value could be is checked when all declarations are done.
 fn type_decl(check: &mut Checker<'_>, obj: ObjId, rhs: ExprId, assign: Pos) {
-    check.delayed.push(Delayed::ValidType(obj));
+    later(check, Delayed::ValidType(obj));
     let typ = if assign.is_valid() {
         check.verify_version(at(check, assign), Since::Go1_9, "type alias");
         declare_alias(check.store, obj)
@@ -148,7 +150,7 @@ fn type_decl(check: &mut Checker<'_>, obj: ObjId, rhs: ExprId, assign: Pos) {
         declare_named(check.store, obj)
     };
     check.declared.push(typ);
-    let rhs = type_expr(check, rhs);
+    let rhs = defined_type(check, rhs, obj);
     set_rhs(check.store, typ, rhs);
 }
 

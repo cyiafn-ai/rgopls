@@ -9,9 +9,9 @@ use std::error::Error;
 use std::fmt;
 
 use gosyntax::ast::{
-    ArrayType, BasicLit, BinaryExpr, CallExpr, ChanType, Decl, Ellipsis, Expr, ExprId, FuncType,
-    GenDecl, Id, Ident, MapType, Node, ParenExpr, Spec, StarExpr, StructType, Tree, TypeSpec,
-    UnaryExpr, children,
+    ArrayType, BasicLit, BinaryExpr, CallExpr, ChanType, Decl, Ellipsis, Expr, ExprId, FieldList,
+    FuncType, GenDecl, Id, Ident, InterfaceType, MapType, Node, ParenExpr, Spec, StarExpr,
+    StructType, Tree, TypeSpec, UnaryExpr, children,
 };
 use gosyntax::token::Token;
 
@@ -20,7 +20,8 @@ use gosyntax::token::Token;
 pub enum Unchecked {
     /// A file has syntax other than declarations of constants,
     /// variables and types whose expressions are names, literals,
-    /// parentheses, operators, conversions and types.
+    /// parentheses, operators, conversions and types, or an
+    /// interface type whose methods Go sorts in an order of its own.
     Syntax,
     /// A call names a built-in function.
     BuiltinCall,
@@ -76,6 +77,8 @@ pub enum Built {
     Struct(Id<StructType>),
     /// `func(..) ..`.
     Func(Id<FuncType>),
+    /// `interface { .. }`.
+    Interface(Id<InterfaceType>),
     /// `...`: the length of an array, or before the type of the
     /// last parameter.
     Ellipsis(Id<Ellipsis>),
@@ -99,6 +102,7 @@ pub const fn kind(x: ExprId) -> Built {
         Expr::ChanType(id) => Built::Chan(id),
         Expr::StructType(id) => Built::Struct(id),
         Expr::FuncType(id) => Built::Func(id),
+        Expr::InterfaceType(id) => Built::Interface(id),
         Expr::Ellipsis(id) => Built::Ellipsis(id),
         Expr::FuncLit(_)
         | Expr::CompositeLit(_)
@@ -107,13 +111,36 @@ pub const fn kind(x: ExprId) -> Built {
         | Expr::IndexList(_)
         | Expr::Slice(_)
         | Expr::TypeAssert(_)
-        | Expr::KeyValue(_)
-        | Expr::InterfaceType(_) => Built::Other,
+        | Expr::KeyValue(_) => Built::Other,
     }
 }
 
+/// Up to how many items Go's sort leaves two that are equal in their
+/// order: `maxInsertion` of its `pdqsort`.
+const SORTED_IN_ORDER: usize = 12;
+
+/// Whether the methods of the interface type `written` stay in an
+/// order that the checker knows when Go sorts them by name: there
+/// are no more than 12, or no two have one name.
+///
+/// Go reports the second of two methods of one name, and its sort
+/// decides which that is. For more than 12 it is not the order of
+/// the source.
+fn sortable(tree: &Tree, src: &[u8], written: Id<InterfaceType>) -> bool {
+    let list: FieldList = tree.get(tree.get(written).methods);
+    let methods = tree.list(list.list).iter();
+    let methods = methods.flat_map(|field| tree.list(field.names));
+    let mut names: Vec<_> = methods.map(|&name| tree.get(name).name(src)).collect();
+    names.retain(|name| **name != *b"_");
+    if names.len() <= SORTED_IN_ORDER {
+        return true;
+    }
+    names.sort_unstable();
+    names.windows(2).all(|pair| pair.first() != pair.last())
+}
+
 /// Whether the checker checks a node of this kind.
-fn is_built(tree: &Tree, node: Node) -> bool {
+fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
     match node {
         // Only a struct type and a function type that are built
         // lead to a field.
@@ -137,17 +164,24 @@ fn is_built(tree: &Tree, node: Node) -> bool {
         },
         // The parser gives a function type that is an expression no
         // type parameters.
-        Node::Expr(x) => !matches!(kind(x), Built::Other),
+        Node::Expr(x) => {
+            let built = kind(x);
+            if let Built::Interface(written) = built {
+                sortable(tree, src, written)
+            } else {
+                !matches!(built, Built::Other)
+            }
+        }
         Node::Stmt(_) => false,
     }
 }
 
-/// Whether every node of the file `tree` is of a kind that the checker
-/// checks.
-pub fn built(tree: &Tree) -> bool {
+/// Whether every node of the file `tree` of the text `src` is of a
+/// kind that the checker checks.
+pub fn built(tree: &Tree, src: &[u8]) -> bool {
     let mut todo = vec![Node::File];
     while let Some(node) = todo.pop() {
-        if !is_built(tree, node) {
+        if !is_built(tree, src, node) {
             return false;
         }
         children(tree, node, &mut todo);

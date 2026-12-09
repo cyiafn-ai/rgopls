@@ -161,12 +161,6 @@ pub fn id_against(store: &Store, obj: ObjId, id: &str) -> Ordering {
     id_bytes(store, obj).cmp(id.bytes())
 }
 
-/// Keeps the first item of each id and drops the others.
-pub fn distinct<T, F: Fn(&T) -> ObjId>(store: &Store, items: &mut Vec<T>, obj: F) {
-    let mut met = Ids::with_room(items.len());
-    items.retain(|item| met.insert(store, store.objects.get(obj(item))));
-}
-
 /// The order of Go's `object.cmp`: exported names first, then by name,
 /// then by the path of the package.
 #[must_use]

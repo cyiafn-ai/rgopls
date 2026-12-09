@@ -56,6 +56,7 @@ mod under;
 mod unify;
 mod unifyfaces;
 mod uninferred;
+mod watch;
 
 pub use arena::{Pools, Types};
 pub use basic::{Basic, Info};
@@ -63,8 +64,8 @@ pub use causes::{missing_cause, unmet_cause};
 pub use commonunder::{NoCommon, common_under};
 pub use compare::{Env, In};
 pub use construct::{
-    add_method, new_alias, new_interface, new_named, new_signature, new_struct, new_type_param,
-    set_constraint, set_type_params, set_underlying,
+    add_method, fill_interface, new_alias, new_interface, new_named, new_signature, new_struct,
+    new_type_param, set_constraint, set_type_params, set_underlying,
 };
 pub use declare::{
     id, innermost, insert, lookup_parent, name, names, new_package, new_scope, path,
@@ -102,14 +103,15 @@ pub use scope::{Scope, Scopes};
 pub use selection::{Selection, SelectionKind, lookup_selection, selection_string};
 pub use sizes::Sizes;
 pub use store::{Store, Universe};
-pub use terms::{Terms, Typed};
+pub use terms::{Terms, Typed, overlapping_term};
 pub use tparams::type_params;
 pub use types::{
     Alias, Array, Chan, ChanDir, Interface, Len, Map, Named, Signature, Struct, Term, Type,
     TypeParam,
 };
-pub use typeset::{Method, TypeSet, type_set};
+pub use typeset::{Method, TypeSet, settle_type_set, type_set};
 pub use typestring::{Qualifier, type_string, write_signature, write_type, write_type_params};
 pub use under::{as_named, unalias, under};
 pub use unify::{Mode, Unifier};
 pub use uninferred::{Known, Uninferred, Wording};
+pub use watch::{Found, Watch};

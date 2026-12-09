@@ -10,9 +10,9 @@ identifier is.
 The checker is built in slices. So far it checks packages of
 constant, variable and type declarations (types without type
 parameters, made of names, pointers, arrays, slices, maps, channels,
-structs and functions) and declines every other package, so that it
-never gives half an answer. Nothing calls it yet: the server needs
-interface types, selectors and functions first.
+structs, functions and interfaces) and declines every other package,
+so that it never gives half an answer. Nothing calls it yet: the
+server needs selectors and functions first.
 
 - `Cargo.toml` inherits everything from the workspace. `gotypes` is
   the types, `goconstant` the values, `gosyntax` the tree,
@@ -27,10 +27,11 @@ interface types, selectors and functions first.
   `check.go` runs the checker and writes its answer, `built.go` is
   the rule of what the Rust checker checks and of the packages Go is
   not asked about, `written.go` has the packages written by hand,
-  `typed.go` those with type declarations and `shaped.go` those with
-  struct and function types, `random.go` makes random ones and edits
-  them, `shapes.go` writes their struct and function types, and
-  `corpus.go` reads the constant
+  `typed.go` those with type declarations, `shaped.go` those with
+  struct and function types and `faced.go` those with interface
+  types, `random.go` makes random ones and edits them, `shapes.go`
+  writes their struct and function types and `faces.go` their
+  interface types, and `corpus.go` reads the constant
   declarations of Go's own source for them, and the variable and
   type declarations that are in the slice. It is its own Go module.
   Nothing in the gate builds it.
@@ -39,8 +40,8 @@ interface types, selectors and functions first.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 2,244 packages
-without needing Go: 522 packages written by hand, each at two Go
+The gate compares with Go's recorded answers for 2,524 packages
+without needing Go: 662 packages written by hand, each at two Go
 versions, in `src/tests/recorded.tsv`, and 1,200 random ones in
 `src/tests/random.tsv`. They are two files because a file that a
 test includes may not pass a million bytes. After a change, compare
@@ -54,10 +55,10 @@ GOTOOLCHAIN=go1.27.0 go build -o /tmp/gocheck-rec .
 GOCHECK_FIXTURES=/tmp/gocheck.tsv cargo test --release -p gocheck --lib a_recorded_file
 ```
 
-Go takes 25 seconds for 100,000 packages and the comparison 8. Three
+Go takes 25 seconds for 100,000 packages and the comparison 9. Three
 random packages of four declare variables too, two of three of those
-declare types, and two of three of those write struct and function
-types. A large run draws on the declarations of the Go tree at
+declare types, two of three of those write struct and function
+types, and two of three of those write interface types. A large run draws on the declarations of the Go tree at
 `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
 
@@ -71,15 +72,33 @@ shortest record that differs. `-run "check v= <words>"` prints Go's
 whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`).
 
-On 2026-12-09, with struct and function types in the slice, all
-1,305,220 answers of the two commands above and of three more files
-of 300,000 (`-seed 3` to `5`) agreed. Go answered 1,230,099 of the
-packages in full, 490,782 of which write a struct or a function
-type. 70,599 are `unbuilt` on both sides, 4,371 are `endless` and 151
-are `panic`, 19 of them with `unbuilt` as a second answer (see
-below).
+On 2026-12-09, with interface types in the slice, all 1,306,620
+answers of the two commands above and of three more files of 300,000
+(`-seed 3` to `5`) agreed. Go answered 1,226,940 of the packages in
+full, 212,501 of which write an interface type. 75,859 are `unbuilt`
+on both sides, 3,593 are `endless` and 228 are `panic`, 26 of them
+with `unbuilt` as a second answer (see below). An answer has the type
+set of every interface type with an element since then, because the
+set shows what no error does: which of two interfaces inside each
+other was computed first.
 
-The random runs with struct and function types found no mistake
+With interface types the first two packages by hand found one
+mistake (`assignable_to` asked for the names of two types before it
+compared them, so two interfaces inside each other were computed in
+the other order), and the 1,200 random packages of the gate one: a
+method kept the defined type for its receiver after a cycle through
+its own parameters had made the name invalid. After that the five
+large files agreed but for one package in 1.3 million, which was no
+interface at all: two aliases, both still being read, compared with
+each other (`src/CLAUDE.md`, "Interface types"). The deliberate
+breaks then found three things that no package showed, each a
+package by hand now (`faced.go`): what a type set found must be
+reported before another check is put off, before the checker enters
+a declaration in another file, and the Go version must be told again
+when it comes back from one.
+
+With struct and function types all 1,305,220 answers had agreed, and
+the random runs had found no mistake
 after the packages by hand passed. Those had found three: a tag on
 the first field of a struct was lost, a parameter without a name
 after `...` stood at the dots and not at its type, and only the first
@@ -154,37 +173,56 @@ join -t "$(printf '\t')" /tmp/rust.tsv /tmp/go.tsv
 check parsed files and must print the same work: the errors plus the
 names of the package.
 
-Lowest medians of five runs each, taken in turn on 2026-12-09 on an
-idle machine, in nanoseconds for one check:
+Lowest medians of five runs each, taken in turn on 2026-12-09, in
+nanoseconds for one check:
 
 | case | Rust | Go 1.27 | Go / Rust |
 | --- | ---: | ---: | ---: |
-| `check/small` | 6,833 | 14,101 | 2.1 |
-| `check/table` | 846,856 | 4,299,653 | 5.1 |
-| `check/errors` | 617,583 | 3,474,454 | 5.6 |
-| `check/joined` | 6,101,938 | 1,298,905,034 | 213 |
-| `check/forward` | 2,759,510 | 10,769,162 | 3.9 |
-| `check/files` | 3,778,266 | 20,986,286 | 5.6 |
-| `check/vars` | 665,022 | 4,700,626 | 7.1 |
-| `check/types` | 322,558 | 2,645,409 | 8.2 |
-| `check/shapes` | 643,490 | 5,689,246 | 8.8 |
+| `check/small` | 6,859 | 14,521 | 2.1 |
+| `check/table` | 859,236 | 4,463,283 | 5.2 |
+| `check/errors` | 626,005 | 3,729,495 | 6.0 |
+| `check/joined` | 5,407,344 | 1,294,831,298 | 240 |
+| `check/forward` | 2,707,018 | 11,947,333 | 4.4 |
+| `check/files` | 3,920,790 | 21,378,881 | 5.5 |
+| `check/vars` | 660,300 | 4,738,768 | 7.2 |
+| `check/types` | 329,758 | 2,565,362 | 7.8 |
+| `check/shapes` | 652,930 | 5,889,157 | 9.0 |
+| `check/faces` | 1,017,445 | 6,928,234 | 6.8 |
 
-The highest of the five medians was up to 54 in 100 above the lowest
-here and up to 37 in 100 for Go, so a difference of a few in 100
+The highest of the five medians was up to 59 in 100 above the lowest
+here and up to 46 in 100 for Go, so a difference of a few in 100
 between two tables says nothing. What a change costs the old cases is
 counted in instructions (callgrind, a scratch crate for each side
 that runs one case, minus a run of no rounds), against the checker
-before struct and function types:
+before interface types:
 
-| case | before | with structs and functions | |
+| case | before | with interface types | |
 | --- | ---: | ---: | ---: |
-| 20,000 constants of `check/table` | 234.6 million | 235.2 million | +0.2% |
-| 20,000 lines of `check/vars` | 168.5 million | 169.2 million | +0.4% |
-| 20,000 lines of `check/types` | 99.5 million | 98.9 million | -0.6% |
-| 3,000 lines of `check/errors` | 26.40 million | 26.53 million | +0.5% |
-| `check/small` | 107,521 | 108,068 | +0.5% |
+| 20,000 constants of `check/table` | 235.2 million | 236.3 million | +0.4% |
+| 20,000 lines of `check/vars` | 169.1 million | 170.9 million | +1.1% |
+| 20,000 lines of `check/types` | 99.4 million | 100.8 million | +1.4% |
+| 20,000 lines of `check/shapes` | 200.2 million | 202.4 million | +1.1% |
+| 3,000 lines of `check/errors` | 26.55 million | 26.69 million | +0.5% |
+| `check/small` | 121,383 | 121,953 | +0.5% |
 
-What the old cases pay is `declare`, which package objects now
+What the old cases pay: `settle` asks before every error, every
+delayed action and every declaration whether a type set was computed
+meanwhile, one flag read where none was; a declared type looks at
+the kind of its right-hand side to hand an interface type its name;
+and `assignable_to` asks `identical` before it looks at the names, as
+Go does, because that question computes type sets. The first count
+was +0.9%, +2.1%, +4.6%, +4.5%, +1.3% and +0.9%. What brought it
+down: `settle` and `watch` are a test in the caller and a call only
+when there is work (115 instructions a line before), the types are
+told the Go version only when the file changes (`Checker::told`),
+entering a declaration no longer settles a second time, and the
+name of a declaration goes down `defined_type` alone, so `type_expr`
+has the two arguments it had. Without `settle` and `watch` at all the
+counts were still +0.6 to +0.9%, which is the shape of the code.
+
+With struct and function types the counts against the checker before
+had been +0.2%, +0.4%, -0.6%, +0.5% and +0.5% for the five cases
+then. What the old cases pay is `declare`, which package objects now
 share with parameters: it reads the object again for its name and
 writes the place from which it is seen, 20 instructions for a
 declaration. The first count of `check/types` was +1.6%, because
@@ -208,7 +246,7 @@ form became a second caller.
 
 `held/table` is the memory that the answer for 100,000 constants
 holds: 38.9 MB here, measured as the growth of the process, against
-70.3 MB of live heap for Go. A heap profile says 387 bytes for each
+69.9 MB of live heap for Go. A heap profile says 387 bytes for each
 constant: the rows of `FileInfo`, the values of the constant
 expressions, and the objects and names of the store.
 
@@ -235,6 +273,16 @@ of their names, and a function type the lists of its parameters and
 results, 4.5 allocations for a line. Reading the fields of a struct
 one at a time in `valid_type`, and not as a copied list, took 0.9 in
 100 of the instructions away.
+
+`check/faces` is 1,000 lines of eight kinds: an interface of two
+methods, two interfaces that embed the ones before and add a method,
+a constraint of three terms, and four variables of such types with
+an assignment, a conversion and a comparison of two interfaces as
+their values: 14,876 instructions and 13 allocations for a line. An
+interface type makes its methods with their signatures and receivers,
+and its type set a second list of the methods, sorted, and one of the
+terms. The allocations are the known cost here: `gotypes` keeps each
+computed type set in a cell of its own.
 
 `under`, `unalias` and `all_basic` of `gotypes` got a short way for
 basic types in this crate's first change, measured here: 263 million
@@ -361,3 +409,38 @@ pass:
 - 1 is speed alone: more kinds of types taking the long way of
   `valid_type`.
 - 1 is memory alone: a tag kept for a field that is not there.
+
+### Interface types
+
+The change for interface types was broken on its own lines alone, on
+2026-12-09: 168 one-line breaks, 30 of them in `gotypes`. 104 fail a
+test, 57 do not compile and 7 pass. The first round had 12 that
+passed. The 7, of which the six that are not speed alone also pass
+against 300,000 recorded packages:
+
+- 4 are the answer for what cannot be missing: an `is_some_and` in
+  `overlap` and three in `term_error`, on types and nodes that are
+  always there.
+- 1 is the arm of `holds_values` for an alias. Only an alias that is
+  not read to its end reaches it, and the long way gives the same.
+- 1 is the number that stands for "before go1.18" in `Watch`.
+- 1 is speed alone: `watch` forgetting which file it told the types
+  of, so it tells them every time.
+
+41 more breaks were made by hand, for what one changed line does not
+reach: each place where `settle` runs (before an error, before a
+delayed action is noted, before each one runs, before another
+declaration is entered, when one is left), `watch` after a
+declaration in another file, the receiver read again for each
+method, the watch turned off when the check ends, `take` clearing
+its flag, the two answers for unread aliases, each of the three
+things a type set computation notes. All fail a test, 5 of them only
+since the packages of two files at go1.12 and the tests in
+`src/tests/faces.rs` and the tests `watched` of `gotypes` were
+written.
+
+What the breaks taught about packages by hand: Go reports a method
+that an interface literal names twice at the moment a comparison or
+conversion computes its type set, so a package that wants to see the
+order of a delayed error needs another delayed error after it
+(`map[[]int]int(nil)` after `interface{}(K(nil))`).

@@ -36,7 +36,7 @@ fn declined(body: &str) -> Option<Unchecked> {
 #[test]
 fn the_reasons_are_the_ones_of_the_syntax_and_of_the_call() {
     let syntax = [
-        "type a interface{}",
+        "type a interface{ m0(); m1(); m2(); m3(); m4(); m5(); m6(); m7(); m8(); m9(); m10(); m11(); m0() }",
         "type a[P any] int",
         "var a [1]func(x.y)",
         "const a = []int{}",

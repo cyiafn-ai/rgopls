@@ -5,12 +5,13 @@ use std::borrow::Cow;
 use crate::compare::{Compare, Env, In};
 use crate::id::{IfaceRef, ObjId, TypeId};
 use crate::identical::same;
-use crate::ids::{distinct, order, unordered};
+use crate::ids::{Ids, order, unordered};
 use crate::nesting::Nesting;
 use crate::predicates::comparable_type;
 use crate::store::Store;
 use crate::terms::{Terms, Typed, intersect, union};
 use crate::types::{Term, Type};
+use crate::watch::Found;
 
 /// The type set of an interface that is being computed.
 pub static TOP: TypeSet = TypeSet::TOP;
@@ -131,16 +132,57 @@ pub fn union_set(cx: &mut Compare<'_>, at: In) -> Option<Terms> {
     Some(all)
 }
 
-/// What the embedded type `typ` adds, and the methods it brings. None
-/// for one that Go leaves out.
-fn element(cx: &mut Compare<'_>, typ: In, methods: &mut Vec<Method>) -> Option<Element> {
+/// The methods of a type set while they are gathered, the first of
+/// each id: the `addMethod` of Go's `computeInterfaceTypeSet`.
+struct Gathered {
+    /// The interface whose type set is computed.
+    interface: IfaceRef,
+    /// The methods so far.
+    methods: Vec<Method>,
+    /// Their ids.
+    met: Ids,
+    /// The element that brought each method, kept while a checker
+    /// reads.
+    from: Vec<Option<u32>>,
+}
+
+impl Gathered {
+    /// Adds `method`, which the element `from` brought or the interface
+    /// declares itself, unless the set has one of its id. A checker
+    /// that reads is told of that one.
+    fn add(&mut self, store: &Store, method: Method, from: Option<u32>) {
+        let place = self.met.place(store, store.objects.get(method.obj));
+        let watch = store.types.watch();
+        if place == self.methods.len() {
+            self.methods.push(method);
+            if watch.is_on() {
+                self.from.push(from);
+            }
+        } else if let Some(other) = self.methods.get(place) {
+            watch.find(Found::Twice {
+                interface: self.interface,
+                method: method.obj,
+                from,
+                other: other.obj,
+                other_from: self.from.get(place).copied().flatten(),
+            });
+        }
+    }
+}
+
+/// What the embedded type `typ` adds, the element `index` of the
+/// interface, whose methods go to `all`. None for one that Go leaves
+/// out.
+fn element(cx: &mut Compare<'_>, typ: In, index: u32, all: &mut Gathered) -> Option<Element> {
     if let Some((interface, env)) = cx.interface(typ) {
         if cx.is_type_param(typ) {
             cx.fail();
             return None;
         }
         let set = cx.interface_set(interface, env);
-        methods.extend_from_slice(&set.methods);
+        for &method in &set.methods {
+            all.add(cx.store(), method, Some(index));
+        }
         return Some(Element {
             terms: set.terms.clone(),
             comparable: set.comparable,
@@ -148,15 +190,33 @@ fn element(cx: &mut Compare<'_>, typ: In, methods: &mut Vec<Method>) -> Option<E
     }
     let under = cx.under(typ);
     let node = under.map(|under| cx.store().types.get(under.typ));
-    let terms = if let (Some(Type::Union(_)), Some(under)) = (node, under) {
-        union_set(cx, under)?
-    } else if under.is_none_or(|under| cx.is_valid(under)) {
+    let union = under.filter(|_| matches!(node, Some(Type::Union(_))));
+    if union.is_none() && under.is_some_and(|under| !cx.is_valid(under)) {
+        return None;
+    }
+    let watch = cx.store().types.watch();
+    let interface = all.interface;
+    if watch.is_early() {
+        watch.find(Found::Early {
+            interface,
+            element: index,
+        });
+        return None;
+    }
+    let terms = if let Some(union) = union {
+        let terms = union_set(cx, union);
+        if terms.is_none() {
+            watch.find(Found::Long {
+                interface,
+                element: index,
+            });
+        }
+        terms?
+    } else {
         Terms::Of(vec![Typed {
             tilde: false,
             at: typ,
         }])
-    } else {
-        return None;
     };
     Some(Element {
         terms,
@@ -191,15 +251,23 @@ pub fn compute(cx: &mut Compare<'_>, at: IfaceRef, env: Env) -> TypeSet {
     let interface = store.types.interface(at);
     let pools = store.types.pools();
     let own = interface.methods.of(&pools.objs);
-    let mut methods: Vec<Method> = own.iter().map(|&obj| Method { obj, env }).collect();
+    let mut all = Gathered {
+        interface: at,
+        methods: Vec::with_capacity(own.len()),
+        met: Ids::with_room(own.len()),
+        from: Vec::new(),
+    };
+    for &obj in own {
+        all.add(store, Method { obj, env }, None);
+    }
     let mut terms = Terms::All;
     let mut comparable = false;
-    for &typ in interface.embeddeds.of(&pools.types) {
-        if let Some(element) = element(cx, In { typ, env }, &mut methods) {
+    for (index, &typ) in (0..).zip(interface.embeddeds.of(&pools.types)) {
+        if let Some(element) = element(cx, In { typ, env }, index, &mut all) {
             (terms, comparable) = narrow(cx, &terms, comparable, &element);
         }
     }
-    distinct(store, &mut methods, |method| method.obj);
+    let mut methods = all.methods;
     methods.sort_by(|a, b| order(store, a.obj, b.obj));
     let broken = unordered(store, &methods, |method| method.obj);
     TypeSet {
@@ -220,5 +288,14 @@ pub fn type_set(store: &Store, interface: TypeId) -> Option<&TypeSet> {
     match Compare::new(store).interface_set(at, Env::NONE) {
         Cow::Borrowed(set) => Some(set),
         Cow::Owned(_) => None,
+    }
+}
+
+/// Computes the type set of the interface type `interface` unless it
+/// is kept already: what Go's checker does for each interface type of
+/// the source once the declarations are checked.
+pub fn settle_type_set(store: &Store, interface: TypeId) {
+    if let Type::Interface(at) = store.types.get(interface) {
+        Compare::new(store).interface_set(at, Env::NONE);
     }
 }

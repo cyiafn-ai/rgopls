@@ -17,6 +17,7 @@ use crate::initorder::{InitOrder, init_order};
 use crate::report::{Error, Span, at, error, span};
 use crate::resolve::collect_objects;
 use crate::source::{Files, Source};
+use crate::typesets::{Written, watch};
 use crate::version::{CURRENT, Lang, Since, asked, is_version, of_file, too_new};
 
 /// How a package is checked: Go's `types.Config`, as far as it is
@@ -186,6 +187,11 @@ pub struct Checker<'a> {
     pub env: Env<'a>,
     /// The checks that wait.
     pub delayed: Vec<Delayed>,
+    /// Where each interface type with elements is written, in the
+    /// order they were made.
+    pub faces: Vec<Written>,
+    /// The file whose Go version the types were told of last.
+    pub told: usize,
     /// Why the package is not checked after all.
     pub unchecked: Option<Unchecked>,
     /// How many steps that lead to themselves the checker is inside.
@@ -234,6 +240,8 @@ impl<'a> Checker<'a> {
                 errpos: None,
             },
             delayed: Vec::new(),
+            faces: Vec::new(),
+            told: usize::MAX,
             unchecked: None,
             depth: 0,
         }
@@ -260,7 +268,9 @@ impl<'a> Checker<'a> {
         self.info.get_mut(self.env.file)
     }
 
-    /// Goes on in the file `file`, outside every declaration.
+    /// Goes on in the file `file`, outside every declaration. The
+    /// caller has settled what the type sets found (`typesets.rs`),
+    /// where any can have been computed since.
     pub fn enter(&mut self, file: usize) {
         let Some(&source) = self.files.get(file) else {
             return;
@@ -275,6 +285,7 @@ impl<'a> Checker<'a> {
             iota: None,
             errpos: None,
         };
+        watch(self);
     }
 
     /// The place among the groups of the group that a declaration of
@@ -308,10 +319,16 @@ impl<'a> Checker<'a> {
     pub fn verify_version(&mut self, at: Span, since: Since, what: &str) -> bool {
         let allowed = self.env.lang.allows(since);
         if !allowed {
-            let msg = format!("{what} requires {} or later", since.name());
-            error(self, at, Code::UnsupportedFeature, msg);
+            self.version_error(at, since, what);
         }
         allowed
+    }
+
+    /// Go's error at `at` for `what`, which the Go version of the
+    /// file does not have before `since`: Go's `versionErrorf`.
+    pub fn version_error(&mut self, at: Span, since: Since, what: &str) {
+        let msg = format!("{what} requires {} or later", since.name());
+        error(self, at, Code::UnsupportedFeature, msg);
     }
 
     /// Chooses the files of the package and the Go version of each:
@@ -395,12 +412,15 @@ impl<'a> Checker<'a> {
                 info.set_version(version);
             }
         }
+        // The types were told of files that had no version yet.
+        self.told = usize::MAX;
     }
 
     /// Ends the check: what is left pending becomes final and the
     /// package is complete, as at the end of Go's `checkFiles`.
     fn finish(mut self) -> Result<Checked, Unchecked> {
         self.info.iter_mut().for_each(FileInfo::seal);
+        self.store.types.watch().read(None);
         seal(self.store, self.pkg, self.conf.go_version)?;
         self.unchecked.map_or(
             Ok(Checked {
@@ -445,7 +465,10 @@ pub fn check(
     path: &str,
     sources: &[Source<'_>],
 ) -> Result<Checked, Unchecked> {
-    if !sources.iter().all(|source| built(&source.parsed.tree)) {
+    if !sources
+        .iter()
+        .all(|source| built(&source.parsed.tree, source.src))
+    {
         return Err(Unchecked::Syntax);
     }
     let pkg = new_package(store, path, "");

@@ -69,8 +69,10 @@ pub fn assignable_to(
     if !is_typed(store, vu) {
         return implicit(check, x, t).map_or(no, |_| Ok(()));
     }
+    // Go compares the two before it asks for their names, and the
+    // comparison of two interfaces computes their type sets.
     let unnamed = !has_name(store, v) || !has_name(store, t);
-    if unnamed && identical(store, vu, tu) {
+    if identical(store, vu, tu) && unnamed {
         return Ok(());
     }
     let interface = |typ| matches!(store.types.get(typ), Type::Interface(_));

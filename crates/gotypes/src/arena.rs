@@ -8,6 +8,7 @@ use crate::id::{AliasRef, IfaceRef, NamedRef, ObjId, SigRef, TypeId, append};
 use crate::names::Name;
 use crate::types::{Alias, Interface, Named, Signature, Struct, Term, Type};
 use crate::typeset::TypeSet;
+use crate::watch::Watch;
 
 /// The pools that the lists of types are in.
 #[derive(Debug, Default)]
@@ -49,6 +50,8 @@ pub struct Types {
     /// Whether a question was asked that Go's checker does not come
     /// back from.
     stuck: AtomicBool,
+    /// The checker that reads source by these types, if one does.
+    watch: Watch,
 }
 
 /// A type that is found when it is first asked for and kept from then
@@ -104,6 +107,7 @@ impl Types {
             unders: Vec::new(),
             actuals: Vec::new(),
             stuck: AtomicBool::new(false),
+            watch: Watch::default(),
         }
     }
 
@@ -178,6 +182,13 @@ impl Types {
     /// Where the type set of the interface at `at` is kept.
     pub(crate) fn type_set(&self, at: IfaceRef) -> Option<&OnceLock<TypeSet>> {
         self.sets.get(at.index())
+    }
+
+    /// What a checker that reads source tells these types and hears
+    /// from them.
+    #[must_use]
+    pub const fn watch(&self) -> &Watch {
+        &self.watch
     }
 
     /// Forgets the type set of the interface at `at`, whose methods

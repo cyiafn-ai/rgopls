@@ -3,17 +3,18 @@
 
 use goconstant::{Kind, int64_val, to_int};
 use gosyntax::ast::{ArrayType, ChanDir as Written, ChanType, ExprId, MapType, StarExpr};
-use gotypes::{Array, Basic, Chan, ChanDir, Info, Len, Map, ObjKind, Type, TypeId, is_basic};
-use gotypes::{is_typed, is_valid, resolve_alias};
+use gotypes::{Array, Basic, Chan, ChanDir, Info, Len, Map, ObjId, ObjKind, Type, TypeId};
+use gotypes::{is_basic, is_typed, is_valid, resolve_alias};
 
 use crate::built::{Built, Unchecked, kind};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::constant::representable_const;
 use crate::deep::nested;
-use crate::delayed::Delayed;
+use crate::delayed::{Delayed, later};
 use crate::expr::expr;
 use crate::ident::{ident, lookup};
+use crate::interfaces::interface_type;
 use crate::operand::{Mode, Operand, operand_text};
 use crate::report::{error, span, span_of};
 use crate::resolve::ident_text;
@@ -30,16 +31,68 @@ pub fn non_generic(check: &Checker<'_>, typ: TypeId) {
     resolve_alias(check.store, typ);
 }
 
-/// The type that the expression `e` is: Go's `typ`, which is
-/// `declaredType` without a name.
+/// The type that the expression `e` is: Go's `typ`.
 pub fn type_expr(check: &mut Checker<'_>, e: ExprId) -> TypeId {
     let mut typ = Basic::Invalid.id();
     nested(check, |checker| typ = typ_internal(checker, e));
+    recorded(check, e, typ)
+}
+
+/// Records `typ` as the type that the expression `e` is.
+#[inline]
+fn recorded(check: &mut Checker<'_>, e: ExprId, typ: TypeId) -> TypeId {
     non_generic(check, typ);
     if let Some(info) = check.found() {
         info.record(e, Mode::TypeExpr, typ, None);
     }
     typ
+}
+
+/// The type that the expression `e` is, the right-hand side of the
+/// declaration of the type name `def`: Go's `declaredType` with a
+/// name.
+///
+/// Go hands the name down through parentheses to an interface type,
+/// whose methods get the type of the name for their receiver if it
+/// is a defined type (`interface_type`), and to nothing else. So only
+/// those two are read here, and every other type goes the way of all
+/// types without a name to carry.
+#[inline]
+pub fn defined_type(check: &mut Checker<'_>, e: ExprId, def: ObjId) -> TypeId {
+    if matches!(kind(e), Built::Paren(_) | Built::Interface(_)) {
+        named_type(check, e, def)
+    } else {
+        type_expr(check, e)
+    }
+}
+
+/// [`defined_type`] for an expression in parentheses or an interface
+/// type, and for what is inside the parentheses.
+fn named_type(check: &mut Checker<'_>, e: ExprId, def: ObjId) -> TypeId {
+    let typ = match kind(e) {
+        Built::Paren(paren) => {
+            let inner = check.tree().get(paren).x;
+            let mut typ = Basic::Invalid.id();
+            nested(check, |checker| typ = named_type(checker, inner, def));
+            typ
+        }
+        Built::Interface(written) => interface_type(check, written, Some(def)),
+        Built::Bad
+        | Built::Ident(_)
+        | Built::BasicLit(_)
+        | Built::Unary(_)
+        | Built::Binary(_)
+        | Built::Star(_)
+        | Built::Call(_)
+        | Built::Array(_)
+        | Built::Map(_)
+        | Built::Chan(_)
+        | Built::Struct(_)
+        | Built::Func(_)
+        | Built::Ellipsis(_)
+        | Built::Other => return type_expr(check, e),
+    };
+    recorded(check, e, typ)
 }
 
 /// The type of a variable that the expression `e` is: Go's
@@ -54,7 +107,7 @@ pub fn var_type(check: &mut Checker<'_>, e: ExprId) -> TypeId {
 /// variable: Go's `validVarType`.
 pub fn valid_var_type(check: &mut Checker<'_>, e: ExprId, typ: TypeId) {
     let file = check.env.file;
-    check.delayed.push(Delayed::VarType { file, expr: e, typ });
+    later(check, Delayed::VarType { file, expr: e, typ });
 }
 
 /// The type that the expression `e` is, and the invalid type for
@@ -91,7 +144,7 @@ fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
             let elem = var_type(check, map.value);
             let file = check.env.file;
             let expr = map.key;
-            check.delayed.push(Delayed::MapKey { file, expr, key });
+            later(check, Delayed::MapKey { file, expr, key });
             return check.store.types.push(Type::Map(Map { key, elem }));
         }
         Built::Chan(chan) => {
@@ -109,6 +162,7 @@ fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
             return struct_type(check, written);
         }
         Built::Func(func) => return func_type(check, func, e),
+        Built::Interface(written) => return interface_type(check, written, None),
         Built::BasicLit(_)
         | Built::Unary(_)
         | Built::Binary(_)

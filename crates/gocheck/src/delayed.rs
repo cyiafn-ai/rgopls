@@ -1,14 +1,16 @@
 //! The checks that wait until every declaration is checked: what Go
 //! passes to `later`, and `processDelayed`.
 
-use gosyntax::ast::ExprId;
-use gotypes::{ObjId, Type, TypeId, comparable, deref, type_set, under};
+use gosyntax::ast::{ExprId, Pos};
+use gotypes::{ObjId, Type, TypeId, comparable, deref, settle_type_set, type_set, under};
 
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::cycles::valid_type;
 use crate::operand::type_text;
 use crate::report::{error, soft_error, span};
+use crate::typesets::{overlap, settle};
+use crate::union::check_terms;
 
 /// A check that waits until every declaration is checked.
 #[derive(Clone, Copy, Debug)]
@@ -45,13 +47,56 @@ pub enum Delayed {
         /// The type.
         typ: TypeId,
     },
+    /// The type set of `interface`, an interface type written in
+    /// `file`, unless something asked for it before.
+    TypeSet {
+        /// The file of the type.
+        file: usize,
+        /// The interface type.
+        interface: TypeId,
+    },
+    /// Whether the terms of `union`, written as `expr` in `file`, can
+    /// be terms and share no type.
+    Terms {
+        /// The file of `expr`.
+        file: usize,
+        /// The union as written.
+        expr: ExprId,
+        /// The union.
+        union: TypeId,
+    },
+    /// Whether the first of `methods`, which an element at `at`
+    /// brought into a type set that had the second from `other_at`,
+    /// is the same method. `file` is what the checker was in when the
+    /// type set was computed.
+    Overlap {
+        /// The file whose Go version decides.
+        file: usize,
+        /// Where the element is written.
+        at: Pos,
+        /// The method and the one of its id before it.
+        methods: (ObjId, ObjId),
+        /// Where the type set had that one from.
+        other_at: Pos,
+    },
+}
+
+/// Puts `action` off until every declaration is checked: Go's
+/// `later`.
+pub fn later(check: &mut Checker<'_>, action: Delayed) {
+    settle(check);
+    check.delayed.push(action);
 }
 
 /// Runs the checks that waited for the declarations: Go's
 /// `processDelayed`.
 pub fn process_delayed(check: &mut Checker<'_>) {
     let mut next = 0;
-    while let Some(&action) = check.delayed.get(next) {
+    loop {
+        settle(check);
+        let Some(&action) = check.delayed.get(next) else {
+            break;
+        };
         next += 1;
         match action {
             Delayed::VarType { file, expr, typ } => {
@@ -70,13 +115,29 @@ pub fn process_delayed(check: &mut Checker<'_>) {
                 check.enter(file);
                 check_embedded(check, expr, typ);
             }
+            Delayed::TypeSet { file, interface } => {
+                check.enter(file);
+                settle_type_set(check.store, interface);
+            }
+            Delayed::Terms { file, expr, union } => {
+                check.enter(file);
+                check_terms(check, expr, union);
+            }
+            Delayed::Overlap {
+                file,
+                at,
+                methods,
+                other_at,
+            } => {
+                check.enter(file);
+                overlap(check, at, methods, other_at);
+            }
         }
     }
 }
 
 /// Reports an interface that only a constraint can be where it is
 /// the type of a variable: what Go's `validVarType` does later.
-/// `comparable` is the one such interface of constant declarations.
 fn check_var_type(check: &mut Checker<'_>, expr: ExprId, typ: TypeId) {
     let Some(under) = under(check.store, typ) else {
         return;
@@ -90,8 +151,13 @@ fn check_var_type(check: &mut Checker<'_>, expr: ExprId, typ: TypeId) {
     if set.is_method_set() {
         return;
     }
+    let why = if set.comparable {
+        "interface is (or embeds) comparable"
+    } else {
+        "interface contains type constraints"
+    };
     let msg = format!(
-        "cannot use type {} outside a type constraint: interface is (or embeds) comparable",
+        "cannot use type {} outside a type constraint: {why}",
         type_text(check, typ)
     );
     soft_error(

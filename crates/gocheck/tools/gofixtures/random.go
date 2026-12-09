@@ -23,6 +23,9 @@ type generator struct {
 	// shapes says that it writes struct and function types too: two
 	// packages of three with types do.
 	shapes bool
+	// faces says that it writes interface types too: two packages of
+	// three with struct and function types do.
+	faces bool
 }
 
 func pick[T any](g *generator, of []T) T { return of[g.random.IntN(len(of))] }
@@ -109,6 +112,9 @@ func (g *generator) leaf(kind byte) string {
 	}
 	if g.shapes && g.chance(12) {
 		return pick(g, shapedUses)
+	}
+	if g.faces && g.chance(8) {
+		return pick(g, facedUses)
 	}
 	if g.types && g.chance(6) {
 		if g.chance(3) {
@@ -241,6 +247,9 @@ func (g *generator) odd(kind byte, depth int) string {
 func (g *generator) typ(depth int) string {
 	if g.shapes && g.chance(4) {
 		return g.shaped(depth)
+	}
+	if g.faces && g.chance(4) {
+		return g.faced(depth)
 	}
 	if depth <= 0 || g.chance(3) {
 		if g.chance(2) {
@@ -524,6 +533,7 @@ func (g *generator) pkg() (string, []string) {
 	g.vars = !g.chance(4)
 	g.types = g.vars && !g.chance(3)
 	g.shapes = g.types && !g.chance(3)
+	g.faces = g.shapes && !g.chance(3)
 	name := "p"
 	if g.chance(15) {
 		name = pick(g, []string{"main", "_", "q", "init"})

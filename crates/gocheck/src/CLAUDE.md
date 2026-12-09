@@ -26,7 +26,8 @@ takes the `Checker`, because a type has one `impl` block here.
   Go's `packageObjects`, `objDecl`, `constDecl`, `varDecl`,
   `typeDecl` and `cleanup`.
 - `delayed.rs` is `Delayed`, a check that waits until every
-  declaration is checked, and Go's `processDelayed`.
+  declaration is checked, Go's `later` and `processDelayed`, and
+  `validVarType`.
 - `cycles.rs` is the declarations that lead back to themselves: Go's
   `directCycles`, `validCycle`, `cycleError`, `isComplete` and
   `validType`.
@@ -36,13 +37,22 @@ takes the `Checker`, because a type has one `impl` block here.
 - `expr.rs` is `raw_expr`, `expr`, `expr_or_type`, literals and `*x`.
 - `ident.rs` is a name as an operand or as a type: Go's `ident`, and
   `use`.
-- `typexpr.rs` is a type as written: Go's `typ`, `varType`,
-  `typInternal` and `arrayLength`, and `non_generic`, the question
-  of Go's `isGeneric`.
+- `typexpr.rs` is a type as written: Go's `typ`, `declaredType`
+  (`defined_type`, for the right-hand side of a type declaration),
+  `varType`, `typInternal` and `arrayLength`, and `non_generic`, the
+  question of Go's `isGeneric`.
 - `structs.rs` is a struct type as written: Go's `structType`,
   `embeddedFieldIdent`, `declareInSet` and `tag`.
 - `signature.rs` is a function type as written: Go's `funcType`,
   `collectParams` and `declareParams`.
+- `interfaces.rs` is an interface type as written: Go's
+  `interfaceType`.
+- `union.rs` is an element of an interface that is a type or a union
+  of terms: Go's `parseUnion`, `parseTilde` and `flattenUnion`, and
+  the check of the terms that waits.
+- `typesets.rs` reports what the computation of a type set found:
+  the errors of Go's `computeInterfaceTypeSet` (`settle`), and
+  `Written`, where an interface type stands.
 - `unary.rs` and `binary.rs` are the operators, `comparison.rs` the
   comparisons and `shift.rs` the shifts.
 - `call.rs` is a call: a conversion, the error for what is no
@@ -87,12 +97,14 @@ get a value, the file of the value and the value as written.
 `built` allows files whose declarations are `const`, `var` and `type`
 declarations without type parameters and whose expressions are names,
 literals, parentheses, operators with one or two operands, `*x`,
-calls, and the types `[N]T`, `[]T`, `map[K]V`, channels, struct types
-and function types. A call must convert: a call of a built-in
-function or of a value of a function type is declined while it is
-checked, and so is a struct type with a tag that is no UTF-8.
-Anything else (an interface type, a selector, a composite literal, a
-type parameter) is `Unchecked`, so no answer is ever half right. The
+calls, and the types `[N]T`, `[]T`, `map[K]V`, channels, struct
+types, function types and interface types. A call must convert: a
+call of a built-in function or of a value of a function type is
+declined while it is checked, and so is a struct type with a tag that
+is no UTF-8. An interface type with more than 12 methods, two of
+them of one name, is declined too ("Differences from Go"). Anything
+else (a selector, a composite literal, a type parameter) is
+`Unchecked`, so no answer is ever half right. The
 recorder applies the same rule (`tools/gofixtures/built.go`), and a
 record is Go's whole answer or the word `unbuilt`.
 
@@ -291,15 +303,95 @@ While a value that a constant inherits is checked, every error is at
 the constant (`Env::errpos`), and so is every part of an error of
 several parts.
 
+## Interface types
+
+`interface_type` makes the interface before it reads the elements,
+so that a method can name the type it is in. A method is a function
+with a receiver: a variable without a name of the defined type, if
+the interface is the right-hand side of a type definition (also in
+parentheses), and of the interface itself otherwise. Only
+`defined_type` hands the name of the declaration down, and only
+through parentheses to an interface type, so `type_expr` and every
+other kind of type know nothing of it. The receiver is read from the
+name again for each method, after the signature of that method is
+checked, as Go reads `def.typ`: a cycle found meanwhile makes the
+name invalid, and that method and the ones after it get the
+interface. The name of an alias declaration is never a defined type.
+An element without a name is a type or a union (`parse_union`).
+`fill_interface` of `gotypes` then sorts the methods and completes
+the interface.
+
+Go computes the type set of an interface when something first asks
+for it, and reports then what is wrong with it: a method twice, an
+element that the Go version does not have, a union with too many
+terms. The delayed check `TypeSet` asks for every interface, but
+identity, assignability and comparison ask before, in the middle of
+a declaration. `gotypes` computes the set at the same moments, since
+the checker asks its questions in Go's order, and notes what it found
+in a list (`Watch`, `Found`). `settle` reports the list. It runs
+before anything else can be observed: before an error is reported
+(`report`), before a check is put off (`later`), before each delayed
+check, before `obj_decl` enters another declaration and when it
+comes back from one (`resume`). `Checker::enter` does not settle: its
+caller has. So the errors of a type set stand where Go has them, and
+no function between the question and its answer has to hand them up.
+`settle` is a flag read in the caller and a call only when something
+was found, since it runs for every declaration and error.
+
+The Go version that decides is the one of the file in which the set
+is first asked for, not the one where the interface is written:
+`watch` tells `gotypes` whether elements that are no interfaces are
+allowed. It runs when a declaration is entered or left and tells
+only when the file is another one than last time (`Checker::told`).
+`init_versions` forgets that file, because the files entered before
+it had no version yet, and `finish` turns the watch off, so a store
+notes nothing once its check is over.
+
+Go facts that the code keeps:
+
+- An interface inside itself through another one (`type H interface
+  { J; a() }`, `type J interface { H; b() }`) sees the set of the one
+  that is being computed as empty. So which of the two is asked first
+  decides what each ends as, and `assignable_to` must ask
+  `identical` before it looks whether a type has a name, as Go does:
+  the comparison of two interfaces computes both sets.
+- A method that an embedded interface brings a second time is not an
+  error by itself: Go checks later whether the two have identical
+  types, and before go1.14 it is an error in any case
+  (`Delayed::Overlap`). The same method coming twice (two embedded
+  interfaces that embed a third) goes the same way. The Go version of
+  that later check is the one of the file where the set was computed.
+- The type of the name being defined is read anew for each method. A
+  cycle that is no valid one, found while the parameters of a method
+  were checked, makes the name's type invalid, and that method and
+  the ones after it have the interface for a receiver.
+- The methods are kept sorted by name, with both of two methods of
+  one name, and the type set reports the second in that order.
+- A union of one term without `~` is the type itself. Go records a
+  union type for every `~T` and for the terms up to each `|`: they
+  are parts of one list of terms here. At the 101st term Go reports
+  and the whole union is the invalid type, but the unions up to the
+  100th term are recorded.
+- The terms are checked when all types are complete (`check_terms`),
+  in a message a term is written with the path of its package
+  (`p.T`), where types are written with the name.
+- `validType` looks into the embedded types of an interface and the
+  terms of a union (`cycles.rs`).
+- Two aliases whose right-hand sides are still being read are
+  identical to each other in Go (both are nil), and one of them is
+  identical to nothing else. `gotypes` answers so.
+
 ## Go versions
 
 `Config::go_version` is the version of the package and a `//go:build`
 line can ask for another one for its file (`version.rs`, with Go's
 rule that a line which asks for less than go1.21 gets go1.21). `Lang`
 says what a
-file allows, and the checks so far are the number literals of go1.13
-and the predeclared `any` and `comparable` of go1.18. A version newer
-than go1.27 is an error, as in Go.
+file allows, and the checks so far are the number literals of go1.13,
+the predeclared `any` and `comparable` of go1.18, an element of an
+interface that is no interface (go1.18) and a method that two
+embedded interfaces both bring (go1.14). A version newer than go1.27
+is an error, as in Go.
 
 ## Differences from Go
 
@@ -308,6 +400,11 @@ than go1.27 is an error, as in Go.
   `Checked::stuck` for the first.
 - A struct type with a tag that is no UTF-8 is declined: the names
   of the store are texts. Go keeps the bytes.
+- An interface type with more than 12 methods of which two have one
+  name is declined (`sortable` in `built.rs`). Go sorts the methods
+  with a sort that keeps the order of equal names only up to 12
+  elements, and which of the two it reports as the duplicate follows
+  from that order. A port of Go's `pdqsort` would lift this.
 - Nesting past 250,128 levels is declined, where Go goes on until its
   stack of one gigabyte is full.
 - Go's `mayConvert` ends with a test that neither operand is a
@@ -322,8 +419,13 @@ These parts of the Go functions above cannot be reached with what is
 built. They are not written, because nothing could prove them: each
 was a deliberate break that no recorded package noticed.
 
-- `validVarType`: the words for an interface with type constraints
-  other than `comparable`.
+- `interfaceType`: `interface methods cannot have type parameters`
+  and `is not a method signature`. The parser gives a method a
+  function type without type parameters. A tree that is otherwise is
+  declined.
+- `parseUnion` and `parseTilde`: a type parameter as a term or under
+  `~`, and `typeDecl`'s `using type constraint` for a constraint of
+  another package.
 - `typInternal`: the error for an operator, a literal or a call where
   a type is written. The parser puts none there, and such a tree is
   declined.
@@ -342,8 +444,8 @@ was a deliberate break that no recorded package noticed.
 - `initVars`: a value for each variable and a call with several
   results. Package variables with a value each are checked one by one
   (`initVar`).
-- `validType`: unions, the embedded types of interfaces, and the
-  instances of generic types with their second list.
+- `validType`: the instances of generic types with their second
+  list.
 - `structType` and `embeddedFieldIdent`: `embedded field type has no
   name`. The parser gives an embedded field an identifier or a
   pointer to one, and the blank name where neither is written. Such
@@ -432,7 +534,7 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Local variables, interface types, selectors and composite literals,
+Local variables, selectors and composite literals,
 type parameters, functions and statements, calls of functions and
 built-in functions, imports, and with them most of Go's `Info`:
 selections, instances, and the implicits other than parameters.

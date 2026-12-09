@@ -24,6 +24,7 @@ mod expr;
 mod ident;
 mod info;
 mod initorder;
+mod interfaces;
 mod operand;
 mod report;
 mod resolve;
@@ -34,8 +35,10 @@ mod source;
 mod structs;
 #[cfg(test)]
 mod tests;
+mod typesets;
 mod typexpr;
 mod unary;
+mod union;
 mod untyped;
 mod version;
 

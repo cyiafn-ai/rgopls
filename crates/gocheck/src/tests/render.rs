@@ -8,6 +8,7 @@ use gotypes::{ObjId, ObjKind, Qualifier, Scope, ScopeId, Store, VarKind};
 use gotypes::{expr_string, name, names, object_string, type_string};
 
 use super::ring::names_ring;
+use super::sets::type_sets;
 use crate::source::Files;
 use crate::{Checked, Config, Declared, Error, FileInfo, Source, check};
 
@@ -77,9 +78,9 @@ fn declared(info: &FileInfo, x: ExprId, uses: bool) -> Option<Declared> {
 }
 
 /// What is needed to write an answer.
-struct Writer<'a> {
+pub(super) struct Writer<'a> {
     /// The store the package is in.
-    store: &'a Store,
+    pub(super) store: &'a Store,
     /// The files.
     sources: &'a [Source<'a>],
     /// Their positions.
@@ -90,7 +91,7 @@ struct Writer<'a> {
 
 impl Writer<'_> {
     /// A position as the letter of its file and the offset in it.
-    fn at(&self, pos: Pos) -> String {
+    pub(super) fn at(&self, pos: Pos) -> String {
         if !pos.is_valid() {
             return "-".to_owned();
         }
@@ -102,13 +103,13 @@ impl Writer<'_> {
     }
 
     /// Each file: its number, what is recorded for it and its tree.
-    fn each_file(&self) -> impl Iterator<Item = (usize, &FileInfo, &Tree)> {
+    pub(super) fn each_file(&self) -> impl Iterator<Item = (usize, &FileInfo, &Tree)> {
         let files = self.checked.files.iter().zip(self.sources).enumerate();
         files.map(|(file, (info, source))| (file, info, &source.parsed.tree))
     }
 
     /// A position of the tree of `file`.
-    fn in_file(&self, file: usize, pos: Pos) -> String {
+    pub(super) fn in_file(&self, file: usize, pos: Pos) -> String {
         self.at(self.files.lift(file, pos))
     }
 
@@ -261,7 +262,7 @@ impl Writer<'_> {
 
     /// The expressions of the file `file`, in the order of Go's
     /// `Inspect`.
-    fn exprs(&self, file: usize) -> impl Iterator<Item = ExprId> {
+    pub(super) fn exprs(&self, file: usize) -> impl Iterator<Item = ExprId> {
         let expr = |node| {
             if let Node::Expr(x) = node {
                 Some(x)
@@ -367,7 +368,7 @@ impl Writer<'_> {
 /// version `version`, or `unbuilt`, or `endless` for a package that
 /// the recorder does not show Go: what the recorder calls a record
 /// `check`.
-pub(super) fn answer(version: &str, texts: Vec<Vec<u8>>) -> Result<[String; 6], String> {
+pub(super) fn answer(version: &str, texts: Vec<Vec<u8>>) -> Result<[String; 7], String> {
     let parsing = Parsing::of(texts);
     let sources = parsing.sources();
     let mut store = Store::new();
@@ -397,5 +398,6 @@ pub(super) fn answer(version: &str, texts: Vec<Vec<u8>>) -> Result<[String; 6], 
         writer.idents(true),
         scopes,
         writer.implicits(),
+        type_sets(&writer),
     ])
 }

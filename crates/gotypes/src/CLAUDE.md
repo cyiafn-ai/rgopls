@@ -49,13 +49,16 @@
   of fields and methods.
 - `ids.rs` is the id of an object as a pair of numbers: `same_id`,
   `same_pkg`, `Ids`, the set that finds a second object of one id and
-  the place of the first, `distinct`, and the order of two ids as
-  texts, which Go sorts methods and method sets by.
+  the place of the first, and the order of two ids as texts, which
+  Go sorts methods and method sets by.
 - `compare.rs` is `In`, a type read under a substitution, and
   `Compare`, the state of one question about types.
 - `terms.rs` is the lists of type terms: Go's `typeterm.go` and
   `typelists.go`.
 - `typeset.rs` is the type set of an interface: Go's `typeset.go`.
+- `watch.rs` is `Watch` and `Found`: what a checker that reads source
+  tells the computation of a type set (the Go version) and hears
+  from it (what Go's checker reports there).
 - `identical.rs` is `identical` and `identical_ignore_tags`: Go's
   `comparer`. Both answer two equal ids and two basic types at once
   (`at_once`), before they make a `Compare`. The unifier shares `Pair`, the two interfaces a
@@ -219,7 +222,9 @@ so `Types::stuck` says that Go would not have come back:
   side yet (Go's `assert` in `resolveUnderlying`; the cell of such a
   type says `AWAITED` from `declare_named` on),
 - what is under an alias that is not read to its end (a nil
-  dereference in Go),
+  dereference in Go). `identical` does not ask that: Go's `Unalias`
+  gives nil for such an alias, two of them are identical and one is
+  identical to nothing else,
 - what is under names that lead back to themselves (Go never ends;
   the walk stops after as many steps as there are defined types).
 
@@ -316,6 +321,24 @@ set: a type parameter embedded in an interface or in a union. Then
 `new_type_param` returns `None` and `set_constraint` returns `false`.
 Go's interface is left with the set of every type after that panic.
 Here the set keeps what could be computed and stays `broken`.
+
+A checker of source needs three more things. `new_interface` wants
+the methods and the embedded types at once, but a method of an
+interface as written can name the interface: the checker pushes an
+empty interface and `fill_interface` completes it, with the methods
+sorted as `new_interface` sorts them. Go's `computeInterfaceTypeSet`
+reports errors when it has a checker: a method twice, an element that
+is no interface before go1.18 (which it then leaves out), a union
+whose set passes 100 terms. And the set can be asked for first in
+the middle of any question. `Types::watch` is the `Watch` of the
+store: the checker says with `read` whether it reads source and
+whether its Go version has such elements, the computation notes each
+`Found` in Go's order, and the checker takes the list before anything
+else of it can be observed. With the watch off, which is how a store
+starts, nothing is noted and no place of a method is kept.
+`settle_type_set` computes a set that nobody asked for yet, which
+Go's checker does for every interface type once the declarations are
+checked.
 
 `identical`, the type sets and `comparable` call themselves for each
 type inside a type, as Go does. A type nested deeper than the stack

@@ -3,6 +3,8 @@
 
 use crate::compare::{Compare, In};
 use crate::identical::same;
+use crate::store::Store;
+use crate::types::Term;
 
 /// A term of a type set: a type, or with a tilde every type whose
 /// underlying type it is.
@@ -70,6 +72,21 @@ fn disjoint(cx: &mut Compare<'_>, x: Typed, y: Typed) -> bool {
     };
     let (ux, uy) = (of(x, y), of(y, x));
     !same(cx, ux, uy)
+}
+
+/// The place among `terms` of the first term that shares a type with
+/// `y`, as Go's `overlappingTerm`: a term of an interface type shares
+/// none.
+#[must_use]
+pub fn overlapping_term(store: &Store, terms: &[Term], y: Term) -> Option<usize> {
+    let mut cx = Compare::new(store);
+    let typed = |term: Term| Typed {
+        tilde: term.tilde,
+        at: In::plain(term.typ),
+    };
+    terms.iter().position(|&x| {
+        cx.interface(In::plain(x.typ)).is_none() && !disjoint(&mut cx, typed(x), typed(y))
+    })
 }
 
 /// The term `term` with every later term that shares a type with it,

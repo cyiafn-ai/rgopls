@@ -978,6 +978,15 @@ var g = A(1) << 1
 var h = 1 << A(1)
 var i [A(1)]int
 var j = A(i)`,
+	`type U = struct{ x T }
+type T = [(*T)(nil) == (*U)(nil)]int`,
+	`type U = struct{ x T }
+type T = [(*U)(nil) == (*T)(nil)]int
+var a = T(1) == U(2)`,
+	`type U = struct{ x T }
+type T = [(*T)(nil) == (*int)(nil)]int`,
+	`type U = struct{ x T }
+type T = [(*int)(nil) == (*U)(nil)]int`,
 }
 
 // typedPackages are packages of several files that declare types.

@@ -143,9 +143,34 @@ pub fn new_interface(store: &mut Store, methods: &[ObjId], embeddeds: &[TypeId])
     for &method in methods {
         give_receiver(store, method, interface);
     }
+    fill(store, interface, &sorted, embeddeds);
+    Some(interface)
+}
+
+/// Gives the interface type `interface`, which was added without
+/// anything, the methods `methods` and the embedded types `embeddeds`.
+///
+/// It is the end of `interfaceType` in Go's checker, for an interface
+/// that its methods name as their receiver before it has them. The
+/// methods are sorted as Go sorts them, and two of one name stay
+/// in their order, which is Go's order for up to 12 methods. Nothing
+/// may have asked for the type set of the interface before.
+pub fn fill_interface(
+    store: &mut Store,
+    interface: TypeId,
+    methods: &mut [ObjId],
+    embeddeds: &[TypeId],
+) {
+    methods.sort_by(|&a, &b| order(store, a, b));
+    fill(store, interface, methods, embeddeds);
+}
+
+/// Gives the interface type `interface` the methods `sorted` and the
+/// embedded types `embeddeds`.
+fn fill(store: &mut Store, interface: TypeId, sorted: &[ObjId], embeddeds: &[TypeId]) {
     let pools = store.types.pools_mut();
     let filled = Interface {
-        methods: append(&mut pools.objs, &sorted),
+        methods: append(&mut pools.objs, sorted),
         embeddeds: append(&mut pools.types, embeddeds),
         implicit: false,
     };
@@ -154,7 +179,6 @@ pub fn new_interface(store: &mut Store, methods: &[ObjId], embeddeds: &[TypeId])
     {
         *interface = filled;
     }
-    Some(interface)
 }
 
 /// Gives the method `method` a receiver of the type `typ` if it has none.

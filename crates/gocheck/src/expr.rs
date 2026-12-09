@@ -80,7 +80,12 @@ fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
         Built::Star(id) => star(check, x, check.tree().get(id)),
         Built::Unary(id) => unary(check, x, check.tree().get(id), e),
         Built::Binary(id) => binary(check, x, check.tree().get(id), e),
-        Built::Array(_) | Built::Map(_) | Built::Chan(_) | Built::Struct(_) | Built::Func(_) => {
+        Built::Array(_)
+        | Built::Map(_)
+        | Built::Chan(_)
+        | Built::Struct(_)
+        | Built::Func(_)
+        | Built::Interface(_) => {
             x.mode = Mode::TypeExpr;
             x.typ = type_expr(check, e);
         }

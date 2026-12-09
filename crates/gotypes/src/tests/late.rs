@@ -5,8 +5,8 @@
 use gosyntax::ast::Pos;
 
 use crate::{
-    Basic, Object, Store, Type, TypeId, declare_alias, declare_named, new_named, resolve_alias,
-    resolve_under, set_rhs, settle_declared, unalias, under,
+    Basic, Object, Store, Type, TypeId, declare_alias, declare_named, identical, new_named,
+    resolve_alias, resolve_under, set_rhs, settle_declared, unalias, under,
 };
 
 /// The object of a type name.
@@ -154,4 +154,24 @@ fn a_defined_type_behind_an_unread_alias_is_stuck() {
     let t = defined(&mut store, "T", Some(a));
     assert_eq!(under(&store, t), None);
     assert!(store.types.stuck());
+}
+
+#[test]
+fn two_unread_aliases_are_identical_and_one_is_identical_to_nothing_else() {
+    let mut store = Store::new();
+    let obj = type_name(&mut store, "A");
+    let a = declare_alias(&mut store, obj);
+    let obj = type_name(&mut store, "B");
+    let b = declare_alias(&mut store, obj);
+    let (to_a, to_b) = (Type::Pointer(a), Type::Pointer(b));
+    let (to_a, to_b) = (store.types.push(to_a), store.types.push(to_b));
+    assert!(identical(&store, a, b));
+    assert!(identical(&store, to_a, to_b));
+    let int = Basic::Int.id();
+    assert!(!identical(&store, a, int));
+    assert!(!identical(&store, int, b));
+    let t = defined(&mut store, "T", Some(int));
+    assert!(!identical(&store, a, t));
+    assert!(!identical(&store, t, a));
+    assert!(!store.types.stuck());
 }
