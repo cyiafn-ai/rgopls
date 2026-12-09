@@ -8,7 +8,7 @@ use crate::{Mode, Qualifier, TypeId, Unifier, fulfil, name, type_string};
 
 /// Takes `count` types that may be none, in the order they were
 /// pushed.
-fn maybe_types(machine: &mut Machine, count: usize) -> Option<Vec<Option<TypeId>>> {
+pub fn maybe_types(machine: &mut Machine, count: usize) -> Option<Vec<Option<TypeId>>> {
     let mut list = (0..count)
         .map(|_| machine.typ().map(|typ| typ.0))
         .collect::<Option<Vec<_>>>()?;
@@ -105,20 +105,12 @@ pub fn of_unify(machine: &mut Machine, word: &str) -> Option<String> {
     }
 }
 
-/// The type that `program` leaves on top.
-fn made(machine: &mut Machine, program: &str) -> TypeId {
-    let Some(super::machine::Item::Type(Some(typ))) = machine.run(program) else {
-        panic!("{program} makes no type");
-    };
-    typ
-}
-
 #[test]
 fn a_type_parameter_that_is_not_bound_stands_for_nothing() {
     let mut machine = Machine::new();
-    let bound = made(&mut machine, "univ:any tparam:1:P");
-    let free = made(&mut machine, "univ:any tparam:1:Q");
-    let int = made(&mut machine, "basic:2");
+    let bound = machine.made("univ:any tparam:1:P");
+    let free = machine.made("univ:any tparam:1:Q");
+    let int = machine.made("basic:2");
     let mut unifier = Unifier::new(&machine.store, &[bound], &[], true);
     assert!(!unifier.joined(free, free));
     assert!(unifier.joined(bound, bound));
@@ -135,8 +127,8 @@ fn a_type_parameter_that_is_not_bound_stands_for_nothing() {
 #[test]
 fn more_types_than_type_parameters_break_a_unifier() {
     let mut machine = Machine::new();
-    let bound = made(&mut machine, "univ:any tparam:1:P");
-    let int = made(&mut machine, "basic:2");
+    let bound = machine.made("univ:any tparam:1:P");
+    let int = machine.made("basic:2");
     let given = [Some(int), Some(int)];
     assert!(Unifier::new(&machine.store, &[bound], &given, true).broken());
     assert!(!Unifier::new(&machine.store, &[bound], &given[..1], true).broken());

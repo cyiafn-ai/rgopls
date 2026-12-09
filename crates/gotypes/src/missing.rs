@@ -48,22 +48,47 @@ impl Missing {
     }
 }
 
+/// What decides whether a method that a type has is the method that
+/// an interface asks for: the `equivalent` of Go's `missingMethod`.
+pub trait Judge<'s> {
+    /// The state of the question that is being asked.
+    fn cx(&mut self) -> &mut Compare<'s>;
+
+    /// Whether the type of the function `have` is what the type of
+    /// `method` asks for.
+    fn alike(&mut self, have: Method, method: Method) -> bool;
+}
+
+/// The type of a method as it is read where the method is.
+fn typ_in(store: &Store, method: Method) -> Option<In> {
+    let typ = store.objects.get(method.obj)?.typ?;
+    Some(In {
+        typ,
+        env: method.env,
+    })
+}
+
+/// The types of two methods are to be identical.
+impl<'s> Judge<'s> for Compare<'s> {
+    fn cx(&mut self) -> &mut Self {
+        self
+    }
+
+    fn alike(&mut self, have: Method, method: Method) -> bool {
+        let store = self.store();
+        same(self, typ_in(store, have), typ_in(store, method))
+    }
+}
+
 /// The function `have`, read in an environment, if its type is not the
 /// type of `method`.
-fn differs(cx: &mut Compare<'_>, have: Method, method: Method) -> Option<Why> {
-    let store = cx.store();
-    let typ = |method: Method| {
-        let typ = store.objects.get(method.obj)?.typ?;
-        Some(In {
-            typ,
-            env: method.env,
-        })
-    };
-    (!same(cx, typ(have), typ(method))).then_some(Why::WrongType(have.obj))
+fn differs<'s, J: Judge<'s>>(judge: &mut J, have: Method, method: Method) -> Option<Why> {
+    (!judge.alike(have, method)).then_some(Why::WrongType(have.obj))
 }
 
 /// What the type `v`, which is no interface, has in place of `method`.
-fn lacks(cx: &mut Compare<'_>, v: TypeId, method: Method) -> Option<Why> {
+fn lacks<'s, J: Judge<'s>>(judge: &mut J, v: TypeId, method: Method) -> Option<Why> {
+    let cx = judge.cx();
     let store = cx.store();
     let wanted = store.objects.get(method.obj)?;
     let is_func = |obj: ObjId| {
@@ -79,7 +104,7 @@ fn lacks(cx: &mut Compare<'_>, v: TypeId, method: Method) -> Option<Why> {
                 obj,
                 env: Env::NONE,
             };
-            differs(cx, have, method)
+            differs(judge, have, method)
         }
         Lookup::Ambiguous(_) => Some(Why::Ambiguous),
         Lookup::NeedsPointer => Some(Why::PointerReceiver),
@@ -99,8 +124,15 @@ fn lacks(cx: &mut Compare<'_>, v: TypeId, method: Method) -> Option<Why> {
     }
 }
 
-/// Go's `missingMethod`, for a question that is being asked.
-pub fn missing(cx: &mut Compare<'_>, v: TypeId, iface: TypeId, fixed: bool) -> Option<Missing> {
+/// Go's `missingMethod`, for a question that is being asked. `judge`
+/// says whether a method that `v` has is the one that is asked for.
+pub fn missing<'s, J: Judge<'s>>(
+    judge: &mut J,
+    v: TypeId,
+    iface: TypeId,
+    fixed: bool,
+) -> Option<Missing> {
+    let cx = judge.cx();
     let store = cx.store();
     let Some((wanted, env)) = cx.interface(In::plain(iface)) else {
         // Go takes the type for an interface without looking.
@@ -118,11 +150,11 @@ pub fn missing(cx: &mut Compare<'_>, v: TypeId, iface: TypeId, fixed: bool) -> O
         let why = if let Some(own) = &own {
             let wanted = Wanted::of(store, store.objects.get(method.obj)?, false);
             match method_in(store, &own.methods, &wanted) {
-                Some((_, have)) => differs(cx, have, method),
+                Some((_, have)) => differs(judge, have, method),
                 None => fixed.then_some(Why::NotFound),
             }
         } else {
-            lacks(cx, v, method)
+            lacks(judge, v, method)
         };
         if let Some(why) = why {
             return Some(Missing {

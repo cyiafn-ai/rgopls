@@ -37,3 +37,9 @@ group of cases.
   against its underlying type, an interface against a type with its
   methods, and a type parameter whose type set shares an underlying
   type.
+- `inferring.rs` has the cases named infer: the type arguments of one
+  call of a generic function, from a slice, for two type parameters,
+  through the constraint of a type parameter, from untyped constants,
+  with one type argument given, for a type parameter with methods,
+  and a call whose argument does not fit, which writes the text of
+  its error.

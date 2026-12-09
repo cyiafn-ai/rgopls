@@ -25,6 +25,26 @@ pub enum Qualifier {
     /// By its import path, and not at all for this package: Go's
     /// `RelativeTo`.
     RelativeTo(PkgId),
+    /// By its name, and not at all for this package: what the checker
+    /// writes in its errors of a package whose name no other package
+    /// has that this one imports.
+    Name(PkgId),
+}
+
+impl Qualifier {
+    /// What is written before a name of the package `pkg` and a dot,
+    /// and nothing where no package is written.
+    #[must_use]
+    pub fn prefix(self, store: &Store, pkg: PkgId) -> &str {
+        match self {
+            Self::RelativeTo(this) | Self::Name(this) if this == pkg => "",
+            Self::RelativeTo(_) | Self::Path => path(store, pkg),
+            Self::Name(_) => {
+                let name = store.packages.get(pkg).map_or(Name::EMPTY, |pkg| pkg.name);
+                store.names.get(name)
+            }
+        }
+    }
 }
 
 /// The steps the work has room for when a type is entered, so that the
@@ -219,10 +239,9 @@ impl<'a> Writer<'a> {
         let Some(object) = self.store.objects.get(obj) else {
             return;
         };
-        let prefix = object.pkg.map_or("", |pkg| match self.qualifier {
-            Qualifier::RelativeTo(this) if this == pkg => "",
-            Qualifier::RelativeTo(_) | Qualifier::Path => path(self.store, pkg),
-        });
+        let prefix = object
+            .pkg
+            .map_or("", |pkg| self.qualifier.prefix(self.store, pkg));
         if !prefix.is_empty() {
             self.out.push_str(prefix);
             self.out.push('.');

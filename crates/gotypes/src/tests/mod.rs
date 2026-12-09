@@ -67,6 +67,8 @@ mod arenas;
 mod fields;
 mod generic;
 mod implementing;
+mod inferred;
+mod inferring;
 mod instances;
 mod machine;
 mod members;

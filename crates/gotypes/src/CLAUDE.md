@@ -29,7 +29,8 @@
   which ask a `Compare` for a type that is read without a
   substitution.
 - `typestring.rs` is the text of a type: Go's `typestring.go`, with
-  the two ways its error messages write a function type.
+  the two ways its error messages write a function type, and
+  `Qualifier`, how the package of a name is written.
 - `typesteps.rs` is `Step`, a piece of the work of that writer, and
   what each kind of type plans.
 - `tparams.rs` is `type_params`, the type parameters of a type, and
@@ -73,6 +74,8 @@
   `member`. Go's `lookup.go` without its second half.
 - `missing.rs` is `missing_method`, the method of an interface that a
   type does not have, and `Why`: the second half of Go's `lookup.go`.
+  `Judge` is who says that a method found is the method wanted: a
+  `Compare` asks for identical types, a `Unifier` unifies them.
 - `selection.rs` is `Selection`, what `x.f` selects, with
   `lookup_selection` and `selection_string`: Go's `selection.go`.
 - `methodset.rs` is `MethodSet` and `method_set`: Go's `methodset.go`.
@@ -83,7 +86,8 @@
 - `typehash.rs` is the hash of an instance, by which a context finds
   it: Go's `instanceHash` and the hashing mode of its type writer.
 - `subst.rs` is `Subst`, which puts types in place of type parameters
-  and makes the new types: Go's `subst.go`.
+  and makes the new types: Go's `subst.go`. `Subst::for_call` is the
+  substitution of a checker for a call.
 - `instantiate.rs` is `instantiate`, `instantiate_checked` with
   `Refused`, `new_context` and `instance_of`: Go's `Instantiate`
   without and with validation, `Checker.verify`, `Checker.instance`
@@ -91,7 +95,8 @@
 - `implements.rs` is `implements`, `satisfies`, `assertable_to` and
   what the checker asks with a cause, `unmet` with `Unmet` and
   `assertion_lacks`: Go's `Implements`, `Satisfies`, `AssertableTo`,
-  `Checker.implements` and `Checker.assertableTo`.
+  `Checker.implements` and `Checker.assertableTo`. `lacking` is Go's
+  `hasAllMethods` for any `Judge`.
 - `causes.rs` is `unmet_cause` and `missing_cause`, the texts of Go's
   errors for an `Unmet` and for a method that is missing.
 - `commonunder.rs` is `common_under` and `NoCommon`: Go's
@@ -105,6 +110,24 @@
   interface against a type that has its methods.
 - `bindings.rs` is `Bindings`, what the type parameters of a unifier
   stand for and which of them share a type: Go's `handles`.
+- `inside.rs` is what a walk over a type goes into: `any_inside` asks
+  a question of each type that a type is made of, `type_args` is the
+  type arguments of a defined type, `typ_of` the type of an object,
+  and `is_leaf` says that a type has nothing inside for a walk or a
+  substitution.
+- `parameterized.rs` is `parameterized`, whether a type has one of a
+  list of type parameters inside: Go's `isParameterized`. `Met` is
+  the room of a walk, which one inference uses for all its walks.
+- `cycles.rs` is `kill_cycles`, which takes the type from a type
+  parameter that stands for a type with itself inside: Go's
+  `killCycles`.
+- `infer.rs` is `infer` with `Call` and `Argument`: Go's
+  `Checker.infer`, and of its work the parts that change a store.
+- `inferunify.rs` is the part of it that reads a store: what a
+  unifier finds from the arguments, the constraints and the untyped
+  arguments.
+- `uninferred.rs` is `Uninferred`, why nothing was inferred, with
+  `Known` and `Wording` and the text of Go's error for each.
 - `expand.rs` is `expand`, which gives an instance its underlying
   type, and `settled` and `fulfil`, which ask a question again after
   making what it needed: Go's `Named.Underlying` for an instance.
@@ -500,6 +523,68 @@ held loosely have one walk over both lists of methods, which are
 sorted by id: the methods of the one with fewer are found in order
 among those of the other.
 
+## Inference
+
+`infer` takes a `Call`: the type parameters, the type arguments that
+are given for the first of them, the types of the parameters and the
+arguments, each a type and an `ArgumentKind`. The answer is one type
+for each type parameter, or an `Uninferred`, or `None` where Go
+panics. Go reports an error through its checker. Here the reason is
+data, and `Uninferred::text` writes Go's message from it and a
+`Wording`: the qualifier, the type parameters, and what only a
+caller has, the expression of the argument or the position where a
+type parameter is declared.
+
+Go infers in one function that substitutes and unifies in turn. A
+unifier here reads a store that it cannot change, so `infer` has
+three parts.
+
+1. `Work::written` writes the type arguments that are given into the
+   types of the parameters, with a `Subst`, and hands back the list
+   it got where nothing changes.
+2. `inferunify::unified` runs inside `settled`, so all of it is asked
+   again when an instance was wanted. It unifies each typed argument
+   with its parameter where one of the two has a type parameter
+   inside, then holds each type parameter against its constraint
+   until no more is found (the one type of a constraint is taken, a
+   shared underlying type is unified with, and the methods of a
+   constraint are unified with those of the type through `lacking`),
+   then gives the type parameters that still have no type the default
+   type of their untyped arguments.
+3. `kill_cycles` drops what is inside itself, `Work::simplified` puts
+   the types that were found into each other until nothing changes,
+   and `Work::complete` asks that each type parameter has a type
+   without a type parameter inside.
+
+Each substitution is `Subst::for_call`, which is what Go's checker
+does with the map of a call. The map has every type parameter of the
+call, for itself where it has no type, so a type is walked also when
+nothing is known: the walk panics for what has no type and makes the
+invalid type of a generic type without type arguments. A generic
+function type whose own type parameters are those of the call keeps
+them, because Go takes one that is in the map for the function that
+is being instantiated. The pairs are a list only when a type is
+known, and the type parameters go along as a slice. And an interface
+that the substitution makes gets its type set when it is asked for,
+not at once: a checker computes it later, so an interface that
+embeds a type parameter is no failure in the text of a mismatch.
+
+One inference of `[]P` from `[]int` runs 3,485 instructions and
+makes 5 allocations. It made 16 and ran 6,181 when each walk and
+each substitution had lists of its own. `Work` now has one `Met` for
+its walks, one `Subst` writes all parameters and one each round,
+and types without anything inside (`is_leaf`: a basic type, a
+defined type that is neither generic nor an instance) are neither
+walked nor simplified.
+
+A reason is made where the unifier stops (`Stopped`) and finished
+outside it, because the type of a parameter "with what is known in
+place" is a substitution: `Known` is nothing, unchanged or that type,
+which are Go's three wordings of a mismatch.
+
+`Qualifier::Name` writes the name of a package and nothing for one
+package, which is how the checker writes the types in its errors.
+
 ## Differences from Go
 
 - Where Go panics a constructor returns `None` or `false`:
@@ -600,6 +685,24 @@ among those of the other.
 - `lacking` always asks for a missing method as of a type. Go asks a
   type assertion as of a value in an interface, which differs only
   for an interface, and those are answered before.
+- Go gives type parameters the default types of their untyped
+  arguments in the order of a map. Two type parameters that were
+  unified with each other share one type, so with untyped arguments
+  of two kinds Go infers one kind or the other from run to run. Here
+  the type parameter whose first untyped argument comes later wins.
+  The recorder leaves those out, and `tests/inferred.rs` has them.
+- `infer` takes a type for every parameter and argument. Go panics
+  for a nil type there.
+- A function type that the simplification wrote anew loses its own
+  type parameters at once. Go takes them only when no type parameter
+  of the call is left inside. The type in between is written anew in
+  a later round or is no answer, and nothing reads its type
+  parameters.
+- An argument is an `ArgumentKind`, not an operand: inference asks
+  only whether it is invalid and whether an untyped nil is a value.
+- `infer` does not write the error. `Uninferred::text` gets the
+  expression of the argument and the position of the type parameter
+  as text from the caller.
 
 ## Go facts that the code keeps
 
@@ -697,9 +800,47 @@ among those of the other.
   defined and no type parameter, which no type is too.
 - A type parameter that is listed twice for a unifier is the later
   one, with its type.
+- Inference panics for no type parameter, more type arguments than
+  type parameters, and arguments that are not as many as the
+  parameters. With every type argument given it answers before it
+  looks at an argument, and an invalid argument ends it without an
+  error before anything is unified.
+- An argument is unified with its parameter only when one of the two
+  has a type parameter inside. A parameter whose type parameters all
+  got their types from the type arguments is therefore not looked at,
+  whatever the argument is.
+- An untyped argument counts only for a parameter that is a type
+  parameter itself, and an untyped nil only as a value. The default
+  type of an untyped nil is untyped, which Go asserts it is not.
+- `isParameterized` looks at the type arguments of a defined type
+  and not under it, at the parameters and results of a function type
+  and not at its own type parameters, and at an interface through its
+  type set: any method, or every term. It panics for a union and for
+  no type.
+- `killCycles` panics for a tuple and for no type. Only a type
+  parameter of the call loses its type, and one that is listed twice
+  loses it at its first place.
+- A generic function type that the simplification wrote anew and
+  that has no type parameter of the call inside loses its own type
+  parameters. The type of the argument it came from keeps them.
+- The substitution of a call has every type parameter in its map, so
+  it walks each parameter type also when no type argument is given.
+  It takes a generic function type for the one being instantiated
+  when the first of its own type parameters is in the map, and gives
+  other generic function types new type parameters, which panics for
+  one without a constraint.
+- With a checker a substitution leaves the type set of an interface
+  it makes for later. Without one it computes the set at once, which
+  panics for an interface that embeds a type parameter.
+- The checker declares a method that has no type yet when it looks
+  for a missing method, and asserts that there is a declaration. A
+  method without a type inside a constraint is a panic for that
+  reason.
+- `NewSignatureType` panics when a type parameter is the type
+  parameter of two function types.
 
 ## Not here yet
 
-Inference (Go's `infer.go`) and the checker. Go's `sizes_test.go`
+The checker. Go's `sizes_test.go`
 checks sources and is ported with the checker. The comparer's
 `ignoreInvalids` mode is set nowhere in `go/types` and is left out.

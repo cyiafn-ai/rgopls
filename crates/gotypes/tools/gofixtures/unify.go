@@ -159,12 +159,19 @@ func uni(last string, types ...string) []string {
 // uniAfter is a program of unification that runs the words of setup
 // first, which may leave on the stack what they like.
 func uniAfter(setup, last string, types ...string) []string {
+	return programAfter("nify:", setup, last, types...)
+}
+
+// programAfter is a program that runs the words of setup, loads as
+// many of P, Q and R as the first digit of last says, makes types and
+// ends in the word that asks and last.
+func programAfter(asks, setup, last string, types ...string) []string {
 	program := strings.Fields(setup)
 	for bound := range number(last[:1]) {
 		program = append(program, fmt.Sprint("load:", 10+bound))
 	}
 	program = append(program, strings.Fields(strings.Join(types, " "))...)
-	return withPieces(append(program, "nify:"+last))
+	return withPieces(append(program, asks+last))
 }
 
 const (

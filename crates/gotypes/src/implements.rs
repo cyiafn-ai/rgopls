@@ -7,7 +7,7 @@ use crate::basic::Basic;
 use crate::compare::{Compare, In};
 use crate::id::TypeId;
 use crate::identical::same;
-use crate::missing::{Missing, missing};
+use crate::missing::{Judge, Missing, missing};
 use crate::nesting::Nesting;
 use crate::predicates::{comparable_type, set_comparable};
 use crate::store::Store;
@@ -89,13 +89,14 @@ fn embeds_invalid(cx: &Compare<'_>, typ: TypeId, seen: &mut Nesting) -> bool {
 ///
 /// An interface `v` lacks a method that it does not have. Go can also
 /// ask this as of a value in an interface, which may have any method,
-/// and only does where `v` is no interface.
-fn lacking(cx: &mut Compare<'_>, v: TypeId, t: TypeId) -> Option<Missing> {
-    if !cx.is_valid(In::plain(v)) {
+/// and only does where `v` is no interface. `judge` says whether a
+/// method that `v` has is the one that `t` asks for.
+pub fn lacking<'s, J: Judge<'s>>(judge: &mut J, v: TypeId, t: TypeId) -> Option<Missing> {
+    if !judge.cx().is_valid(In::plain(v)) {
         return None;
     }
-    let lacking = missing(cx, v, t, true)?;
-    (!embeds_invalid(cx, v, &mut Nesting::default())).then_some(lacking)
+    let lacking = missing(judge, v, t, true)?;
+    (!embeds_invalid(judge.cx(), v, &mut Nesting::default())).then_some(lacking)
 }
 
 /// Whether the type `v`, read as `under`, is one of `term`, as Go's
