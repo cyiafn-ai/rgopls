@@ -67,8 +67,13 @@ impl Overlay {
     /// Here the file is read when the answer is first needed for a
     /// text.
     pub fn is_on_disk(&self, path: &str) -> bool {
-        let same = || fs::read(path).is_ok_and(|disk| disk == self.text);
-        *self.saved.get_or_init(same)
+        *self.saved.get_or_init(|| self.equals(path))
+    }
+
+    /// Whether the text is that of the file at `path` on disk right
+    /// now, whatever the editor saved.
+    pub fn equals(&self, path: &str) -> bool {
+        fs::read(path).is_ok_and(|disk| disk == self.text)
     }
 
     /// The head of the text as a Go file: its package clause and its

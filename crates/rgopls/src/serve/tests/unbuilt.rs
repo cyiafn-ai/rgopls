@@ -1,6 +1,7 @@
-//! Tests of what the server says it has not built of the packages of
-//! a view, where gopls says nothing and no recording can be compared:
-//! the types it would check, and the packages a change makes stale.
+//! Tests of where the server says that it does not check the types of
+//! the packages a view works on, as gopls does there: no recording
+//! can be compared. The stand-in `go` command and the editor's steps
+//! here also serve the tests of stale packages.
 
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
@@ -11,31 +12,27 @@ use super::sessions::{Session, framed, request};
 use super::views::{answering, open, until, viewed};
 
 /// What the server says where gopls checks the types of packages.
-const UNCHECKED: &str = "rgopls: checking the types of packages is not built yet";
-
-/// What the server says where gopls drops packages from its graph to
-/// ask the `go` command for them again.
-const UNSETTLED: &str = "rgopls: changes to the files of loaded packages are not built yet";
+pub(super) const UNCHECKED: &str = "rgopls: checking the types of packages is not built yet";
 
 /// What a file without a package is told.
 const NONE: &str = "No packages found for open file ";
 
 /// What the server logs of every load.
-const LOAD: &str = "go/packages.Load #";
+pub(super) const LOAD: &str = "go/packages.Load #";
 
 /// The module of the folder `$R/m`, as a member of a package the `go`
 /// command lists: the user's own.
-const MINE: &str =
+pub(super) const MINE: &str =
     r#","Module":{"Path":"example.com/m","Main":true,"Dir":"$R/m","GoMod":"$R/m/go.mod"}"#;
 
 /// A module elsewhere, which is not the user's own.
-const THEIRS: &str =
+pub(super) const THEIRS: &str =
     r#","Module":{"Path":"example.com/far","Dir":"$R/far","GoMod":"$R/far/go.mod"}"#;
 
 /// A package as the `go` command lists it: its ID, its directory
 /// `dir` below `$R`, its files as the elements of a list, and more
 /// members.
-fn package(id: &str, dir: &str, files: &str, more: &str) -> String {
+pub(super) fn package(id: &str, dir: &str, files: &str, more: &str) -> String {
     format!(
         concat!(
             r#"{{"Dir":"$R/{}","ImportPath":"{}","Name":"a","GoFiles":[{}],"#,
@@ -46,12 +43,12 @@ fn package(id: &str, dir: &str, files: &str, more: &str) -> String {
 }
 
 /// The package of the module in the folder, with its file `a.go`.
-fn own() -> String {
+pub(super) fn own() -> String {
     package("example.com/m", "m", r#""a.go""#, MINE)
 }
 
 /// A package of the module elsewhere, with more members.
-fn far(more: &str) -> String {
+pub(super) fn far(more: &str) -> String {
     package(
         "example.com/far",
         "far",
@@ -72,13 +69,13 @@ fn named() -> String {
 const NEVER: &str = r#""diagnosticsDelay":"1h""#;
 
 /// A setting that has a view diagnosed in full at once.
-const AT_ONCE: &str = r#""diagnosticsDelay":"0s""#;
+pub(super) const AT_ONCE: &str = r#""diagnosticsDelay":"0s""#;
 
 /// A directory with a `go` command that lists `listing`, and `named`
 /// for a Go file, and with the module `example.com/m` in the folder
 /// `m`, whose file `a.go` is of the package `a`. The directory `link`
 /// is the folder under another name. Returned with its path as text.
-fn staged(listing: &str, named: &str) -> (PathBuf, String) {
+pub(super) fn staged(listing: &str, named: &str) -> (PathBuf, String) {
     let (root, path) = answering();
     fs::create_dir_all(root.join("m")).unwrap();
     symlink(root.join("m"), root.join("link")).unwrap();
@@ -96,7 +93,7 @@ fn staged(listing: &str, named: &str) -> (PathBuf, String) {
 /// with the id `id` that follows `steps` after `pause` milliseconds.
 /// A change to the files is taken in before the request is answered,
 /// but its files are looked at after.
-fn heard(session: &Session, steps: &[String], (id, pause): (i64, u64)) -> Vec<String> {
+pub(super) fn heard(session: &Session, steps: &[String], (id, pause): (i64, u64)) -> Vec<String> {
     for step in steps {
         session.step(framed(step), 0);
     }
@@ -106,13 +103,13 @@ fn heard(session: &Session, steps: &[String], (id, pause): (i64, u64)) -> Vec<St
 }
 
 /// How many of the messages `got` hold `mark`.
-fn count(got: &[String], mark: &str) -> usize {
+pub(super) fn count(got: &[String], mark: &str) -> usize {
     got.iter().filter(|body| body.contains(mark)).count()
 }
 
 /// The editor gives the open file `file` of the folder `folder` the
 /// whole text `text`, written as in JSON.
-fn changes(folder: &str, file: &str, text: &str) -> String {
+pub(super) fn changes(folder: &str, file: &str, text: &str) -> String {
     format!(
         concat!(
             r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":"#,
@@ -124,7 +121,7 @@ fn changes(folder: &str, file: &str, text: &str) -> String {
 
 /// The editor opens the file `file` of the folder `folder` with the
 /// text `text`, written as in JSON.
-fn opens(folder: &str, file: &str, text: &str) -> String {
+pub(super) fn opens(folder: &str, file: &str, text: &str) -> String {
     let opened = open(folder).replace(r"package a\n", text);
     opened.replace("/a.go", &format!("/{file}"))
 }
@@ -141,14 +138,14 @@ fn closes(folder: &str) -> String {
 }
 
 /// The text of the file `a.go` on disk.
-const PLAIN: &str = r"package a\n";
+pub(super) const PLAIN: &str = r"package a\n";
 
 /// A file that is a program of its own.
 const ALONE: &str = r"//go:build ignore\n\npackage main\n";
 
 /// A file in a directory that a view leaves out, so that the `go`
 /// command is not asked about it when it changes.
-const APART: &str = "_x/a.go";
+pub(super) const APART: &str = "_x/a.go";
 
 /// The lists of packages in which the file `a.go` has more than one
 /// package, and one in which the package of the folder's module lies
@@ -302,130 +299,4 @@ fn the_types_of_a_package_made_for_a_file_are_said() {
     assert_eq!(count(&got, UNCHECKED), 1);
     assert_eq!(orphan.len(), 1, "{orphan:?}");
     fs::remove_dir_all(root).unwrap();
-}
-
-/// The editor opens the file `go.mod` of the folder `folder` with a
-/// text that the disk does not hold.
-fn opens_module(folder: &str) -> String {
-    let opened = opens(folder, "go.mod", r"module example.com/m\n\ngo 1.27\n");
-    opened.replace(r#""languageId":"go""#, r#""languageId":"go.mod""#)
-}
-
-/// The editor saves the file `go.mod` of the folder `folder`.
-fn saves_module(folder: &str) -> String {
-    format!(
-        concat!(
-            r#"{{"jsonrpc":"2.0","method":"textDocument/didSave","params":"#,
-            r#"{{"textDocument":{{"uri":"file://{}/go.mod"}}}}}}"#,
-        ),
-        folder
-    )
-}
-
-/// The folder of a session, in the steps of a `Change`.
-const FOLDER: &str = "$F";
-
-/// A change in a view with packages: the packages the `go` command
-/// lists, the steps before the change, the change, and how often gopls
-/// drops packages in the steps before and for the change.
-type Change = (String, Vec<String>, String, [usize; 2]);
-
-/// Changes to the files of the user's own package, and whether gopls
-/// drops packages for them.
-fn changes_to_a_package() -> Vec<Change> {
-    let plain = || opens(FOLDER, "a.go", PLAIN);
-    let beside = || opens(FOLDER, "b.go", PLAIN);
-    let (module, saved) = (opens_module(FOLDER), saves_module(FOLDER));
-    let (same, other) = (r"package a\n\nvar x int\n", r"package b\n");
-    // The package as the command lists it under another name of the
-    // folder.
-    let linked = package("example.com/m", "link", r#""a.go""#, MINE);
-    // A file in a directory that is not there, for which Go makes a
-    // package up when the command lists none.
-    let nowhere = || opens(FOLDER, "nodir/a.go", PLAIN);
-    vec![
-        // The module file is saved: every package is asked for anew.
-        (own(), vec![], module.clone(), [0, 0]),
-        (own(), vec![module], saved, [0, 1]),
-        // A file of a package says another package.
-        (own(), vec![], plain(), [0, 0]),
-        (own(), vec![plain()], changes(FOLDER, "a.go", same), [0, 0]),
-        (own(), vec![plain()], changes(FOLDER, "a.go", other), [0, 1]),
-        (
-            far(""),
-            vec![nowhere()],
-            changes(FOLDER, "nodir/a.go", other),
-            [0, 1],
-        ),
-        // A file comes beside the files of a package, by whatever
-        // name the directory goes there.
-        (own(), vec![], beside(), [0, 1]),
-        (linked, vec![], beside(), [0, 1]),
-        (far(""), vec![], beside(), [0, 0]),
-    ]
-}
-
-/// Changes to a file without a package that may mend a package from
-/// elsewhere, and whether gopls drops packages for them.
-fn changes_that_mend() -> Vec<Change> {
-    let apart = |text: &str| opens(FOLDER, APART, text);
-    let imports = r#"package a\n\nimport \"fmt\"\n"#;
-    let unimports = || changes(FOLDER, APART, PLAIN);
-    let erring = r#","Error":{"Err":"boom"}"#;
-    // The package that is not there follows as the `go` command lists
-    // it: without a name.
-    let gone = r#"{"ImportPath":"example.com/gone","DepOnly":true,"Error":{"Err":"none"}}"#;
-    let lacks = r#","Imports":["example.com/gone"]"#;
-    let lacking = || format!("{}\n{gone}", far(lacks));
-    // A package that lacks an import and has the file `a.go`.
-    let mine = r#""$R/m/a.go""#;
-    let holding = package("example.com/far", "far", mine, &format!("{THEIRS}{lacks}"));
-    let grows = changes(FOLDER, APART, r"package a\n\nvar x int\n");
-    let moves = changes(FOLDER, APART, r"package b\n");
-    vec![
-        // A file loses an import while a package has an error.
-        (far(""), vec![apart(imports)], unimports(), [0, 0]),
-        (far(erring), vec![], apart(imports), [0, 0]),
-        (far(erring), vec![apart(imports)], unimports(), [0, 1]),
-        // A file is new to the view while a package lacks an import:
-        // one that is opened, whatever it is, and one that says
-        // another package, but none the view read with a package.
-        (far(""), vec![], apart(PLAIN), [0, 0]),
-        (lacking(), vec![], apart(PLAIN), [0, 1]),
-        (lacking(), vec![], opens(FOLDER, "a.txt", PLAIN), [0, 1]),
-        (lacking(), vec![apart(PLAIN)], grows, [1, 0]),
-        (lacking(), vec![apart(PLAIN)], moves, [1, 1]),
-        (
-            format!("{holding}\n{gone}"),
-            vec![],
-            opens(FOLDER, "a.go", PLAIN),
-            [0, 0],
-        ),
-    ]
-}
-
-/// After a change that may give a file another package or other
-/// imports, gopls drops the packages the change may touch and asks
-/// the `go` command for them again. The server keeps its packages
-/// and says so.
-#[test]
-fn packages_that_a_change_makes_stale_are_said() {
-    let cases = changes_to_a_package()
-        .into_iter()
-        .chain(changes_that_mend());
-    for (number, (listing, before, change, want)) in cases.enumerate() {
-        let (root, path) = staged(&listing, "");
-        let folder = format!("{path}/m");
-        let placed = |step: &String| step.replace(FOLDER, &folder);
-        let (mut session, _) = viewed(&root, &folder, NEVER);
-        let before: Vec<String> = before.iter().map(placed).collect();
-        // The files of the steps before are looked at before the
-        // change comes.
-        let pause = if before.is_empty() { 0 } else { 300 };
-        let first = count(&heard(&session, &before, (8, pause)), UNSETTLED);
-        let then = count(&heard(&session, &[placed(&change)], (9, 0)), UNSETTLED);
-        assert_eq!(session.end(true).code, 0);
-        assert_eq!([first, then], want, "{number} {change}");
-        fs::remove_dir_all(root).unwrap();
-    }
 }

@@ -316,7 +316,7 @@ fn advance<W: Write + Send>(server: &mut Server<W>, round: &mut Round) -> bool {
     let loads = is(|stage| matches!(stage, Stage::Load(_)));
     if let Some(turn) = round.turns.iter_mut().find(loads) {
         if let Some(place) = place_of(server, turn.view) {
-            diagnose::await_loaded(server, place);
+            diagnose::await_initialized(server, place);
         }
         if let Stage::Load(at) = turn.stage {
             turn.stage = Stage::Whole(at);

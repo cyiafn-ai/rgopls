@@ -14,12 +14,12 @@ const farTest = `{"ImportPath":"far/p [far/p.test]","Dir":"/far/p","Name":"p","F
 // checks its types there.
 const modElsewhere = `{"ImportPath":"q","Dir":"/q","Name":"q","GoFiles":["q.go"],"CompiledGoFiles":["q.go"],"Module":{"Path":"example.com/mod","Dir":"/q","GoMod":"` + workspace + `/mod/go.mod"}}` + "\n"
 
-// landedLists are what the go command of a session may list for
-// every question about packages: packages none of which gopls asks
-// for again when a file changes. It does that for a package with an
+// landedLists are what the go command of a session may list for a
+// question about packages. gopls asks again for a package with an
 // error when a file may have lost an import, which any change to
-// the package clause of a file counts as, and for a package that
-// lacks an import when a file comes that the view has not seen.
+// the package clause of a file counts as, for a package that lacks
+// an import when a file comes that the view has not seen, and for
+// the packages with a file beside a file that says another package.
 var landedLists = []string{
 	farPackage + builtinPackage,
 	farPackage + builtinPackage,
@@ -35,7 +35,17 @@ var landedLists = []string{
 	// A package made for a test alone, and one without files.
 	`{"ImportPath":"command-line-arguments.test","Dir":"/t","Name":"main","GoFiles":["t.go"],"CompiledGoFiles":["t.go"]}` + "\n",
 	farPackage + `{"ImportPath":"e/p","Dir":"/e/p","Name":"p"}` + "\n",
+	strings.Replace(farPackage, `"Name":"p"`, `"Name":"p"`+listedWrong, 1) + builtinPackage,
+	lackingList,
+	threeList,
+	testedList,
+	heldPackage + builtinPackage,
 }
+
+// landedAgain are what the go command of a session may say when it
+// is asked for packages of the module far by their paths.
+var landedAgain = []reply{{out: farPackage}, {out: heldPackage}, {out: threeList}, {out: lackingList}, {}, {err: "go: no such package\n", code: 1},
+	{out: listedFar("far/z", "")}, {out: listedFar("far/p", listedWrong)}}
 
 // A landedWorld is the folder of a session with the files it may
 // name: files in the folder, which have no package, and files
@@ -48,7 +58,8 @@ type landedWorld struct {
 
 var landedWorlds = []landedWorld{
 	{"mod", []string{"mod/a.go", "mod/x/x.go", "mod/x/x.go", "mod/p.go", "mod/ig.go", "mod/plain.go", "mod/_h/h.go", "b.txt", "two/in/t.go", "work/m/m.go"}},
-	{"mod", []string{"mod/a.go", "mod/x/x.go"}},
+	{"mod", []string{"mod/x/x.go", "mod/go.sum", "mod/go.sum"}},
+	{"mod", []string{"mod/go.sum"}},
 	{"two/in", []string{"two/in/t.go", "two/u.go", "mod/a.go", "mod/x/x.go"}},
 	{"work", []string{"work/m/m.go", "work/m/n.go", "work/o.go", "mod/a.go", "two/in/t.go"}},
 	{"sub", []string{"sub/x.go", "sub/y.go", "mod/a.go"}},
@@ -65,11 +76,31 @@ var landedTexts = []string{"package x\n", "package x\n", "package y\n", "package
 // no package there.
 func landedSession(rng *rand.Rand) []step {
 	world := landedWorlds[rng.Intn(len(landedWorlds))]
+	// A view works on a package of its module, and a view that is
+	// not of a workspace on a package with a file in its folder:
+	// gopls checks the types of such a package.
+	fits := func(list string) bool {
+		return !(world.folder == "mod" && list == modElsewhere) && !(world.folder != "work" && strings.Contains(list, heldPackage))
+	}
 	list := pick(rng, landedLists)
-	for world.folder == "mod" && list == modElsewhere {
+	for !fits(list) {
 		list = pick(rng, landedLists)
 	}
 	s := loading(goodSizes, reply{out: list})
+	if rng.Intn(3) > 0 {
+		again := landedAgain[rng.Intn(len(landedAgain))]
+		for !fits(again.out) {
+			again = landedAgain[rng.Intn(len(landedAgain))]
+		}
+		s = s.For(`*' far/'*`, again)
+	}
+	if rng.Intn(5) == 0 {
+		first := pick(rng, landedLists)
+		for !fits(first) {
+			first = pick(rng, landedLists)
+		}
+		s = s.Once(`*`, reply{out: first})
+	}
 	s.tags = reply{out: pick(rng, []string{goodTags.out, goodTags.out, goodTags.out, "[go1.1 go1.27]", "[go1.1 go1.17]\n", "[go1.20]\n"})}
 	if rng.Intn(6) == 0 {
 		s.env = gopathEnv
@@ -93,6 +124,16 @@ func landedSession(rng *rand.Rand) []step {
 		}
 		return text
 	}
+	// gopls looks at the open files without a package in the order
+	// of a Go map. That shows when it asks about two of them in one
+	// diagnosis: after the sums of the module changed, and in a view
+	// of one directory, which asks for its directory before each
+	// while a package is stale. Such a session has one Go file.
+	files := world.files
+	if world.folder == "sub" {
+		files = []string{pick(rng, files)}
+	}
+	alone := len(files) == 1
 	steps := viewed([]string{world.folder}, options, `"capabilities":{}`)
 	steps[0] = tool(s)
 	version := map[string]int{}
@@ -103,13 +144,16 @@ func landedSession(rng *rand.Rand) []step {
 		if rng.Intn(4) == 0 {
 			named = nil
 		}
-		name := pick(rng, world.files)
+		name := pick(rng, files)
 		switch roll := rng.Intn(10); {
 		case roll < 4:
 			version[name] = 1
 			lang := "go"
 			if name == "b.txt" || rng.Intn(12) == 0 {
 				lang = "plaintext"
+			}
+			if strings.HasSuffix(name, "go.sum") && !alone {
+				lang = "go.sum"
 			}
 			steps = append(steps, opened(named, name, lang, 1, text(name)))
 		case roll < 7:

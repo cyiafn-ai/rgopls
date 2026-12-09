@@ -55,10 +55,16 @@ gopls does when the command then fails to list the packages.
   packages. A view whose packages are all from other modules is
   diagnosed as by gopls. Where gopls would check the types of a
   package of the folder's own module, rgopls logs a message of type 1
-  `rgopls: checking the types of packages is not built yet`. Where
-  gopls would drop packages after a change to ask the `go` command
-  for them again, it logs `rgopls: changes to the files of loaded
-  packages are not built yet`.
+  `rgopls: checking the types of packages is not built yet`.
+- A change that may give a file another package or other imports
+  makes packages stale: those of the file and of the files beside
+  it, every package with an error when an import may have gone,
+  every package that lacks an import when a file is new, and all of
+  them when a `go.mod` or `go.sum` of the view changes on disk. The
+  view drops them and asks the `go` command for them again by their
+  import paths at its next diagnosis, with `GOPROXY=off` (a log
+  message `go/packages.Load #<n>` with `query=[<paths>]`). A failure
+  is a log message of type 1, `reloading workspace: <error>`.
 - In a folder with a view, `textDocument/didOpen`, `didChange`,
   `didSave` and `didClose` are answered `null`, and the view is
   diagnosed after each: with a `diagnosticsDelay` above zero rgopls
@@ -198,6 +204,10 @@ $C capture "$RUN" documents-same-listed-asked -- sh -c "LSP_SERVER_PATH=\$PWD/ta
 $C capture "$RUN" documents-listed-far -- sh -c "printf '{\"ImportPath\":\"example.com/far\",\"Name\":\"far\",\"Dir\":\"/tmp/verify-rgopls/far\",\"GoFiles\":[\"far.go\"],\"CompiledGoFiles\":[\"far.go\"],\"Module\":{\"Path\":\"example.com/far\",\"Dir\":\"/tmp/verify-rgopls/far\",\"GoMod\":\"/tmp/verify-rgopls/far/go.mod\"}}\n' > target/verify-answers/listing && LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/listed.jsonl target/release/rgopls"
 $C capture "$RUN" documents-same-listed-far -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/listed.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" documents-listed-own -- sh -c "printf '{\"ImportPath\":\"example.com/verify\",\"Name\":\"verify\",\"Dir\":\"/tmp/verify-rgopls/mod\",\"GoFiles\":[\"a.go\"],\"CompiledGoFiles\":[\"a.go\"],\"Module\":{\"Path\":\"example.com/verify\",\"Main\":true,\"Dir\":\"/tmp/verify-rgopls/mod\",\"GoMod\":\"/tmp/verify-rgopls/mod/go.mod\"}}\n' > target/verify-answers/listing && LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/listed.jsonl target/release/rgopls"
+$C capture "$RUN" documents-stale-clear -- sh -c "printf '{\"ImportPath\":\"example.com/far\",\"Name\":\"far\",\"Dir\":\"/tmp/verify-rgopls/far\",\"GoFiles\":[\"far.go\"],\"CompiledGoFiles\":[\"far.go\"],\"Error\":{\"Err\":\"boom\"},\"Module\":{\"Path\":\"example.com/far\",\"Dir\":\"/tmp/verify-rgopls/far\",\"GoMod\":\"/tmp/verify-rgopls/far/go.mod\"}}\n' > target/verify-answers/listing && : > target/verify-answers/asked"
+$C capture "$RUN" documents-stale -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/stale.jsonl target/release/rgopls"
+$C capture "$RUN" documents-stale-asked -- cat target/verify-answers/asked
+$C capture "$RUN" documents-same-stale -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/stale.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" documents-listed-clear -- sh -c ': > target/verify-answers/listing'
 $C capture "$RUN" documents-relative -- env LSP_SERVER_PATH=target/verify-go $V/scripts/lsp.sh $V/sessions/folders.jsonl target/release/rgopls
 $C capture "$RUN" documents-no-path -- sh -c "cd target/verify-go && LSP_SERVER_PATH= ../../$V/scripts/lsp.sh ../../$V/sessions/folders.jsonl ../release/rgopls"
@@ -395,6 +405,19 @@ $C capture "$RUN" documents-same-moved -- env LSP_SERVER_PATH=target/verify-none
   `listed-far` with the log message of type 1 `rgopls: checking the
   types of packages is not built yet` after the log message of the
   load. gopls checks the package there, so there is no `same` drive.
+- Expected for `stale`: exit code 0 and 15 lines. The file `b.go`
+  loses its import with the `didChange`, which may mend the package
+  with an error. After `null` for id 3 come the log messages
+  `go/packages.Load #3` with `query=[file=/tmp/verify-rgopls/mod/b.go]`
+  and `go/packages.Load #4` with `query=[example.com/far]` and
+  `packages=1`, and then the diagnostics of version 2. No log message
+  of type 1.
+- Expected for `stale-asked`: exit code 0 and 15 lines. The last `go
+  list -e -json=...` ends in `-- example.com/far`, the two before it
+  in `-- /tmp/verify-rgopls/mod`: go/packages asks for the directory
+  of a file.
+- Expected for `same-stale`: exit code 0 and one line, `same: 16
+  lines, the last is "exit code 0"`.
 - Expected for `same-listed-junk`, `same-listed-unasked` and
   `same-listed-nameless`: exit code 0 and one line, `same: 10 lines,
   the last is "exit code 0"`.

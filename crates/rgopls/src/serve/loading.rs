@@ -1,7 +1,8 @@
 //! The loads of a view: which packages gopls asks the `go` command
 //! for, and what it logs of the answer. gopls's `Snapshot.load`, for
 //! the packages of the whole view as `Snapshot.initialize` asks for
-//! them and for the package of one file as `MetadataForFile` does,
+//! them, for the package of one file as `MetadataForFile` does and
+//! for the packages a change made stale as `reloadWorkspace` does,
 //! and what the load leaves for the view (`packages::land`).
 
 use std::borrow::Cow;
@@ -19,6 +20,7 @@ use super::view::View;
 use crate::duration;
 use crate::kind::{Built, Kind};
 use crate::load::{self, Request, Unsaved};
+use crate::metadata::PkgPath;
 use crate::oserror::path_error;
 use crate::settings::{Flag, List};
 use crate::views::{self, Source as _, ViewType};
@@ -279,6 +281,37 @@ pub fn file<W: Write + Send>(server: &Server<W>, view: &View, id: u32, uri: &str
         .filter(|error| !matches!(error, Stopped::Nothing))
     {
         let text = format!("MetadataForFile: {}", error.text());
+        server.link.log(Level::Error, &text);
+    }
+    landed
+}
+
+/// Asks the `go` command again for the packages with the paths
+/// `paths` on behalf of `view`, as the load with the number `id`,
+/// logs why the load failed if it did, and returns what it leaves for
+/// the view: the load of gopls's `reloadWorkspace`. A view of one
+/// directory asks for the directory in place of the paths. The
+/// command is asked without the network.
+pub fn again<W: Write + Send>(
+    server: &Server<W>,
+    view: &View,
+    id: u32,
+    paths: &[PkgPath],
+) -> Landed {
+    let mut query: Vec<String> = if view.definition.kind == ViewType::AdHoc {
+        vec!["./".to_owned()]
+    } else {
+        paths.iter().map(|path| path.as_str().to_owned()).collect()
+    };
+    query.sort();
+    let asked = Asked {
+        id,
+        standalone: false,
+        modules: &[],
+    };
+    let landed = load(server, view, &asked, &query, &[("GOPROXY", "off")]);
+    if let Some(error) = &landed.error {
+        let text = format!("reloading workspace: {}{}", error.text(), view.labels());
         server.link.log(Level::Error, &text);
     }
     landed

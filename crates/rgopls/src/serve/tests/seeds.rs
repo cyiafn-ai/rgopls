@@ -122,3 +122,13 @@ fn the_seeds_with_listed_packages_get_the_answers_of_gopls() {
     let recorded = include_bytes!("landed.tsv");
     assert_eq!(recorded::compare_on(8, recorded, answer), Ok(30));
 }
+
+/// And every seed in which a change makes packages of a view stale:
+/// the view drops them and asks the `go` command for them again by
+/// their paths.
+#[cfg(unix)]
+#[test]
+fn the_seeds_with_stale_packages_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("reloaded.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(25));
+}

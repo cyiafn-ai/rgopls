@@ -20,7 +20,7 @@ const above = "$HOME"
 // furnish makes the directory ws with the files every session finds
 // there: b.txt, the empty directory sub, a module in mod and a
 // workspace of one module in work. The test in
-// src/serve/tests/sessions.rs makes the same.
+// src/serve/tests/places.rs makes the same.
 func furnish(ws string) {
 	files := map[string]string{
 		"b.txt":         "one\ntwo\n",
@@ -36,6 +36,7 @@ func furnish(ws string) {
 		"nomod/go.mod":   "go 1.27\n",
 		"two/go.mod":     "module example.com/two\n",
 		"two/in/go.mod":  "module example.com/two/in\n",
+		"two/in/go.sum":  sumsOnDisk,
 		"wbad/go.work":   "use (\n",
 		"wmiss/go.work":  "go 1.27\n\nuse (\n\t./gone\n\t./m\n)\n",
 		"wmiss/m/go.mod": "module example.com/wm\n",
@@ -79,6 +80,9 @@ func furnish(ws string) {
 		}
 	}
 }
+
+// sumsOnDisk is what the file go.sum of the module two/in holds.
+const sumsOnDisk = "example.com/x v1.0.0 h1:x\n"
 
 // quote is text as a JSON string.
 func quote(text string) string {

@@ -11,8 +11,8 @@
 - `seeds.rs` does the same in the gate with the seed sessions:
   `sessions.tsv`, `settings.tsv`, `progress.tsv`, `documents.tsv`,
   `folders.tsv`, `goenv.tsv`, `loads.tsv`, `kept.tsv`, `files.tsv`,
-  `asked.tsv`, `taken.tsv`, `retuned.tsv` and `landed.tsv`, eight
-  sessions at a time.
+  `asked.tsv`, `taken.tsv`, `retuned.tsv`, `landed.tsv` and
+  `reloaded.tsv`, eight sessions at a time.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths.
@@ -46,7 +46,13 @@
   loads at once, and what the server says it has not built.
 - `unbuilt.rs` tests what the server says it has not built of the
   packages of a view, with a `go` command that lists some: where
-  gopls checks types, and after which changes it drops packages.
+  gopls checks types. Its command and its editor's steps also serve
+  `stale.rs`.
+- `stale.rs` tests, rule by rule, which changes make packages stale
+  and what the `go` command is then asked to list again, with a
+  diagnosis at once and with one that follows the look at the
+  changed file, and that the view no longer works on a package that
+  does not come back.
 - `sessions.tsv` is what gopls does in the seed sessions of the
   recorder that are about the session itself: its lifecycle, parameters
   that do not fit, and editors that announce different things.
@@ -76,7 +82,12 @@
   while folders have views. `landed.tsv` is for a `go` command that
   lists packages: what gopls logs of such a load, what it tells the
   files no package has, loads that end with an error after the list,
-  and programs of one file. All thirteen are written by
+  and programs of one file. `reloaded.tsv` is for packages that a
+  change makes stale and that gopls asks for again: one with an
+  error, one that lacks an import, those that import a package, test
+  packages, files beside a package's, the sums of a module that are
+  saved, closed or opened as the disk holds them, a file that comes
+  back, a file outside the folder, a folder without a module. All fourteen are written by
   `../../../tools/gofixtures/record.sh seeds`, never by hand. They are
   separate files because a test may include at most a megabyte, so a
   new subject gets a group in the recorder's `seedGroups` and a file
@@ -144,8 +155,10 @@ the order of a Go map, and the recorder sorts them. The directory
 above `ws` is written `$HOME`: Go names the path of the command when
 it cannot start it. The recorder starts gopls without the variables
 whose names begin with `GO`, which `record.sh` sets for its own use of
-the go command. No stand-in prints a package, because the server
-does not read one yet. Half of the random sessions with a `go`
+the go command. A stand-in of the sessions with listed packages
+answers a query by its text (`For`), also only once (`Once`), so
+that a package can come back changed when it is asked for again.
+Half of the random sessions with a `go`
 command have one that fails to tell the Go environment, and start
 most often with an `initialize` that names folders and with
 `initialized`, so that what follows finds a server that asks the

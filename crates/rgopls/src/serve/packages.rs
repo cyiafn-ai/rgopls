@@ -3,8 +3,9 @@
 //! `Snapshot.load` does with the answer of `packages.Load`. Nothing
 //! here checks types: where gopls would, the server says so.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
+use std::sync::Arc;
 
 use gosyntax::literal::quote;
 
@@ -14,16 +15,14 @@ use super::server::Server;
 use super::session::Session;
 use super::view::{self, View};
 use crate::load::Loaded;
-use crate::metadata::{self, Bounds, Graph, Id, ModuleErrors, Package, PkgPath, Scope};
+use crate::metadata::{
+    self, Bounds, Graph, Id, ModuleErrors, Package, PkgPath, Scope, of_arguments,
+};
 use crate::settings::Flag;
 use crate::views::ViewType;
 
 /// What is logged where gopls would check the types of a package.
 pub const UNCHECKED: &str = "rgopls: checking the types of packages is not built yet";
-
-/// What is logged where gopls would drop packages from the graph of a
-/// view after a change and ask the `go` command for them again.
-pub const UNSETTLED: &str = "rgopls: changes to the files of loaded packages are not built yet";
 
 /// The packages of a view.
 #[derive(Debug, Default)]
@@ -40,6 +39,28 @@ pub struct Packages {
     pub erring: bool,
     /// Whether a package of the graph imports one that is missing.
     pub lacking: bool,
+    /// The packages a change dropped from the graph that the `go`
+    /// command is yet to be asked for again, by their IDs, each with
+    /// the paths to ask for: gopls's `shouldLoad`. None of them is in
+    /// the graph.
+    pub stale: BTreeMap<Id, Vec<PkgPath>>,
+}
+
+/// Whether `package` imports a package that is missing.
+fn lacks(package: &Package) -> bool {
+    package.deps_by_imp_path.iter().any(|to| to.to.is_none())
+}
+
+/// The paths to ask the `go` command for when `package` is stale:
+/// its own, and that of the package it is a test of when that is
+/// another. None for a package made for a file.
+fn to_ask(package: &Package) -> Vec<PkgPath> {
+    if of_arguments(package.id.as_str()) {
+        return Vec::new();
+    }
+    let (path, tested) = (&package.pkg_path, &package.for_test);
+    let more = (!tested.as_str().is_empty() && tested != path).then(|| tested.clone());
+    std::iter::once(path.clone()).chain(more).collect()
 }
 
 impl Packages {
@@ -47,7 +68,6 @@ impl Packages {
     fn graph_is(&mut self, graph: Graph) {
         let packages = graph.packages();
         self.erring = packages.iter().any(|package| !package.errors.is_empty());
-        let lacks = |package: &Package| package.deps_by_imp_path.iter().any(|to| to.to.is_none());
         self.lacking = packages.iter().any(|package| lacks(package));
         self.graph = graph;
     }
@@ -74,40 +94,107 @@ impl Packages {
             .min_by_key(|package| package.compiled_go_files.len())
     }
 
-    /// Whether a package has a file in the directory of the file
-    /// `uri`, under whatever name the directory goes there: what
-    /// Go's `os.SameFile` says of the two. A file in a directory that
-    /// cannot be looked at is beside none. Half of gopls's
+    /// Puts into `hit` the packages with a file in the directory of
+    /// the file `uri`, under whatever name the directory goes there:
+    /// what Go's `os.SameFile` says of the two. A file in a directory
+    /// that cannot be looked at is beside none. Half of gopls's
     /// `invalidatedPackageIDs`.
-    fn is_beside(&self, uri: &str) -> bool {
+    fn beside(&self, uri: &str, hit: &mut BTreeSet<Id>) {
         let dir_of = |uri: &str| protocol::dir_path(uri).unwrap_or_default();
         let dir = dir_of(uri);
         let Some(mine) = view::identity(&dir) else {
-            return false;
+            return;
         };
-        let mut seen = BTreeSet::new();
-        self.graph.files().any(|file| {
+        // Whether each directory seen is that of the file.
+        let mut seen = BTreeMap::new();
+        for file in self.graph.files() {
             let other = dir_of(file.as_str());
-            other == dir
-                || (!seen.contains(&other) && {
-                    let same = view::identity(&other).as_ref() == Some(&mine);
-                    seen.insert(other);
-                    same
-                })
-        })
+            let same = seen
+                .entry(other)
+                .or_insert_with_key(|other| view::identity(other).as_ref() == Some(&mine));
+            if *same {
+                let of_file = self.graph.for_file(file.as_str());
+                hit.extend(of_file.map(|package| package.id.clone()));
+            }
+        }
     }
 
-    /// Whether gopls would drop packages from the graph after a
-    /// change that did `shift` to the file `uri`: the packages of the
-    /// file, and those of the files beside it when the file has none
-    /// or may have another now. Its `invalidatedPackageIDs` for a
-    /// file whose packages are asked for again.
-    pub fn loses(&self, uri: &str, shift: Regroup) -> bool {
+    /// Puts into `hit` the packages gopls drops from the graph after
+    /// a change that did `shift` to the file `uri`: the packages of
+    /// the file, and those of the files beside it when the file has
+    /// none or may have another now. Its `invalidatedPackageIDs` for
+    /// a file whose packages are asked for again.
+    pub fn hit_by(&self, uri: &str, shift: Regroup, hit: &mut BTreeSet<Id>) {
         if shift == Regroup::Stays {
+            return;
+        }
+        let mut of_file = self.graph.for_file(uri).peekable();
+        let known = of_file.peek().is_some();
+        hit.extend(of_file.map(|package| package.id.clone()));
+        if !known || shift == Regroup::Moves {
+            self.beside(uri, hit);
+        }
+    }
+
+    /// The packages with an error of their own, which a file that
+    /// lost an import may mend.
+    pub fn with_errors(&self) -> impl Iterator<Item = &Id> {
+        let erring = self.erring.then_some(self.graph.packages());
+        let packages = erring.into_iter().flatten();
+        packages
+            .filter(|package| !package.errors.is_empty())
+            .map(|package| &package.id)
+    }
+
+    /// The packages that import one that is missing, which a file
+    /// that came may mend.
+    pub fn with_gaps(&self) -> impl Iterator<Item = &Id> {
+        let lacking = self.lacking.then_some(self.graph.packages());
+        let packages = lacking.into_iter().flatten();
+        packages
+            .filter(|package| lacks(package))
+            .map(|package| &package.id)
+    }
+
+    /// Drops the packages `direct` from the graph, and with them
+    /// every package that imports one of them, however far. Each is
+    /// then to be asked for again by its path, and one built for the
+    /// test of another package by the path of that package too, but
+    /// for the packages the `go` command made for a file. Returns
+    /// whether a package went. What gopls's `Snapshot.clone` does
+    /// with the packages a change makes stale.
+    pub fn lose(&mut self, direct: &BTreeSet<Id>) -> bool {
+        let graph = &self.graph;
+        let found = direct.iter().filter_map(|id| graph.package(id.as_str()));
+        let mut next: Vec<&Arc<Package>> = found.collect();
+        let mut gone: BTreeSet<&Id> = BTreeSet::new();
+        while let Some(package) = next.pop() {
+            if gone.insert(&package.id) {
+                next.extend(graph.imported_by(package.id.as_str()));
+                let paths = to_ask(package);
+                let asked = (!paths.is_empty()).then(|| (package.id.clone(), paths));
+                self.stale.extend(asked);
+            }
+        }
+        if gone.is_empty() {
             return false;
         }
-        let known = self.graph.for_file(uri).next().is_some();
-        known || self.is_beside(uri)
+        let rest = graph.without(|id| gone.contains(id));
+        self.graph_is(rest);
+        true
+    }
+
+    /// The paths to ask the `go` command for so that it lists the
+    /// stale packages again, each once, in the order of the IDs of
+    /// the packages: the scopes of gopls's `reloadWorkspace`.
+    pub fn paths_to_ask(&self) -> Vec<&PkgPath> {
+        let mut paths: Vec<&PkgPath> = Vec::new();
+        for path in self.stale.values().flatten() {
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+        paths
     }
 }
 
@@ -237,6 +324,7 @@ pub fn land<W: Write>(
 /// and whenever a file was opened or closed.
 pub fn reckon(session: &Session, view: &mut View) {
     if view.packages.graph.packages().is_empty() {
+        view.packages.workspace.clear();
         return;
     }
     let open: Vec<&str> = session.open().map(|(uri, _)| uri).collect();
@@ -260,6 +348,9 @@ pub fn take(session: &Session, view: &mut View, landed: Landed) {
     }
     view.read.extend(landed.read);
     if let Some(graph) = landed.graph {
+        // A package that is back is no longer to be asked for.
+        let stale = &mut view.packages.stale;
+        stale.retain(|id, _| graph.package(id.as_str()).is_none());
         view.packages.graph_is(graph);
         reckon(session, view);
     }
