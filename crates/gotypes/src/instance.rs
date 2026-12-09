@@ -3,7 +3,7 @@
 //! instance a question needed that is not expanded yet.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::id::{CtxId, InstRef, List, TypeId};
 use crate::names::BuildMix;
@@ -44,8 +44,22 @@ pub struct Link {
     pub next: Option<usize>,
 }
 
+/// What a question needed that an instance has not made yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Need {
+    /// The underlying type of the instance.
+    Under(TypeId),
+    /// Every method of the instance.
+    Methods(TypeId),
+    /// The method of the instance at this index.
+    Method(TypeId, u32),
+}
+
 /// A context and the hash of an instance.
 type Key = (CtxId, u64);
+
+/// The bits of the number of an instance in what is wanted.
+const HALF: u32 = 32;
 
 /// How deep an expansion may be inside another. Go has no limit and
 /// runs out of stack.
@@ -60,8 +74,10 @@ pub struct Instances {
     /// The first entry of a context for a hash.
     first: HashMap<Key, usize, BuildMix>,
     entries: Vec<Link>,
-    /// The number of an instance that a question needed expanded, or 0.
-    wanted: AtomicU32,
+    /// What a question needed, or 0: the number of the instance, and
+    /// above its 32 bits 1 for all its methods or two more than the
+    /// index of one.
+    wanted: AtomicU64,
     /// How many expansions are running inside each other.
     depth: u32,
 }
@@ -121,21 +137,34 @@ impl Instances {
         self.entries.push(Link { entry, next: None });
     }
 
-    /// Notes that a question needed the instance `typ` expanded.
-    pub fn want(&self, typ: TypeId) {
-        self.wanted.store(typ.number(), Ordering::Relaxed);
+    /// Notes what a question needed. The last need of a question is the
+    /// one that is kept.
+    pub fn want(&self, need: Need) {
+        let (typ, more) = match need {
+            Need::Under(typ) => (typ, 0),
+            Need::Methods(typ) => (typ, 1),
+            Need::Method(typ, index) => (typ, u64::from(index) + 2),
+        };
+        let wanted = more << HALF | u64::from(typ.number());
+        self.wanted.store(wanted, Ordering::Relaxed);
     }
 
-    /// An instance that a question needed expanded since the last
-    /// [`Self::take_wanted`]. The answer of that question is not Go's.
+    /// What a question needed since the last [`Self::take_wanted`]. The
+    /// answer of that question is not Go's.
     #[must_use]
-    pub fn pending(&self) -> Option<TypeId> {
-        let number = self.wanted.load(Ordering::Relaxed);
-        TypeId::at(usize::try_from(number.checked_sub(1)?).ok()?)
+    pub fn pending(&self) -> Option<Need> {
+        let wanted = self.wanted.load(Ordering::Relaxed);
+        let number = usize::try_from(wanted & u64::from(u32::MAX)).ok()?;
+        let typ = TypeId::at(number.checked_sub(1)?)?;
+        Some(match wanted >> HALF {
+            0 => Need::Under(typ),
+            1 => Need::Methods(typ),
+            more => Need::Method(typ, u32::try_from(more.checked_sub(2)?).ok()?),
+        })
     }
 
-    /// The instance that a question needed expanded, once.
-    pub fn take_wanted(&mut self) -> Option<TypeId> {
+    /// What a question needed, once.
+    pub fn take_wanted(&mut self) -> Option<Need> {
         let wanted = self.pending();
         *self.wanted.get_mut() = 0;
         wanted

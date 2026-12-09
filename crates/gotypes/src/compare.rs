@@ -10,6 +10,7 @@ use std::cell::Cell;
 
 use crate::basic::Basic;
 use crate::id::{IfaceRef, InstRef, List, TypeId};
+use crate::instance::Need;
 use crate::store::Store;
 use crate::tparams::type_params;
 use crate::types::{Type, TypeParam};
@@ -379,7 +380,7 @@ impl<'s> Compare<'s> {
         if instances.get(inst).is_some_and(|instance| instance.failed) {
             self.fail();
         } else {
-            instances.want(typ);
+            instances.want(Need::Under(typ));
         }
         None
     }

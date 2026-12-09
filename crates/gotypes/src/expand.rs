@@ -10,8 +10,9 @@
 use crate::basic::Basic;
 use crate::compare::Compare;
 use crate::id::{InstRef, TypeId, append};
-use crate::instance::{Entry, Instance};
+use crate::instance::{Entry, Instance, Need};
 use crate::instantiate::update;
+use crate::methods::{expand_method, expand_methods};
 use crate::store::Store;
 use crate::subst::{Subst, replace_receivers, set_methods};
 use crate::tparams::type_params;
@@ -25,12 +26,24 @@ use crate::typeset::type_set;
 pub fn settled<R, F: FnMut(&Store) -> R>(store: &mut Store, mut ask: F) -> R {
     loop {
         let answer = ask(store);
-        let Some(wanted) = store.instances.take_wanted() else {
+        if !fulfil(store) {
             return answer;
-        };
-        // An instance that cannot be expanded is not wanted again.
-        expand(store, wanted);
+        }
     }
+}
+
+/// Makes what the last question needed of an instance: its underlying
+/// type or a method. `false` when it needed nothing.
+///
+/// What cannot be made is marked so, and is not wanted again.
+pub fn fulfil(store: &mut Store) -> bool {
+    match store.instances.take_wanted() {
+        None => return false,
+        Some(Need::Under(typ)) => drop(expand(store, typ)),
+        Some(Need::Methods(typ)) => expand_methods(store, typ),
+        Some(Need::Method(typ, index)) => drop(expand_method(store, typ, index)),
+    }
+    true
 }
 
 /// Computes the type set of the interface `interface`, as Go does for

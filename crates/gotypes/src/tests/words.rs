@@ -205,7 +205,7 @@ fn declaring(machine: &Machine, typ: TypeId) -> Option<ObjId> {
 }
 
 /// The remaining words.
-pub fn other(machine: &mut Machine, name: &str) -> Option<Item> {
+pub fn other(machine: &mut Machine, name: &str, word: &Word<'_>) -> Option<Item> {
     match name {
         "declare" => {
             let obj = machine.obj()?;
@@ -226,6 +226,13 @@ pub fn other(machine: &mut Machine, name: &str) -> Option<Item> {
             let (top, below) = (machine.stack.pop()?, machine.stack.pop()?);
             machine.stack.push(top);
             Some(below)
+        }
+        "roll" => {
+            // The top goes below as many as the word says.
+            let top = machine.stack.pop()?;
+            let at = machine.stack.len().checked_sub(word.count(1)?)?;
+            machine.stack.insert(at, top);
+            machine.stack.pop()
         }
         _ => None,
     }

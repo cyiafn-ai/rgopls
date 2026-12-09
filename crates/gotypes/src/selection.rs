@@ -73,8 +73,15 @@ pub fn lookup_selection(
 
 /// The text of a selection, as Go's `SelectionString`:
 /// `field (T) f int` or `method (T) m(x int) bool`.
+///
+/// `None` where Go panics: the selection is a method that has no
+/// function type or no receiver.
 #[must_use]
-pub fn selection_string(store: &Store, selection: &Selection, qualifier: Qualifier) -> String {
+pub fn selection_string(
+    store: &Store,
+    selection: &Selection,
+    qualifier: Qualifier,
+) -> Option<String> {
     let mut out = String::new();
     out.push_str(match selection.kind {
         SelectionKind::FieldVal => "field (",
@@ -91,9 +98,10 @@ pub fn selection_string(store: &Store, selection: &Selection, qualifier: Qualifi
         }
         (SelectionKind::MethodVal, Some(Type::Signature(signature))) => {
             let signature = store.types.signature(signature);
+            signature.recv?;
             write_signature(store, &mut out, signature, qualifier);
         }
-        (SelectionKind::MethodVal, _) => {}
+        (SelectionKind::MethodVal, _) => return None,
     }
-    out
+    Some(out)
 }

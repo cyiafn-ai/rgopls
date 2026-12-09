@@ -6,11 +6,11 @@
 use std::ops::Range;
 
 use crate::compare::{Compare, Env, In};
-use crate::id::{IfaceRef, NamedRef, ObjId, TypeId};
+use crate::id::{IfaceRef, ObjId, TypeId};
 use crate::identical::identical;
 use crate::path::Path;
 use crate::store::Store;
-use crate::types::Type;
+use crate::types::{Named, Type};
 
 /// What the underlying type of a type on a walk has.
 pub enum Members<'s> {
@@ -69,8 +69,17 @@ struct Deeper {
 /// own, as Go has it.
 #[derive(Default)]
 struct Seen {
-    few: [Option<NamedRef>; 3],
-    more: Vec<NamedRef>,
+    few: [Option<TypeId>; 3],
+    more: Vec<TypeId>,
+}
+
+impl Seen {
+    /// Whether an instance that is identical to `instance` was entered.
+    #[inline(never)]
+    fn has_identical(&self, store: &Store, instance: TypeId) -> bool {
+        let same = |&earlier: &TypeId| identical(store, earlier, instance);
+        self.few.iter().flatten().any(same) || self.more.iter().any(same)
+    }
 }
 
 /// A walk through a type and what it embeds, one depth at a time.
@@ -119,16 +128,20 @@ impl Walk {
         self.deeper.get(at.checked_sub(1)?)
     }
 
-    /// Enters a defined type and says whether the walk was not in it
-    /// before.
-    pub fn enter(&mut self, named: NamedRef) -> bool {
+    /// Enters the defined type `typ` and says whether the walk was not
+    /// in it before, or in one that is identical: two instances of one
+    /// type with identical type arguments are one type.
+    pub fn enter(&mut self, store: &Store, (typ, named): (TypeId, &Named)) -> bool {
         let seen = &mut self.seen;
-        if seen.few.contains(&Some(named)) || seen.more.contains(&named) {
+        if seen.few.contains(&Some(typ)) || seen.more.contains(&typ) {
+            return false;
+        }
+        if named.inst.is_some() && seen.has_identical(store, typ) {
             return false;
         }
         match seen.few.iter_mut().find(|slot| slot.is_none()) {
-            Some(slot) => *slot = Some(named),
-            None => seen.more.push(named),
+            Some(slot) => *slot = Some(typ),
+            None => seen.more.push(typ),
         }
         true
     }

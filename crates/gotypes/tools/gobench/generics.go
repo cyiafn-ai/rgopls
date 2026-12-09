@@ -19,7 +19,7 @@ func typeParam(pkg *types.Package) *types.TypeParam {
 
 // container is the generic type G[P any] over a struct of eight fields: a
 // P, a []P, a map[string]P, a *G[P] and four int.
-func container(pkg *types.Package) *types.Named {
+func container(pkg *types.Package) types.Type {
 	g := types.NewNamed(types.NewTypeName(token.NoPos, pkg, "G", nil), nil, nil)
 	p := typeParam(pkg)
 	g.SetTypeParams([]*types.TypeParam{p})
@@ -33,7 +33,7 @@ func container(pkg *types.Package) *types.Named {
 }
 
 // function is the generic function type func[P any](a P, b []P) P.
-func function(pkg *types.Package) *types.Signature {
+func function(pkg *types.Package) types.Type {
 	p := typeParam(pkg)
 	params := types.NewTuple(param("a", p), param("b", types.NewSlice(p)))
 	return types.NewSignatureType(nil, nil, []*types.TypeParam{p}, params, types.NewTuple(param("", p)), false)
@@ -50,32 +50,35 @@ func expanded(ctxt *types.Context, orig, targ types.Type) types.Type {
 	return made
 }
 
-// instances is count instances of G or of the function type, each with
-// a type argument of its own in one context.
-func instances(count int, functionType bool) ([]types.Type, *types.Context) {
+// instances is count instances of the generic type orig makes, each
+// with a type argument of its own in one context and each asked what
+// asked asks, with the context and how much the instances answered.
+func instances(count int, orig func(*types.Package) types.Type, asked func(types.Type) int) ([]types.Type, *types.Context, int) {
 	pkg, _ := declared(nil)
-	var orig types.Type = container(pkg)
-	if functionType {
-		orig = function(pkg)
-	}
+	generic := orig(pkg)
 	ctxt := types.NewContext()
 	made := make([]types.Type, count)
+	work := 0
 	for at := range made {
-		made[at] = expanded(ctxt, orig, types.NewArray(intType, int64(at)))
+		made[at] = expanded(ctxt, generic, types.NewArray(intType, int64(at)))
+		work += asked(made[at])
 	}
-	return made, ctxt
+	return made, ctxt, work
 }
+
+// made is what an instance that is only made is asked: nothing more.
+func made(types.Type) int { return 1 }
 
 // instantiating makes an instance, finds one again, compares two and
 // writes one.
 func instantiating() {
 	stopwatch.Report("inst/make", func() int {
-		made, _ := instances(count, false)
-		return len(made)
+		_, _, work := instances(count, container, made)
+		return work
 	})
 	stopwatch.Report("inst/func", func() int {
-		made, _ := instances(count, true)
-		return len(made)
+		_, _, work := instances(count, function, made)
+		return work
 	})
 	pkg, _ := declared(nil)
 	orig := container(pkg)

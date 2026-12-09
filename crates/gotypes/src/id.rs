@@ -158,6 +158,13 @@ impl<T> List<T> {
         pool.get(start..start.saturating_add(self.len()))
             .unwrap_or_default()
     }
+
+    /// The items of the list in `pool`, to change them in place.
+    pub fn of_mut(self, pool: &mut [T]) -> &mut [T] {
+        let start = self.start();
+        pool.get_mut(start..start.saturating_add(self.len()))
+            .unwrap_or_default()
+    }
 }
 
 impl<T> Clone for List<T> {

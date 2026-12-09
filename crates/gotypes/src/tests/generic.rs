@@ -5,11 +5,11 @@ use super::machine::{Item, Machine, Word};
 use super::sets::set_text;
 use crate::compare::{Compare, Env, In};
 use crate::{
-    ObjId, ObjKind, Qualifier, Type, TypeId, instance_of, instantiate, object_string, type_params,
-    type_string, unalias, under,
+    ObjId, ObjKind, Qualifier, Type, TypeId, expand_method, instance_of, instantiate, num_methods,
+    object_string, type_params, type_string, unalias, under,
 };
 
-/// Runs `keep`, `load` or `inst`. `None` where Go panics.
+/// Runs `keep`, `load`, `method` or `inst`. `None` where Go panics.
 pub fn word(machine: &mut Machine, name: &str, word: &Word<'_>) -> Option<Item> {
     match name {
         "keep" => {
@@ -18,6 +18,14 @@ pub fn word(machine: &mut Machine, name: &str, word: &Word<'_>) -> Option<Item> 
             Some(top)
         }
         "load" => machine.kept.get(&word.count(1)?).copied(),
+        "method" => {
+            // The defined type on top makes its method and stays.
+            let typ = machine.some_type()?;
+            let index = u32::try_from(word.count(1)?).ok()?;
+            let plain = unalias(&machine.store, typ);
+            expand_method(&mut machine.store, plain, index)?;
+            Some(Item::Type(Some(typ)))
+        }
         _ => {
             let targs = machine.types(word.count(1)?)?;
             let orig = machine.some_type()?;
@@ -162,6 +170,43 @@ impl Deep<'_> {
             _ => {}
         }
     }
+}
+
+/// The answer of a `meth` record: the methods of the defined type
+/// `typ`, the last one first, each made as Go's `Method` makes it.
+/// `None` where Go panics.
+pub fn of_meth(machine: &mut Machine, typ: TypeId) -> Option<String> {
+    let typ = unalias(&machine.store, typ);
+    let count = u32::try_from(num_methods(&machine.store, typ)).ok()?;
+    let mut made = |index| {
+        let method = expand_method(&mut machine.store, typ, index)?;
+        // Asked again, a method is the one it was.
+        let again = expand_method(&mut machine.store, typ, index) == Some(method);
+        Some((method, again))
+    };
+    let methods: Vec<(ObjId, bool)> = (0..count).rev().map(&mut made).collect::<Option<_>>()?;
+    let mut deep = Deep {
+        machine,
+        out: format!("n={count}"),
+        broken: false,
+    };
+    let store = &machine.store;
+    for (method, again) in methods {
+        deep.object(method);
+        let Type::Signature(at) = store.types.get(store.objects.get(method)?.typ?) else {
+            return None;
+        };
+        let signature = store.types.signature(at);
+        deep.objects(signature.recv.as_slice());
+        let (rparams, tparams) = (signature.rparams.len(), signature.tparams.len());
+        let counts = format!(" rparams={rparams} tparams={tparams}");
+        deep.out.push_str(&counts);
+        deep.objects(store.types.vars(signature.params));
+        deep.objects(store.types.vars(signature.results));
+        let again = format!(" again={again}");
+        deep.out.push_str(&again);
+    }
+    Some(deep.out)
 }
 
 /// The answer of an `inst` record. `None` where Go panics.

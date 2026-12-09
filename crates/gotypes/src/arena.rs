@@ -149,7 +149,13 @@ impl Types {
     /// The defined type `at` names.
     #[must_use]
     pub fn named(&self, at: NamedRef) -> Option<Named> {
-        self.nameds.get(at.index()).copied()
+        self.named_at(at).copied()
+    }
+
+    /// The defined type `at` names, where it is kept.
+    #[must_use]
+    pub fn named_at(&self, at: NamedRef) -> Option<&Named> {
+        self.nameds.get(at.index())
     }
 
     /// The defined type `typ`, if it is one.

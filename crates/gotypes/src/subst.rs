@@ -162,10 +162,7 @@ impl<'a> Subst<'a> {
         if new == typ {
             return obj;
         }
-        let kind = remembering(&object, obj);
-        self.store
-            .objects
-            .push(Object { kind, ..object }.of(Some(new)))
+        copy_of(self.store, (obj, object), new)
     }
 
     /// The tuple `tuple` with the types of its variables substituted.
@@ -294,6 +291,13 @@ fn remembering(object: &Object, from: ObjId) -> ObjKind {
     }
 }
 
+/// A copy of the variable or function `obj` with the type `typ`, which
+/// remembers what it was copied from: Go's `cloneVar` and `cloneFunc`.
+pub fn copy_of(store: &mut Store, (obj, object): (ObjId, Object), typ: TypeId) -> ObjId {
+    let kind = remembering(&object, obj);
+    store.objects.push(Object { kind, ..object }.of(Some(typ)))
+}
+
 /// Sets the methods of the interface `interface`.
 pub fn set_methods(store: &mut Store, interface: TypeId, methods: List<ObjId>) {
     if let Type::Interface(at) = store.types.get(interface)
@@ -328,14 +332,12 @@ pub fn replace_receivers(
         let Some(recv) = recv.filter(|recv| recv.typ == Some(old)) else {
             continue;
         };
-        let kind = remembering(&recv, old_recv);
-        let recv = store.objects.push(Object { kind, ..recv }.of(Some(new)));
+        let recv = copy_of(store, (old_recv, recv), new);
         let typ = store.types.push_signature(Signature {
             recv: Some(recv),
             ..signature
         });
-        let kind = remembering(&object, *method);
-        *method = store.objects.push(Object { kind, ..object }.of(Some(typ)));
+        *method = copy_of(store, (*method, object), typ);
         copied = true;
     }
     copied

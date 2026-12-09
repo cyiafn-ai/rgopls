@@ -7,15 +7,16 @@ use gounicode::equal_fold;
 
 use crate::compare::{Compare, In};
 use crate::embedded::{Members, Pointee, Walk, members};
-use crate::id::{NamedRef, ObjId, PkgId, TypeId};
+use crate::id::{ObjId, PkgId, TypeId};
 use crate::ids::same_pkg;
+use crate::methods::search;
 use crate::names::Name;
 use crate::object::{ObjKind, Object};
 use crate::path::Path;
 use crate::store::Store;
-use crate::types::Type;
+use crate::types::{Named, Type};
 use crate::typeset::Method;
-use crate::under::{as_named, unalias};
+use crate::under::{as_defined, as_named, unalias};
 
 /// What the lookup of a field or method found: the results of Go's
 /// `LookupFieldOrMethod`.
@@ -75,17 +76,33 @@ impl<'a> Wanted<'a> {
 
     /// Whether an object of this name is the one, whatever its package.
     fn names(&self, store: &Store, name: Name) -> bool {
-        Some(name) == self.name || (self.fold && equal_fold(store.names.get(name), self.text))
+        Some(name) == self.name || (self.fold && self.folds(store, name))
     }
 
     /// Whether `object` is the one, as Go's `sameId`: an exported name
-    /// is the same in every package.
+    /// is the same in every package. Where case does not count, the
+    /// package does not either.
+    ///
+    /// Most objects have another name, which two numbers tell, so the
+    /// rest is in functions of their own that a walk does not carry in
+    /// its loops.
     pub fn is(&self, store: &Store, object: &Object) -> bool {
-        if self.fold && equal_fold(store.names.get(object.name), self.text) {
-            return true;
+        if self.fold {
+            return self.folds(store, object.name);
         }
-        Some(object.name) == self.name
-            && (store.names.is_exported(object.name) || same_pkg(store, object.pkg, self.pkg))
+        Some(object.name) == self.name && self.sees(store, object)
+    }
+
+    /// Whether `name` is the name without its case.
+    #[inline(never)]
+    fn folds(&self, store: &Store, name: Name) -> bool {
+        equal_fold(store.names.get(name), self.text)
+    }
+
+    /// Whether the package that asks sees `object`, which has the name.
+    #[inline(never)]
+    fn sees(&self, store: &Store, object: &Object) -> bool {
+        store.names.is_exported(object.name) || same_pkg(store, object.pkg, self.pkg)
     }
 }
 
@@ -133,18 +150,25 @@ pub fn has_ptr_recv(store: &Store, func: &Object) -> bool {
 /// The method of the defined type `named` that is wanted, and its
 /// index, as Go's `lookupMethod`. Go asks whether the type is of the
 /// package that asks, not whether the method is.
-fn method_of(store: &Store, named: NamedRef, wanted: &Wanted<'_>) -> Option<(u32, ObjId)> {
-    let named = store.types.named(named)?;
+fn method_of(
+    cx: &Compare<'_>,
+    (typ, named): (TypeId, &Named),
+    wanted: &Wanted<'_>,
+) -> Option<(u32, ObjId)> {
+    let store = cx.store();
     let owner = store.objects.get(named.obj)?;
     if !(wanted.fold || is_exported(wanted.text) || same_pkg(store, owner.pkg, wanted.pkg)) {
         return None;
     }
-    let methods = named.methods.of(&store.types.pools().objs);
-    let is_it = |method: &ObjId| {
-        let method = store.objects.get(*method);
+    let is_it = |method: ObjId| {
+        let method = store.objects.get(method);
         method.is_some_and(|method| wanted.names(store, method.name))
     };
-    let at = methods.iter().position(is_it)?;
+    if named.inst.is_some() {
+        return search(cx, (typ, *named), is_it);
+    }
+    let methods = named.methods.of(&store.types.pools().objs);
+    let at = methods.iter().position(|&method| is_it(method))?;
     Some((u32::try_from(at).ok()?, *methods.get(at)?))
 }
 
@@ -221,11 +245,11 @@ fn look(cx: &mut Compare<'_>, walk: &mut Walk, at: usize, wanted: &Wanted<'_>, l
         cx.fail();
         return;
     };
-    if let Some(named) = as_named(store, typ) {
-        if !walk.enter(named) {
+    if let Some((plain, named)) = as_defined(store, typ) {
+        if !walk.enter(store, (plain, named)) {
             return;
         }
-        if let Some(method) = method_of(store, named, wanted) {
+        if let Some(method) = method_of(cx, (plain, named), wanted) {
             level.take(walk, method, at);
             return;
         }
