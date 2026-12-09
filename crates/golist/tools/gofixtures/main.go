@@ -45,9 +45,9 @@ import (
 )
 
 var (
-	seedsOnly  = flag.String("seeds", "", "record the seeds of this file alone: seeds, outside, work, files, godebug or replace")
+	seedsOnly  = flag.String("seeds", "", "record the seeds of this file alone: seeds, outside, work, files, godebug, replace or unpruned")
 	count      = flag.Int("n", 20000, "how many inputs to record")
-	baseOnly   = flag.String("base", "", "edit the seeds of this file alone: seeds, outside, work, files, godebug or replace")
+	baseOnly   = flag.String("base", "", "edit the seeds of this file alone: seeds, outside, work, files, godebug, replace or unpruned")
 	seed       = flag.Int64("seed", 1, "the seed of the random edits")
 	workers    = flag.Int("j", runtime.NumCPU(), "how many go commands run at once")
 	gorootFile = flag.String("goroot", "../../src/tests/testdata/goroot.txtar", "the made-up GOROOT")
@@ -396,7 +396,7 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 	err := command.Run()
 	wentOut := modules.count(filepath.Base(root)) > asked
 	if isLocal {
-		wentOut = lacked(stdout.String()+stderr.String()) || cachedFiles(root, isLocal) != cachedBefore ||
+		wentOut = lacked(stdout.String()+stderr.String(), filepath.Join(root, "proxy")) || cachedFiles(root, isLocal) != cachedBefore ||
 			err != nil && in.goproxy == "dir" && offers(in.files)
 	}
 	saw := seen{
@@ -419,10 +419,7 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 			return workAnswer(workFile, "", stderr.String(), true, saw, *seedsOnly != "")
 		}
 		why := reason(stderr.String())
-		switch {
-		case (why == stops || why == vendors || why == filesStop) && isUnpruned(command.Dir):
-			why = unpruned
-		case why == filesStop && usesVendor(command.Dir):
+		if why == filesStop && usesVendor(command.Dir) {
 			// rgopls looks at the module before it reads the files.
 			why = vendors
 		}
@@ -458,9 +455,6 @@ func settled(in input, root, goroot, dir, workFile string, isOutside bool, stdou
 	// Without modules the go command does not read the go.mod file, and
 	// with a go.work file it has other rules for one.
 	hasMain := !isOutside && workFile == ""
-	if hasMain && isUnpruned(dir) {
-		return "needs go: " + unpruned
-	}
 	if hasMain && usesVendor(dir) {
 		return "needs go: " + vendors
 	}
@@ -564,6 +558,11 @@ func reason(stderr string) string {
 	if stopsOverScan(stderr) {
 		return filesStop
 	}
+	if strings.Contains(stderr, "updates to go.mod needed, disabled by -mod=vendor") {
+		// A vendor directory that does not fit the go.mod file of a
+		// module older than go 1.17, in the go command's words for it.
+		return vendors
+	}
 	// What stops the go command after it has read go.mod is one reason
 	// for rgopls: the go command meets these in an order of its own.
 	for _, stop := range []string{
@@ -591,33 +590,6 @@ const stops = "go.mod, go.sum or the module cache stops the go command"
 // vendors is why rgopls does not answer for a module that the go
 // command builds from its vendor directory.
 const vendors = "a vendor directory"
-
-// unpruned is why rgopls does not answer for a module that requires
-// modules and is written for a Go older than 1.17.
-const unpruned = "requirements in a module older than go 1.17"
-
-// requireLine finds a require directive in a go.mod file that the go
-// command took.
-var requireLine = regexp.MustCompile(`(?m)^[ \t]*require\b`)
-
-// isUnpruned reports whether the module that holds dir requires modules
-// and is written for a Go older than 1.17, or for none. rgopls leaves
-// such a module to the go command, which reads the go.mod file of
-// every module below the ones it requires.
-func isUnpruned(dir string) bool {
-	for {
-		data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-		if err == nil {
-			line := goLine.FindSubmatch(data)
-			isOld := line == nil || version.Compare("go"+string(line[1]), "go1.17") < 0
-			return isOld && requireLine.Match(data)
-		}
-		if filepath.Dir(dir) == dir {
-			return false
-		}
-		dir = filepath.Dir(dir)
-	}
-}
 
 // A packageError is the go command's load.PackageError as it prints it.
 type packageError struct {

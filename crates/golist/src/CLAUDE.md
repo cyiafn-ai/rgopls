@@ -94,7 +94,9 @@ The steps:
 - `locate.rs` finds the package of one import path for the first walk:
   Go's `importFromModules`, over the main modules, the modules that a
   main module which is alone requires and, when none of them has the
-  package, the graph. For a package that no module has it asks the
+  package, the graph. A main module older than Go 1.17 has the graph
+  from the start (`graph_first`), and its modules are asked at once.
+  For a package that no module has it asks the
   directories of `replace` lines as Go's `queryImport` does
   (`in_replacement`), and else answers `None`: `missing_text` has
   Go's error once the walk is done.
@@ -106,7 +108,10 @@ The steps:
   the directory of a module is (`fetch`) and what its `go.mod` file
   says (`summary`). It reads the files with hashes when one is first
   asked for. A module that a directory replaces is that directory,
-  and needs no hash.
+  and needs no hash. `graph` reads the graph when it is first
+  needed, and `graph_first` reads it before any package for a main
+  module that is alone and older than Go 1.17, where any trouble
+  with it stops the `go` command.
 - `summary.rs` is `Summary`, what the `go.mod` file of a module that
   is no main module says, read from the module cache (`in_cache`) or
   from a directory that replaces a module (`in_directory`): Go's
@@ -124,7 +129,13 @@ The steps:
 - `tidy.rs` is what comes after the first walk. For one main module
   it decides whether the `go` command would want `go.mod` changed,
   and stops there: Go's `updatePrunedRoots`, and the graph that
-  `keepSums` reads. For a workspace (`check_workspace`) it reads the
+  `keepSums` reads. A main module older than Go 1.17 is held to
+  Go's `updateUnprunedRoots` instead: a package may come from a
+  module that `go.mod` does not name, and `check_imports` gives a
+  package of the main module Go's error for one import from such a
+  module and stops over a second. `check_lines` is what the `go`
+  command checks of `go.mod` before it reads Go files of the command
+  line. For a workspace (`check_workspace`) it reads the
   graph as `keepSums` does, notes which modules the main modules
   import from and gives Go's error for an import from a module that
   only a required module names.

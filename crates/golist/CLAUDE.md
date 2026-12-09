@@ -35,8 +35,9 @@ There is no third outcome: no listing is a guess.
   answer down, `seeds.go` reads the seeds from `seeds.txt`, for the
   ones without modules `outside.txt`, for the ones with a `go.work`
   file `work.txt`, for the ones that name Go files `files.txt` and
-  for the ones with `godebug` and `//go:debug` lines `godebug.txt`
-  and for the ones with `replace` lines `replace.txt`,
+  for the ones with `godebug` and `//go:debug` lines `godebug.txt`,
+  for the ones with `replace` lines `replace.txt` and for the ones
+  with requirements under a go line older than 1.17 `unpruned.txt`,
   `modcache.go` adds to a seed what a download leaves
   in the module cache and the lines of `go.sum`, `mutate.go` makes new
   inputs by editing the seeds at random, `mutatemod.go` has the edits
@@ -73,7 +74,9 @@ A required module is read from the module cache
 (`Request::module_cache`), and only from there. The lookup of an
 import is Go's: the main module and the modules that `go.mod` names
 are asked first, and the graph of all `go.mod` files is read only when
-none of them has the package. Every file is checked against `go.sum`
+none of them has the package. A main module whose go line is older
+than 1.17 has other rules, see "A main module older than Go 1.17".
+Every file is checked against `go.sum`
 as the `go` command checks it. After the walk comes the question
 whether the `go` command would want `go.mod` changed, which it refuses
 to do for `go list`. `Listing::required` has what `go list` prints of
@@ -231,15 +234,14 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   or not at all, see "Races and a crash of the `go` command":
   `NeedsGo::Lost`, `NeedsGo::ImportComment` and
   `NeedsGo::EndlessBuild`,
-- requirements in a module whose go line is older than 1.17. There
-  the `go` command reads every `go.mod` file before anything else and
-  keeps other rules for what `go.mod` must name,
 - anything that stops the `go` command once it has read `go.mod`
   (`NeedsGo::Stops`): a package from a module that `go.mod` does not
   name, a requirement that another `go.mod` file raises, a hash that
   is not the one of `go.sum`, a `go.sum` line that is no line, a
   dependency written for a newer Go. The `go` command checks several
-  of these at once, so they are one reason,
+  of these at once, so they are one reason. Under a go line older
+  than 1.17 it is also any `go.mod` file below the required modules
+  that is not in the module cache or has no hash, needed or not,
 - a module, or one of its files, that is not in the module cache
   (`NeedsGo::Download`): the `go` command downloads it. This holds
   even where the listing would not show the module, because what the
@@ -508,12 +510,64 @@ Four more rules of the `go` command came out of the random edits of
   a module path it would refuse is the reason only where neither is
   there (`stops_first` in `read` of `src/gomod.rs`).
 
-Still to come: patterns with `...` without modules, packages of GOPATH, main
-modules older than go 1.17, the lax parser for the `go.mod` file of a
+Still to come: patterns with `...` without modules, packages of GOPATH,
+the lax parser for the `go.mod` file of a
 dependency, the errors for a missing `go.sum` line in Go's words,
 patterns with `...` over the modules of the build,
 `vendor/modules.txt`, and of `replace` lines the ones that name
 another module of the module cache and the ones of `go.work`.
+
+### A main module older than Go 1.17
+
+What Go 1.27 does for one main module whose go line is older than
+1.17, or that has none, which counts as 1.16, found in its source and
+by hand, and held by the seeds of `unpruned.txt`. A workspace has
+none of these rules, whatever the go lines of its modules.
+
+- Before it looks at a pattern or a package, the `go` command reads
+  the `go.mod` file of every module below the ones that the main
+  module requires, whatever their own go lines say: Go's
+  `expandGraph`, here `graph_first` in `src/modules.rs`. The search
+  for a package asks for it, and the check after the walk does where
+  the command line names no package. A file that is not in the module cache, has no hash in
+  `go.sum` or asks for a newer Go stops it, also where no package
+  needs the module (`NeedsGo::Stops`). The `go` command asks a server
+  for a file that is missing, so with a server that has it the
+  listing would go on: the reason is the same.
+- An import is looked for in the modules that the graph selects at
+  once, not in the required modules first (`locate` in
+  `src/locate.rs`). So a module that only a required module names
+  can make an import ambiguous with a package of a required module.
+- A package may come from a module that `go.mod` does not name. Only
+  a package of the main module that imports from such a module has
+  an error, "imports ... from implicitly required module". Go's
+  `updateRequirements` gives it for the first such import of a
+  package and counts the module of every import after that one as
+  required directly. A second import from a module that `go.mod`
+  does not name therefore makes the file need a change, which stops
+  the `go` command, also where both imports are of one module. The
+  imports of the test files of a package of the command line are
+  held to the same rule on their own, and their error never shows
+  (`first_implicit` and `check_imports` in `src/tidy.rs`).
+- Every `require` line must name the version that the graph selects,
+  or the file needs a change and the `go` command stops. That holds
+  for the go line too: a module of the graph written for Go 1.21 or
+  later asks for that Go, which the older go line is not, so such a
+  main module can only require modules written for an older Go. A
+  line for the main module itself stops the `go` command as well,
+  where a newer main module passes over it (`check_requirements`).
+- With Go files on the command line the `go` command reads the files
+  before the graph, so files that stop it are the reason where both
+  would. Not so where `go.mod` has a line for the module itself or
+  two lines for one module, Go's `hasRedundantRoot`: then the graph
+  is read and every line held against it before a file is read
+  (`check_lines` in `src/tidy.rs`, `Module::has_redundant_root`). A
+  newer main module with such lines reads its files first.
+- A `// indirect` comment stays what `go list` says of the module,
+  whatever imports from it.
+- With a `vendor` directory and a go line from 1.14 the `go` command
+  builds from the directory, as it does for a newer module
+  (`NeedsGo::Vendor`).
 
 ## The loads of gopls
 
@@ -532,14 +586,16 @@ one runs with GO111MODULE `auto`. The patterns are a directory with
 `./` and `builtin` in 147, which is a folder without `go.mod`, a
 directory in 13, import paths in 12 and a Go file in 5. The counts
 move by a few from run to run: the last run had 473 loads. This
-crate answers 471 of those as the `go` command does, where it
-answered 468 of 473 before `Request::proxy`, 461 of 470 before
+crate answers 472 of those as the `go` command does, where it
+answered 471 of 473 before requirements under an old go line, 468
+of 473 before `Request::proxy`, 461 of 470 before
 `replace` lines, 463 of 473 before workspaces with requirements, 456
 of 471 before `godebug` lines, 451 before Go files as arguments, 439
 before workspaces and 291 before listings without modules. It leaves
-1 to the `go` command, for requirements under an old go line. One
+none to the `go` command. One
 load differs: a cgo file that the `cgo` tool refuses, see
-"Differences from Go". The 3 loads that `Request::proxy` gained are
+"Differences from Go". The load that the old go line gained is a
+module for Go 1.14 that requires a module it does not use. The 3 loads that `Request::proxy` gained are
 workspaces whose modules require each other at a version nobody
 published, with GOPROXY off or a directory without it: the `go`
 command looks for the `go.mod` file, does not find it and lists the
@@ -642,7 +698,23 @@ lacks: both answer 3,083, 1,075 of them with an error of a package,
 another reason. The first recording of 30,000 showed 18 differences
 of two kinds, see "Where no server can be asked" for the import
 that the listing does not follow and "A workspace in the recorder"
-for the download that leaves no trace.
+for the download that leaves no trace. With requirements under an
+old go line all 648 seeds agreed, 153 of `work.txt` and 31 of
+`unpruned.txt`, and 149,990 edited seeds in five recordings: 30,000
+and 29,998 from the seeds of `unpruned.txt` (random seeds 931 and
+941), 39,995 from all seeds (932), 30,000 from those of `work.txt`
+(933) and 19,997 from those of `files.txt` (942). 44,615 of them
+have one main module with requirements under a go line older than
+1.17. Both answer 19,722 of those: 4,822 carry the error for an
+import from a module that `go.mod` does not name, 1,291 an
+ambiguous import, and 9,118 list a module that is indirect. 22,519
+are left to the `go` command for a stop and 1,544 for Go files that
+stop it. The recordings before these, about 250,000 inputs made while
+the rules settled, found the words of the `go` command for a vendor
+directory that does not fit an old go line, the two wordings of a
+refused fetch that the rule of `Request::proxy` did not know, see "A
+workspace in the recorder", and the check of `go.mod` before Go
+files of the command line.
 `tools/std.sh` lists a module that imports the whole standard library
 of Go 1.27, and every package of that library with its tests, on the
 real GOROOT: 2,659 packages, 3,515,446 bytes of JSON, equal.
@@ -663,17 +735,18 @@ nobody has, gave 227 packages with `GOPROXY=off` and with an empty
 directory as the proxy, and 133 from its second module, equal.
 
 After adding a seed, record the gate's files again, and never edit
-them. There are six, because the gate takes no file over a megabyte
+them. There are seven, because the gate takes no file over a megabyte
 into a test: the seeds of `seeds.txt`, the ones without modules of
 `outside.txt`, the ones with a `go.work` file of `work.txt`, the
 ones that name Go files of `files.txt`, the ones with `godebug`
-and `//go:debug` lines of `godebug.txt` and the ones with `replace`
-lines of `replace.txt`. `seeds.tsv` is at 935,000
+and `//go:debug` lines of `godebug.txt`, the ones with `replace`
+lines of `replace.txt` and the ones with requirements under an old
+go line of `unpruned.txt`. `seeds.tsv` is at 936,000
 bytes, so a new seed goes into one of the others. A seed is the
 start of random edits whichever file it is in, and `-base work`,
-`-base files`, `-base godebug` or `-base replace` makes every edited
-input start from a seed of that file, which is how to look hard at
-one kind.
+`-base files`, `-base godebug`, `-base replace` or `-base unpruned`
+makes every edited input start from a seed of that file, which is
+how to look hard at one kind.
 
 ```sh
 (cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds seeds \
@@ -688,10 +761,12 @@ one kind.
     > ../../src/tests/testdata/godebug.tsv)
 (cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds replace \
     > ../../src/tests/testdata/replace.tsv)
+(cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds unpruned \
+    > ../../src/tests/testdata/unpruned.tsv)
 ```
 
 The table of GODEBUG settings in `src/godebug.rs` is held against
-Go's own by a seventh file. With `-godebugs` the recorder takes the
+Go's own by an eighth file. With `-godebugs` the recorder takes the
 names of the settings from the source of the Go that runs it
 (`internal/godebugs/table.go`), writes each with five values and a
 few settings beside them as the `godebug` line of a `go.mod` file,
@@ -753,8 +828,9 @@ that file.
 
 Where this crate leaves an input to the `go` command although the
 command answers, the recorder has to know: `usesVendor` in `main.go`
-is the rule for a vendor directory, `isUnpruned` the one for
-requirements under an old go line, and `canonical` there has the ones
+is the rule for a vendor directory, `reason` knows the words of the
+`go` command for a vendor directory that does not fit an old go
+line, and `canonical` there has the ones
 for two test copies without Go files, for a test copy of a package
 whose own test has an import cycle, for a question to the proxy and
 for a missing line of `go.sum`. The reasons that name a requirement,
@@ -818,11 +894,17 @@ a seed with `declined=` says so.
 
 With `proxy=` no server counts, so the rule for a download is another
 one (`lacked`, `cachedFiles` in `work.go`): the `go` command printed
-that it could not get a module, `module lookup disabled by
-GOPROXY=off` or `reading file://`, in a package's error or as its
-last words, or the files of the module cache are not the ones from
-before the run, which is what a proxy directory with the file leads
-to. The directories of the cache do not count: the `go` command makes
+that it could not get a module, in a package's error or as its last
+words, or the files of the module cache are not the ones from before
+the run, which is what a proxy directory with the file leads to. The
+words are `module lookup disabled by GOPROXY=off`, and for the proxy
+directory three: `reading file://` for a file that is not there,
+`read "file://` for a directory in its place, and the module with
+its version, `open` and the path for a file in the place of a
+directory above it. The rule first knew only the first of the three,
+and edited seeds of a later slice found the other two. A path below
+the proxy directory alone is no sign: the `go` command may run
+there, and then its errors name such paths. The directories of the cache do not count: the `go` command makes
 them before it asks. One download leaves no trace: the `go` command
 takes a `go.mod` file from the proxy directory, finds another hash
 for it in a file with hashes, stops and keeps nothing. So where the
@@ -1197,6 +1279,26 @@ one main module, which `absent` never gives, which of two reasons a
 workspace with a missing hash and a missing module is left for,
 where the recorder takes either, and a path with two slashes.
 
+A main module older than Go 1.17 got four rounds on 2026-12-09. Of
+the first 28 breaks, all of which compiled, the 26 seeds of
+`unpruned.txt` of then let 5 pass, and so did 60,000 edited seeds.
+Two were calls that nothing needed, the graph read before the
+patterns and before the files of the command line: the check after
+the walk asks for the graph anyway, so both calls went. One was a
+test that the check of the `require` lines makes again, the version
+of a required module against the selected one, and it went too. Two
+gave seeds: a module of a workspace with an old go line, which must
+not get these rules, and a requirement of the main module itself
+whose module the cache has, because without it the graph stops the
+`go` command first. A recording then showed the check of `go.mod`
+that comes before Go files of the command line (`check_lines`), and
+of 11 breaks of it one did not compile and one passed: the check
+tested for a newer main module, which it treats no other way, and
+for two versions of one module, which the lines held against each
+other show too. Both tests went. Against the final code 36 breaks
+compile, 26 of the first list and 10 of the check before the files,
+and the seeds catch all of them.
+
 ## Benchmark
 
 ```sh
@@ -1225,7 +1327,11 @@ case with one more requirement, a module that a `replace` line puts
 in a directory beside it: 182 packages. The eighth is the fourth
 with a `require` line in each module for the other at a version
 nobody has, and GOPROXY off, which is the shape of gopls's own test
-workspaces: 227 packages. On 2026-12-09, lowest median of five or
+workspaces: 227 packages. The ninth is a module with the go line
+1.16 that requires five modules written for a Go older than 1.21,
+`go-cmp`, `toml`, `structtag`, `camelcase` and `uritemplate`, and
+imports a package of each and `net/http`: 233 packages. On
+2026-12-09, lowest median of five or
 six runs of each, ten for the fourth, seven for the fifth:
 
 | | this crate | `go list`, caches warm |
@@ -1238,6 +1344,7 @@ six runs of each, ten for the fourth, seven for the fifth:
 | time, workspace with requirements | 46.8 ms | 74.3 ms |
 | time, a replaced module | 54.2 ms | 85.2 ms |
 | time, workspace, no server | 48.6 ms | 72.3 ms |
+| time, an old go line | 47.1 ms | 67.9 ms |
 | peak memory, no requirements | 7.5 MB | 31.1 MB |
 | peak memory, with requirements | 6.8 MB | 28.9 MB |
 | peak memory, no module | 7.4 MB | 28.8 MB |
@@ -1246,6 +1353,7 @@ six runs of each, ten for the fourth, seven for the fifth:
 | peak memory, workspace with requirements | 7.0 MB | 28.2 MB |
 | peak memory, a replaced module | 6.4 MB | 29.4 MB |
 | peak memory, workspace, no server | 7.3 MB | 31.6 MB |
+| peak memory, an old go line | 7.7 MB | 31.2 MB |
 
 The machine was slower that day than the day before, when the first
 case took 38.8 ms: the code of the day before, built again and timed
@@ -1349,6 +1457,18 @@ paths of 97 bytes and 20.4 ns on paths of 36, the `split` 71.6 and
 29.1, though the loop runs 30.0 million instructions against 27.0
 for the long paths. An instruction count compares two builds of
 the same code well, and says little about two ways to write a loop.
+
+The ninth row was timed after main modules older than Go 1.17 were
+built, in turns with the first case: the first case took 45.6 ms
+here, 46.1 ms with the code before and 65.3 ms with the `go`
+command. The ninth case is 222.1 million instructions. The other
+eight, without the eighth, cost what they did. Three counts of
+each, lowest first for the code before and then for this one, in
+millions: 216.57 and 216.73, 184.34 and 184.47, 260.14 and 260.08,
+206.44 and 206.50, 179.93 and 180.06, 174.18 and 174.18, 174.40 and
+174.49. The search for a package now asks for each import whether
+the main module is an old one, which compares two Go versions: that
+is the 0.07% of the first case.
 
 This crate starts from nothing each time: it lists every directory and
 reads every file whole, and the test files a second time for their

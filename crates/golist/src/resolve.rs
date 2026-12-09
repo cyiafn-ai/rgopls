@@ -223,7 +223,7 @@ pub fn resolve<F: Files>(
     if session.mains.is_workspace() {
         check_workspace(session, &mut graph)?;
     } else {
-        check_requirements(session, &graph, roots)?;
+        check_requirements(session, &mut graph, roots)?;
     }
     Ok(graph)
 }

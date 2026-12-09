@@ -53,6 +53,13 @@ impl Mains {
         }
     }
 
+    /// Whether the main module is alone and written for a Go older
+    /// than 1.17. The `go` command then reads the graph of all
+    /// `go.mod` files before it looks for a package.
+    pub(crate) fn is_unpruned(&self) -> bool {
+        self.single().is_some_and(|module| !module.is_pruned())
+    }
+
     /// The place of the module with the path `path`.
     pub(crate) fn of_path(&self, path: &str) -> Option<usize> {
         self.modules.iter().position(|module| &*module.path == path)

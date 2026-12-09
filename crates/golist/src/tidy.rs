@@ -2,7 +2,10 @@
 //! package. For a main module that is alone it is whether the `go.mod`
 //! file would have to change: Go's `updateRequirements` for a command
 //! that may not write the file. Where it would, the `go` command
-//! stops. A workspace has no such check. There the `go` command notes
+//! stops. A main module older than Go 1.17 is held to less: a package
+//! may come from a module that the file does not name, and only a
+//! package of the main module that imports from one gets an error.
+//! A workspace has no such check. There the `go` command notes
 //! which modules the main modules import from, and reads the graph for
 //! the hashes it keeps.
 
@@ -13,7 +16,7 @@ use super::files::Files;
 use super::gomod::Module;
 use super::modcache::Release;
 use super::modgraph::Graph as ModuleGraph;
-use super::modules::{Spot, graph, graph_if_read, spot_check};
+use super::modules::{Spot, graph, graph_first, graph_if_read, spot_check};
 use super::needs::{NeedsGo, Step};
 use super::package::Owner;
 use super::resolve::Graph;
@@ -116,37 +119,158 @@ fn spot_checked<F: Files>(
     Ok(Some(read))
 }
 
-/// Checks that the `go.mod` file of the main module needs no change for
-/// the packages that `graph` found for the packages of the command
-/// line, `roots`: Go's `updatePrunedRoots`. Every module that a package
-/// of `all` or of the command line is in is one the file requires, and
-/// no `go.mod` file that was read asks for a higher version of a
-/// module than the file does.
-pub fn check_requirements<F: Files>(
-    session: &mut Session<'_, F>,
+/// Go's error for the package `path` that imports `import` from the
+/// module `release`, which only a required module names.
+fn implicit_text(path: &str, import: &str, release: &Release) -> String {
+    format!(
+        "package {path} imports {import} from implicitly required module; \
+         to add missing requirements, run:\n\tgo get {}@{}",
+        release.path, release.version
+    )
+}
+
+/// Go's error for the package `path` over the first of `imports`
+/// that is in a module which the main module does not require: what
+/// Go's `updateRequirements` gives the importing package in a main
+/// module that is alone and older than Go 1.17. It marks the module of
+/// every import after that one as required directly, so a second
+/// import from a module that the main module does not name makes the
+/// `go.mod` file need a change, which stops the `go` command.
+fn first_implicit<F: Files>(
+    session: &Session<'_, F>,
     found: &Graph,
+    path: &str,
+    imports: &[Box<str>],
+) -> Step<Option<String>> {
+    let mut first = None;
+    for import in imports {
+        let Owner::Required(place) = found.owner(import) else {
+            continue;
+        };
+        let release = session.modules.all_used().get(place);
+        let release = release.ok_or(NeedsGo::Internal)?;
+        // A module that the main module requires at another version
+        // than the graph selects stops the `go` command anyway.
+        if session.modules.root_version(&release.path).is_some() {
+            continue;
+        }
+        if first.is_some() {
+            return Err(NeedsGo::Stops);
+        }
+        first = Some(implicit_text(path, import, release));
+    }
+    Ok(first)
+}
+
+/// What the `go` command checks for a main module that is alone and
+/// older than Go 1.17, once it has found the packages `found` with the
+/// whole graph: Go's `updateRequirements` there. A package of the main
+/// module that imports from a module which only a required module
+/// names gets Go's error for it. The imports of its tests are held to
+/// the same rule, but their error never shows.
+fn check_imports<F: Files>(session: &Session<'_, F>, found: &mut Graph) -> Step<()> {
+    let mut refused: Vec<Box<str>> = Vec::new();
+    let mut texts: Vec<String> = Vec::new();
+    let of_main = found
+        .owners()
+        .filter(|(_, owner)| matches!(owner, Owner::Main(_)));
+    for (path, _) in of_main {
+        let Some(edges) = found.edges(path) else {
+            continue;
+        };
+        first_implicit(session, found, path, &edges.test_imports)?;
+        if let Some(text) = first_implicit(session, found, path, &edges.imports)? {
+            refused.push(path.into());
+            texts.push(text);
+        }
+    }
+    for (path, text) in refused.iter().zip(texts) {
+        found.refuse(path, text);
+    }
+    Ok(())
+}
+
+/// The graph that says which version of each module is selected once
+/// the packages `found` are known for the packages of the command
+/// line, `roots`, or `None` where the `go` command does not read it.
+/// For a main module older than Go 1.17 it has the graph already. For
+/// any other, every module that a package of `all` or of the command
+/// line is in must be one the `go.mod` file requires, and the graph is
+/// read only where Go's spot check of those modules asks for it.
+fn selection<F: Files>(
+    session: &mut Session<'_, F>,
+    found: &mut Graph,
     roots: &[Box<str>],
-) -> Step<()> {
+) -> Step<Option<Rc<ModuleGraph>>> {
+    if let Some(whole) = graph_first(session)? {
+        check_imports(session, found)?;
+        return Ok(Some(whole));
+    }
     let spot = checked(session, found, roots)?;
-    let modules = match graph_if_read(session) {
-        Some(modules) => Some(modules),
-        None => spot_checked(session, &spot)?,
-    };
-    // Without the graph, a version is higher than a requirement only
-    // where the file requires one module twice.
-    let module = session.main()?;
-    let main = &module.path;
+    graph_if_read(session).map_or_else(|| spot_checked(session, &spot), |modules| Ok(Some(modules)))
+}
+
+/// Checks that every `require` line of the main module `module`, and
+/// its go line, names the version that the graph `modules` selects.
+/// Without the graph, a version is higher than a requirement only
+/// where the file requires one module twice. A requirement of the main
+/// module itself is passed over, but not by the check of a module
+/// older than Go 1.17, which holds every line against the graph.
+fn roots_selected<F: Files>(
+    session: &Session<'_, F>,
+    module: &Module,
+    modules: Option<&ModuleGraph>,
+) -> Step<()> {
+    let is_whole = !module.is_pruned();
     let of_go = module.go_roots();
     let roots = module.roots.iter().map(|root| &root.release);
-    for root in roots.chain(&of_go).filter(|root| root.path != *main) {
-        let selected = match &modules {
-            Some(modules) => modules.selected(&root.path),
-            None => session.modules.root_version(&root.path),
-        };
+    for root in roots
+        .chain(&of_go)
+        .filter(|root| is_whole || root.path != module.path)
+    {
+        let selected = modules.map_or_else(
+            || session.modules.root_version(&root.path),
+            |modules| modules.selected(&root.path),
+        );
         if selected != Some(&*root.version) {
             return Err(NeedsGo::Stops);
         }
     }
+    Ok(())
+}
+
+/// What the `go` command checks of the `go.mod` file of a main module
+/// that is alone before it reads Go files of the command line: Go's
+/// `LoadModFile`, which looks at once at a file with a line for the
+/// module itself or with two lines for one module. Two versions of
+/// one module need a change, which stops the `go` command. For a
+/// module older than Go 1.17 the graph is read here, where any trouble
+/// with it stops the `go` command, and so does a line for the module
+/// itself.
+pub fn check_lines<F: Files>(session: &mut Session<'_, F>) -> Step<()> {
+    let Some(module) = session.mains.single() else {
+        return Ok(());
+    };
+    if !module.has_redundant_root() {
+        return Ok(());
+    }
+    let whole = graph_first(session)?;
+    roots_selected(session, session.main()?, whole.as_deref())
+}
+
+/// Checks that the `go.mod` file of the main module needs no change for
+/// the packages that `found` has for the packages of the command
+/// line, `roots`: Go's `updateRoots` for a command that may not write
+/// the file. No `go.mod` file that was read asks for a higher version
+/// of a module than the file does.
+pub fn check_requirements<F: Files>(
+    session: &mut Session<'_, F>,
+    found: &mut Graph,
+    roots: &[Box<str>],
+) -> Step<()> {
+    let modules = selection(session, found, roots)?;
+    let module = session.main()?;
+    roots_selected(session, module, modules.as_deref())?;
     if requires_itself_twice(module) {
         return Err(NeedsGo::Stops);
     }
@@ -188,11 +312,7 @@ fn implicit_import<F: Files>(
         let release = session.modules.all_used().get(place);
         let release = release.ok_or(NeedsGo::Internal)?;
         if !is_of_test && !modules.has_read(release) {
-            last = Some(format!(
-                "package {path} imports {import} from implicitly required module; \
-                 to add missing requirements, run:\n\tgo get {}@{}",
-                release.path, release.version
-            ));
+            last = Some(implicit_text(path, import, release));
         }
         direct.push(place);
     }

@@ -40,6 +40,10 @@ const DEBUG_LINES: &[u8] = include_bytes!("testdata/godebug.tsv");
 /// Go's answers for the seeds of the recorder with `replace` lines.
 const REPLACED: &[u8] = include_bytes!("testdata/replace.tsv");
 
+/// Go's answers for the seeds of the recorder with requirements under
+/// a go line older than 1.17.
+const UNPRUNED: &[u8] = include_bytes!("testdata/unpruned.tsv");
+
 /// Where the recorder worked: its answers name the directory.
 const WORK: &str = "/tmp/rgopls-golist";
 
@@ -216,7 +220,7 @@ fn listings_agree_with_go_on_the_seeds_without_modules() {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds_with_a_workspace() {
-    assert_eq!(compare_within(LIMIT, WORKSPACES, answer), Ok(150));
+    assert_eq!(compare_within(LIMIT, WORKSPACES, answer), Ok(153));
 }
 
 #[test]
@@ -232,6 +236,11 @@ fn listings_agree_with_go_on_the_seeds_with_godebug_lines() {
 #[test]
 fn listings_agree_with_go_on_the_seeds_with_replace_lines() {
     assert_eq!(compare_within(LIMIT, REPLACED, answer), Ok(77));
+}
+
+#[test]
+fn listings_agree_with_go_on_the_seeds_with_an_old_go_line() {
+    assert_eq!(compare_within(LIMIT, UNPRUNED, answer), Ok(31));
 }
 
 #[test]

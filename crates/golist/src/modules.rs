@@ -348,6 +348,23 @@ pub fn graph<F: Files>(session: &mut Session<'_, F>) -> Step<Rc<Graph>> {
     Ok(graph)
 }
 
+/// The graph where the `go` command reads it before it looks for a
+/// package: for a main module that is alone and written for a Go older
+/// than 1.17, Go's `expandGraph`. Trouble with any `go.mod` file of it
+/// stops the `go` command there. Any other main module has `None`.
+/// The search for a package asks first, and so does the check after
+/// the walk, which comes also where no package was looked for.
+pub fn graph_first<F: Files>(session: &mut Session<'_, F>) -> Step<Option<Rc<Graph>>> {
+    if !session.mains.is_unpruned() {
+        return Ok(None);
+    }
+    let read = graph(session)?;
+    if read.trouble().is_some() {
+        return Err(NeedsGo::Stops);
+    }
+    Ok(Some(read))
+}
+
 /// The graph, when something has made the loader read it.
 pub fn graph_if_read<F: Files>(session: &Session<'_, F>) -> Option<Rc<Graph>> {
     session.modules.graph.clone()
