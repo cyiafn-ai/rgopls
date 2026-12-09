@@ -133,3 +133,21 @@ fn many_plus_build_lines_join_without_deep_recursion() {
     assert!(all.eval(|tag| tag == "a"), "only a is set");
     assert_eq!(all.go_version(), "", "version");
 }
+
+/// Only a line that names one tag and nothing else is one tag: not
+/// its negation, and not the same tag twice.
+#[test]
+fn one_tag_alone_is_told_from_an_expression() {
+    let cases = [
+        ("//go:build ignore", Some("ignore")),
+        ("// +build ignore", Some("ignore")),
+        ("//go:build (ignore)", Some("ignore")),
+        ("//go:build !ignore", None),
+        ("//go:build ignore && ignore", None),
+        ("// +build ignore linux", None),
+    ];
+    for (line, tag) in cases {
+        let expr = parse(line.as_bytes()).unwrap();
+        assert_eq!(expr.only_tag(), tag, "{line}");
+    }
+}

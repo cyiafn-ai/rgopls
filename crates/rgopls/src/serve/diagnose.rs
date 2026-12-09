@@ -1,7 +1,8 @@
-//! What a new view says of its `go.work` and `go.mod` files, before
-//! and after its packages are asked for: gopls's `diagnose` up to the
+//! What a view says of its `go.work` and `go.mod` files, before and
+//! after its packages are asked for: gopls's `diagnose` up to the
 //! point where it has no package to look at, with `work.Diagnostics`,
-//! `mod.ParseDiagnostics` and `extractGoCommandErrors`.
+//! `mod.ParseDiagnostics`, the load of `Snapshot.initialize` for a
+//! view that has none behind it, and `extractGoCommandErrors`.
 
 use std::io::{ErrorKind, Write};
 use std::path::Path;
@@ -10,10 +11,10 @@ use gomodfile::{File, ParseErrors, WorkFile};
 use protocol::{Mapper, Range};
 
 use super::client::Level;
-use super::diagnostics::{Diagnostic, Report};
+use super::diagnostics::{Diagnostic, ERROR, LIST, Report};
 use super::loading;
 use super::server::Server;
-use super::view::View;
+use super::view::{Failure, View};
 use crate::settings::Choice;
 use crate::views::Source as _;
 
@@ -35,6 +36,7 @@ fn faults(content: &[u8], errors: &ParseErrors) -> Vec<Diagnostic> {
         let at = error.pos().byte;
         Some(Diagnostic {
             range: mapper.offset_range(at, at).ok()?,
+            severity: ERROR,
             source: SYNTAX,
             message: error.message().to_owned(),
         })
@@ -125,6 +127,7 @@ fn missing<W>(
             range: mapper
                 .offset_range(line.start.byte(), line.end.byte())
                 .ok()?,
+            severity: ERROR,
             source: "go.work file",
             message: format!("directory {written} does not contain a module"),
         })
@@ -219,7 +222,8 @@ fn of_failure<W: Write>(server: &Server<W>, view: &View, error: &str, report: &m
             .or_default()
             .push(Diagnostic {
                 range,
-                source: "go list",
+                severity: ERROR,
+                source: LIST,
                 message: error.to_owned(),
             });
     }
@@ -235,15 +239,80 @@ pub struct Diagnosis {
     pub read: Vec<Box<str>>,
 }
 
-/// Diagnoses `view`, a view that was just made, and loads its packages
-/// under the number `id` on the way: what gopls says of the files of
-/// the view once the load is over.
-pub fn first<W: Write + Send>(server: &Server<W>, view: &View, id: u32) -> Diagnosis {
+/// What is wrong with the first `go.mod` file of `view` that does not
+/// say which packages to load: it cannot be read or parsed, or names
+/// no module. gopls's `initialize` takes the first of a Go map.
+fn unnamed<W>(server: &Server<W>, view: &View) -> Option<String> {
+    view.mod_files().find_map(|gomod| {
+        let content = match server.session.read(gomod) {
+            Ok(content) => content,
+            Err(error) => return Some(error),
+        };
+        match File::parse(&path(gomod), &content) {
+            Err(errors) => Some(errors.to_string()),
+            Ok(file) if file.module.is_none() => Some(format!("no module path for {gomod}")),
+            Ok(_) => None,
+        }
+    })
+}
+
+/// Loads the packages of `view` as the load with the number `id`, and
+/// returns why the view has none: the error of the load with what it
+/// says of the `go.mod` files, or else what is wrong with the files
+/// that say what to load. gopls's `Snapshot.initialize`.
+fn initialize<W: Write + Send>(server: &Server<W>, view: &View, id: u32) -> Option<Failure> {
+    let mut report = Report::new();
+    let main = if let Some(error) = loading::workspace(server, view, id) {
+        of_failure(server, view, &error, &mut report);
+        error
+    } else {
+        let modules = view.definition.modules.as_ref();
+        modules.err().cloned().or_else(|| unnamed(server, view))?
+    };
+    Some(Failure { main, report })
+}
+
+/// Loads the packages of the view at `place` if they were not asked
+/// for since the files that say what to load last changed: gopls's
+/// `awaitLoaded`, for a view that loads nothing.
+pub fn await_loaded<W: Write + Send>(server: &mut Server<W>, place: usize) {
+    if server.views.get(place).is_none_or(|view| view.loaded) {
+        return;
+    }
+    // gopls counts every load of its process to name it in the log.
+    server.loads += 1;
+    let Some(view) = server.views.get(place) else {
+        return;
+    };
+    let failure = initialize(server, view, server.loads);
+    if let Some(view) = server.views.get_mut(place) {
+        view.loaded = true;
+        view.failure = failure;
+    }
+}
+
+/// Diagnoses the view at `place` in full, and loads its packages on
+/// the way if it has no load behind it: what gopls's `diagnose` says
+/// of the files of the view before it tells the user of an error of
+/// the load.
+pub fn whole<W: Write + Send>(server: &mut Server<W>, place: usize) -> Report {
+    let Some(view) = server.views.get(place) else {
+        return Report::new();
+    };
     let mut diagnosis = Diagnosis::default();
     of_work(server, view, &mut diagnosis);
     of_mods(server, view, &mut diagnosis.report);
-    if let Some(error) = loading::first(server, view, id) {
-        of_failure(server, view, &error, &mut diagnosis.report);
+    await_loaded(server, place);
+    let Diagnosis { mut report, read } = diagnosis;
+    let Some(view) = server.views.get_mut(place) else {
+        return report;
+    };
+    view.read.extend(read);
+    // What the load said stands until the next load.
+    let said = view.failure.iter().flat_map(|failure| &failure.report);
+    for (uri, diagnostics) in said {
+        let known = report.entry(uri.clone()).or_default();
+        known.extend(diagnostics.iter().cloned());
     }
-    diagnosis
+    report
 }

@@ -316,23 +316,6 @@ fn a_workspace_file_may_use_a_whole_path() {
     fs::remove_dir_all(root).unwrap();
 }
 
-/// A file opened in a session with a view adds no folder: gopls only
-/// makes a view of the directory of a file while it has none.
-#[test]
-fn an_open_file_adds_no_folder_to_a_session_with_views() {
-    let (root, path) = answering();
-    let (mut session, _) = viewed(&root, &path, "");
-    let told = session.step(framed(&open("/x")), 1);
-    assert_eq!(session.end(true).code, 0);
-    let want = "rgopls: changes to files in a session with views are not built yet";
-    assert_eq!(
-        told.iter().filter(|body| body.contains(want)).count(),
-        1,
-        "{told:?}"
-    );
-    fs::remove_dir_all(root).unwrap();
-}
-
 /// A module file the editor has open is there for a `go.work` file
 /// that uses its directory, whatever is on disk. The server says that
 /// it does not look at open files for a new view.

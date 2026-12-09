@@ -25,31 +25,52 @@ lists nothing.
   and the URIs gopls remembers having looked for a view of. `Splice` is
   one edit of a range, which an overlay makes in place. A session is
   a `views::Source`: where the choice of views reads files from.
+- `head.rs` reads the head of a Go file: whether it says it is
+  generated, the build constraints that the choice of views goes by,
+  and whether it is a program of its own (`is_standalone`).
+- `changed.rs` is `apply`, gopls's `Session.DidModifyFiles` for a
+  session with views: the files take the changes, every view gets its
+  next snapshot, and the answer is which views are diagnosed again
+  and for which files.
+- `round.rs` is `Round`, the diagnosis after a change, gopls's
+  `diagnoseChangedViews`: a look at the changed files at once, the
+  whole diagnosis of each view after the setting `diagnosticsDelay`,
+  then the files without a package. It is done in steps between
+  requests.
+- `orphans.rs` is the look for the package of an open file (`seek`,
+  gopls's `MetadataForFile`) and `diagnose`, what is said of the open
+  files that have none.
+- `status.rs` is `Status`, the work `Error loading workspace` that
+  stays for as long as a view with open files fails to load, gopls's
+  `updateCriticalErrorStatus`.
 - `folders.rs` is `add`, which makes a view of each folder, loads it
   and tells the user of the folders that have none, and `did_change`,
   the method `workspace/didChangeWorkspaceFolders`.
 - `view.rs` is `View` and `create`, gopls's `NewView`: the view of a
-  folder with its number, its `Created View` log, and the check for a
-  second view of one directory. `place` is the URI gopls remembers a
-  folder by. `check_go_versions` is what the user is told about an old
-  Go.
-- `loading.rs` is `first`, the first load of a view: what the `go`
-  command is asked to list, with which variables, and what gopls logs
-  of a load that fails or lists nothing.
-- `diagnose.rs` is `first`, the diagnosis of a new view: what is wrong
-  with its `go.work` and `go.mod` files, and the error of the load at
-  the module line of each `go.mod`. Its `Diagnosis` also names the
-  files it read that the view does not have by its definition.
-- `diagnostics.rs` keeps what each view says of each file and sends
-  `textDocument/publishDiagnostics` when that changes (`update`), and
-  for a session without views for the files that are owed one
-  (`publish`).
+  folder with its number, its snapshot, its `Created View` log, and
+  the check for a second view of one directory. `place` is the URI
+  gopls remembers a folder by. `check_go_versions` is what the user
+  is told about an old Go.
+- `loading.rs` is the loads of a view: `workspace` for all its
+  packages and `file` for the package of one file. What the `go`
+  command is asked to list, with which variables and unsaved texts,
+  and what gopls logs of a load that fails or lists nothing.
+- `diagnose.rs` is `whole`, the diagnosis of a view: what is wrong
+  with its `go.work` and `go.mod` files, the load if the view has
+  none (`await_loaded`), and the error of the load at the module line
+  of each `go.mod`.
+- `diagnostics.rs` keeps what each view says of each file, and what
+  is said of files without a package, and sends
+  `textDocument/publishDiagnostics` when that changes (`update`,
+  `update_orphans`), and for a session without views for the files
+  that are owed one (`publish`).
 - `watch.rs` is `update`, gopls's `updateWatchedDirectories`: the
   patterns the session and its views want watched, the registration
   for them and the unregistration of the one before.
 - `progress.rs` is `Work`, a piece of work the editor is told about
-  from its start to its end, and the answer to
-  `window/workDoneProgress/cancel`. gopls's `internal/progress`.
+  from its start to its end, `Asked`, one whose token the editor has
+  not made yet, and the answer to `window/workDoneProgress/cancel`.
+  gopls's `internal/progress`.
 - `handshake.rs` holds `gopls/handshake` and `gopls/sessions`, the two
   methods of gopls's own that a forwarding gopls calls on a daemon.
 - `options.rs` is `Options`, what the editor said it can do, read from

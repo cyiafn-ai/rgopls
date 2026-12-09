@@ -2,14 +2,16 @@
 
 - `mod.rs` declares the test modules.
 - `sessions.rs` plays whole sessions to `run` over channels and compares
-  what comes back with gopls: with `sessions.tsv`, `settings.tsv`,
-  `progress.tsv`, `documents.tsv`, `folders.tsv`, `goenv.tsv`,
-  `loads.tsv` and `kept.tsv` in the gate, and
-  with a file of 12,000 more when `RGOPLS_SESSIONS` names one. A
-  session that gets too few messages after a step is given up, and the
-  seed sessions run eight at a time, so a server that says nothing
-  fails the test in seconds. `Session` is the server and the editor's
-  ends of it, which the other tests here use too.
+  what comes back with gopls (`answer`), and does so with a file of
+  12,000 recorded sessions when `RGOPLS_SESSIONS` names one. A
+  session that gets too few messages after a step is given up, so a
+  server that says nothing fails the test in seconds. `Session` is
+  the server and the editor's ends of it, which the other tests here
+  use too.
+- `seeds.rs` does the same in the gate with the seed sessions:
+  `sessions.tsv`, `settings.tsv`, `progress.tsv`, `documents.tsv`,
+  `folders.tsv`, `goenv.tsv`, `loads.tsv`, `kept.tsv` and
+  `files.tsv`, eight sessions at a time.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths.
@@ -26,8 +28,8 @@
   told its Go environment, and the order in which folders without a
   view are listed. With a command that answers it also tests what the
   server says it has not built, which gopls cannot be asked about:
-  template files in a folder, files that are open when a view is made
-  or opened afterwards, and a `go.work` file that names a whole path,
+  template files in a folder, files that are open when a view is
+  made, and a `go.work` file that names a whole path,
   which no file of a recording can. It is for Unix, where a file has
   mode bits.
 - `sessions.tsv` is what gopls does in the seed sessions of the
@@ -47,7 +49,9 @@
   packages or lists none. `kept.tsv` has more of those: each release
   of Go the user is warned of, workspace files with more than one
   thing wrong, folders gopls takes for added, registrations that
-  follow one another. All eight are written by
+  follow one another. `files.tsv` is for the files an editor opens,
+  changes, saves and closes in a session with views. All nine are
+  written by
   `../../../tools/gofixtures/record.sh seeds`, never by hand. They are
   separate files because a test may include at most a megabyte, so a
   new subject gets a group in the recorder's `seedGroups` and a file

@@ -115,6 +115,22 @@ impl<W: Write> Link<W> {
     /// call that is cancelled before it starts is not sent, and is
     /// cancelled by its id all the same.
     pub fn ask(&self, job: &Job, method: &str, params: &str) -> Result<Vec<u8>, Refusal> {
+        self.ask_while(job, method, params, || ())
+    }
+
+    /// The same, and `meanwhile` is called again and again while the
+    /// answer has not come: for what gopls does beside the request.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Link::ask`].
+    pub fn ask_while<F: FnMut()>(
+        &self,
+        job: &Job,
+        method: &str,
+        params: &str,
+        mut meanwhile: F,
+    ) -> Result<Vec<u8>, Refusal> {
         if job.is_cancelled() {
             self.cancel(self.conn.skip());
             return Err(Refusal::Cancelled);
@@ -132,7 +148,10 @@ impl<W: Write> Link<W> {
                 Some(Err(CallError::Refused(error))) => Err(Refusal::Refused(error)),
                 Some(Err(CallError::Closed | CallError::Send(_))) => Err(Refusal::Gone),
                 None if job.is_cancelled() => Err(Refusal::Cancelled),
-                None => continue,
+                None => {
+                    meanwhile();
+                    continue;
+                }
             };
         }
     }

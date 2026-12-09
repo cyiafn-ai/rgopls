@@ -6,7 +6,8 @@ use protocol::uri_from_path;
 
 use super::table::PORTS;
 use super::{
-    Definition, Folder, GoEnv, Source, ViewType, Workspace, constraint_file, in_dir, modules, path,
+    Definition, Folder, GoEnv, Source, ViewType, Workspace, constraint_file, in_dir, kind_of,
+    modules, path,
 };
 use crate::kind::Kind;
 use crate::settings::Flag;
@@ -68,7 +69,7 @@ fn port_of<S: Source>(
     env: &GoEnv,
     uri: &str,
 ) -> Option<(&'static str, &'static str)> {
-    let kind = workspace.kind(uri).and_then(Kind::built)?;
+    let kind = kind_of(workspace.source, uri).and_then(Kind::built)?;
     let content = workspace.source.read(uri).ok()?;
     let kept = constraint_file(kind, &content);
     let mut judge = workspace.build.judge(&path(uri), &kept);

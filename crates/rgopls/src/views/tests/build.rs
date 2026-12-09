@@ -168,7 +168,7 @@ fn a_gowork_that_starts_nowhere_starts_where_the_process_is() {
     let workspace = Workspace {
         source: &memory,
         build: &build,
-        folders: &[folder],
+        folders: &[&folder],
     };
     let views = workspace.select(&[]);
     let here = current_dir().unwrap();

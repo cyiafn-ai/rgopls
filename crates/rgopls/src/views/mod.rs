@@ -18,6 +18,7 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 pub use port::{Build, Host, Judge, constraint_file};
+pub use relevant::matching;
 
 use crate::kind::Kind;
 use crate::settings::{Flag, Settings};
@@ -192,6 +193,12 @@ pub fn relevant<S: Source>(source: &S, uri: &str, views: &[&Definition]) -> Vec<
     relevant::relevant(source, uri, views)
 }
 
+/// The kind of the file `uri`, read from `source`: what the editor
+/// named it, or else what its name says. gopls's `fileKind`.
+pub fn kind_of<S: Source>(source: &S, uri: &str) -> Option<Kind> {
+    source.language(uri).or_else(|| Kind::of_path(&path(uri)))
+}
+
 /// What decides the views of a session: where files come from, the
 /// build of this process, and the folders.
 #[derive(Debug)]
@@ -201,16 +208,10 @@ pub struct Workspace<'a, S> {
     /// What build constraints are judged with.
     pub build: &'a Build,
     /// The workspace folders, in the order the editor added them.
-    pub folders: &'a [Folder],
+    pub folders: &'a [&'a Folder],
 }
 
 impl<S: Source> Workspace<'_, S> {
-    /// The kind of the file `uri`: gopls's `fileKind`.
-    fn kind(&self, uri: &str) -> Option<Kind> {
-        let named = self.source.language(uri);
-        named.or_else(|| Kind::of_path(&path(uri)))
-    }
-
     /// The folder that the open file `uri` belongs to, with its place
     /// among the folders: the one with the longest URI that the file is
     /// in without a `vendor` directory between the two. Of two as long,
@@ -282,6 +283,6 @@ impl<S: Source> Workspace<'_, S> {
     /// view.
     #[must_use]
     pub fn matching(&self, uri: &str, views: &[Definition], relevant: &[usize]) -> Option<usize> {
-        relevant::matching(self, uri, views, relevant)
+        relevant::matching_in(self, uri, views, relevant)
     }
 }

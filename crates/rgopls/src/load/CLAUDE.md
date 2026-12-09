@@ -8,6 +8,9 @@ before it reads what was listed. `goListDriver`, `getSizesForArgs`,
 - `mod.rs` is `Request`, one load, and `list`, which runs the commands
   of a load and returns what `go list` printed or the error of
   `packages.Load`.
+- `overlay.rs` is `Overlaid`: the unsaved texts of a load, written to
+  a directory of their own with the file that tells the `go` command
+  of them, and removed when the load is over.
 - `tests.rs` runs loads against shell scripts that stand in for the
   `go` command, and reads made-up runs of `go list`. It is for Unix.
 

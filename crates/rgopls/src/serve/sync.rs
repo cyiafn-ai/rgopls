@@ -9,11 +9,12 @@ use jsonrpc::{Job, Reply, ResponseError};
 use lsptypes::Value;
 use protocol::{Lines, Mapper, Position, Range};
 
+use super::changed::{self, Turns};
 use super::client::Level;
 use super::progress::DONE;
 use super::server::{Server, State};
 use super::session::{self, Action, Modification};
-use super::{diagnostics, folders, watch};
+use super::{diagnostics, folders, orphans, round, watch};
 use crate::kind::Kind;
 
 /// Where a change to the files comes from: gopls's
@@ -184,7 +185,7 @@ fn rewritten<W>(
 
 /// `textDocument/didChange`: the editor changed the text of an open
 /// file. It returns nothing if the connection ended meanwhile.
-pub fn did_change<W: Write>(
+pub fn did_change<W: Write + Send>(
     server: &mut Server<W>,
     job: &Job,
     params: Option<Value<'_, '_>>,
@@ -211,7 +212,7 @@ pub fn did_change<W: Write>(
 /// `textDocument/didSave`: the editor wrote an open file to disk, and
 /// may say what it wrote. It returns nothing if the connection ended
 /// meanwhile.
-pub fn did_save<W: Write>(
+pub fn did_save<W: Write + Send>(
     server: &mut Server<W>,
     job: &Job,
     params: Option<Value<'_, '_>>,
@@ -231,7 +232,7 @@ pub fn did_save<W: Write>(
 
 /// `textDocument/didClose`: the editor closed a file. It returns
 /// nothing if the connection ended meanwhile.
-pub fn did_close<W: Write>(
+pub fn did_close<W: Write + Send>(
     server: &mut Server<W>,
     job: &Job,
     params: Option<Value<'_, '_>>,
@@ -248,7 +249,7 @@ pub fn did_close<W: Write>(
 
 /// `workspace/didChangeWatchedFiles`: files changed on disk. It
 /// returns nothing if the connection ended meanwhile.
-pub fn did_change_watched_files<W: Write>(
+pub fn did_change_watched_files<W: Write + Send>(
     server: &mut Server<W>,
     job: &Job,
     params: Option<Value<'_, '_>>,
@@ -281,7 +282,7 @@ fn is_module_data(uri: &str) -> bool {
 
 /// Takes in `changes` to the files, which have the cause `cause`, on
 /// behalf of the request `job`.
-fn modify<W: Write>(
+fn modify<W: Write + Send>(
     server: &mut Server<W>,
     job: &Job,
     cause: Cause,
@@ -298,10 +299,11 @@ fn modify<W: Write>(
 /// Takes in `changes` to the files, which have the cause `cause`, on
 /// behalf of the request `job`, and returns its answer: gopls's
 /// `didModifyFiles`. `made` are the files of the changes that were
-/// saved or created. If the settings ask to hear of all work, it tells
-/// of the diagnosis that follows, whatever comes of the changes. It
+/// saved or created. The diagnosis that follows is made after the
+/// answer, between the requests. If the settings ask to hear of all
+/// work, the editor is told of it, whatever comes of the changes. It
 /// returns nothing if the connection ended meanwhile.
-fn settle<W: Write>(
+fn settle<W: Write + Send>(
     server: &mut Server<W>,
     job: &Job,
     cause: Cause,
@@ -309,9 +311,17 @@ fn settle<W: Write>(
     made: &[&str],
 ) -> Option<Reply> {
     let work = server.start(cause.title(), DIAGNOSIS)?;
-    let answer = take_in(server, job, cause, changes, made)?;
-    work.end(&server.link, DONE);
-    Some(answer)
+    let turns = match take_in(server, cause, changes, made) {
+        Ok(turns) => turns,
+        Err(error) => {
+            work.end(&server.link, DONE);
+            return Some(Err(error));
+        }
+    };
+    round::start(server, cause == Cause::Change, &turns, work);
+    let watched = watch::update(server, job)?;
+    round::answered(server);
+    Some(watched.map(|()| String::new()))
 }
 
 /// Looks at each file of `made`, files that were saved or created,
@@ -339,42 +349,63 @@ fn check_dependencies<W: Write>(server: &Server<W>, made: &[&str]) {
     }
 }
 
-/// The part of [`settle`] between the start and the end of the work.
-fn take_in<W: Write>(
+/// Warns the user the first time the file `uri` is edited if it says
+/// that it is generated: gopls's `warnAboutModifyingGeneratedFiles`.
+///
+/// # Errors
+///
+/// gopls asks a view for the file, and gives the edit up when it has
+/// none.
+fn warn_if_generated<W: Write + Send>(
     server: &mut Server<W>,
-    job: &Job,
+    uri: &str,
+) -> Result<(), ResponseError<'static>> {
+    if server.edited.contains(uri) {
+        return Ok(());
+    }
+    server.edited.insert(uri.into());
+    // The decoder has read the URI as that of a file.
+    let place = protocol::cleaned(uri).unwrap_or_default();
+    if orphans::view_of(server, &place).is_none() {
+        return Err(failed("no views"));
+    }
+    let open = server.session.overlay(uri);
+    if open.is_some_and(|open| open.head().is_generated()) {
+        let path = protocol::path_of(uri).unwrap_or_default();
+        let name = protocol::base(&path);
+        let text = format!("Warning: editing {name}, a generated file.");
+        server.link.show(Level::Warning, &text);
+    }
+    Ok(())
+}
+
+/// The part of [`settle`] that takes the changes in: it returns the
+/// views to diagnose after them.
+fn take_in<W: Write + Send>(
+    server: &mut Server<W>,
     cause: Cause,
     changes: &mut [Modification<'_>],
     made: &[&str],
-) -> Option<Reply> {
+) -> Result<Turns, ResponseError<'static>> {
     if server.state == State::ShutDown {
-        return Some(Err(failed("server is shut down")));
-    }
-    if !server.views.is_empty() {
-        // gopls would hand the changes to its views, load the packages
-        // of the files and diagnose them.
-        let text = "rgopls: changes to files in a session with views are not built yet";
-        server.link.log(Level::Error, text);
-        return Some(Ok(String::new()));
+        return Err(failed("server is shut down"));
     }
     server.touched = true;
     check_dependencies(server, made);
-    if let Err(message) = server.session.modify(changes) {
-        return Some(Err(failed(message)));
+    if cause == Cause::Disk && !server.views.is_empty() {
+        // gopls compares each file with what its views last read of
+        // it, which is not kept here.
+        let text = "rgopls: files that change on disk in a session with views are not built yet";
+        server.link.log(Level::Error, text);
     }
+    let turns = changed::apply(server, changes).map_err(failed)?;
     for change in &*changes {
         // gopls sends the diagnostics of a file anew after each change
         // to it, also when they are the same.
         diagnostics::owe(server, change.uri);
-        // The first time a file is changed gopls warns if the file is
-        // generated, which only a view can tell. It looks for the
-        // view under the URI it has remembered since the file was
-        // last diagnosed, so nothing new is remembered here.
-        if cause == Cause::Change && !server.edited.contains(change.uri) {
-            server.edited.insert(change.uri.into());
-            return Some(Err(failed("no views")));
+        if cause == Cause::Change {
+            warn_if_generated(server, change.uri)?;
         }
     }
-    diagnostics::publish(server);
-    Some(watch::update(server, job)?.map(|()| String::new()))
+    Ok(turns)
 }

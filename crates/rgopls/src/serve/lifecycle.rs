@@ -157,6 +157,11 @@ pub fn shutdown<W: Write>(server: &mut Server<W>) -> String {
         server.state = State::ShutDown;
         server.session.forget();
         server.views.clear();
+        // The diagnosis of views that are gone is given up.
+        if let Some(round) = server.round.take() {
+            round.end(&server.link);
+        }
+        server.undiagnosed.clear();
     }
     String::new()
 }

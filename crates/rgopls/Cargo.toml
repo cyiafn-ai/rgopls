@@ -7,6 +7,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+buildconstraint = { path = "../buildconstraint" }
 gobuild = { path = "../gobuild" }
 gomodfile = { path = "../gomodfile" }
 gopath = { path = "../gopath" }

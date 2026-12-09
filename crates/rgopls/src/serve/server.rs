@@ -2,7 +2,8 @@
 //! which method. gopls's `server.server` behind `protocol.ServerHandler`
 //! and the handshaker of `lsprpc`.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
+use std::env::consts::{ARCH, OS};
 use std::fmt;
 use std::io::Write;
 use std::sync::Arc;
@@ -17,13 +18,17 @@ use super::diagnostics::Told;
 use super::folders::{self, Folder};
 use super::options::{Ability, Options};
 use super::progress::Work;
+use super::round::Round;
 use super::session::Session;
+use super::status::{self, Status};
 use super::table;
 use super::view::View;
 use super::watch::Watched;
 use super::{handshake, lifecycle, progress, sync, workspace};
 use crate::gocommand::Surroundings;
+use crate::platform;
 use crate::settings::{Flag, Settings};
+use crate::views::Build;
 
 /// How far the session has come. gopls's `serverState`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -93,9 +98,6 @@ pub struct Server<W> {
     pub pending: Vec<Folder>,
     /// The files the editor has open.
     pub session: Session,
-    /// The files whose diagnostics the editor is to get with the next
-    /// diagnosis, changed or not. gopls's `mustPublish`.
-    pub owed: BTreeSet<Box<str>>,
     /// The files the editor has changed. gopls's `changedFiles`.
     pub edited: HashSet<Box<str>>,
     /// Whether a file was ever opened, changed or told of. gopls
@@ -108,8 +110,22 @@ pub struct Server<W> {
     /// How many loads of packages were started, which gopls counts to
     /// name them in its log.
     pub loads: u32,
-    /// What the views say of the files, by the URIs of the files.
+    /// What is said of the files, by the URIs of the files.
     pub told: BTreeMap<Box<str>, Told>,
+    /// How many changes to the files were taken in: gopls's
+    /// modification id.
+    pub changes: u64,
+    /// The views that a change asked to diagnose and that have not
+    /// been since, by their numbers, each with the number of the last
+    /// such change: gopls's `viewsToDiagnose`.
+    pub undiagnosed: Vec<(u32, u64)>,
+    /// The diagnosis after the last change, while it is under way.
+    pub round: Option<Round>,
+    /// What the user is shown of the error of a load.
+    pub status: Status,
+    /// What build constraints are judged with: the build of this
+    /// program.
+    pub build: Build,
     /// What the editor was asked to watch.
     pub watched: Watched,
     /// What the editor calls itself.
@@ -124,6 +140,11 @@ impl<W: Write> Server<W> {
     /// The server of a session that has just connected over `link`, in
     /// the program that `setup` tells of.
     pub fn new(link: Arc<Link<W>>, setup: Setup) -> Self {
+        let variable = |name: &str| {
+            let value = setup.host.variable(name)?;
+            Some(value.to_string_lossy().into_owned())
+        };
+        let build = Build::of((platform::goos(OS), platform::goarch(ARCH)), variable);
         Self {
             link,
             executable: setup.executable,
@@ -134,13 +155,17 @@ impl<W: Write> Server<W> {
             notices: Vec::new(),
             pending: Vec::new(),
             session: Session::default(),
-            owed: BTreeSet::new(),
             edited: HashSet::new(),
             touched: false,
             views: Vec::new(),
             made: 0,
             loads: 0,
             told: BTreeMap::new(),
+            changes: 0,
+            undiagnosed: Vec::new(),
+            round: None,
+            status: Status::Clear,
+            build,
             watched: Watched::default(),
             client: Box::default(),
             peer: Peer::default(),
@@ -217,6 +242,9 @@ impl<W: Write + Send + 'static> Server<W> {
             // The server here carries on to the method without them.
             Some(Err(Failure::Panic)) | None => None,
         };
+        // gopls starts the work that shows the error of a load when the
+        // editor has made the token for it, whatever else goes on.
+        status::poll(self);
         let function = quote(method.function);
         match method.name {
             "initialize" => Some(lifecycle::initialize(self, params)),
@@ -230,7 +258,11 @@ impl<W: Write + Send + 'static> Server<W> {
             "textDocument/didChange" => sync::did_change(self, job, params),
             "textDocument/didSave" => sync::did_save(self, job, params),
             "textDocument/didClose" => sync::did_close(self, job, params),
-            "window/workDoneProgress/cancel" => Some(Err(progress::cancel(params))),
+            "window/workDoneProgress/cancel" => {
+                let diagnosing = self.round.as_ref().and_then(Round::token);
+                let live = [self.status.token(), diagnosing];
+                Some(Err(progress::cancel(params, &live)))
+            }
             _ if method.implemented => {
                 let message = format!("rgopls: the method {function} is not built yet");
                 Some(Err(ResponseError::new(0, message)))

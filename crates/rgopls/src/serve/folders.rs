@@ -93,21 +93,11 @@ fn add_view<W: Write>(
 
 /// Loads the packages of the view at `place`, which was just made,
 /// and tells the editor what the view says of its files after that:
-/// gopls's first load of a view and the diagnosis that goes with it.
+/// gopls's first load of a view and the diagnosis that goes with it,
+/// which it does not wait with.
 fn load_view<W: Write + Send>(server: &mut Server<W>, place: usize) {
-    // gopls counts every load of its process to name it in the log.
-    server.loads += 1;
-    let Some(view) = server.views.get(place) else {
-        return;
-    };
-    let diagnose::Diagnosis { report, mut read } = diagnose::first(server, view, server.loads);
-    let id = view.id;
-    diagnostics::update(server, id, report);
-    // gopls then reads every file it has said something of.
-    read.extend(server.told.keys().cloned());
-    if let Some(view) = server.views.get_mut(place) {
-        view.read = read;
-    }
+    let report = diagnose::whole(server, place);
+    diagnostics::update(server, place, report, true);
 }
 
 /// Whether gopls takes the folder `uri` for one it has added.

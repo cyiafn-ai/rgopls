@@ -4,19 +4,30 @@
 //! the Go releases its views run.
 
 use std::borrow::Cow;
-use std::env::consts::{ARCH, OS};
+use std::collections::BTreeSet;
+use std::fs;
 use std::io::Write;
-use std::{fs, slice};
 
 use gosyntax::literal::quote;
 
 use super::client::Level;
+use super::diagnostics::Report;
 use super::server::{Server, State};
-use crate::platform;
 use crate::settings::{List, Settings};
-use crate::views::{Build, Definition, Folder, GoEnv, Workspace};
+use crate::views::{Definition, Folder, GoEnv, Workspace};
 
-/// A view: gopls's `View`, before anything is loaded.
+/// Why a view has no packages: gopls's `InitializationError`.
+#[derive(Debug)]
+pub struct Failure {
+    /// The error of the load, or what is wrong with the files that
+    /// say what to load. The user is shown it while files are open.
+    pub main: String,
+    /// What the error says of the `go.mod` files of the view.
+    pub report: Report,
+}
+
+/// A view: gopls's `View` with its latest `Snapshot`, for a view
+/// whose packages the `go` command does not list.
 #[derive(Debug)]
 pub struct View {
     /// Its number among the views the server ever made, from 1. gopls
@@ -26,11 +37,27 @@ pub struct View {
     pub folder: Folder,
     /// What it builds.
     pub definition: Definition,
-    /// The URIs of the files gopls read for the view when it was
-    /// diagnosed, besides those of its definition: the `go.mod` files
-    /// its `go.work` file names and every file something was said of
-    /// by then. From then on gopls knows their directories.
-    pub read: Vec<Box<str>>,
+    /// How many changes to the files the view has seen: the number
+    /// of its snapshot.
+    pub snapshot: u64,
+    /// Whether the packages of the view were asked for since the
+    /// files that say what to load last changed.
+    pub loaded: bool,
+    /// Why that load gave nothing.
+    pub failure: Option<Failure>,
+    /// The URIs of the files the `go` command was asked about one by
+    /// one, in vain: gopls does not ask again until such a file
+    /// changes what it says of its package.
+    pub unloadable: BTreeSet<Box<str>>,
+    /// The directories, each with a slash behind it, below which a
+    /// list of the whole view leaves out what starts with a dot or
+    /// an underscore and what is in a `testdata` directory.
+    pub roots: Vec<Box<str>>,
+    /// The URIs of the files gopls read for the view besides those of
+    /// its definition: the `go.mod` files its `go.work` file names,
+    /// every file that changed and every file something was said of
+    /// when the view was last diagnosed. gopls knows their directories.
+    pub read: BTreeSet<Box<str>>,
 }
 
 impl View {
@@ -40,10 +67,31 @@ impl View {
     }
 
     /// What every log message about the view ends with: gopls's
-    /// `Snapshot.Labels`. Nothing here makes a second snapshot.
+    /// `Snapshot.Labels`.
     pub fn labels(&self) -> String {
         let id = quote(&self.id.to_string());
-        format!("\n\tview_id={id}\n\tsnapshot=0\n\tdirectory={}", self.dir())
+        let (snapshot, dir) = (self.snapshot, self.dir());
+        format!("\n\tview_id={id}\n\tsnapshot={snapshot}\n\tdirectory={dir}")
+    }
+
+    /// Whether a list of the whole view would leave out the file
+    /// `uri`, as the `go` command leaves out a file or a directory
+    /// whose name starts with a dot or an underscore, and a directory
+    /// `testdata`: gopls's `IgnoredFile`.
+    pub fn ignores(&self, uri: &str) -> bool {
+        let path = protocol::path_of(uri).unwrap_or_default();
+        let left_out = |name: &str| name.starts_with(['.', '_']) || name == "testdata";
+        let below = self
+            .roots
+            .iter()
+            .filter_map(|root| path.strip_prefix(&**root));
+        below.into_iter().any(|rest| rest.split('/').any(left_out))
+    }
+
+    /// Whether the view parsed the file `uri` as one that says what
+    /// it works on: one of its `go.mod` files or its `go.work` file.
+    pub fn parses(&self, uri: &str) -> bool {
+        self.definition.gowork == uri || self.mod_files().any(|gomod| gomod == uri)
     }
 
     /// The system and the processor the view builds for.
@@ -97,6 +145,28 @@ impl View {
             self.definition.env_overlay().join(" "),
         )
     }
+}
+
+/// The directories below which the `go` command leaves out files by
+/// their names, for a view of `definition` in a folder with the Go
+/// environment `env`: the module cache and the directories of the
+/// modules, or else the source trees of `GOPATH`. Each ends in a
+/// slash.
+fn roots(definition: &Definition, env: &GoEnv) -> Vec<Box<str>> {
+    let modules = definition.modules.as_ref().ok();
+    let gomods = modules.into_iter().flatten();
+    let mut dirs: Vec<String> = gomods
+        .filter_map(|gomod| protocol::dir_path(gomod).ok())
+        .collect();
+    if dirs.is_empty() {
+        // Go splits no list out of nothing.
+        let entries = env.gopath.split(':').filter(|_| !env.gopath.is_empty());
+        dirs.extend(entries.map(|entry| gopath::join(entry, "src")));
+    } else {
+        dirs.insert(0, gopath::clean(&env.gomodcache));
+    }
+    let slashed = |dir: String| format!("{dir}/").into_boxed_str();
+    dirs.into_iter().map(slashed).collect()
 }
 
 /// Why a folder gets no view.
@@ -165,27 +235,27 @@ pub fn create<W: Write>(
         settings,
         env,
     };
-    let host = (platform::goos(OS), platform::goarch(ARCH));
-    let variable = |name: &str| {
-        let value = server.host.variable(name)?;
-        Some(value.to_string_lossy().into_owned())
-    };
-    let build = Build::of(host, variable);
     let workspace = Workspace {
         source: &server.session,
-        build: &build,
-        folders: slice::from_ref(&folder),
+        build: &server.build,
+        folders: &[&folder],
     };
     // With no file to look at, the views of one folder are one view.
     let Some(definition) = workspace.select(&[]).pop() else {
         return Err(Refused::Because("rgopls: the folder has no view".into()));
     };
     server.made += 1;
+    let roots = roots(&definition, &folder.env);
     let view = View {
         id: server.made,
         folder,
         definition,
-        read: Vec::new(),
+        roots,
+        snapshot: 0,
+        loaded: false,
+        failure: None,
+        unloadable: BTreeSet::new(),
+        read: BTreeSet::new(),
     };
     server.link.log(Level::Info, &view.created());
     if server.touched || !server.session.is_closed() {

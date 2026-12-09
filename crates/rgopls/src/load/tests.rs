@@ -41,6 +41,7 @@ fn loaded(script: &str, flags: &[&str]) -> (Listed, Vec<String>) {
         env: &[("EXTRA", "set"), ("GO111MODULE", "auto")],
         build_flags: &flags,
         query: &["./".to_owned(), "builtin".to_owned()],
+        unsaved: &[],
         tell: Some(&tell),
         now: || UNIX_EPOCH + Duration::from_secs(5),
     };
@@ -154,6 +155,7 @@ fn a_load_without_a_go_command_says_so() {
         env: &[],
         build_flags: &[],
         query: &[],
+        unsaved: &[],
         tell: None,
         now: SystemTime::now,
     };

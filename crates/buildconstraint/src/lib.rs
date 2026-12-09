@@ -103,6 +103,17 @@ impl Expr {
         values.last().copied().unwrap_or_default()
     }
 
+    /// The tag, if the constraint is one tag and nothing else: what a
+    /// Go program finds by asking whether the expression is a
+    /// `*constraint.TagExpr`.
+    #[must_use]
+    pub fn only_tag(&self) -> Option<&str> {
+        match self.nodes.as_slice() {
+            &[Node::Tag(span)] => Some(self.tag(span)),
+            _ => None,
+        }
+    }
+
     /// The least Go version the constraint implies, such as `go1.18`, or
     /// nothing if it implies none: Go's `constraint.GoVersion`.
     #[must_use]

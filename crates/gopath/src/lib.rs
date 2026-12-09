@@ -73,6 +73,18 @@ fn is_clean(path: &str) -> bool {
             .all(|element| !matches!(element, "" | "." | ".."))
 }
 
+/// `path` without its last element, cleaned: Go's `filepath.Dir`. A
+/// path without a slash is in `.`.
+#[must_use]
+pub fn dir(path: &str) -> String {
+    let slash = path.rfind('/');
+    clean(
+        slash
+            .and_then(|slash| path.get(..=slash))
+            .unwrap_or_default(),
+    )
+}
+
 /// Whether `path` starts at the root: Go's `IsAbs`.
 #[must_use]
 pub fn is_abs(path: &str) -> bool {
@@ -152,6 +164,27 @@ mod tests {
     fn two_parts_join_to_one_clean_path() {
         for [dir, name, joined] in JOINED {
             assert_eq!(join(dir, name), joined, "{dir} + {name}");
+        }
+    }
+
+    /// The cases of Go's `TestDir`.
+    #[test]
+    fn a_path_is_in_the_directory_go_names() {
+        let cases = [
+            ["", "."],
+            [".", "."],
+            ["/.", "/"],
+            ["/", "/"],
+            ["/foo", "/"],
+            ["x/", "x"],
+            ["abc", "."],
+            ["abc/def", "abc"],
+            ["a/b/.x", "a/b"],
+            ["a/b/c.", "a/b"],
+            ["a/b/c.x", "a/b"],
+        ];
+        for [path, dir] in cases {
+            assert_eq!(super::dir(path), dir, "{path}");
         }
     }
 

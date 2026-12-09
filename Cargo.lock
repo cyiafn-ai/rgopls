@@ -245,6 +245,7 @@ dependencies = [
 name = "rgopls"
 version = "0.1.0"
 dependencies = [
+ "buildconstraint",
  "gobuild",
  "gomodfile",
  "gopath",

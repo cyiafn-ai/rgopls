@@ -63,7 +63,7 @@ fn cut(line: &[u8]) -> (&[u8], &[u8]) {
 /// How a call ended, in the form that the recorder writes for Go. A call
 /// that Go leaves waiting when the connection ends is closed here. The
 /// script is over, so an answer that is not there will not come.
-fn ended(call: Result<Pending<'_>, CallError>) -> String {
+fn ended(call: Result<Pending, CallError>) -> String {
     let ended = match call.map(|call| call.wait_for(Duration::ZERO)) {
         Ok(None) => return "call waiting\n".into(),
         Ok(Some(ended)) => ended,
