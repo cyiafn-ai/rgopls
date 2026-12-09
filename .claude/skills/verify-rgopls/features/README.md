@@ -55,7 +55,8 @@ files beside the code.
   file no view holds, the `go` command asked about a folder, the view
   a folder gets and its first load of packages, what the `go` command
   lists read as gopls reads it, the packages a view keeps of a load
-  and where rgopls says that it checks no types yet, a file opened,
+  and where rgopls says that it checks no types yet, the packages a
+  change makes stale asked for again, a file opened,
   changed, saved and closed in such a folder, a folder with a view
   that goes and comes back, settings that change under a view, and
   the same sessions

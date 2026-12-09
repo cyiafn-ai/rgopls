@@ -13,7 +13,7 @@ pub(super) const ABOVE: &str = "$HOME";
 
 /// The files of the directory, each with its text. A name that ends in
 /// a slash is a directory.
-const FILES: [(&str, &str); 30] = [
+const FILES: [(&str, &str); 31] = [
     ("b.txt", "one\ntwo\n"),
     ("sub/", ""),
     ("mod/go.mod", "module example.com/mod\n\ngo 1.27\n"),
@@ -25,6 +25,7 @@ const FILES: [(&str, &str); 30] = [
     ("nomod/go.mod", "go 1.27\n"),
     ("two/go.mod", "module example.com/two\n"),
     ("two/in/go.mod", "module example.com/two/in\n"),
+    ("two/in/go.sum", "example.com/x v1.0.0 h1:x\n"),
     ("wbad/go.work", "use (\n"),
     ("wmiss/go.work", "go 1.27\n\nuse (\n\t./gone\n\t./m\n)\n"),
     ("wmiss/m/go.mod", "module example.com/wm\n"),

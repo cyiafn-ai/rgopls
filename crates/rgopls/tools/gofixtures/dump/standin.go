@@ -36,6 +36,50 @@ type standIn struct {
 	// A value of the variable EXTRA with which it tells that other
 	// Go in every directory: the setting env of a folder chooses.
 	extra string
+	// What it says of the packages when its arguments fit a pattern,
+	// the first that fits: gopls asks for the packages a change made
+	// stale by their paths, and for those of one file by its name.
+	asked []asked
+}
+
+// An asked is what a stand-in says of the packages when its
+// arguments, with a space between each two, fit a pattern of the
+// shell. With once it says so the first time only.
+type asked struct {
+	args string
+	once bool
+	reply
+}
+
+// For is s with the reply r to a list of packages whose arguments fit
+// the pattern args, tried after the patterns s has.
+func (s standIn) For(args string, r reply) standIn {
+	s.asked = append(append([]asked{}, s.asked...), asked{args, false, r})
+	return s
+}
+
+// Once is s with the reply r to the first list of packages whose
+// arguments fit the pattern args, tried after the patterns s has.
+func (s standIn) Once(args string, r reply) standIn {
+	s.asked = append(append([]asked{}, s.asked...), asked{args, true, r})
+	return s
+}
+
+// listed is the commands that give the reply of the first pattern
+// that fits the arguments, ahead of what the stand-in says of the
+// packages otherwise. A pattern that counts once leaves a file
+// beside the notes when it has been used.
+func (s standIn) listed() string {
+	script := ""
+	for i, a := range s.asked {
+		act := a.act()
+		if a.once {
+			used := fmt.Sprintf(`"${0%%/*}/../used%d"`, i)
+			act = `if [ ! -e ` + used + ` ]; then : > ` + used + `; ` + act + `; fi`
+		}
+		script += `case "$*" in ` + a.args + `) ` + act + ` ;; esac; `
+	}
+	return script
 }
 
 // The answers of a Go 1.27 on Linux.
@@ -132,7 +176,7 @@ env) ` + s.there(s.envThere) + s.env.act() + ` ;;
 version) ` + s.version.act() + ` ;;
 tags) ` + s.there(s.tagsThere) + s.tags.act() + ` ;;
 sizes) ` + s.sizes.act() + ` ;;
-packages) ` + s.packages.act() + ` ;;
+packages) ` + s.listed() + s.packages.act() + ` ;;
 *) printf 'go: the stand-in has no %s\n' "$1" >&2; exit 2 ;;
 esac
 `

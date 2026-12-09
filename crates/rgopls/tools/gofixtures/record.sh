@@ -10,8 +10,8 @@
 #                              settings.tsv, progress.tsv, documents.tsv,
 #                              folders.tsv, goenv.tsv, loads.tsv and
 #                              kept.tsv, files.tsv, asked.tsv,
-#                              taken.tsv, retuned.tsv and landed.tsv
-#                              there,
+#                              taken.tsv, retuned.tsv, landed.tsv and
+#                              reloaded.tsv there,
 #                              src/settings/tests/seeds.tsv, the seeds
 #                              alone, src/settings/tests/defaults.tsv
 #                              and src/settings/tests/changes.tsv,
@@ -80,7 +80,7 @@ table)
     ;;
 seeds)
     "$work/dump" -gopls "$work/gopls" -seeds > "$crate/src/cli/tests/lines.tsv"
-    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed; do
+    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded; do
         "$work/dump" -gopls "$work/gopls" -sessions=0 -about="$about" > "$crate/src/serve/tests/$about.tsv"
     done
     "$work/dump" -src "$work/src" -settings=0 > "$crate/src/settings/tests/seeds.tsv"

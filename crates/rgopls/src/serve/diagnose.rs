@@ -17,8 +17,9 @@ use super::loading;
 use super::packages::{self, Landed, Stopped, UNCHECKED};
 use super::server::Server;
 use super::view::{Failure, View};
+use crate::metadata::PkgPath;
 use crate::settings::Choice;
-use crate::views::Source as _;
+use crate::views::{Source as _, ViewType};
 
 /// Who finds what is wrong with the words of a module file.
 const SYNTAX: &str = "syntax";
@@ -310,8 +311,8 @@ fn initialize<W: Write + Send>(
 
 /// Loads the packages of the view at `place` if they were not asked
 /// for since the files that say what to load last changed: gopls's
-/// `awaitLoaded`.
-pub fn await_loaded<W: Write + Send>(server: &mut Server<W>, place: usize) {
+/// `AwaitInitialized`.
+pub fn await_initialized<W: Write + Send>(server: &mut Server<W>, place: usize) {
     if server.views.get(place).is_none_or(|view| view.loaded) {
         return;
     }
@@ -325,6 +326,34 @@ pub fn await_loaded<W: Write + Send>(server: &mut Server<W>, place: usize) {
         view.loaded = true;
         view.failure = failure;
         packages::take(&server.session, view, landed);
+    }
+}
+
+/// Loads the packages of the view at `place` if they are to be asked
+/// for, and then asks the `go` command again for the packages a
+/// change made stale: gopls's `awaitLoaded` with its
+/// `reloadWorkspace`. Each is asked for once, whatever the command
+/// lists: gopls's `clearShouldLoad` for the paths of a load, which
+/// are those of every stale package. A view of one directory has no
+/// packages to ask for by a path: it asks for the directory, and what
+/// does not come back stays to be asked for.
+pub fn await_loaded<W: Write + Send>(server: &mut Server<W>, place: usize) {
+    await_initialized(server, place);
+    let Some(view) = server.views.get(place) else {
+        return;
+    };
+    let paths: Vec<PkgPath> = view.packages.paths_to_ask().into_iter().cloned().collect();
+    if paths.is_empty() {
+        return;
+    }
+    server.loads += 1;
+    let adhoc = view.definition.kind == ViewType::AdHoc;
+    let landed = loading::again(server, view, server.loads, &paths);
+    if let Some(view) = server.views.get_mut(place) {
+        packages::take(&server.session, view, landed);
+        if !adhoc {
+            view.packages.stale.clear();
+        }
     }
 }
 

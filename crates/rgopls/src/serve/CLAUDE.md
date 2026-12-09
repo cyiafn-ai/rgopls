@@ -38,8 +38,9 @@ the diagnosis of those views after each change to the files.
   whether it is a program of its own (`is_standalone`).
 - `changed.rs` is `apply`, gopls's `Session.DidModifyFiles` for a
   session with views: the files take the changes, every view gets its
-  next snapshot, and the answer is which views are diagnosed again
-  and for which files.
+  next snapshot and loses the packages the changes make stale
+  (`stale`), and the answer is which views are diagnosed again and
+  for which files.
 - `round.rs` is `Round`, the diagnosis after a change, gopls's
   `diagnoseChangedViews`: a look at the changed files at once, the
   whole diagnosis of each view after the setting `diagnosticsDelay`,
@@ -55,10 +56,11 @@ the diagnosis of those views after each change to the files.
 - `packages.rs` is `Packages`, the graph of a view with the packages
   the view works on, `land`, what a load puts into the graph
   (gopls's `Snapshot.load` after `packages.Load`), `reckon`, which
-  finds the packages the view works on again, and the two messages
-  for what is not built: `UNCHECKED` and `UNSETTLED`. Its own test is
-  of `narrowest`: every package of an open file is one the view works
-  on, so no session shows which of several it picks.
+  finds the packages the view works on again, `hit_by` and `lose`,
+  which find and drop the packages a change makes stale, and
+  `UNCHECKED`, the message for the types that are not checked. Its
+  own test is of `narrowest`: every package of an open file is one
+  the view works on, so no session shows which of several it picks.
 - `status.rs` is `Status`, the work `Error loading workspace` that
   stays for as long as a view with open files fails to load, gopls's
   `updateCriticalErrorStatus`. While the editor has not made the
@@ -78,12 +80,14 @@ the diagnosis of those views after each change to the files.
   gopls remembers a folder by. `check_go_versions` is what the user
   is told about an old Go.
 - `loading.rs` is the loads of a view: `workspace` for all its
-  packages and `file` for the package of one file. What the `go`
+  packages, `again` for the stale ones by their paths, and `file`
+  for the package of one file. What the `go`
   command is asked to list, with which variables and unsaved texts,
   and what gopls logs of a load. Each returns `packages::Landed`.
 - `diagnose.rs` is `whole`, the diagnosis of a view: what is wrong
   with its `go.work` and `go.mod` files, the load if the view has
-  none (`await_loaded`), and the error of the load at the module line
+  none (`await_initialized`) and the load of its stale packages after
+  it (`await_loaded`), and the error of the load at the module line
   of each `go.mod` (`of_failure`): for modules that do not load, the
   error of each module at its own file.
 - `diagnostics.rs` keeps what each view says of each file, and what
@@ -516,17 +520,37 @@ A load that lists packages puts them into the graph of the view
   `go` command leaves out a second line: the words for a build
   constraint in the file, for a name with `_`, or `This file is
   ignored by your gopls build.`.
-- After a change gopls drops the packages the change makes stale and
-  asks for them again (`Snapshot.clone`). That is not built: the
-  server keeps its graph and says `UNSETTLED` (`changed::unsettles`)
-  when a view with packages is asked for all of them anew, when a
-  file that says something else of its package or its imports
-  (`head::regrouped`) has a package or lies in a directory with a
-  file of one (by what Go's `os.SameFile` says, `Packages::loses`),
-  when a file may have lost an import while a package has an error,
-  and when a file comes that the view has not read while a package
-  lacks an import. Any change to the package clause of a file, and a
-  file that comes or goes, counts as a lost import, as in gopls.
+- After a change the view drops the packages the change makes stale
+  (`changed::stale`, `Packages::lose`; gopls's `Snapshot.clone`):
+  all of them when the view is asked for everything anew. Else the
+  packages of a file that says something else of its package or its
+  imports (`head::regrouped`), and when such a file has none or says
+  another package, those with a file in its directory, by what Go's
+  `os.SameFile` says of the directories. When a file may have lost
+  an import, the packages with an error. When a file comes that is
+  new to the view, the packages that lack an import: a file the view
+  has not read, and one that was neither open nor on disk before,
+  whatever the view read of it (`Presence::Came`). Any change to
+  the package clause of a file, and a file that comes or goes,
+  counts as a lost import, as in gopls. With each of them go the
+  packages that import it, and theirs.
+- A dropped package is remembered as stale by its ID with the paths
+  to ask for: its own, and that of the package it is a test of when
+  that is another (`Packages::stale`). A package made for a file is
+  not remembered. A load forgets those whose ID it brings.
+- Before a view is diagnosed in full, and before its packages are
+  found for another reason (gopls's `awaitLoaded`), the stale ones
+  are asked for (`diagnose::await_loaded`, `loading::again`; gopls's
+  `reloadWorkspace`): one load with their paths in order, each once,
+  and `GOPROXY=off`. A view of a folder without a module asks for
+  `./` instead. A failure is logged with type 1, `reloading
+  workspace: <error>` and the labels of the view. After it nothing
+  is stale any more, the failure or not, but in a view of a folder
+  without a module, which asks at every diagnosis for as long as a
+  package stays away.
+- The look at a changed file comes before that (`round.rs`) and only
+  waits for the first load (`await_initialized`): a file that lost
+  its package is asked about first, and its stale package after.
 
 ## Settings that change in a session with views
 
@@ -598,7 +622,12 @@ it is `diagnoseChangedViews` (`round.rs`).
   a file is asked about again, and so is every file, with all the
   packages, after a `go.mod` of the view or the `go.sum` beside one
   that was open with another text than the disk has is saved or
-  closed. gopls means the `go.work.sum` beside the `go.work` file to
+  closed. A file that closes is compared with the disk by its text,
+  whatever the editor saved (`Overlay::equals`), and sums that are
+  opened with the text of the disk count as changed for a view the
+  file is new to (`OnDisk::Held`, `changed::is_new`): gopls compares
+  with what the view read before, and that is nothing. gopls means
+  the `go.work.sum` beside the `go.work` file to
   count too, but compares one directory with the slash that ends it
   and the other without, so that it counts in the root alone. Every
   view does the same after any change to a file whose URI ends in
@@ -631,9 +660,8 @@ it is `diagnoseChangedViews` (`round.rs`).
   package name, or else all `// +build` lines together. The command
   gets `GOPROXY=off`, and the failure is logged as `MetadataForFile:
   <error>`. A view of one directory first loads its packages if they
-  are to be asked for anew, which no single change brings about: the
-  view has the files of its directory alone, and the change itself
-  has asked by then.
+  are to be asked for anew, and asks for its directory again while a
+  package is stale (`await_loaded`).
 - Every load hands the `go` command the open files whose text is not
   what the disk holds (`crate::load`, `-overlay`). A file that was
   saved, or opened with the text on disk, is none of them.
@@ -668,9 +696,7 @@ it is `diagnoseChangedViews` (`round.rs`).
   and carries on as if nothing were there:
   `rgopls: checking the types of packages is not built yet` where
   gopls checks types (a view that works on a package, a changed file
-  of such a package, a package made for a file), `rgopls: changes to
-  the files of loaded packages are not built yet` where gopls drops
-  packages from its graph to ask for them again, `rgopls: views made
+  of such a package, a package made for a file), `rgopls: views made
   for open files are not built yet` when gopls would choose other views than the folders
   have because of an open file (a file for another system, one in a
   module below the folder's, one that no view of a workspace builds),
@@ -715,10 +741,16 @@ it is `diagnoseChangedViews` (`round.rs`).
 - gopls lists the folders it has no view of, and sends the diagnostics
   of several files, in the order of a Go map, which changes from run
   to run. Here folders come in the order they were first tried and
-  files in the order of their URIs.
+  files in the order of their URIs. gopls also looks at the open
+  files without a package in the order of a Go map, which shows in
+  the numbers of the loads when it asks about two in one diagnosis:
+  after a view was asked for everything anew, and in a view of one
+  directory with a stale package. The random sessions of the
+  recorder have one such file then.
 - When a saved `go.mod` can be read, gopls goes on to compare what it
-  requires with what it required before, and may ask the user whether
-  to look for vulnerabilities. Here nothing follows.
+  requires with what its file cache remembers, and may ask the user
+  `Dependencies changed in <path>. Run govulncheck to check for
+  vulnerabilities?`. Here nothing follows.
 - gopls diagnoses after a change from goroutines, one for each view.
   Here the diagnosis is one `Round`, done in steps on the thread that
   answers: a step when nothing else is due, between two requests, and

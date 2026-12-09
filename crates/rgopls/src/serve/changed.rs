@@ -7,16 +7,18 @@
 //! of the files that say what it works on changed, and when the set
 //! of open files changed.
 
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::Write;
 
 use super::client::Level;
 use super::diagnose;
 use super::head::{self, Head, Marks, Regroup, Regrouped};
-use super::packages::{self, UNSETTLED};
+use super::packages;
 use super::server::Server;
-use super::session::{self, Action, Modification};
+use super::session::{self, Action, Modification, Overlay};
 use super::view::{self, View};
+use crate::metadata::Id;
 use crate::settings::List;
 use crate::views::{self, Definition, Folder, Workspace};
 
@@ -69,11 +71,20 @@ fn regrouped<W>(server: &Server<W>) -> bool {
 }
 
 /// A file as the views knew it before a change: its head and the
-/// comments the `go` command reads if it was there, and whether its
-/// text was what the disk held.
+/// comments the `go` command reads if it was there, whether its
+/// text was what the disk held, and whether it was there at all,
+/// open or on disk.
 struct Was {
     seen: Option<(Head, Marks)>,
     on_disk: bool,
+    there: bool,
+}
+
+/// Whether the disk holds a file at `path`. Go opens a directory and
+/// then fails to read it.
+fn holds(path: &str) -> bool {
+    let found = File::open(path).and_then(|file| file.metadata());
+    found.is_ok_and(|found| !found.is_dir())
 }
 
 /// The file `uri` read from disk as a Go file, if it can be read.
@@ -102,10 +113,21 @@ fn was<W>(server: &mut Server<W>, change: &Modification<'_>) -> Was {
     let uri = change.uri;
     let path = protocol::path_of(uri).unwrap_or_default();
     let open = server.session.overlay(uri);
-    let on_disk = open.is_none_or(|open| !decides_load(uri) || open.is_on_disk(&path));
+    // A file that is closed gives way to the one on disk, and gopls
+    // compares the two by their texts, whatever the editor saved.
+    let closes = matches!(change.action, Action::Close);
+    let same = |open: &Overlay| {
+        if closes {
+            open.equals(&path)
+        } else {
+            open.is_on_disk(&path)
+        }
+    };
+    let on_disk = open.is_none_or(|open| !decides_load(uri) || same(open));
     // Only what a Go file says of its package is compared, and a text
     // that stays as it is says the same.
     let compared = path.ends_with(".go") && !matches!(change.action, Action::Save(_));
+    let there = open.is_some() || holds(&path);
     let seen = if !compared {
         None
     } else if open.is_some() {
@@ -115,17 +137,39 @@ fn was<W>(server: &mut Server<W>, change: &Modification<'_>) -> Was {
     } else {
         None
     };
-    Was { seen, on_disk }
+    Was {
+        seen,
+        on_disk,
+        there,
+    }
 }
 
 /// Whether a file is there for a view to read after a change: open,
 /// or on disk.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Presence {
+    /// As it was before.
     #[default]
     There,
+    /// It was neither before: whatever a view read of it, the file is
+    /// new to the view.
+    Came,
     /// Neither: a view forgets the file.
     Gone,
+}
+
+/// Whether a file that a load depends on changed on disk, as far as
+/// gopls can tell: its `changedOnDisk`.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum OnDisk {
+    /// It did not: its text is not what the disk holds.
+    #[default]
+    Apart,
+    /// It did: its text is what the disk holds and was not before.
+    Changed,
+    /// Its text is what the disk holds, as before. That is a change
+    /// for a view the file is new to.
+    Held,
 }
 
 /// What a change did to one file, for the views.
@@ -135,10 +179,10 @@ struct Effect {
     /// now, so that the `go` command may have another answer about
     /// it.
     regrouped: Regrouped,
-    /// The file is one a load depends on and changed on disk, as far
-    /// as gopls can tell: its `changedOnDisk`.
-    on_disk: bool,
-    /// Whether the file is still there.
+    /// What the change did to the file on disk, if a load depends on
+    /// the file.
+    on_disk: OnDisk,
+    /// Whether the file is there, and was.
     presence: Presence,
 }
 
@@ -148,14 +192,11 @@ fn effect<W>(server: &Server<W>, change: &Modification<'_>, was: &Was) -> Effect
     let uri = change.uri;
     let path = protocol::path_of(uri).unwrap_or_default();
     let open = server.session.overlay(uri);
-    let there = |path: &str| {
-        // Go opens a directory and then fails to read it.
-        let found = File::open(path).and_then(|file| file.metadata());
-        found.is_ok_and(|found| !found.is_dir())
-    };
     let mut effect = Effect::default();
-    if open.is_none() && !there(&path) {
+    if open.is_none() && !holds(&path) {
         effect.presence = Presence::Gone;
+    } else if !was.there {
+        effect.presence = Presence::Came;
     }
     if path.ends_with(".go") && !matches!(change.action, Action::Save(_)) {
         let disk = if open.is_none() { on_disk(uri) } else { None };
@@ -176,7 +217,11 @@ fn effect<W>(server: &Server<W>, change: &Modification<'_>, was: &Was) -> Effect
         // here: a file that is not open counts as changed.
         let now = open.is_none_or(|open| open.is_on_disk(&path));
         let moved = matches!(change.action, Action::OnDisk) && open.is_none();
-        effect.on_disk = now && (!was.on_disk || moved);
+        effect.on_disk = match (now, !was.on_disk || moved) {
+            (false, _) => OnDisk::Apart,
+            (true, true) => OnDisk::Changed,
+            (true, false) => OnDisk::Held,
+        };
     }
     effect
 }
@@ -211,37 +256,63 @@ fn loads_by(view: &View, uri: &str) -> bool {
 /// anew after any change to such a file, also one that is only opened.
 const VENDORED: &str = "/vendor/modules.txt";
 
-/// Whether gopls asks `view` for all its packages anew after a change
-/// that did `effect` to the file `uri`.
-fn reloads(view: &View, uri: &str, effect: Effect) -> bool {
-    (effect.on_disk && loads_by(view, uri)) || uri.ends_with(VENDORED)
+/// Whether the file `uri` is new to `view` with a change that did
+/// `effect` to it: it is there, and the view has not read it or it
+/// was not there before. gopls keeps what a view read of a file that
+/// is not there, and takes the file for new all the same.
+fn is_new(view: &View, uri: &str, effect: Effect) -> bool {
+    match effect.presence {
+        Presence::Gone => false,
+        Presence::Came => true,
+        Presence::There => !(view.read.contains(uri) || view.parses(uri)),
+    }
 }
 
-/// Whether gopls would drop packages from the graph of `view` after
-/// `changes`, which did `effects` to their files, to ask the `go`
-/// command for them again: the part of its `Snapshot.clone` that
-/// finds the packages a change makes stale. All of them are when
-/// the view is asked for its packages anew. Else those of a file
-/// that may have another package or other imports now, and those
-/// beside it. A file that may have lost an import can mend any
-/// package with an error, and a file that is new to the view any
-/// package that lacks an import.
-fn unsettles(view: &View, changes: &[Modification<'_>], effects: &[Effect]) -> bool {
+/// Whether gopls asks `view` for all its packages anew after a change
+/// that did `effect` to the file `uri`. Called before the view takes
+/// the change in.
+fn reloads(view: &View, uri: &str, effect: Effect) -> bool {
+    let changed = match effect.on_disk {
+        OnDisk::Apart => false,
+        OnDisk::Changed => true,
+        OnDisk::Held => is_new(view, uri, effect),
+    };
+    (changed && loads_by(view, uri)) || uri.ends_with(VENDORED)
+}
+
+/// The packages gopls drops from the graph of `view` after `changes`,
+/// which did `effects` to their files, to ask the `go` command for
+/// them again: the part of its `Snapshot.clone` that finds the
+/// packages a change makes stale. All of them are when the view is
+/// asked for its packages anew. Else those of a file that may have
+/// another package or other imports now, and those beside it. A file
+/// that may have lost an import can mend any package with an error,
+/// and a file that is new to the view any package that lacks an
+/// import.
+fn stale(view: &View, changes: &[Modification<'_>], effects: &[Effect]) -> BTreeSet<Id> {
     let packages = &view.packages;
+    let mut hit = BTreeSet::new();
     if packages.graph.packages().is_empty() {
-        return false;
+        return hit;
     }
     let (mut came, mut unimports) = (false, false);
     for (change, effect) in changes.iter().zip(effects) {
         let (uri, shift) = (change.uri, effect.regrouped.how);
-        if reloads(view, uri, *effect) || packages.loses(uri, shift) {
-            return true;
+        if reloads(view, uri, *effect) {
+            let all = packages.graph.packages().iter();
+            return all.map(|package| package.id.clone()).collect();
         }
-        let seen = view.read.contains(uri) || view.parses(uri);
-        came |= shift == Regroup::Moves || (effect.presence == Presence::There && !seen);
+        packages.hit_by(uri, shift, &mut hit);
+        came |= shift == Regroup::Moves || is_new(view, uri, *effect);
         unimports |= effect.regrouped.unimports;
     }
-    (unimports && packages.erring) || (came && packages.lacking)
+    if unimports {
+        hit.extend(packages.with_errors().cloned());
+    }
+    if came {
+        hit.extend(packages.with_gaps().cloned());
+    }
+    hit
 }
 
 /// Gives `view` its next snapshot after `changes`, which did `effects`
@@ -252,6 +323,7 @@ fn invalidate(view: &mut View, changes: &[Modification<'_>], effects: &[Effect])
     let mut needs = false;
     for (change, effect) in changes.iter().zip(effects) {
         let uri = change.uri;
+        let reloads = reloads(view, uri, *effect);
         // The view knows the file from now on, if it is there.
         if effect.presence == Presence::Gone {
             view.read.remove(uri);
@@ -262,7 +334,7 @@ fn invalidate(view: &mut View, changes: &[Modification<'_>], effects: &[Effect])
         if regroups {
             view.unloadable.remove(uri);
         }
-        if reloads(view, uri, *effect) {
+        if reloads {
             // The packages are asked for anew, and so is every file
             // that had none.
             view.loaded = false;
@@ -303,7 +375,7 @@ pub fn apply<W: Write + Send>(
         // gopls takes no change into a view whose packages it has yet
         // to ask for: it asks first, for the files as they were.
         for place in 0..server.views.len() {
-            diagnose::await_loaded(server, place);
+            diagnose::await_initialized(server, place);
         }
     }
     let regroup = server.session.modify(changes)?;
@@ -337,20 +409,19 @@ pub fn apply<W: Write + Send>(
     let opens =
         |change: &Modification<'_>| matches!(change.action, Action::Open(..) | Action::Close);
     let opened = changes.iter().any(opens);
-    let mut unsettled = false;
     for view in &mut server.views {
-        unsettled |= unsettles(view, changes, &effects);
+        let stale = stale(view, changes, &effects);
         let needs = invalidate(view, changes, &effects);
+        let lost = view.packages.lose(&stale);
+        // gopls also diagnoses a view that lost packages. A change
+        // that loses some is one of the other two here.
         if (needs || regroup) && !turns.iter().any(|(id, _)| *id == view.id) {
             turns.push((view.id, Vec::new()));
         }
-        if opened {
+        if opened || lost {
             // An open file makes its packages the user's own.
             packages::reckon(&server.session, view);
         }
-    }
-    if unsettled {
-        server.link.log(Level::Error, UNSETTLED);
     }
     Ok(turns)
 }

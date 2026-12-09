@@ -7,6 +7,8 @@ mod sessions;
 #[cfg(unix)]
 mod slow;
 #[cfg(unix)]
+mod stale;
+#[cfg(unix)]
 mod unbuilt;
 mod unrecorded;
 #[cfg(unix)]

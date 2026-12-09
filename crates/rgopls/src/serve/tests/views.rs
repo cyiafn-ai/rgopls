@@ -59,9 +59,11 @@ const FOUND: &str = "err: chdir /x: no such file or directory: stderr: ";
 
 /// A `go` command that tells the Go environment of a folder and lists
 /// the packages of the file `listing` beside it when it is asked for
-/// those of a folder, and those of the file `named` when it is asked
-/// about a Go file: none without the file, and none for a directory.
-/// While a file `nogo` lies beside it, it tells nothing.
+/// those of a folder or for packages of `example.com` by their
+/// paths, for which a file `again` goes before `listing` when it is
+/// there, and those of the file `named` when it is asked about a Go
+/// file: none without the file, and none for a directory. While a
+/// file `nogo` lies beside it, it tells nothing.
 const ANSWERS: &str = r#"#!/bin/sh
 [ -e "${0%/*}/nogo" ] && exit 3
 # The lines of the file `$1` beside the command, which has no `PATH`
@@ -75,6 +77,7 @@ case "$*" in
 env*) printf '{"GOOS":"linux","GOARCH":"amd64"}\n' ;;
 "list -m"*) ;;
 list*-json*.go) show named ;;
+list*-json*" example.com/"*) if [ -e "${0%/*}/again" ]; then show again; else show listing; fi ;;
 list*-json*builtin) show listing ;;
 *ReleaseTags*) printf '[go1.1 go1.27]\n' ;;
 *GOARCH*) printf 'amd64 gc\n' ;;
