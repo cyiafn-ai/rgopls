@@ -135,6 +135,10 @@
   `expand_method`, which makes a method of an instance, and for the
   crate `listed` and `search`, which read them for a question. Go's
   `Named.NumMethods`, `Named.Method` and `expandMethod`.
+- `exprstring.rs` is `expr_string` and `write_expr`, the text of an
+  expression of `gosyntax` as an error of the checker shows it: Go's
+  `exprstring.go`. `write_within` is `write_expr` with the depth of
+  its list chosen, for the tests.
 - `tests/` holds the comparison with Go and the unit tests.
 
 ## The store
@@ -585,6 +589,41 @@ which are Go's three wordings of a mismatch.
 `Qualifier::Name` writes the name of a package and nothing for one
 package, which is how the checker writes the types in its errors.
 
+## The text of an expression
+
+`write_expr` is Go's `WriteExpr` for a tree of `gosyntax`: the source
+without its blanks and comments, with a function literal as its type
+and the word `literal`, and a composite literal as its type and
+`{…}`. It is the first piece of the checker, which names the
+expression in most of its errors. A tree has no texts, so the source
+goes along. No expression at all is `(ast: <nil>)`, which is also the
+type of a composite literal that has none and of `x.(type)`.
+
+Each kind of expression says its pieces in their order: a text, a
+name, an expression, a signature, a field. Down to 160 expressions
+deep (`DEEP`) a piece is written when it is said, by the writer
+calling itself, as Go's does. A source can be nested 100,000 deep, so
+from there on the pieces wait in a list: `unwind` takes the last one,
+lets it say its pieces, and turns those around so that the first is
+taken next. A text or a name that is said before anything of its
+piece waits is still written at once. One function for each kind
+serves both ways, and `write_within` lets a test put the list at
+depth 0, so that every recorded source is written both ways.
+
+The writer makes Go's bytes, and `expr_string` turns them into a
+text once, at the end. A name is copied from the source without a
+look at its bytes. The first version made a text of each name and
+each literal, which was a quarter of its time.
+
+The first version also kept everything in the list, as the writer of
+a type does, and was slower than Go for all but a name: seven
+allocations and 4,414 instructions for a call with four arguments,
+where it is one allocation and 1,894 now. `sub` is `emit` written
+out for an expression, which is a twentieth fewer instructions. A
+slot that kept the first waiting expression out of the list made the
+deep texts 6 in 100 faster and all others 6 in 100 slower, so it is
+not there.
+
 ## Differences from Go
 
 - Where Go panics a constructor returns `None` or `false`:
@@ -700,6 +739,11 @@ package, which is how the checker writes the types in its errors.
   parameters.
 - An argument is an `ArgumentKind`, not an operand: inference asks
   only whether it is invalid and whether an untyped nil is a value.
+- `expr_string` gives a `String`: a literal with bytes that are no
+  UTF-8 has U+FFFD for each of them, where Go's text has the bytes.
+  That is what gopls sends, because Go's JSON encoder does the same
+  to the message of a diagnostic. `write_expr` appends Go's bytes to
+  a `Vec<u8>`, where Go's `WriteExpr` has a `bytes.Buffer`.
 - `infer` does not write the error. `Uninferred::text` gets the
   expression of the argument and the position of the type parameter
   as text from the caller.
@@ -725,6 +769,10 @@ package, which is how the checker writes the types in its errors.
   methods either.
 - The name `_` is never found, and a lookup where case does not count
   ignores the package of an unexported name too.
+- The parser gives a slice expression its third index or a bad
+  expression in its place, so `Slice3` and a third index come
+  together, and a name never has a byte that is no UTF-8, because the
+  scanner takes no such byte for a letter.
 - `MissingMethod` does not look at the type when the interface has no
   methods: a type parameter without a constraint, which it otherwise
   panics for, then lacks nothing.
@@ -841,6 +889,6 @@ package, which is how the checker writes the types in its errors.
 
 ## Not here yet
 
-The checker. Go's `sizes_test.go`
+The checker, but for the text of an expression. Go's `sizes_test.go`
 checks sources and is ported with the checker. The comparer's
 `ignoreInvalids` mode is set nowhere in `go/types` and is left out.

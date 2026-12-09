@@ -12,6 +12,7 @@
 //! `tools/gobench` is the same program for Go's `go/types`, with the same
 //! cases and the same output.
 
+mod exprs;
 mod generics;
 mod implementing;
 mod inferring;
@@ -446,5 +447,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     methods::selecting()?;
     implementing::implementing()?;
     unifying::unifying()?;
-    inferring::inferring()
+    inferring::inferring()?;
+    exprs::writing_exprs()
 }

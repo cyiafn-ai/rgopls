@@ -43,3 +43,6 @@ group of cases.
   with one type argument given, for a type parameter with methods,
   and a call whose argument does not fit, which writes the text of
   its error.
+- `exprs.rs` has the cases named expr: the text of an expression that
+  was parsed before, for a name, a call, a function literal, a type,
+  1,000 parentheses inside each other and a sum of 1,001 operands.
