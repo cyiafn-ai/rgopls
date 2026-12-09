@@ -3,7 +3,7 @@
 use std::marker::PhantomData;
 use std::num::NonZeroU32;
 
-use super::{Node, decls as d, exprs as e, stmts as s};
+use super::{Node, Tree, decls as d, exprs as e, stmts as s};
 
 /// The node of type `T` at one index of the tree's arena for `T`.
 ///
@@ -164,6 +164,29 @@ macro_rules! tagged_id {
                     $($tag => $kind::$variant(unpack(self.0)),)+
                     _ => $kind::$first(unpack(self.0)),
                 }
+            }
+
+            /// The number of its kind among the kinds, from 0 in the
+            /// order they are declared.
+            #[must_use]
+            pub fn tag(self) -> usize {
+                usize::try_from(self.0.get() & TAG_MASK).unwrap_or(0)
+            }
+
+            /// The index of the node in the arena of its kind.
+            #[must_use]
+            pub fn index(self) -> usize {
+                unpack::<$first_node>(self.0).index()
+            }
+
+            /// How many nodes of each kind `tree` holds, in the order
+            /// of [`Self::tag`].
+            #[must_use]
+            pub fn counts(tree: &Tree) -> Vec<usize> {
+                vec![
+                    tree.all::<$first_node>().len(),
+                    $(tree.all::<$node>().len(),)+
+                ]
             }
         }
 

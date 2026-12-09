@@ -1,0 +1,23 @@
+[package]
+name = "gocheck"
+description = "The type checker of Go packages, as Go's go/types checks them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+buildconstraint = { path = "../buildconstraint" }
+goconstant = { path = "../goconstant" }
+gopath = { path = "../gopath" }
+gosyntax = { path = "../gosyntax" }
+gotypes = { path = "../gotypes" }
+gounicode = { path = "../gounicode" }
+gover = { path = "../gover" }
+
+[dev-dependencies]
+recorded = { path = "../recorded" }
+stopwatch = { path = "../stopwatch" }
+
+[lints]
+workspace = true

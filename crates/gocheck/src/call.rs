@@ -1,0 +1,117 @@
+//! Calls: the part of Go's `callExpr` of `call.go` that is built, a
+//! conversion and a call of what is no function.
+
+use gosyntax::ast::{CallExpr, ExprId};
+use gotypes::{TypeId, type_set, under};
+
+use crate::built::Unchecked;
+use crate::checker::Checker;
+use crate::code::Code;
+use crate::conversion::conversion;
+use crate::expr::{INVALID_OP, expr, expr_or_type};
+use crate::ident::use_expr;
+use crate::operand::{Mode, Operand, operand_text, type_text};
+use crate::report::{error, span, span_of, within};
+
+/// Checks the call `call`: Go's `callExpr`.
+pub fn call_expr(check: &mut Checker<'_>, x: &mut Operand, call: CallExpr, e: ExprId) {
+    expr_or_type(check, x, call.fun);
+    let args = check.tree().list(call.args);
+    match x.mode {
+        Mode::Invalid => {
+            for &arg in args {
+                use_expr(check, arg);
+            }
+        }
+        Mode::TypeExpr => {
+            let target = x.typ;
+            x.invalidate();
+            convert(check, x, target, (call, e));
+        }
+        Mode::Builtin => check.decline(Unchecked::BuiltinCall),
+        Mode::NoValue
+        | Mode::Constant
+        | Mode::Variable
+        | Mode::MapIndex
+        | Mode::Value
+        | Mode::NilValue
+        | Mode::CommaOk
+        | Mode::CommaErr
+        | Mode::CgoFunc => {
+            // No value that is built has the type of a function.
+            let msg = format!(
+                "{INVALID_OP}cannot call {}: {} is not a function",
+                operand_text(check, x),
+                type_text(check, x.typ)
+            );
+            error(check, span_of(check, x), Code::InvalidCall, msg);
+            x.invalidate();
+        }
+    }
+}
+
+/// Checks the conversion `call` to the type `target`: the
+/// arguments, of which there must be one, and what it is
+/// converted to. Only an error writes the text of the type.
+fn convert(
+    check: &mut Checker<'_>,
+    x: &mut Operand,
+    target: TypeId,
+    (call, e): (CallExpr, ExprId),
+) {
+    let args = check.tree().list(call.args);
+    // What the message says before and after the type.
+    let (at, code, before, after) = match args {
+        [] => (
+            within(check, e, call.rparen),
+            Code::WrongArgCount,
+            "missing argument in conversion to ",
+            "",
+        ),
+        &[arg] => {
+            expr(check, x, arg);
+            if !x.is_valid() {
+                return;
+            }
+            if call.ellipsis.is_valid() {
+                let code = Code::BadDotDotDotSyntax;
+                (
+                    span(check, arg),
+                    code,
+                    "invalid use of ... in conversion to ",
+                    "",
+                )
+            } else if only_constrains(check, target) {
+                (
+                    span(check, e),
+                    Code::MisplacedConstraintIface,
+                    "cannot use interface ",
+                    " in conversion (contains specific type constraints or is comparable)",
+                )
+            } else {
+                conversion(check, x, target);
+                return;
+            }
+        }
+        [.., last] => {
+            for &arg in args {
+                use_expr(check, arg);
+            }
+            (
+                span(check, *last),
+                Code::WrongArgCount,
+                "too many arguments in conversion to ",
+                "",
+            )
+        }
+    };
+    let msg = format!("{before}{}{after}", type_text(check, target));
+    error(check, at, code, msg);
+}
+
+/// Whether `typ` is an interface that is more than a set of
+/// methods, which only a constraint can be.
+fn only_constrains(check: &Checker<'_>, typ: TypeId) -> bool {
+    let set = under(check.store, typ).and_then(|under| type_set(check.store, under));
+    set.is_some_and(|set| !set.is_method_set())
+}

@@ -6,6 +6,7 @@
 
 mod comment;
 mod directive;
+mod slots;
 
 use super::{
     BadExpr, BasicLit, BinaryExpr, CallExpr, ChanDir, ChanType, Decl, DeclId, Expr, ExprId,

@@ -96,8 +96,9 @@
   among few and among many fields, blank fields, names with a dot, two
   packages with one path.
 - `arenas.rs` tests what a store, a package, a scope and an object start
-  with, that an id of another store names nothing, and how a list grows
-  in its pool.
+  with, that an id of another store names nothing, how a list grows
+  in its pool, that a constant takes its value after it is made, and
+  that the flags of two kinds of basic type join.
 
 A record is what is observed and a program, then Go's answer. A program
 of types is words run on a stack: `basic:2` puts `int` there, `slice`

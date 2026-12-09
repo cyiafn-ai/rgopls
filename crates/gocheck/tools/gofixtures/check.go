@@ -1,0 +1,230 @@
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"os"
+	"reflect"
+	"runtime/debug"
+	"strings"
+)
+
+// unbuilt is the answer for a package that the Rust checker does not
+// check yet.
+const unbuilt = "unbuilt"
+
+// checked is a package after go/types has seen it.
+type checked struct {
+	fset  *token.FileSet
+	files []*ast.File
+	info  *types.Info
+	pkg   *types.Package
+	errs  []types.Error
+}
+
+// parse reads the sources as the files a.go, b.go and so on, the way
+// gopls parses a file.
+func parse(sources []string) (*token.FileSet, []*ast.File) {
+	fset := token.NewFileSet()
+	var files []*ast.File
+	for i, source := range sources {
+		name := string(rune('a'+i)) + ".go"
+		file, _ := parser.ParseFile(fset, name, source, parser.AllErrors|parser.ParseComments|parser.SkipObjectResolution)
+		files = append(files, file)
+	}
+	return fset, files
+}
+
+// check runs go/types over the sources for the language version.
+func check(version string, sources []string) *checked {
+	fset, files := parse(sources)
+	c := &checked{fset: fset, files: files}
+	c.info = &types.Info{
+		Types:        map[ast.Expr]types.TypeAndValue{},
+		Instances:    map[*ast.Ident]types.Instance{},
+		Defs:         map[*ast.Ident]types.Object{},
+		Uses:         map[*ast.Ident]types.Object{},
+		Implicits:    map[ast.Node]types.Object{},
+		Selections:   map[*ast.SelectorExpr]*types.Selection{},
+		Scopes:       map[ast.Node]*types.Scope{},
+		FileVersions: map[*ast.File]string{},
+	}
+	conf := types.Config{GoVersion: version, Error: func(err error) { c.errs = append(c.errs, err.(types.Error)) }}
+	c.pkg, _ = conf.Check("p", fset, files, c.info)
+	return c
+}
+
+// at is a position as the letter of its file and the offset in it, or
+// the bare number of a position that no file has: the parser puts the
+// end of a missing expression there.
+func (c *checked) at(pos token.Pos) string {
+	if !pos.IsValid() {
+		return "-"
+	}
+	file := c.fset.File(pos)
+	if file == nil {
+		return fmt.Sprintf("+%d", pos)
+	}
+	return fmt.Sprintf("%c%d", file.Name()[0], file.Offset(pos))
+}
+
+// value is a constant as its kind and its exact text.
+func value(v constant.Value) string {
+	if v == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%d:%s", v.Kind(), v.ExactString())
+}
+
+// object describes an object: its text, where it is declared, the scope
+// that holds it and the value of a constant.
+func (c *checked) object(obj types.Object) string {
+	if obj == nil {
+		return "nil"
+	}
+	text := types.ObjectString(obj, nil) + " @" + c.at(obj.Pos()) + " in " + c.scope(obj.Parent())
+	if k, ok := obj.(*types.Const); ok {
+		text += " =" + value(k.Val())
+	}
+	return text
+}
+
+// scope names a scope by what it belongs to.
+func (c *checked) scope(scope *types.Scope) string {
+	switch scope {
+	case nil:
+		return "none"
+	case types.Universe:
+		return "universe"
+	case c.pkg.Scope():
+		return "package"
+	}
+	for i, file := range c.files {
+		if c.info.Scopes[file] == scope {
+			return fmt.Sprintf("file %c", 'a'+i)
+		}
+	}
+	return "other"
+}
+
+// errors lists what the checker reported, in the order it did. A byte
+// of a message that is no UTF-8 is written as U+FFFD, which is what a
+// message is in JSON.
+func (c *checked) errors() string {
+	var out []string
+	for _, e := range c.errs {
+		fields := reflect.ValueOf(e)
+		start := token.Pos(fields.FieldByName("go116start").Int())
+		end := token.Pos(fields.FieldByName("go116end").Int())
+		soft := ""
+		if e.Soft {
+			soft = " soft"
+		}
+		out = append(out, fmt.Sprintf("%s [%s %s] %d%s %s", c.at(e.Pos), c.at(start), c.at(end),
+			fields.FieldByName("go116code").Int(), soft, string([]rune(e.Msg))))
+	}
+	return strings.Join(out, "\n")
+}
+
+// walk shows every node of every file in source order.
+func (c *checked) walk(see func(ast.Node)) {
+	for _, file := range c.files {
+		ast.Inspect(file, func(n ast.Node) bool {
+			if n != nil {
+				see(n)
+			}
+			return true
+		})
+	}
+}
+
+// typesOf lists the mode, the type and the value recorded for each
+// expression.
+func (c *checked) typesOf() string {
+	var out []string
+	c.walk(func(n ast.Node) {
+		x, ok := n.(ast.Expr)
+		if !ok {
+			return
+		}
+		if tv, ok := c.info.Types[x]; ok {
+			mode := reflect.ValueOf(tv).FieldByName("mode").Uint()
+			out = append(out, fmt.Sprintf("%s:%s %d %s %s", c.at(x.Pos()), c.at(x.End()), mode,
+				types.TypeString(tv.Type, nil), value(tv.Value)))
+		}
+	})
+	return strings.Join(out, "\n")
+}
+
+// idents lists the objects that a map of the result holds for the
+// identifiers.
+func (c *checked) idents(of map[*ast.Ident]types.Object) string {
+	var out []string
+	c.walk(func(n ast.Node) {
+		if id, ok := n.(*ast.Ident); ok {
+			if obj, ok := of[id]; ok {
+				out = append(out, c.at(id.Pos())+" "+c.object(obj))
+			}
+		}
+	})
+	return strings.Join(out, "\n")
+}
+
+// scopes lists the objects of the package and the scopes of the files.
+func (c *checked) scopes() string {
+	pkg := c.pkg.Scope()
+	out := []string{fmt.Sprintf("%s complete=%v children=%d", c.pkg.Name(), c.pkg.Complete(), pkg.NumChildren())}
+	for _, name := range pkg.Names() {
+		out = append(out, c.object(pkg.Lookup(name)))
+	}
+	for i, file := range c.files {
+		scope := c.info.Scopes[file]
+		if scope == nil {
+			out = append(out, fmt.Sprintf("%c none", 'a'+i))
+			continue
+		}
+		out = append(out, fmt.Sprintf("%c %s..%s children=%d %s version=%s", 'a'+i, c.at(scope.Pos()), c.at(scope.End()),
+			scope.NumChildren(), strings.Join(scope.Names(), ","), c.info.FileVersions[file]))
+	}
+	for _, init := range c.info.InitOrder {
+		out = append(out, "init "+init.String())
+	}
+	return strings.Join(out, "\n")
+}
+
+// observeCheck is the answer of a record "check": the program is
+// v=VERSION and one escaped source per file. The answer has a part for
+// the errors, the expressions, the identifiers that declare, the
+// identifiers that use and the scopes, each shortened by itself so that
+// a difference names its part.
+func observeCheck(_ string, program []string) (answer string) {
+	version := strings.TrimPrefix(program[0], "v=")
+	var sources []string
+	for _, word := range program[1:] {
+		sources = append(sources, unescape(word))
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			if os.Getenv("GOFIXTURES_WHY") != "" {
+				fmt.Fprintln(os.Stderr, r, string(debug.Stack()))
+			}
+			answer = "panic"
+		}
+	}()
+	c := check(version, sources)
+	if !built(c) {
+		return unbuilt
+	}
+	parts := []string{c.errors(), c.typesOf(), c.idents(c.info.Defs), c.idents(c.info.Uses), c.scopes()}
+	if full {
+		return strings.Join(parts, "\n--\n")
+	}
+	for i, part := range parts {
+		parts[i] = shorten(part)
+	}
+	return strings.Join(parts, " | ")
+}

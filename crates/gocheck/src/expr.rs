@@ -1,0 +1,176 @@
+//! Checking an expression: Go's `rawExpr`, `exprInternal`, `expr` and
+//! `exprOrType` of `expr.go`, and `basicLit` of `literals.go`.
+
+use goconstant::{Kind, make_from_literal};
+use gosyntax::ast::{BasicLit, ExprId, Id, StarExpr};
+use gosyntax::token::Token;
+use gotypes::{Basic, Type, is_typed, under};
+use gounicode::lossy;
+
+use crate::binary::binary;
+use crate::built::{Built, Unchecked, kind};
+use crate::call::call_expr;
+use crate::checker::Checker;
+use crate::code::Code;
+use crate::constant::overflow;
+use crate::deep::nested;
+use crate::ident::{ident, valid_var_type};
+use crate::operand::{Mode, Operand, operand_text};
+use crate::report::{error, span, span_of};
+use crate::unary::unary;
+use crate::version::Since;
+
+/// What every message about an operation that cannot be starts with.
+pub const INVALID_OP: &str = "invalid operation: ";
+
+/// The longest number that Go reads as a constant, in bytes.
+const LONGEST_NUMBER: usize = 10_000;
+
+/// The tokens of the literals and the untyped type of each.
+const LITERALS: [(Token, Basic); 5] = [
+    (Token::Int, Basic::UntypedInt),
+    (Token::Float, Basic::UntypedFloat),
+    (Token::Imag, Basic::UntypedComplex),
+    (Token::Char, Basic::UntypedRune),
+    (Token::String, Basic::UntypedString),
+];
+
+/// Checks the expression `e` and records what it is: Go's
+/// `rawExpr`.
+pub fn raw_expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
+    nested(check, |checker| {
+        expr_internal(checker, x, e);
+        record(checker, x);
+    });
+}
+
+/// Records the type and the value of the operand `x` for its
+/// expression: Go's `record`. An untyped operand is remembered
+/// instead, because an outer expression may still give it a type.
+fn record(check: &mut Checker<'_>, x: &Operand) {
+    let (Some(e), true) = (x.expr, x.is_valid()) else {
+        return;
+    };
+    let val = x.is_const().then(|| x.val.clone());
+    let typed = is_typed(check.store, x.typ);
+    if let Some(info) = check.found() {
+        if typed {
+            info.record(e, x.mode, x.typ, val);
+        } else {
+            info.remember(e, x.mode, x.typ, val);
+        }
+    }
+}
+
+/// Checks the expression `e` by its kind: Go's `exprInternal`.
+fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
+    x.invalidate();
+    x.typ = Basic::Invalid.id();
+    match kind(e) {
+        Built::Bad => {}
+        Built::Ident(id) => ident(check, x, id, false),
+        Built::BasicLit(lit) => basic_lit(check, x, lit),
+        Built::Paren(paren) => raw_expr(check, x, check.tree().get(paren).x),
+        Built::Call(call) => call_expr(check, x, check.tree().get(call), e),
+        Built::Star(id) => star(check, x, check.tree().get(id)),
+        Built::Unary(id) => unary(check, x, check.tree().get(id), e),
+        Built::Binary(id) => binary(check, x, check.tree().get(id), e),
+        Built::Other => check.decline(Unchecked::Syntax),
+    }
+    x.expr = Some(e);
+}
+
+/// Checks `*x`: a pointer type, or what a pointer points to.
+fn star(check: &mut Checker<'_>, x: &mut Operand, star: StarExpr) {
+    expr_or_type(check, x, star.x);
+    if !x.is_valid() {
+        return;
+    }
+    if x.mode == Mode::TypeExpr {
+        valid_var_type(check, star.x, x.typ);
+        x.typ = check.store.types.push(Type::Pointer(x.typ));
+        return;
+    }
+    let pointer = under(check.store, x.typ).map(|under| check.store.types.get(under));
+    if let Some(Type::Pointer(base)) = pointer {
+        x.mode = Mode::Variable;
+        x.typ = base;
+    } else {
+        let msg = format!("{INVALID_OP}cannot indirect {}", operand_text(check, x));
+        error(check, span_of(check, x), Code::InvalidIndirection, msg);
+        x.invalidate();
+    }
+}
+
+/// Checks the expression `e`, which must be a value: Go's `expr`.
+pub fn expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
+    raw_expr(check, x, e);
+    let (code, what) = if x.mode == Mode::Builtin {
+        (Code::UncalledBuiltin, "must be called")
+    } else if x.mode == Mode::TypeExpr {
+        (Code::NotAnExpr, "is not an expression")
+    } else {
+        return;
+    };
+    let msg = format!("{} {what}", operand_text(check, x));
+    error(check, span_of(check, x), code, msg);
+    x.invalidate();
+}
+
+/// Checks the expression `e`, which may be a type: Go's
+/// `exprOrType`.
+pub fn expr_or_type(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
+    raw_expr(check, x, e);
+}
+
+/// Reports a number that is written in a way the Go version of
+/// the file does not have: Go's `langCompat`.
+fn lang_compat(check: &mut Checker<'_>, lit: Id<BasicLit>, kind: Token, text: &[u8]) {
+    if text.len() <= 2 || check.env.lang.allows(Since::Go1_13) {
+        return;
+    }
+    let what = if text.contains(&b'_') {
+        "underscore in numeric literal"
+    } else if text.first() != Some(&b'0') {
+        return;
+    } else {
+        match text.get(1).map(u8::to_ascii_lowercase) {
+            Some(b'b') => "binary literal",
+            Some(b'o') => "0o/0O-style octal literal",
+            Some(b'x') if kind != Token::Int => "hexadecimal floating-point literal",
+            Some(_) | None => return,
+        }
+    };
+    check.verify_version(span(check, lit), Since::Go1_13, what);
+}
+
+/// Checks a literal: Go's `basicLit`. The caller gives the operand
+/// its expression, which nothing here reads.
+fn basic_lit(check: &mut Checker<'_>, x: &mut Operand, lit: Id<BasicLit>) {
+    let node: BasicLit = check.tree().get(lit);
+    let text = node.value(check.src());
+    if matches!(node.kind, Token::Int | Token::Float | Token::Imag) {
+        lang_compat(check, lit, node.kind, &text);
+        if text.len() > LONGEST_NUMBER {
+            let start = lossy(text.get(..10).unwrap_or_default());
+            let msg = format!(
+                "excessively long constant: {start}... ({} chars)",
+                text.len()
+            );
+            error(check, span(check, lit), Code::InvalidConstVal, msg);
+            return;
+        }
+    }
+    let val = make_from_literal(&text, node.kind).ok();
+    let known = val.filter(|val| val.kind() != Kind::Unknown);
+    let typ = LITERALS.iter().find(|(token, _)| *token == node.kind);
+    let (Some(val), Some((_, typ))) = (known, typ) else {
+        let msg = format!("malformed constant: {}", lossy(&text));
+        error(check, span(check, lit), Code::InvalidConstVal, msg);
+        return;
+    };
+    x.mode = Mode::Constant;
+    x.typ = typ.id();
+    x.val = val;
+    overflow(check, x, node.pos);
+}

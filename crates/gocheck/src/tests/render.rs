@@ -1,0 +1,296 @@
+//! The answer of the checker as the recorder under `tools/gofixtures`
+//! writes Go's.
+
+use goconstant::{Kind, Value};
+use gosyntax::ast::{Expr, ExprId, Node, Pos, children};
+use gosyntax::parser::{Mode, Parsed, parse_file};
+use gotypes::{ObjId, Qualifier, ScopeId, Store, names, object_string, type_string};
+
+use crate::source::Files;
+use crate::{Checked, Config, Declared, Error, FileInfo, Source, check};
+
+/// The files of a package after the parser, named as the recorder
+/// names them.
+pub(super) struct Parsing {
+    /// The texts.
+    pub texts: Vec<Vec<u8>>,
+    /// What the parser made of each.
+    pub parsed: Vec<Parsed>,
+}
+
+impl Parsing {
+    /// Parses `texts` as gopls parses a file.
+    pub(super) fn of(texts: Vec<Vec<u8>>) -> Self {
+        let mode = Mode::ALL_ERRORS | Mode::PARSE_COMMENTS;
+        let parsed = texts.iter().map(|text| parse_file(text, mode)).collect();
+        Self { texts, parsed }
+    }
+
+    /// The name of the file `at`: `a.go`, `b.go` and so on.
+    fn name(at: usize) -> &'static str {
+        const NAMES: [&str; 8] = [
+            "a.go", "b.go", "c.go", "d.go", "e.go", "f.go", "g.go", "h.go",
+        ];
+        NAMES.get(at).copied().unwrap_or("z.go")
+    }
+
+    /// The files as the checker takes them.
+    pub(super) fn sources(&self) -> Vec<Source<'_>> {
+        let files = self.texts.iter().zip(&self.parsed).enumerate();
+        files
+            .map(|(at, (src, parsed))| Source {
+                name: Self::name(at),
+                src,
+                parsed,
+            })
+            .collect()
+    }
+}
+
+/// A constant as the number of its kind and its exact text.
+fn value_text(value: &Value) -> String {
+    let kind = match value.kind() {
+        Kind::Unknown => 0,
+        Kind::Bool => 1,
+        Kind::String => 2,
+        Kind::Int => 3,
+        Kind::Float => 4,
+        Kind::Complex => 5,
+    };
+    format!("{kind}:{}", value.exact_string())
+}
+
+/// What Go records for the identifier `x`: the object it declares, or
+/// with `uses` the one it refers to. A name that declares no object is
+/// recorded too.
+fn declared(info: &FileInfo, x: ExprId, uses: bool) -> Option<Declared> {
+    let Expr::Ident(id) = x.kind() else {
+        return None;
+    };
+    if uses {
+        info.use_of(id).map(Declared::Object)
+    } else {
+        info.def(id)
+    }
+}
+
+/// What is needed to write an answer.
+struct Writer<'a> {
+    /// The store the package is in.
+    store: &'a Store,
+    /// The files.
+    sources: &'a [Source<'a>],
+    /// Their positions.
+    files: Files<'a>,
+    /// The result of the check.
+    checked: &'a Checked,
+}
+
+impl Writer<'_> {
+    /// A position as the letter of its file and the offset in it.
+    fn at(&self, pos: Pos) -> String {
+        if !pos.is_valid() {
+            return "-".to_owned();
+        }
+        let Some((file, offset)) = self.files.locate(pos) else {
+            return format!("+{}", pos.offset() + 1);
+        };
+        let letter = Parsing::name(file).chars().next().unwrap_or('?');
+        format!("{letter}{offset}")
+    }
+
+    /// A position of the tree of `file`.
+    fn in_file(&self, file: usize, pos: Pos) -> String {
+        self.at(self.files.lift(file, pos))
+    }
+
+    /// The scope `scope` by what it belongs to.
+    fn scope(&self, scope: Option<ScopeId>) -> String {
+        let package = self.store.packages.get(self.checked.pkg);
+        let files = &self.checked.files;
+        let Some(scope) = scope else {
+            return "none".to_owned();
+        };
+        if scope == self.store.universe.scope {
+            "universe".to_owned()
+        } else if package.is_some_and(|package| package.scope == scope) {
+            "package".to_owned()
+        } else if let Some(file) = files.iter().position(|file| file.scope() == Some(scope)) {
+            let letter = Parsing::name(file).chars().next().unwrap_or('?');
+            format!("file {letter}")
+        } else {
+            "other".to_owned()
+        }
+    }
+
+    /// An object: its text, where it is declared, the scope that holds
+    /// it and the value of a constant.
+    fn object(&self, obj: Option<ObjId>) -> String {
+        let Some((obj, object)) = obj.and_then(|obj| Some((obj, self.store.objects.get(obj)?)))
+        else {
+            return "nil".to_owned();
+        };
+        let mut text = format!(
+            "{} @{} in {}",
+            object_string(self.store, obj, Qualifier::Path),
+            self.at(object.pos),
+            self.scope(object.parent)
+        );
+        if let Some(value) = self.store.objects.value(obj) {
+            text.push_str(" =");
+            text.push_str(&value_text(value));
+        }
+        text
+    }
+
+    /// The errors, in the order they were reported.
+    fn errors(&self) -> String {
+        let line = |error: &Error| {
+            format!(
+                "{} [{} {}] {}{} {}",
+                self.at(error.pos),
+                self.at(error.start),
+                self.at(error.end),
+                error.code.number(),
+                if error.soft { " soft" } else { "" },
+                error.msg
+            )
+        };
+        let lines: Vec<String> = self.checked.errors.iter().map(line).collect();
+        lines.join("\n")
+    }
+
+    /// Every node of the file `file`, in the order of Go's `Inspect`.
+    fn nodes(&self, file: usize) -> Vec<Node> {
+        let Some(source) = self.sources.get(file) else {
+            return Vec::new();
+        };
+        let (mut todo, mut seen, mut inner) = (vec![Node::File], Vec::new(), Vec::new());
+        while let Some(node) = todo.pop() {
+            seen.push(node);
+            inner.clear();
+            children(&source.parsed.tree, node, &mut inner);
+            todo.extend(inner.iter().rev());
+        }
+        seen
+    }
+
+    /// The expressions of the file `file`, in the order of Go's
+    /// `Inspect`.
+    fn exprs(&self, file: usize) -> impl Iterator<Item = ExprId> {
+        let expr = |node| {
+            if let Node::Expr(x) = node {
+                Some(x)
+            } else {
+                None
+            }
+        };
+        self.nodes(file).into_iter().filter_map(expr)
+    }
+
+    /// The mode, the type and the value recorded for each expression.
+    fn types(&self) -> String {
+        let mut lines = Vec::new();
+        for (file, (info, source)) in self.checked.files.iter().zip(self.sources).enumerate() {
+            let tree = &source.parsed.tree;
+            let found = self.exprs(file).filter_map(|x| Some((x, info.type_of(x)?)));
+            lines.extend(found.map(|(x, found)| {
+                format!(
+                    "{}:{} {} {} {}",
+                    self.in_file(file, tree.pos(x)),
+                    self.in_file(file, tree.end(x)),
+                    found.mode.number(),
+                    type_string(self.store, Some(found.typ), Qualifier::Path),
+                    found.value.map_or_else(|| "-".to_owned(), value_text)
+                )
+            }));
+        }
+        lines.join("\n")
+    }
+
+    /// The objects that the identifiers declare, or with `uses` the
+    /// ones they refer to.
+    fn idents(&self, uses: bool) -> String {
+        let mut lines = Vec::new();
+        for (file, (info, source)) in self.checked.files.iter().zip(self.sources).enumerate() {
+            let tree = &source.parsed.tree;
+            // Go gives a file that the parser gave up on a name
+            // without a position, and the checker records it.
+            if tree.file().name.is_none() && info.scope().is_some() && !uses {
+                lines.push("- nil".to_owned());
+            }
+            let found = self
+                .exprs(file)
+                .filter_map(|x| Some((x, declared(info, x, uses)?)));
+            lines.extend(found.map(|(x, obj)| {
+                format!(
+                    "{} {}",
+                    self.in_file(file, tree.pos(x)),
+                    self.object(obj.object())
+                )
+            }));
+        }
+        lines.join("\n")
+    }
+
+    /// The objects of the package and the scopes of the files.
+    fn scopes(&self) -> Option<String> {
+        let store = self.store;
+        let package = store.packages.get(self.checked.pkg)?;
+        let mut lines = vec![format!(
+            "{} complete={} children={}",
+            store.names.get(package.name),
+            package.complete,
+            store.scopes.children(package.scope).count()
+        )];
+        for name in names(store, package.scope) {
+            let name = store.names.find(name)?;
+            lines.push(self.object(store.scopes.lookup(package.scope, name)));
+        }
+        for (file, info) in self.checked.files.iter().enumerate() {
+            let letter = Parsing::name(file).chars().next()?;
+            let Some(id) = info.scope() else {
+                lines.push(format!("{letter} none"));
+                continue;
+            };
+            let scope = store.scopes.get(id)?;
+            lines.push(format!(
+                "{letter} {}..{} children={} {} version={}",
+                self.at(scope.pos()),
+                self.at(scope.end()),
+                store.scopes.children(id).count(),
+                names(store, id).join(","),
+                info.version()
+            ));
+        }
+        Some(lines.join("\n"))
+    }
+}
+
+/// The parts of the answer for the package of `texts` at the Go
+/// version `version`, or `unbuilt`: what the recorder calls a record
+/// `check`.
+pub(super) fn answer(version: &str, texts: Vec<Vec<u8>>) -> Result<[String; 5], String> {
+    let parsing = Parsing::of(texts);
+    let sources = parsing.sources();
+    let mut store = Store::new();
+    let conf = Config {
+        go_version: version,
+        ..Config::default()
+    };
+    let checked = check(&mut store, &conf, "p", &sources).map_err(|_why| "unbuilt".to_owned())?;
+    let writer = Writer {
+        store: &store,
+        sources: &sources,
+        files: Files::new(&sources),
+        checked: &checked,
+    };
+    let scopes = writer.scopes().unwrap_or_default();
+    Ok([
+        writer.errors(),
+        writer.types(),
+        writer.idents(false),
+        writer.idents(true),
+        scopes,
+    ])
+}

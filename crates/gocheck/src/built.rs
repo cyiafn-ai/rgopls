@@ -1,0 +1,124 @@
+//! Which packages the checker checks so far.
+//!
+//! The checker is built in slices. A package that needs more than is
+//! built gets no answer at all instead of a wrong one, by a rule on the
+//! syntax that the recorder under `tools/gofixtures` applies too, so a
+//! recorded answer is Go's full answer or the word `unbuilt`.
+
+use std::error::Error;
+use std::fmt;
+
+use gosyntax::ast::{
+    BasicLit, BinaryExpr, CallExpr, Decl, Expr, ExprId, GenDecl, Id, Ident, Node, ParenExpr, Spec,
+    StarExpr, Tree, UnaryExpr, children,
+};
+use gosyntax::token::Token;
+
+/// Why a package is not checked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unchecked {
+    /// A file has syntax other than constant declarations whose
+    /// expressions are names, literals, parentheses, operators, pointer
+    /// types and calls.
+    Syntax,
+    /// A call names a built-in function.
+    BuiltinCall,
+    /// The store has no room for another object, type or scope.
+    Full,
+    /// Constants refer to one another 250,128 levels deep, or the
+    /// system gave no thread to go on in past the first 128 levels.
+    Deep,
+}
+
+impl fmt::Display for Unchecked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Syntax => "the package has syntax that the checker does not check yet",
+            Self::BuiltinCall => "the package calls a built-in function",
+            Self::Full => "the store of types is full",
+            Self::Deep => "the package is nested too deep",
+        })
+    }
+}
+
+impl Error for Unchecked {}
+
+/// An expression by its kind, as far as the checker checks the kind.
+#[derive(Clone, Copy, Debug)]
+pub enum Built {
+    /// Source that the parser could not read.
+    Bad,
+    /// A name.
+    Ident(Id<Ident>),
+    /// A literal of a basic type.
+    BasicLit(Id<BasicLit>),
+    /// An expression in parentheses.
+    Paren(Id<ParenExpr>),
+    /// An operator and its operand.
+    Unary(Id<UnaryExpr>),
+    /// Two operands and their operator.
+    Binary(Id<BinaryExpr>),
+    /// A pointer type or what a pointer points to.
+    Star(Id<StarExpr>),
+    /// A call or a conversion.
+    Call(Id<CallExpr>),
+    /// A kind that is not checked yet.
+    Other,
+}
+
+/// The kind of the expression `x`.
+pub const fn kind(x: ExprId) -> Built {
+    match x.kind() {
+        Expr::Bad(_) => Built::Bad,
+        Expr::Ident(id) => Built::Ident(id),
+        Expr::BasicLit(id) => Built::BasicLit(id),
+        Expr::Paren(id) => Built::Paren(id),
+        Expr::Unary(id) => Built::Unary(id),
+        Expr::Binary(id) => Built::Binary(id),
+        Expr::Star(id) => Built::Star(id),
+        Expr::Call(id) => Built::Call(id),
+        Expr::Ellipsis(_)
+        | Expr::FuncLit(_)
+        | Expr::CompositeLit(_)
+        | Expr::Selector(_)
+        | Expr::Index(_)
+        | Expr::IndexList(_)
+        | Expr::Slice(_)
+        | Expr::TypeAssert(_)
+        | Expr::KeyValue(_)
+        | Expr::ArrayType(_)
+        | Expr::StructType(_)
+        | Expr::FuncType(_)
+        | Expr::InterfaceType(_)
+        | Expr::MapType(_)
+        | Expr::ChanType(_) => Built::Other,
+    }
+}
+
+/// Whether the checker checks a node of this kind.
+fn is_built(tree: &Tree, node: Node) -> bool {
+    match node {
+        Node::File | Node::Comment(_) | Node::CommentGroup(_) => true,
+        Node::Spec(spec) => matches!(spec.kind(), Spec::Value(_)),
+        Node::Decl(decl) => match decl.kind() {
+            Decl::Bad(_) => true,
+            Decl::Gen(decl) => tree.get::<GenDecl>(decl).tok == Token::Const,
+            Decl::Func(_) => false,
+        },
+        Node::Expr(x) => !matches!(kind(x), Built::Other),
+        Node::Stmt(_) | Node::Field(_) | Node::FieldList(_) => false,
+    }
+}
+
+/// Whether every node of the file `tree` is of a kind that the checker
+/// checks.
+pub fn built(tree: &Tree) -> bool {
+    let mut todo = vec![Node::File];
+    while let Some(node) = todo.pop() {
+        if !is_built(tree, node) {
+            return false;
+        }
+        children(tree, node, &mut todo);
+    }
+    true
+}
