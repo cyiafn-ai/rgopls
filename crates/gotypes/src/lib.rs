@@ -15,6 +15,7 @@ mod cycles;
 mod declare;
 mod embedded;
 mod expand;
+mod exprstring;
 mod id;
 mod identical;
 mod ids;
@@ -68,6 +69,7 @@ pub use declare::{
     id, innermost, insert, lookup_parent, name, names, new_package, new_scope, path,
 };
 pub use expand::{expand, fulfil, settled};
+pub use exprstring::{expr_string, write_expr};
 pub use id::{
     AliasRef, ConstRef, CtxId, IfaceRef, InstRef, List, NamedRef, ObjId, PkgId, ScopeId, SigRef,
     TypeId, append, extend,

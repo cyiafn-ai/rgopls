@@ -24,12 +24,13 @@
 //	GOTOOLCHAIN=go1.27.0 go run . -gate implements > ../../src/tests/implements.tsv
 //	GOTOOLCHAIN=go1.27.0 go run . -gate unify > ../../src/tests/unify.tsv
 //	GOTOOLCHAIN=go1.27.0 go run . -gate infer > ../../src/tests/infer.tsv
+//	GOTOOLCHAIN=go1.27.0 go run . -gate exprs > ../../src/tests/exprs.tsv
 //
-// record the seven smaller files that the gate compares with, which are
-// one run in seven parts: the second has the records of members.go, the
+// record the eight smaller files that the gate compares with, which are
+// one run in eight parts: the second has the records of members.go, the
 // third those of generics.go, the fourth those of methods.go, the
-// fifth those of implements.go, the sixth those of unify.go and the
-// seventh those of infer.go. And
+// fifth those of implements.go, the sixth those of unify.go, the
+// seventh those of infer.go and the eighth those of exprs.go. And
 //
 //	GOTOOLCHAIN=go1.27.0 go run . -run 'text basic:2 slice'
 //
@@ -83,6 +84,8 @@ type recorder struct {
 	// still leaves the records of inference out, which the gate
 	// takes of its first rounds only.
 	still bool
+	// exprs makes the sources of expressions.
+	exprs *exprs
 }
 
 // section is the part of the run that a record of what belongs to.
@@ -90,6 +93,8 @@ func (r *recorder) section(what string) string {
 	switch {
 	case what == "unify", what == "infer":
 		return what
+	case what == "expr":
+		return "exprs"
 	case implKinds[what]:
 		return "implements"
 	case r.within != "":
@@ -184,7 +189,7 @@ func (r *recorder) types(program []string) {
 func main() {
 	count := flag.Int("n", 100000, "how many random programs")
 	seed := flag.Uint64("seed", 1, "the seed of the random programs")
-	gate := flag.String("gate", "", "record this part of the small run of the gate: types, members, generics, methods, implements, unify or infer")
+	gate := flag.String("gate", "", "record this part of the small run of the gate: types, members, generics, methods, implements, unify, infer or exprs")
 	one := flag.String("run", "", "print the answer of this record and stop")
 	flag.Parse()
 	if what, program, ok := strings.Cut(*one, " "); ok {
@@ -222,6 +227,8 @@ func main() {
 			answer = observeUnify
 		case "infer":
 			answer = observeInfer
+		case "expr":
+			answer = observeExpr
 		}
 		fmt.Println(answer(what, strings.Fields(program)))
 		return
@@ -236,7 +243,7 @@ func main() {
 		sizes: rand.New(rand.NewPCG(*seed, 28)), members: rand.New(rand.NewPCG(*seed, 29)),
 		generics: rand.New(rand.NewPCG(*seed, 30)), methods: rand.New(rand.NewPCG(*seed, 31)),
 		bounds: rand.New(rand.NewPCG(*seed, 32)), unifier: rand.New(rand.NewPCG(*seed, 33)),
-		inference: rand.New(rand.NewPCG(*seed, 34))}
+		inference: rand.New(rand.NewPCG(*seed, 34)), exprs: &exprs{random: rand.New(rand.NewPCG(*seed, 35))}}
 	defer r.out.Flush()
 	for _, program := range fixed() {
 		r.types(program)
@@ -254,6 +261,7 @@ func main() {
 	r.fixedImplements()
 	r.fixedUnify()
 	r.fixedInfer()
+	r.fixedExprs()
 	for _, program := range fixedScopes {
 		r.record("scopes", strings.Fields(program), scopes)
 	}
@@ -285,6 +293,7 @@ func main() {
 		if !r.still {
 			r.record("infer", (&inferring{unifying: unifying{random: r.inference}}).program(), observeInfer)
 		}
+		r.record("expr", []string{escape(r.exprs.source(*gate == ""))}, observeExpr)
 		if i%8 == 7 {
 			r.record("scopes", r.scopeProgram(), scopes)
 		} else if i%8 >= 4 {

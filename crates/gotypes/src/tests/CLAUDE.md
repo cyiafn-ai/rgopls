@@ -66,6 +66,12 @@
   as many as the parameters, more type arguments than type
   parameters, a method without a type, and the room of a walk for
   type parameters that a second walk uses.
+- `exprs.rs` is Go's `TestExprString`, which reads the table of
+  `exprstring_test.go` of `go/types` in the third-party tree, says
+  what is observed for `expr`, and tests the text of an expression
+  where the records do not reach: no expression, bytes that are
+  written after others, bytes that are no UTF-8, and expressions
+  100,000 deep and 2,000 deep with pieces of every kind.
 - `recorded.rs` says what is observed of a result and compares it with
   Go's answers.
 - `recorded.tsv` is what the recorder wrote with `-gate types`, and
@@ -78,8 +84,10 @@
   records of `impl`, `sat`, `assert`, `core` and `valid`.
   `unify.tsv` is what it wrote with `-gate unify`: the records of
   `unify`. `infer.tsv` is what it wrote with `-gate infer`: the
-  records of `infer`. They are seven files because one would be over
-  the megabyte that a file read into a test may have.
+  records of `infer`. `exprs.tsv` is what it wrote with
+  `-gate exprs`: the records of `expr`. They are eight files because
+  one would be over the megabyte that a file read into a test may
+  have.
 - `text.rs` tests what Go's API cannot make or the records do not
   reach: a type nested 100,000 deep, a type inside itself or inside any
   type around it, an empty union, many names, the places names start
@@ -223,6 +231,20 @@ the checker's Go version to 1.20. It asks 24 times when untyped
 arguments of two kinds are among the arguments and leaves the record
 out when Go's answers differ.
 
+`expr` is no program of types. Its one word is a source, with `%`
+and two digits for a byte that is not a visible character. The
+source is parsed as an expression, as Go's `ParseExprFrom` does
+without a mode, errors or not. The answer is the text of what the
+parser gives, then the text of every expression in it, the
+expression itself too, sorted by their bytes, a line each. So one
+record asks for the text of each name, key and value, field type and
+statement of a function literal that the source has, which the text
+of the whole leaves out. The recorder writes U+FFFD for a byte that
+is no UTF-8. No source of a record is nested as deep as the writer
+calls itself, so the test writes each text five times: as a caller
+gets it, and with the list of waiting pieces from the depths 0, 1, 2
+and 3. Where one of those differs the answer says so.
+
 `settype` gives the variable on top the type below it, after what
 the variable is in was made. That is the one way to an interface
 that is inside itself without a defined type between, which Go's
@@ -250,8 +272,8 @@ program in `written`, `fixedScopes`, `writtenSets`, `writtenPairs`, `writtenSize
 `writtenMembers`, `writtenMissing`, `builtMembers`, `writtenGenerics`,
 `writtenGenericPairs`, `writtenMethods`, `writtenEmbedded`,
 `writtenWanting`, `writtenImplements`, `writtenCores`,
-`writtenValid`, `writtenUnify` or `writtenInfer` of the recorder, and the gate's files are recorded
-again.
+`writtenValid`, `writtenUnify`, `writtenInfer` or `writtenExprs` of
+the recorder, and the gate's files are recorded again.
 
 A word that keeps what it reads on the stack is easy to get wrong:
 seven handwritten programs of two function types left a type

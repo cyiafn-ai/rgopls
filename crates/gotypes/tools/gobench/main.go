@@ -362,4 +362,5 @@ func main() {
 	implementing()
 	unifying()
 	inferring()
+	writingExprs()
 }
