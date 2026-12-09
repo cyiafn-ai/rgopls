@@ -1,5 +1,5 @@
 //! The benchmark: how long the checker takes for packages of constant
-//! declarations, and the memory its answer holds.
+//! and variable declarations, and the memory its answer holds.
 //!
 //! `tools/gobench` is the same program for Go's `go/types`. Each line
 //! is a case: its name, the median, the lowest and the highest time of
@@ -54,6 +54,22 @@ fn file<R: Iterator<Item = String>>(rows: R) -> String {
 /// A file of `count` constants of eight kinds, named with `name`.
 fn table(name: &str, count: usize) -> String {
     file((0..count).map(|at| entry(name, at)))
+}
+
+/// The declaration of the variable `at` of a table, which is one of
+/// eight kinds and refers to variables before it and after it.
+fn variable(at: usize) -> String {
+    let before = |back: usize| at - back;
+    match at % 8 {
+        0 => format!("var v{at} = {at}*3 + 1\n"),
+        1 => format!("var v{at} int64 = int64(v{})<<2 | 1\n", before(1)),
+        2 => format!("var v{at} = \"s{at}\" + \"t\"\n"),
+        3 => format!("var v{at} = float64(v{}) / 3\n", before(3)),
+        4 => format!("var v{at} = v{} == {at}\n", before(4)),
+        5 => format!("var v{at} *int = &v{}\n", before(5)),
+        6 => format!("var v{at} any = v{}\n", at + 1),
+        _ => format!("var v{at}, w{at} = *v{} + 1, v{}\n", before(2), before(5)),
+    }
 }
 
 /// A file of `count` constants, each with an error of one of three
@@ -159,5 +175,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     timed("check/joined", vec![joined(10 * COUNT)])?;
     timed("check/forward", vec![forward(2 * COUNT)])?;
     let files = (0..20).map(|file| table(&format!("c{file}x"), COUNT / 5));
-    timed("check/files", files.collect())
+    timed("check/files", files.collect())?;
+    timed("check/vars", vec![file((0..COUNT).map(variable))])
 }

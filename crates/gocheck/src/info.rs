@@ -239,9 +239,9 @@ impl FileInfo {
     }
 
     /// Gives `x` its final entry, as Go's `recordTypeAndValue`, for
-    /// an operand that is valid. No expression of a constant
-    /// declaration has a pending entry then: one that is checked
-    /// again for the next constant of its group is untyped again.
+    /// an operand that is valid. No expression of a declaration has a
+    /// pending entry then: one that is checked again, for the next
+    /// constant of its group, is untyped again.
     pub(crate) fn record(&mut self, x: ExprId, mode: Mode, typ: TypeId, val: Option<Value>) {
         let val = self.keep(x, val);
         if let Some(slot) = self.types.get_mut(self.slots.at(x)) {

@@ -7,13 +7,115 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use crate::checker::Checker;
+use gosyntax::ast::ExprId;
+use gotypes::ObjId;
+
+use crate::checker::{Checker, Decl};
 use crate::code::Code;
 use crate::report::{at_obj, error, report};
 
-/// A declaration that waits in the queue: how many declarations it
-/// still waits for, then its place in the source, least first.
-type Waiting = Reverse<(u32, u32)>;
+/// One step of the order: the variables that get the value `rhs` of
+/// the file `file`. Go's `Initializer`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Initializer<'a> {
+    /// The variables: one, or several that share the value.
+    pub lhs: &'a [ObjId],
+    /// The file of the value, by its place among the files.
+    pub file: usize,
+    /// The value as written.
+    pub rhs: ExprId,
+}
+
+/// A step as it is kept: where its variables end in the list of all.
+#[derive(Clone, Copy, Debug)]
+struct Step {
+    /// One past its last variable.
+    end: u32,
+    /// The file of the value.
+    file: u32,
+    /// The value.
+    rhs: ExprId,
+}
+
+/// The order in which the variables of a package get their values:
+/// Go's `Info.InitOrder`.
+#[derive(Debug, Default)]
+pub struct InitOrder {
+    /// The variables of all steps, one step after the other.
+    lhs: Vec<ObjId>,
+    /// The steps.
+    steps: Vec<Step>,
+}
+
+impl InitOrder {
+    /// How many steps there are.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.steps.len()
+    }
+
+    /// Whether no variable has a value.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.steps.is_empty()
+    }
+
+    /// The steps, first to last.
+    pub fn iter(&self) -> impl Iterator<Item = Initializer<'_>> {
+        let mut start = 0;
+        self.steps.iter().map(move |step| {
+            let end = usize::try_from(step.end).unwrap_or(usize::MAX);
+            let lhs = self.lhs.get(start..end).unwrap_or_default();
+            start = end;
+            Initializer {
+                lhs,
+                file: usize::try_from(step.file).unwrap_or(usize::MAX),
+                rhs: step.rhs,
+            }
+        })
+    }
+
+    /// Adds the step that gives the variables `lhs` the value `rhs`
+    /// of the file `file`.
+    fn push(&mut self, lhs: &[ObjId], file: usize, rhs: ExprId) {
+        self.lhs.extend_from_slice(lhs);
+        self.steps.push(Step {
+            end: number(self.lhs.len()),
+            file: number(file),
+            rhs,
+        });
+    }
+}
+
+/// `at` as a number of 32 bits. A package has fewer declarations.
+fn number(at: usize) -> u32 {
+    u32::try_from(at).unwrap_or(u32::MAX)
+}
+
+/// `at` as a place in a list.
+fn place(at: u32) -> usize {
+    usize::try_from(at).unwrap_or(usize::MAX)
+}
+
+/// A declaration that waits in the queue, least first: Go's
+/// `nodeQueue.Less` as one number. The highest bit says that it is a
+/// variable, the 31 bits below how many declarations it still waits
+/// for, and the low half is its place in the source.
+type Waiting = Reverse<u64>;
+
+/// The bits of [`Waiting`] that hold the place in the source.
+const PLACE: u64 = 0xffff_ffff;
+
+/// The most declarations that [`Waiting`] can count.
+const MOST: u32 = 0x7fff_ffff;
+
+/// The entry of the queue for the declaration `at`, which waits for
+/// `wait` others.
+fn waiting(check: &Checker<'_>, at: u32, wait: u32) -> Waiting {
+    let constant = check.decls.get(place(at)).is_some_and(Decl::is_const);
+    let var = u64::from(!constant) << 63;
+    Reverse(var | u64::from(wait.min(MOST)) << 32 | u64::from(at))
+}
 
 /// The declarations and what each depends on: Go's dependency graph.
 struct Graph {
@@ -58,19 +160,36 @@ impl Graph {
     }
 }
 
-/// The graph of the declarations.
+/// The declaration that keeps what the value of the declaration `at`
+/// refers to: the first of its group, or itself.
+fn keeper(check: &Checker<'_>, at: usize) -> usize {
+    let group = check
+        .decls
+        .get(at)
+        .and_then(|decl| Checker::group_of(decl.what));
+    let group = group.and_then(|group| check.groups.get(group));
+    group.and_then(|group| group.owner).unwrap_or(at)
+}
+
+/// The graph of the declarations. The variables of a group all refer
+/// to what their one value refers to.
 fn graph(check: &mut Checker<'_>) -> Graph {
     let mut pred = vec![Vec::new(); check.decls.len()];
-    let mut succ = Vec::with_capacity(check.decls.len());
-    for (from, decl) in check.decls.iter_mut().enumerate() {
-        let mut deps = std::mem::take(&mut decl.deps);
-        deps.sort_unstable();
-        deps.dedup();
-        let from = u32::try_from(from).unwrap_or(u32::MAX);
+    let mut succ: Vec<Vec<u32>> = Vec::with_capacity(check.decls.len());
+    for from in 0..check.decls.len() {
+        let keeper = keeper(check, from);
+        let deps = if keeper == from {
+            let found = check.decls.get_mut(from).map(|decl| &mut decl.deps);
+            let mut deps = found.map_or_else(Vec::new, std::mem::take);
+            deps.sort_unstable();
+            deps.dedup();
+            deps
+        } else {
+            succ.get(keeper).cloned().unwrap_or_default()
+        };
         for &to in &deps {
-            let to = usize::try_from(to).unwrap_or(usize::MAX);
-            if let Some(pred) = pred.get_mut(to) {
-                pred.push(from);
+            if let Some(pred) = pred.get_mut(place(to)) {
+                pred.push(number(from));
             }
         }
         succ.push(deps);
@@ -78,33 +197,36 @@ fn graph(check: &mut Checker<'_>) -> Graph {
     Graph { succ, pred }
 }
 
-/// Reports the values that refer to themselves: Go's `initOrder`.
+/// Finds the order of the values of the variables and reports the
+/// values that refer to themselves: Go's `initOrder`.
 ///
-/// Go takes the declarations one by one, each time the one with
-/// the fewest references to declarations not yet taken, and the
-/// earlier one of two. One that still has such a reference when it
-/// is taken is on a cycle.
+/// Go takes the declarations one by one: constants before variables,
+/// then the one with the fewest references to declarations not yet
+/// taken, and the earlier one of two. One that still has such a
+/// reference when it is taken is on a cycle.
 pub fn init_order(check: &mut Checker<'_>) {
     if check.decls.iter().all(|decl| decl.deps.is_empty()) {
+        // Nothing waits for anything, so the order is the one of the
+        // source.
+        for at in 0..check.decls.len() {
+            emit(check, at);
+        }
         return;
     }
     let graph = graph(check);
-    let mut waits: Vec<u32> = graph
-        .succ
-        .iter()
-        .map(|deps| u32::try_from(deps.len()).unwrap_or(u32::MAX))
-        .collect();
-    let order = |decl: usize| u32::try_from(decl).unwrap_or(u32::MAX);
+    let mut waits: Vec<u32> = graph.succ.iter().map(|deps| number(deps.len())).collect();
     let mut queue: BinaryHeap<Waiting> = waits
         .iter()
         .enumerate()
-        .map(|(decl, &wait)| Reverse((wait, order(decl))))
+        .map(|(at, &wait)| waiting(check, number(at), wait))
         .collect();
     let mut taken = vec![false; waits.len()];
-    while let Some(Reverse((wait, decl))) = queue.pop() {
-        let at = usize::try_from(decl).unwrap_or(usize::MAX);
+    while let Some(Reverse(entry)) = queue.pop() {
+        let wait = (entry >> 32) & u64::from(MOST);
+        let at = usize::try_from(entry & PLACE).unwrap_or(usize::MAX);
         // An entry that is out of date was replaced by a newer one.
-        if taken.get(at) != Some(&false) || waits.get(at) != Some(&wait) {
+        let now = waits.get(at).map(|&wait| u64::from(wait.min(MOST)));
+        if taken.get(at) != Some(&false) || now != Some(wait) {
             continue;
         }
         if let Some(taken) = taken.get_mut(at) {
@@ -116,12 +238,33 @@ pub fn init_order(check: &mut Checker<'_>) {
             report_cycle(check, &cycle);
         }
         for &pred in graph.pred.get(at).map_or(&[][..], Vec::as_slice) {
-            let Some(wait) = waits.get_mut(usize::try_from(pred).unwrap_or(usize::MAX)) else {
+            let Some(wait) = waits.get_mut(place(pred)) else {
                 continue;
             };
             *wait = wait.saturating_sub(1);
-            queue.push(Reverse((*wait, pred)));
+            queue.push(waiting(check, pred, *wait));
         }
+        emit(check, at);
+    }
+}
+
+/// Adds the value of the declaration `at` to the order if it declares
+/// a variable, unless it has none or another variable of its group
+/// added it: the end of the loop of Go's `initOrder`.
+fn emit(check: &mut Checker<'_>, at: usize) {
+    let Some(decl) = check.decls.get(at).filter(|decl| !decl.is_const()) else {
+        return;
+    };
+    let (Some(init), obj, file) = (decl.init, decl.obj, decl.file) else {
+        return;
+    };
+    let group = Checker::group_of(decl.what);
+    let Some(group) = group.and_then(|group| check.groups.get_mut(group)) else {
+        check.init_order.push(&[obj], file, init);
+        return;
+    };
+    if !std::mem::replace(&mut group.emitted, true) {
+        check.init_order.push(&group.lhs, file, init);
     }
 }
 

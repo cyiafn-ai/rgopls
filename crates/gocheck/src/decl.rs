@@ -1,16 +1,16 @@
 //! Checking the declarations of the package scope: Go's
-//! `packageObjects`, `objDecl` and `constDecl`, and the checks that
-//! wait for them.
+//! `packageObjects`, `objDecl`, `constDecl` and `varDecl`, and the
+//! checks that wait for them.
 
 use goconstant::make_int64;
 use gosyntax::ast::ExprId;
 use gotypes::{Basic, Info, ObjId, Type, TypeId, is_basic, is_valid, type_set, under};
 
-use crate::assign::init_const;
-use crate::checker::{Checker, Delayed};
+use crate::assign::{init_const, init_var, init_vars};
+use crate::checker::{Checker, Declares, Delayed};
 use crate::code::Code;
 use crate::expr::expr;
-use crate::ident::type_expr;
+use crate::ident::{type_expr, var_type};
 use crate::operand::{Operand, type_text};
 use crate::report::{error, soft_error, span};
 
@@ -46,16 +46,16 @@ pub fn type_of(check: &Checker<'_>, obj: ObjId) -> Option<TypeId> {
 /// Checks the declaration `at` unless it is checked already:
 /// Go's `objDecl`.
 ///
-/// A constant that is reached again while it is being checked
-/// refers to itself. Go finds a cycle of constants valid here and
-/// reports it with the initialization order, so the constant only
-/// gets the invalid type.
+/// A constant or a variable that is reached again while it is being
+/// checked refers to itself. Go finds a cycle of them valid here and
+/// reports it with the initialization order, so one that has no type
+/// yet only gets the invalid type.
 pub fn obj_decl(check: &mut Checker<'_>, at: usize) {
     let Some(decl) = check.decls.get(at) else {
         return;
     };
-    let (obj, file, iota, grey) = (decl.obj, decl.file, decl.iota, decl.on_path);
-    let (typ, init, inherited) = (decl.typ, decl.init, decl.inherited);
+    let (obj, file, what, grey) = (decl.obj, decl.file, decl.what, decl.on_path);
+    let (typ, init) = (decl.typ, decl.init);
     if type_of(check, obj).is_some() {
         return;
     }
@@ -69,9 +69,54 @@ pub fn obj_decl(check: &mut Checker<'_>, at: usize) {
     let outer = check.env.clone();
     check.enter(file);
     check.env.decl = Some(at);
-    check.env.iota = Some(make_int64(i64::from(iota)));
-    const_decl(check, obj, typ, (init, inherited));
+    match what {
+        Declares::Const { inherited, iota } => {
+            check.env.iota = Some(make_int64(i64::from(iota)));
+            const_decl(check, obj, typ, (init, inherited));
+        }
+        Declares::Var(_) => {
+            let group = Checker::group_of(what);
+            let owner = group.and_then(|group| check.groups.get(group)?.owner);
+            check.env.decl = owner.or(Some(at));
+            var_decl(check, obj, typ, (init, group));
+        }
+    }
     check.env = outer;
+}
+
+/// Checks the variable `obj` with the type `typ` and the value
+/// `init`, both as written: Go's `varDecl`. A variable of the group
+/// `group` shares the value with the others of it.
+fn var_decl(
+    check: &mut Checker<'_>,
+    obj: ObjId,
+    typ: Option<ExprId>,
+    (init, group): (Option<ExprId>, Option<usize>),
+) {
+    let declared = typ.map(|written| {
+        let typ = var_type(check, written);
+        set_type(check, obj, typ);
+        typ
+    });
+    let Some(init) = init else {
+        if declared.is_none() {
+            set_type(check, obj, Basic::Invalid.id());
+        }
+        return;
+    };
+    let lhs = group.and_then(|group| check.groups.get(group));
+    let Some(lhs) = lhs.map(|group| group.lhs.clone()) else {
+        let mut x = Operand::new();
+        expr(check, &mut x, init);
+        init_var(check, obj, &mut x, "variable declaration");
+        return;
+    };
+    if let Some(typ) = declared {
+        for &other in &lhs {
+            set_type(check, other, typ);
+        }
+    }
+    init_vars(check, &lhs, init);
 }
 
 /// Checks the constant `obj` with the type `typ` and the value

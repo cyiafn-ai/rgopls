@@ -7,12 +7,16 @@ import (
 	"strings"
 )
 
-// generator makes random packages of constant declarations.
+// generator makes random packages of constant and variable
+// declarations.
 type generator struct {
 	random *rand.Rand
-	// corpus holds real constant declarations, or nothing in the run of
-	// the gate.
+	// corpus holds real declarations, or nothing in the run of the
+	// gate.
 	corpus []string
+	// vars says that the package in the making declares variables too:
+	// three packages of four do.
+	vars bool
 }
 
 func pick[T any](g *generator, of []T) T { return of[g.random.IntN(len(of))] }
@@ -26,21 +30,26 @@ var (
 	// headers are the build lines of a file.
 	headers = []string{"//go:build go1.12\n\n", "//go:build go1.22\n\n", "//go:build go1.99\n\n", "//go:build go1.21 && linux\n\n",
 		"//go:build !go1.20\n\n", "// a comment\n//go:build go1.9\n", "//go:build linux\n\n", "//go:build go1.13 || go1.20\n"}
-	// names are the constants of a package and what else an expression
-	// may name.
+	// names are the constants and variables of a package and what else
+	// an expression may name.
 	names = []string{"a", "b", "c", "d", "e", "f", "a", "b", "c", "d", "g", "h", "x", "_", "init", "main", "int", "true",
 		"iota", "nil", "len", "string", "any", "false", "float64", "error"}
 	// typeNames are what stands where a type is expected.
 	typeNames = []string{"bool", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64",
 		"uintptr", "float32", "float64", "complex64", "complex128", "string", "byte", "rune", "int", "uint8", "float64",
 		"string", "bool", "error", "any", "comparable", "a", "nil", "len", "iota", "true", "x", "(int)", "((string))", "_",
-		"*int", "(*int)", "**string", "*a", "*any", "(*len)", "*comparable", "*error", "*uint"}
+		"*int", "(*int)", "**string", "*a", "*any", "(*len)", "*comparable", "*error", "*uint", "*bool", "*float64"}
 	// others are operands that are no constants: pointers, interfaces
 	// and nil.
 	others = []string{"nil", "(*int)(nil)", "*(*int)(nil)", "any(1)", "error(nil)", "any(nil)", "(*string)(nil)", "any(\"a\")",
 		"(*int)(nil) == nil", "any(1) == any(1.5)", "**(**int)(nil)", "(*any)(nil)", "comparable(nil)", "any(a)",
 		"*(*float64)(nil)", "*(*string)(nil)", "*(*complex64)(nil)", "*(*bool)(nil)", "*(*uint8)(nil)", "*(*uint)(nil)",
 		"*(*uint)(nil)", "*(*int)(nil)", "*(*int8)(nil)"}
+	// addressed are operands that make sense of variables: addresses,
+	// what pointers point to, and comparisons of them.
+	addressed = []string{"&a", "&b", "&c", "*a", "*b", "*d", "&*a", "*&b", "**c", "&&a", "a == nil", "&a == &b", "a != b", "&a == b",
+		"*a == *b", "a == &c", "(&a)", "*(&d)", "&(a)", "&x", "*x", "&_", "&iota", "&nil", "&int", "any(&a)", "(*int)(&a)", "any(a) == b",
+		"error(a)", "a == any(b)", "&a != nil", "*a + 1", "1 << a", "a << b", "1.5 << a", "a << 1.5", "a >> 2"}
 	// lines are comments that move the position of what follows.
 	lines = []string{"//line x.go:10\n", "/*line y.go:3:4*/", "//line :7\n", "//line /abs/z.go:1\n", "/*line :5:9*/ ",
 		"//line ../up.go:2:2\n", "//line \xff.go:3\n"}
@@ -72,6 +81,9 @@ func (g *generator) leaf(kind byte) string {
 	}
 	if g.chance(16) {
 		return pick(g, others)
+	}
+	if g.vars && g.chance(10) {
+		return pick(g, addressed)
 	}
 	switch kind {
 	case 'i':
@@ -190,6 +202,42 @@ func (g *generator) odd(kind byte, depth int) string {
 	return sub() + " " + pick(g, compare) + " " + sub()
 }
 
+// varSpec is one line of a variable declaration: names, and then a
+// type, values or both. One value for several names is as common as a
+// value for each.
+func (g *generator) varSpec() string {
+	kind := pick(g, kinds)
+	count := 1
+	if g.chance(4) {
+		count = 2 + g.random.IntN(2)
+	}
+	var list []string
+	for range count {
+		list = append(list, pick(g, names))
+	}
+	out := strings.Join(list, ", ")
+	if g.chance(12) {
+		return out
+	}
+	if g.chance(2) {
+		out += " " + g.typeFor(kind)
+		if g.chance(3) {
+			return out
+		}
+	}
+	if g.chance(4) {
+		count = 1
+	}
+	if g.chance(12) {
+		count += g.random.IntN(3) - 1
+	}
+	var values []string
+	for range count {
+		values = append(values, g.expr(kind, g.random.IntN(4)))
+	}
+	return out + " = " + strings.Join(values, ", ")
+}
+
 // spec is one line of a constant declaration.
 func (g *generator) spec() string {
 	kind := pick(g, kinds)
@@ -221,7 +269,8 @@ func (g *generator) spec() string {
 	return out + " = " + strings.Join(values, ", ")
 }
 
-// decl is a constant declaration.
+// decl is a declaration: of variables in a package that has any, half
+// of the time.
 func (g *generator) decl() string {
 	if len(g.corpus) > 0 && g.chance(6) {
 		return pick(g, g.corpus)
@@ -229,12 +278,16 @@ func (g *generator) decl() string {
 	if g.chance(30) {
 		return pick(g, lines) + g.decl()
 	}
-	if g.chance(2) {
-		return "const " + g.spec()
+	word, spec := "const", g.spec
+	if g.vars && g.chance(2) {
+		word, spec = "var", g.varSpec
 	}
-	out := "const (\n"
+	if g.chance(2) {
+		return word + " " + spec()
+	}
+	out := word + " (\n"
 	for range g.random.IntN(6) {
-		out += "\t" + g.spec() + "\n"
+		out += "\t" + spec() + "\n"
 	}
 	return out + ")"
 }
@@ -296,6 +349,7 @@ func (g *generator) edit(source string) string {
 
 // pkg is a random package: its language version and its files.
 func (g *generator) pkg() (string, []string) {
+	g.vars = !g.chance(4)
 	name := "p"
 	if g.chance(15) {
 		name = pick(g, []string{"main", "_", "q", "init"})

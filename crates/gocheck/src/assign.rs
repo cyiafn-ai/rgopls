@@ -1,16 +1,21 @@
 //! Assigning a value to a type: Go's `assignableTo` of `operand.go`
-//! and `initConst` and `assignment` of `assignments.go`.
+//! and `assignment`, `initConst`, `initVar` and `initVars` of
+//! `assignments.go`.
 
+use gosyntax::ast::{ExprId, unparen};
 use gotypes::{
-    Basic, ObjId, Type, TypeId, identical, is_interface, is_typed, unalias, under, unmet,
-    unmet_cause,
+    Basic, ObjId, Type, TypeId, default_type, identical, is_interface, is_typed, unalias, under,
+    unmet, unmet_cause,
 };
 
+use crate::binary::is_plain_interface;
+use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::decl::{set_type, type_of};
-use crate::operand::{Operand, operand_text, type_text};
-use crate::report::{error, span_of};
+use crate::expr::expr;
+use crate::operand::{Operand, expr_text, operand_text, type_text};
+use crate::report::{error, span, span_of};
 use crate::untyped::{implicit, take};
 
 /// Whether the underlying type `under` is a pointer to an
@@ -22,22 +27,40 @@ fn is_interface_ptr(check: &Checker<'_>, under: TypeId) -> bool {
     is_interface(check.store, base)
 }
 
+/// Why an operand cannot be assigned to a type.
+#[derive(Debug)]
+pub struct Unassignable {
+    /// Go's code for the error.
+    pub code: Code,
+    /// What the message of the error adds, or nothing.
+    pub cause: String,
+}
+
+impl Unassignable {
+    /// A refusal with Go's usual code and the cause `cause`.
+    const fn because(cause: String) -> Self {
+        Self {
+            code: Code::IncompatibleAssign,
+            cause,
+        }
+    }
+}
+
 /// Whether the valid operand `x` can be assigned to a variable of
-/// the valid type `target`: Go's `assignableTo`. A refusal is what
-/// the message of the error adds, which is something only with
-/// `explain`.
+/// the valid type `target`: Go's `assignableTo`. A refusal has a
+/// cause only with `explain`.
 pub fn assignable_to(
     check: &Checker<'_>,
     x: &Operand,
     target: TypeId,
     explain: bool,
-) -> Result<(), String> {
+) -> Result<(), Unassignable> {
     let store = &*check.store;
     let (v, t) = (unalias(store, x.typ), unalias(store, target));
     if identical(store, v, t) {
         return Ok(());
     }
-    let no = Err(String::new());
+    let no = Err(Unassignable::because(String::new()));
     let (Some(vu), Some(tu)) = (under(store, v), under(store, t)) else {
         return no;
     };
@@ -52,22 +75,32 @@ pub fn assignable_to(
         let cause = explain
             .then(|| unmet_cause(store, (v, t), &lacking, false, check.qualifier()))
             .flatten();
-        return Err(cause.unwrap_or_default());
+        return Err(Unassignable {
+            code: Code::InvalidIfaceAssign,
+            cause: cause.unwrap_or_default(),
+        });
     }
     if interface(vu) && unmet(store, t, v, false).is_none() {
-        return Err("need type assertion".to_owned());
+        return Err(Unassignable::because("need type assertion".to_owned()));
     }
     no
 }
 
-/// Checks that the constant `x` can be a value of the type
-/// `target` and gives it that type: Go's `assignment`, as far as
-/// a constant declaration needs it. Both types are basic there, so
-/// a refusal has no cause.
-fn assignment(check: &mut Checker<'_>, x: &mut Operand, target: TypeId) {
-    let context = "constant declaration";
+/// Checks that the operand `x` can be assigned to a variable of the
+/// type `target` and gives an untyped operand its type: Go's
+/// `assignment`. `context` says in the error what is assigned.
+///
+/// An untyped operand that goes into an interface gets its default
+/// type. Go's case of a target without a type is the blank name of an
+/// assignment statement, which is not built.
+fn assignment(check: &mut Checker<'_>, x: &mut Operand, target: TypeId, context: &str) {
     if !is_typed(check.store, x.typ) {
-        match implicit(check, x, target) {
+        let aim = if is_plain_interface(check, target) {
+            default_type(check.store, x.typ)
+        } else {
+            target
+        };
+        match implicit(check, x, aim) {
             Ok((typ, val)) => take(check, x, typ, val),
             Err(code) => {
                 let (code, how) = if code == Code::TruncatedFloat {
@@ -80,7 +113,7 @@ fn assignment(check: &mut Checker<'_>, x: &mut Operand, target: TypeId) {
                 let msg = format!(
                     "cannot use {} as {} value in {context}{how}",
                     operand_text(check, x),
-                    type_text(check, target)
+                    type_text(check, aim)
                 );
                 error(check, span_of(check, x), code, msg);
                 x.invalidate();
@@ -88,13 +121,14 @@ fn assignment(check: &mut Checker<'_>, x: &mut Operand, target: TypeId) {
             }
         }
     }
-    if assignable_to(check, x, target, false).is_err() {
+    if let Err(Unassignable { code, cause }) = assignable_to(check, x, target, true) {
+        let colon = if cause.is_empty() { "" } else { ": " };
         let msg = format!(
-            "cannot use {} as {} value in {context}",
+            "cannot use {} as {} value in {context}{colon}{cause}",
             operand_text(check, x),
             type_text(check, target)
         );
-        error(check, span_of(check, x), Code::IncompatibleAssign, msg);
+        error(check, span_of(check, x), code, msg);
         x.invalidate();
     }
 }
@@ -117,8 +151,66 @@ pub fn init_const(check: &mut Checker<'_>, obj: ObjId, x: &mut Operand) {
     }
     let typ = declared.unwrap_or(x.typ);
     set_type(check, obj, typ);
-    assignment(check, x, typ);
+    assignment(check, x, typ, "constant declaration");
     if x.is_valid() {
         check.store.objects.set_value(obj, x.val.clone());
+    }
+}
+
+/// Checks that the variable `lhs` can start as the operand `x`, and
+/// gives it the type of `x` if none is declared: Go's `initVar`.
+/// `context` says in the error what is assigned.
+///
+/// Go makes the operand invalid where the check fails. Nothing reads
+/// it after a variable declaration, so that is left to `assignment`.
+pub fn init_var(check: &mut Checker<'_>, lhs: ObjId, x: &mut Operand, context: &str) {
+    let declared = type_of(check, lhs);
+    let invalid = Basic::Invalid.id();
+    if !x.is_valid() || x.typ == invalid || declared == Some(invalid) {
+        if declared.is_none() {
+            set_type(check, lhs, invalid);
+        }
+        return;
+    }
+    let typ = declared.unwrap_or_else(|| default_type(check.store, x.typ));
+    if declared.is_none() && x.is_nil() {
+        let msg = format!("use of untyped nil in {context}");
+        error(check, span_of(check, x), Code::UntypedNilUse, msg);
+        set_type(check, lhs, invalid);
+        return;
+    }
+    set_type(check, lhs, typ);
+    assignment(check, x, typ, context);
+}
+
+/// A count with its unit, as Go's `measure` writes it.
+fn measure(count: usize, unit: &str) -> String {
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{plural}")
+}
+
+/// Checks the one value `rhs` that the variables `lhs` share: Go's
+/// `initVars` for several variables and one value.
+///
+/// Only a call can have several values and no function is built, so
+/// the value is always one too few: Go's `assignError`. The
+/// variables that have no type get the invalid one.
+pub fn init_vars(check: &mut Checker<'_>, lhs: &[ObjId], rhs: ExprId) {
+    let mut x = Operand::new();
+    expr(check, &mut x, rhs);
+    if x.is_valid() {
+        let (names, got) = (measure(lhs.len(), "variable"), measure(1, "value"));
+        let msg = if let Built::Call(call) = kind(unparen(check.tree(), rhs)) {
+            let fun = expr_text(check, Some(check.tree().get(call).fun));
+            format!("assignment mismatch: {names} but {fun} returns {got}")
+        } else {
+            format!("assignment mismatch: {names} but {got}")
+        };
+        error(check, span(check, rhs), Code::WrongAssignCount, msg);
+    }
+    for &var in lhs {
+        if type_of(check, var).is_none() {
+            set_type(check, var, Basic::Invalid.id());
+        }
     }
 }

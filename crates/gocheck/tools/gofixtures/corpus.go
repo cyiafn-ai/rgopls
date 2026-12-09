@@ -12,9 +12,22 @@ import (
 	"strings"
 )
 
-// fromGo returns the constant declarations of Go's own source tree,
-// each as its text: real declarations for the random packages to hold.
-// A declaration of more than 400 bytes is left out.
+// plainVar reports whether the declaration declares variables with
+// syntax that the Rust checker checks.
+func plainVar(gen *ast.GenDecl) bool {
+	ok := gen.Tok == token.VAR
+	ast.Inspect(gen, func(n ast.Node) bool {
+		ok = ok && (n == nil || plain(n))
+		return ok
+	})
+	return ok
+}
+
+// fromGo returns the constant declarations of Go's own source tree and
+// the variable declarations that the Rust checker checks, each as its
+// text: real declarations for the random packages to hold. A
+// declaration of more than 400 bytes is left out, and one that the
+// parser found no end of.
 func fromGo() []string {
 	seen := map[string]bool{}
 	root := filepath.Join(runtime.GOROOT(), "src")
@@ -33,11 +46,11 @@ func fromGo() []string {
 		}
 		for _, decl := range file.Decls {
 			gen, ok := decl.(*ast.GenDecl)
-			if !ok || gen.Tok != token.CONST {
+			if !ok || gen.Tok != token.CONST && !plainVar(gen) {
 				continue
 			}
 			start, end := fset.Position(gen.Pos()).Offset, fset.Position(gen.End()).Offset
-			if end-start <= 400 {
+			if start < end && end-start <= 400 {
 				seen[string(source[start:end])] = true
 			}
 		}

@@ -17,9 +17,9 @@ use gosyntax::token::Token;
 /// Why a package is not checked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unchecked {
-    /// A file has syntax other than constant declarations whose
-    /// expressions are names, literals, parentheses, operators, pointer
-    /// types and calls.
+    /// A file has syntax other than declarations of constants and
+    /// variables whose expressions are names, literals, parentheses,
+    /// operators, pointer types and calls.
     Syntax,
     /// A call names a built-in function.
     BuiltinCall,
@@ -102,7 +102,9 @@ fn is_built(tree: &Tree, node: Node) -> bool {
         Node::Spec(spec) => matches!(spec.kind(), Spec::Value(_)),
         Node::Decl(decl) => match decl.kind() {
             Decl::Bad(_) => true,
-            Decl::Gen(decl) => tree.get::<GenDecl>(decl).tok == Token::Const,
+            Decl::Gen(decl) => {
+                matches!(tree.get::<GenDecl>(decl).tok, Token::Const | Token::Var)
+            }
             Decl::Func(_) => false,
         },
         Node::Expr(x) => !matches!(kind(x), Built::Other),

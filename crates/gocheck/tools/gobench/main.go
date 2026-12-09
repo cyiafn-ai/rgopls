@@ -1,6 +1,6 @@
 // Command gobench is the benchmark of the Rust checker again, for Go's
-// go/types: how long it takes for packages of constant declarations,
-// and the memory its answer holds.
+// go/types: how long it takes for packages of constant and variable
+// declarations, and the memory its answer holds.
 //
 // Each line is a case: its name, the median, the lowest and the highest
 // time of one check in nanoseconds, and the work, which is the errors
@@ -69,6 +69,34 @@ func table(name string, n int) string {
 	src.WriteString("package p\n\n")
 	for at := range n {
 		entry(&src, name, at)
+	}
+	return src.String()
+}
+
+// variables is a file of n variables of eight kinds that refer to
+// variables before them and after them.
+func variables(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		switch at % 8 {
+		case 0:
+			fmt.Fprintf(&src, "var v%d = %d*3 + 1\n", at, at)
+		case 1:
+			fmt.Fprintf(&src, "var v%d int64 = int64(v%d)<<2 | 1\n", at, at-1)
+		case 2:
+			fmt.Fprintf(&src, "var v%d = \"s%d\" + \"t\"\n", at, at)
+		case 3:
+			fmt.Fprintf(&src, "var v%d = float64(v%d) / 3\n", at, at-3)
+		case 4:
+			fmt.Fprintf(&src, "var v%d = v%d == %d\n", at, at-4, at)
+		case 5:
+			fmt.Fprintf(&src, "var v%d *int = &v%d\n", at, at-5)
+		case 6:
+			fmt.Fprintf(&src, "var v%d any = v%d\n", at, at+1)
+		default:
+			fmt.Fprintf(&src, "var v%d, w%d = *v%d + 1, v%d\n", at, at, at-2, at-5)
+		}
 	}
 	return src.String()
 }
@@ -175,4 +203,5 @@ func main() {
 		files = append(files, table(fmt.Sprintf("c%dx", file), count/5))
 	}
 	timed("check/files", files...)
+	timed("check/vars", variables(count))
 }

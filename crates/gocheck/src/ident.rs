@@ -2,7 +2,7 @@
 //! `typInternal` of `typexpr.go`.
 
 use gosyntax::ast::{ExprId, Id, Ident, Pos, StarExpr, unparen};
-use gotypes::{Basic, ObjId, ObjKind, Type, TypeId, is_valid, lookup_parent};
+use gotypes::{Basic, ObjId, ObjKind, Type, TypeId, VarKind, is_valid, lookup_parent};
 
 use crate::built::{Built, Unchecked, kind};
 use crate::checker::{Checker, Delayed};
@@ -21,11 +21,18 @@ use crate::version::Since;
 const fn object_kind(kind: ObjKind) -> &'static str {
     match kind {
         ObjKind::Const(_) => "constant",
+        ObjKind::Var { kind, .. } => match kind {
+            VarKind::Package => "package-level variable",
+            VarKind::Local => "local variable",
+            VarKind::Recv => "receiver",
+            VarKind::Param => "parameter",
+            VarKind::Result => "result variable",
+            VarKind::Field => "struct field",
+        },
         ObjKind::Builtin(_) => "built-in function",
         ObjKind::Nil => "untyped nil",
         ObjKind::PkgName { .. }
         | ObjKind::TypeName
-        | ObjKind::Var { .. }
         | ObjKind::Func { .. }
         | ObjKind::Label { .. } => "",
     }
@@ -97,7 +104,7 @@ pub fn ident(check: &mut Checker<'_>, x: &mut Operand, id: Id<Ident>, want_type:
         obj_decl(check, decl);
     }
     let typ = type_of(check, obj).unwrap_or(Basic::Invalid.id());
-    operand_of(check, x, (obj, kind), typ);
+    operand_of(check, x, (id, obj, kind), typ);
 }
 
 /// Makes `x` the operand that the object `obj` of the type `typ`
@@ -105,7 +112,7 @@ pub fn ident(check: &mut Checker<'_>, x: &mut Operand, id: Id<Ident>, want_type:
 fn operand_of(
     check: &mut Checker<'_>,
     x: &mut Operand,
-    (obj, kind): (ObjId, ObjKind),
+    (id, obj, kind): (Id<Ident>, ObjId, ObjKind),
     typ: TypeId,
 ) {
     match kind {
@@ -114,17 +121,25 @@ fn operand_of(
             if !is_valid(check.store, typ) {
                 return;
             }
-            // Every name is inside a constant declaration, so `iota`
-            // has a value.
             let val = if obj == check.store.universe.iota {
                 check.env.iota.as_ref()
             } else {
                 check.store.objects.value(obj)
             };
-            if let Some(val) = val {
-                x.val = val.clone();
-            }
+            let Some(val) = val else {
+                let msg = "cannot use iota outside constant declaration".to_owned();
+                error(check, span(check, id), Code::InvalidIota, msg);
+                return;
+            };
+            x.val = val.clone();
             x.mode = Mode::Constant;
+        }
+        ObjKind::Var { .. } => {
+            add_decl_dep(check, obj);
+            if !is_valid(check.store, typ) {
+                return;
+            }
+            x.mode = Mode::Variable;
         }
         ObjKind::TypeName => x.mode = Mode::TypeExpr,
         ObjKind::Builtin(id) => {
@@ -133,10 +148,7 @@ fn operand_of(
         }
         ObjKind::Nil => x.mode = Mode::Value,
         // No declaration that is built makes one of these.
-        ObjKind::PkgName { .. }
-        | ObjKind::Var { .. }
-        | ObjKind::Func { .. }
-        | ObjKind::Label { .. } => return,
+        ObjKind::PkgName { .. } | ObjKind::Func { .. } | ObjKind::Label { .. } => return,
     }
     x.typ = typ;
 }
@@ -154,7 +166,7 @@ pub fn type_expr(check: &mut Checker<'_>, e: ExprId) -> TypeId {
 
 /// The type of a variable that the expression `e` is: Go's
 /// `varType`.
-fn var_type(check: &mut Checker<'_>, e: ExprId) -> TypeId {
+pub fn var_type(check: &mut Checker<'_>, e: ExprId) -> TypeId {
     let typ = type_expr(check, e);
     valid_var_type(check, e, typ);
     typ
