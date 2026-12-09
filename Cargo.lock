@@ -261,6 +261,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sha256"
+version = "0.1.0"
+dependencies = [
+ "hexcode",
+ "stopwatch",
+]
+
+[[package]]
 name = "stopwatch"
 version = "0.1.0"
 
