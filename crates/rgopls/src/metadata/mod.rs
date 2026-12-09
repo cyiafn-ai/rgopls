@@ -11,8 +11,10 @@ mod package;
 #[cfg(unix)]
 mod replay;
 mod shared;
+mod workspace;
 
 pub use build::{Built, Found, ModuleError, ModuleErrors, Scope, build};
 pub use graph::Graph;
 pub use names::{Id, ImportPath, PkgPath, Uri};
 pub use package::{Import, Package, of_arguments};
+pub use workspace::{Bounds, workspace_packages};

@@ -14,6 +14,7 @@
   that no URI gives.
 - `memory.rs` is `Memory`, a file tree in memory with open files over
   it. It words a failed read as the recorder's tree inside gopls does.
+  The replay of `crate::metadata` uses it too.
 - `views.tsv` holds the 18 cases of upstream's test and 35 more for
   what it leaves out: ports, the language of an open file, the
   environment, `go.work` files that cannot be read, replaced modules,

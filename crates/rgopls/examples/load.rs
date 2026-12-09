@@ -10,19 +10,39 @@
 //! `graph/200` is what gopls makes of those packages: the packages of
 //! its graph and a graph of them. `regraph/200` is that graph again
 //! when its last package comes anew, as after a change to its imports.
+//! `workspace/200` is the choice of the workspace packages of that
+//! graph in a view of the module of the packages, with three files
+//! open, two of them of the packages.
 //!
 //! `record.sh bench` in `tools/gofixtures` times `packages.Load` of
 //! go/packages, as gopls calls it, against the same command, and the
-//! graph of gopls for the same packages.
+//! graph and the workspace packages of gopls for the same packages.
 
+use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::time::SystemTime;
 
 use rgopls::filters::Folder;
 use rgopls::gocommand::Surroundings;
+use rgopls::kind::Kind;
 use rgopls::load::{Loaded, Request, list};
-use rgopls::metadata::{Graph, Package, Scope, build};
+use rgopls::metadata::{Bounds, Graph, Package, Scope, build, workspace_packages};
+use rgopls::views::Source;
+
+/// A session with no file, on disk or open.
+struct Nothing;
+
+impl Source for Nothing {
+    fn read(&self, uri: &str) -> Result<Cow<'_, [u8]>, String> {
+        Err(format!("stat {uri}: no such file or directory"))
+    }
+
+    fn language(&self, _uri: &str) -> Option<Kind> {
+        None
+    }
+}
 
 /// What `go list` prints for `count` packages of one module: package
 /// `index` has five files and imports the eight packages before it.
@@ -65,7 +85,18 @@ fn graphs(loaded: &Loaded) -> io::Result<()> {
     let whole = graph();
     let last: Vec<Package> = found().pop().into_iter().collect();
     let again = || whole.with(last.clone()).packages().len();
-    stopwatch::report(&format!("regraph/{count}"), again)
+    stopwatch::report(&format!("regraph/{count}"), again)?;
+    let modules = BTreeSet::from(["file:///w/go.mod".to_owned()]);
+    let bounds = Bounds {
+        source: &Nothing,
+        filter: &filter,
+        by_modules: true,
+        expand: true,
+        modules: &modules,
+        open: &["file:///w/p1/f0.go", "file:///w/p7/f1.go", "file:///x/y.go"],
+    };
+    let chosen = || workspace_packages(&whole, &bounds).len();
+    stopwatch::report(&format!("workspace/{count}"), chosen)
 }
 
 fn main() -> io::Result<()> {

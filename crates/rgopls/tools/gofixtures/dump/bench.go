@@ -70,8 +70,10 @@ func benchListing(count int) string {
 }
 
 // benchGraph times what gopls makes of the packages of a load: under
-// graph the packages of the graph and a graph of them, and under
-// regraph that graph again when its last package comes anew.
+// graph the packages of the graph and a graph of them, under regraph
+// that graph again when its last package comes anew, and under
+// workspace the choice of the workspace packages of the graph in a
+// view of the module of the packages with three files open.
 func benchGraph(pkgs []*packages.Package) {
 	filter := cache.RgoplsFilter("/w", "/cache/mod", nil)
 	build := func() map[metadata.PackageID]*metadata.Package {
@@ -88,6 +90,13 @@ func benchGraph(pkgs []*packages.Package) {
 	one := map[metadata.PackageID]*metadata.Package{last: build()[last]}
 	rgoplsstopwatch.Report(fmt.Sprintf("regraph/%d", len(pkgs)), func() int {
 		return len(whole.Update(one).Packages)
+	})
+	choose := cache.RgoplsWorkspace(cache.RgoplsView{
+		Dir: "/w", GoModCache: "/cache/mod", Type: "GoMod", ModFiles: []string{"/w/go.mod"},
+		Open: []string{"/w/p1/f0.go", "/w/p7/f1.go", "/x/y.go"},
+	})
+	rgoplsstopwatch.Report(fmt.Sprintf("workspace/%d", len(pkgs)), func() int {
+		return choose(whole).Len()
 	})
 }
 

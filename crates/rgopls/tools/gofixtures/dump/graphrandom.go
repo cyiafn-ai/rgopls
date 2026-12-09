@@ -142,6 +142,19 @@ func randomGraphed(rng *rand.Rand) graphed {
 			{"$WS/...": "m"}, {"$WS/...": "m"}, {"$WS/...": "m", "m/a": "m"}, {"m/a": "n", "m/b": "m", "m/c": "m"}, {"$WS/...": "", "m/b": "m"},
 		})
 	}
+	c.viewType = pick(rng, []string{"GoMod", "GoMod", "GoMod", "GoWork", "GOPATH", "AdHoc", "GoPackagesDriver"})
+	c.narrow = rng.Intn(5) == 0
+	some := func(most int, of []string) []string {
+		picked := make([]string, rng.Intn(most+1))
+		for i := range picked {
+			picked[i] = pick(rng, of)
+		}
+		return picked
+	}
+	modFiles := []string{"$WS/go.mod", "$WS/go.mod", "$WS/a/go.mod", "$WS/x/go.mod", "$WS/mod/far@v1.0.0/go.mod", "$WS/b/go.mod"}
+	c.modFiles = some(2, modFiles)
+	c.exists = some(2, modFiles)
+	c.open = some(2, []string{"$WS/a/a.go", "$WS/b/b.go", "$WS/a/b.go", "$WS/a/a_test.go", "$WS/mod/x/x.go", "/cache/ab-d", "$CWD/a.go", "$WS/c.go", "$WS/a/go.mod"})
 	if rng.Intn(2) == 0 {
 		every := rng.Intn(4)
 		c.drop = [2]int{every, rng.Intn(max(every, 1))}

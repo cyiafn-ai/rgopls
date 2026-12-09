@@ -13,10 +13,13 @@ mod relevant;
 mod table;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::Memory;
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
+pub use define::find_root;
 pub use port::{Build, Host, Judge, constraint_file};
 pub use relevant::matching;
 

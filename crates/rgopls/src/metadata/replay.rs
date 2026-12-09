@@ -2,13 +2,16 @@
 //! from the loads of its record, against the shell scripts that
 //! stand in for the `go` command.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use gosyntax::literal::quote;
+use protocol::uri_from_path;
 
-use super::{Graph, Id, Package, Scope, Uri, build};
+use super::{Bounds, Graph, Id, Package, Scope, Uri, build, workspace_packages};
 use crate::filters::Folder;
 use crate::load::{Stage, module, problems, quotes, words, wrong};
+use crate::views::Memory;
 
 /// A list of names as the recorder writes it.
 fn list<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
@@ -117,6 +120,63 @@ fn text(graph: &Graph, home: &str) -> String {
     lines.join("\n")
 }
 
+/// What the choice of the workspace packages reads of the view of a
+/// record, besides its folder.
+struct Reach {
+    /// Whether the view finds its packages by modules, and whether
+    /// its workspace grows to the whole module.
+    by_modules: bool,
+    expand: bool,
+    /// The URIs of the `go.mod` files of its modules.
+    mod_files: BTreeSet<String>,
+    /// The files that exist, and those an editor has open.
+    files: Memory,
+}
+
+/// The parts of `text`, which a group separator stands between,
+/// without the empty ones.
+fn split(text: &str) -> Vec<String> {
+    let parts = text.split('\x1d').filter(|part| !part.is_empty());
+    parts.map(str::to_owned).collect()
+}
+
+impl Reach {
+    /// The reach in the next five of `fields`, for loads in the
+    /// directory of `stage`.
+    fn read<'a>(fields: &mut impl Iterator<Item = &'a str>, stage: &Stage) -> Self {
+        let mut field = || fields.next().unwrap_or_default();
+        let (kind, narrow) = (field(), field() == "1");
+        // A file without a directory is in the one the tests run in.
+        let here = std::env::current_dir().unwrap_or_default();
+        let here = here.to_string_lossy();
+        let paths = |text: &str| -> Vec<String> {
+            let placed = split(text).into_iter();
+            placed
+                .map(|path| stage.here(&path).replace("$CWD", &here))
+                .collect()
+        };
+        // The list of the modules can hold a file without a name.
+        let listed = field();
+        let unnamed = listed.split('\x1d').skip(1).any(str::is_empty);
+        let modules = paths(listed).into_iter();
+        let modules = modules.chain(unnamed.then(String::new));
+        let on_disk = paths(field()).into_iter();
+        let open = paths(field()).into_iter();
+        let files = Memory {
+            files: on_disk.map(|path| (path, Vec::new())).collect(),
+            open: open
+                .map(|path| (uri_from_path(&path), (None, Vec::new())))
+                .collect(),
+        };
+        Self {
+            by_modules: matches!(kind, "GoMod" | "GoWork"),
+            expand: !narrow,
+            mod_files: modules.map(|path| uri_from_path(&path)).collect(),
+            files,
+        }
+    }
+}
+
 /// What the view of a graph in a record is like: the first line of
 /// the record.
 struct Head {
@@ -129,6 +189,7 @@ struct Head {
     /// Whether the packages of the second load take the places of
     /// those the graph has.
     replace: bool,
+    reach: Reach,
 }
 
 impl Head {
@@ -137,21 +198,39 @@ impl Head {
         let mut fields = line.split('\x1f');
         let mut field = || fields.next().unwrap_or_default();
         let (standalone, dir, cache) = (field() == "1", stage.here(field()), stage.here(field()));
-        let split = |text: &'_ str| -> Vec<String> {
-            let parts = text.split('\x1d').filter(|part| !part.is_empty());
-            parts.map(str::to_owned).collect()
-        };
         let (rules, modules) = (split(field()), split(field()));
         let modules = modules.iter().filter_map(|pair| pair.rsplit_once('='));
         let modules = modules.map(|(query, module)| (stage.here(query), module.to_owned()));
         let number = |text: &str| text.parse().unwrap_or(0);
+        let queries = modules.collect();
+        let (drop, replace) = ((number(field()), number(field())), field() == "1");
         Self {
             standalone,
             filter: Folder::new(&gopath::clean(&dir), &cache, &rules),
-            modules: modules.collect(),
-            drop: (number(field()), number(field())),
-            replace: field() == "1",
+            modules: queries,
+            drop,
+            replace,
+            reach: Reach::read(&mut fields, stage),
         }
+    }
+
+    /// The workspace packages of `graph` in the view, on a line as
+    /// the recorder writes them.
+    fn chosen(&self, graph: &Graph) -> String {
+        let open: Vec<&str> = self.reach.files.open.keys().map(String::as_str).collect();
+        let bounds = Bounds {
+            source: &self.reach.files,
+            open: &open,
+            filter: &self.filter,
+            by_modules: self.reach.by_modules,
+            expand: self.reach.expand,
+            modules: &self.reach.mod_files,
+        };
+        let chosen = workspace_packages(graph, &bounds).into_iter();
+        let chosen: Vec<String> = chosen
+            .map(|(id, path)| format!(" {};", quotes([id.as_str(), path.as_str()])))
+            .collect();
+        format!("\nS{}", chosen.concat())
     }
 
     /// Loads `input` as gopls does and adds to `graph` what it does
@@ -205,8 +284,8 @@ fn answer(input: &[u8]) -> String {
     let (first, second) = loads.split_once("\n\x1e\n").unwrap_or_default();
     let stage = Stage::new();
     let home = stage.home();
-    let text = |graph: &Graph| text(graph, &home);
     let head = Head::read(head, &stage);
+    let text = |graph: &Graph| [text(graph, &home), head.chosen(graph)].concat();
     let mut graph = Graph::default();
     let said = head.step(&stage, first, false, &mut graph);
     let mut out = format!("{said}\n{}", text(&graph));
@@ -237,7 +316,7 @@ fn answer(input: &[u8]) -> String {
 #[test]
 fn the_seed_graphs_come_out_as_from_gopls() {
     let recorded = include_bytes!("graphs.tsv");
-    assert_eq!(recorded::compare_among(recorded, answer), Ok(95));
+    assert_eq!(recorded::compare_among(recorded, answer), Ok(130));
 }
 
 /// The graphs of a file that `record.sh graphs` wrote, named by the

@@ -40,7 +40,7 @@ var (
 // graphOf is the graph of the one load l in the folder of the load,
 // with a module cache elsewhere.
 func graphOf(l listing) graphed {
-	return graphed{first: l, folder: "$WS", gomodcache: "/gp/pkg/mod"}
+	return graphed{first: l, folder: "$WS", gomodcache: "/gp/pkg/mod", modFiles: []string{"$WS/go.mod"}}
 }
 
 // with is c after change.
@@ -147,7 +147,7 @@ func graphSeeds() []graphed {
 		moduleLoad(pkB + `{"ImportPath":"$WS/...","GoFiles":["z.go"],"Dir":"$WS"}` + "\n"),
 		graphOf(lists(pkB+`{"ImportPath":"$WS/...","Error":{"Err":"go: module m: no such thing"}}`+"\n", "$WS/...")),
 		graphed{first: lists(`{"ImportPath":"$WS/...","Error":{"Pos":"a.go:1:1","Err":"first"}}`+"\n"+`{"ImportPath":"$WS/a/...","Error":{"Err":"second"}}`+"\n", "$WS/...", "$WS/a/..."),
-			folder: "$WS", gomodcache: "/gp", modules: map[string]string{"$WS/...": "m", "$WS/a/...": "a/m"}},
+			folder: "$WS", gomodcache: "/gp", modules: map[string]string{"$WS/...": "m", "$WS/a/...": "a/m"}, modFiles: []string{"$WS/go.mod"}},
 		// With a go command that has no module there, the package of
 		// a query stands for its module: an error it has is the error
 		// of the module, the last package of a module counts with all
@@ -296,7 +296,78 @@ func graphSeeds() []graphed {
 			then(2, 0, lists(gpk("m/a", "$WS/a", "a", `["a.go"]`, nil)+gpk("m/c", "$WS/c", "c", `["c.go"]`, []string{"m/a", "m/b"})+gpk("m/b", "$WS/b", "b", `["b.go"]`, nil, only), "m/a", "m/c")),
 		// Two imports of one package path that are two packages.
 		graphOf(lists(gpk("m/a", "$WS/a", "a", `["a.go"]`, []string{"m/b", "m/b [m/x.test]"})+pkB+gpk("m/b [m/x.test]", "$WS/b", "b", `["b.go"]`, nil, only, `"ForTest":"m/x"`), everything...)),
+		// Which packages are the user's own. In a view of modules:
+		// those of a module whose go.mod file is one of the view's.
+		// For a package without a module the go.mod file nearest to
+		// its first file counts, on disk or open.
+		view(wholeModule, func(c *graphed) { c.modFiles = nil }),
+		view(wholeModule, func(c *graphed) { c.modFiles = []string{"$WS/a/go.mod"} }),
+		view(wholeModule, func(c *graphed) { c.viewType, c.modFiles = "GoWork", []string{"$WS/x/go.mod", "$WS/go.mod"} }),
+		view(bare, func(c *graphed) {}),
+		view(bare, func(c *graphed) { c.exists = []string{"$WS/go.mod"} }),
+		view(bare, func(c *graphed) { c.modFiles = []string{"$WS/go.mod", ""} }),
+		view(bare, func(c *graphed) { c.exists = []string{"$WS/go.mod", "$WS/a/go.mod"} }),
+		view(bare, func(c *graphed) { c.exists, c.modFiles = []string{"$WS/a/go.mod"}, []string{"$WS/a/go.mod"} }),
+		view(bare, func(c *graphed) { c.open, c.modFiles = []string{"$WS/a/go.mod"}, []string{"$WS/a/go.mod"} }),
+		view(bare, func(c *graphed) {
+			c.exists, c.modFiles = []string{"$WS/a/b/go.mod", "$WS/ago.mod", "$WS/a/go.mod/x"}, []string{"$WS/a/go.mod"}
+		}),
+		view(gpk("m/a", "$WS/a", "a", `["a.go"]`, nil, `"Module":{"Path":"m"}`)+gpk("m/b", "$WS/b", "b", "", nil, `"GoFiles":["b.go"]`, `"CompiledGoFiles":["$WS/a/k.go","b.go"]`),
+			func(c *graphed) {
+				c.exists, c.modFiles = []string{"$WS/a/go.mod", "$WS/b/go.mod"}, []string{"$WS/a/go.mod", ""}
+			}),
+		// A package needs a file that is not below a directory vendor
+		// and that the filters keep. One that a kept package imports
+		// is in the graph all the same.
+		view(pkB+gpk("m/vendor/x", "$WS/vendor/x", "x", `["x.go"]`, nil, inM)+gpk("m/y", "$WS/y", "y", `["y.go","$WS/vendor/y.go"]`, nil, inM)+
+			gpk("m/vendors/z", "$WS/vendors/z", "z", `["z.go"]`, nil, inM), func(c *graphed) {}),
+		view(pkA+pkB+stdFmt+stdUnsafe, func(c *graphed) { c.filters = []string{"-b"} }),
+		view(pkB+gpk("m/a", "$WS/a", "a", "", nil, inM, `"GoFiles":["$WS/b/k.go"]`, `"CompiledGoFiles":["a.go"]`), func(c *graphed) { c.filters = []string{"-a"} }),
+		// A package made for a test counts for the package it tests,
+		// unless it is another package made anew for that test.
+		view(wholeModule+gpk("m/b [m/a.test]", "$WS/b", "b", `["b.go"]`, nil, inM, `"ForTest":"m/a"`)+
+			gpk("m/b_test [m/a.test]", "$WS/b", "b_test", `["b_test.go"]`, nil, inM, `"ForTest":"m/a"`), func(c *graphed) {}),
+		// Without modules, or with the setting expandWorkspaceToModule
+		// off, a package needs a file in the folder.
+		view(wholeModule, func(c *graphed) { c.viewType, c.folder = "GOPATH", "$WS/a" }),
+		view(wholeModule, func(c *graphed) { c.viewType, c.folder = "AdHoc", "$WS/b" }),
+		view(wholeModule, func(c *graphed) { c.viewType, c.folder, c.modFiles = "GoPackagesDriver", "$WS/b", nil }),
+		view(wholeModule, func(c *graphed) { c.narrow, c.folder = true, "$WS/a" }),
+		view(wholeModule, func(c *graphed) { c.narrow, c.folder, c.modFiles = true, "$WS/a", nil }),
+		view(wholeModule, func(c *graphed) { c.viewType, c.folder = "GOPATH", "$WS/ab" }),
+		view(pkB+gpk("m/a", "$WS/a", "a", "", nil, inM, `"GoFiles":["/out/k.go"]`, `"CompiledGoFiles":["a.go"]`), func(c *graphed) { c.narrow = true }),
+		view(pkB+gpk("m/a", "$WS/a", "a", "", nil, inM, `"GoFiles":["$WS/b/k.go"]`, `"CompiledGoFiles":["a.go"]`), func(c *graphed) { c.viewType, c.folder = "AdHoc", "$WS/b" }),
+		// A package with an open file is the user's own wherever it
+		// is.
+		view(wholeModule, func(c *graphed) { c.modFiles, c.open = nil, []string{"/goroot/src/fmt/print.go", "$WS/b/b.go"} }),
+		view(pkB+gpk("m/vendor/x", "$WS/vendor/x", "x", `["x.go"]`, nil, inM), func(c *graphed) { c.viewType, c.folder, c.open = "AdHoc", "/out", []string{"$WS/vendor/x/x.go"} }),
+		view(pkB+gpk("m/a", "$WS/a", "a", "", nil, `"GoFiles":["k.go"]`, `"CompiledGoFiles":["$WS/b/k.go"]`), func(c *graphed) { c.modFiles, c.open = nil, []string{"$WS/a/k.go"} }),
+		view(pkB+gpk("m/a", "$WS/a", "a", "", nil, `"GoFiles":["k.go"]`, `"CompiledGoFiles":["$WS/b/k.go"]`), func(c *graphed) { c.modFiles, c.open = nil, []string{"$WS/b/k.go"} }),
+		view(pkA+pkB+stdFmt+stdUnsafe, func(c *graphed) { c.modFiles, c.open = nil, []string{"$WS/a/a.s", "$WS/b"} }),
+		// An open file gives every package it is in, and the open
+		// files come in the order of their URIs, not of the packages.
+		view(wholeModule, func(c *graphed) { c.modFiles, c.open = nil, []string{"$WS/a/a.go"} }),
+		view(gpk("m/z", "$WS/a", "z", `["a.go"]`, nil, inM)+gpk("m/y", "$WS/b", "y", `["b.go"]`, nil, inM)+gpk("m/x", "$WS/c", "x", `["c.go"]`, nil, inM),
+			func(c *graphed) { c.modFiles, c.open = nil, []string{"$WS/a/a.go", "$WS/b/b.go", "$WS/c/c.go"} }),
+		// The package of files named on a command line is the user's
+		// own only as a program of its own with an open file, and
+		// while no other package has all its files.
+		alone(cla(`["a.go"]`, nil)).with(func(c *graphed) { c.open = []string{"$WS/a/a.go"} }),
+		alone(cla(`["a.go"]`, nil)),
+		graphOf(lists(cla(`["a.go"]`, nil), "$WS/a/a.go")).with(func(c *graphed) { c.open = []string{"$WS/a/a.go"} }),
+		alone(cla(`["a.go"]`, nil)).with(func(c *graphed) { c.open = []string{"$WS/a/a.go"} }).then(0, 0, lists(pkA+pkB+stdFmt+stdUnsafe, everything...)),
+		alone(cla("", nil, `"GoFiles":["a.go"]`, `"CompiledGoFiles":["a.go","z.go"]`)).with(func(c *graphed) { c.open = []string{"$WS/a/a.go"} }).then(0, 0, lists(pkA+pkB+stdFmt+stdUnsafe, everything...)),
 	}
+}
+
+// Two packages that the go command lists without a module.
+var bare = gpk("m/a", "$WS/a", "a", `["a.go"]`, nil) + gpk("m/b", "$WS/b", "b", `["b.go"]`, nil)
+
+// view is the graph of a load that lists out, as a view sees it
+// that differs by change from the view of one module in the folder
+// of the load.
+func view(out string, change func(*graphed)) graphed {
+	return graphOf(lists(out, everything...)).with(change)
 }
 
 // filterSeeds is the filters and paths every rule of gopls's

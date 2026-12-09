@@ -10,9 +10,11 @@
   cost, and 200 packages. `dump/bench.go` times `packages.Load` of
   go/packages, as gopls calls it, against the same script. Then it
   times what gopls makes of the 200 packages, `metadata::build` and a
-  `Graph` of them (`graph/200`), and that graph again when its last
-  package comes anew (`regraph/200`), against gopls's own code for
-  both.
+  `Graph` of them (`graph/200`), that graph again when its last
+  package comes anew (`regraph/200`), and the choice of the workspace
+  packages of the graph in a view of the module of the packages with
+  three files open (`workspace/200`), against gopls's own code for
+  the three.
 
 ```sh
 cargo run --release -p rgopls --example views
@@ -39,7 +41,7 @@ real list of 242 packages (`go list` of `net/http`, 258 KB) takes
 
 Lowest medians of five runs on 2026-12-09, in microseconds, rgopls
 against gopls v0.24.0: `graph/200` 401 against 836, `regraph/200` 58
-against 341. gopls's time has its collector in it, and rgopls's the
+against 341, `workspace/200` 15 against 296. gopls's time has its collector in it, and rgopls's the
 freeing of the graph before. Counted with callgrind, a graph of 200
 packages is 3.4 million instructions, 2.3 of them for `build`, of
 which two fifths are the URIs of the 1,000 files.
