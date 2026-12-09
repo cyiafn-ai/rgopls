@@ -12,6 +12,7 @@ gomodfile = { path = "../gomodfile" }
 gopath = { path = "../gopath" }
 gosemver = { path = "../gosemver" }
 gosyntax = { path = "../gosyntax" }
+gover = { path = "../gover" }
 gounicode = { path = "../gounicode" }
 hexcode = { path = "../hexcode" }
 json = { path = "../json" }

@@ -21,7 +21,8 @@ There is no third outcome: no listing is a guess.
 
 - `Cargo.toml` inherits everything from the workspace. `gobuild` reads
   a directory as a package, `gomodfile` parses `go.mod`, `gopath` cleans
-  and joins paths, `gosemver` orders the versions of modules,
+  and joins paths, `gosemver` orders the versions of modules, `gover`
+  orders Go versions and reads the go line of a `go.mod` file,
   `gosyntax` quotes strings as Go does, `gounicode` folds case as Go
   does, `json` reads and writes JSON as Go does, and `sha256` with
   `hexcode` makes the hash of a `go.mod` file that `go.sum` holds.

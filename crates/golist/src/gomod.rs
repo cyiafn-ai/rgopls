@@ -8,13 +8,13 @@ use gomodfile::{File, Require};
 use gopath::join;
 
 use super::files::Files;
-use super::gover::{compare, from_toolchain, is_toolchain, mod_compare};
 use super::modcache::{Release, has_place};
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
 use super::paths::{parent, relative};
 use super::request::Request;
 use super::tree::Tree;
+use gover::{compare, from_toolchain, is_toolchain, mod_compare};
 
 /// The first Go that knows toolchain lines: Go's `GoStrictVersion`.
 pub const FIRST_STRICT_GO: &str = "1.21";

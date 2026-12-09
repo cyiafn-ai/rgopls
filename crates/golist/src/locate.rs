@@ -12,7 +12,6 @@ use gosyntax::literal::quote;
 
 use super::files::Files;
 use super::gomod::Module;
-use super::gover::is_toolchain;
 use super::modcache::Release;
 use super::modgraph::Graph as ModuleGraph;
 use super::modpath::check_import_path;
@@ -22,6 +21,7 @@ use super::package::Owner;
 use super::paths::{is_local_import, is_standard_import_path};
 use super::resolve::{Found, Refusal};
 use super::session::Session;
+use gover::is_toolchain;
 
 /// The error for an import path that is no package path at all.
 fn refuse_shape(path: &str) -> Option<String> {

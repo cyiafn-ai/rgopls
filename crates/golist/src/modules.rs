@@ -13,13 +13,13 @@ use gopath::join;
 
 use super::files::{Files, Kind};
 use super::gomod::{FIRST_PRUNED_GO, FIRST_STRICT_GO, Module};
-use super::gover::{compare, go_line, is_toolchain, mod_compare};
 use super::modcache::{Release, dir, file, has_place};
 use super::modgraph::Graph;
 use super::needs::{NeedsGo, Step};
 use super::paths::in_dir;
 use super::session::Session;
 use super::sums::{Sums, go_mod_hash, is_hash_shaped};
+use gover::{compare, go_line, is_toolchain, mod_compare};
 
 /// What a `go.mod` file starts with that an early `go` command wrote
 /// for a module without one. The `go` command fetches such a file anew.

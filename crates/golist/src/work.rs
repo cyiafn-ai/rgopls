@@ -15,12 +15,12 @@ use gopath::{clean, is_abs, join};
 
 use super::files::Files;
 use super::gomod::{DEFAULT_GO, FIRST_STRICT_GO, Module, above, unhandled, vendor_unused};
-use super::gover::{compare, is_toolchain};
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
 use super::paths::{in_dir, parent};
 use super::request::{Request, WorkFile};
 use super::tree::Tree;
+use gover::{compare, is_toolchain};
 
 /// The Go version of a `go.work` file that names none.
 const DEFAULT_WORK_GO: &str = "1.18";
