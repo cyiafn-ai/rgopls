@@ -832,3 +832,57 @@ go 1.27
 retract [v3.0.0, v3.0.5]
 -- /b/b.go --
 package b
+==== m ./...
+-- go.mod --
+module gopkg.in/m
+
+go 1.27
+
+exclude gopkg.in/m v2.0.0
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require x.y/z/v1 bad
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require gopkg.in/x.v2 v2.0.0-gopkgin-v3.0.0
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+replace a.b/c => x.y/z/v1 v1.0.0
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+replace a.b/c => x.y/z/v2 v1.0.0
+-- a.go --
+package a
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+replace a.b/c => ../d v2.0.0
+-- a.go --
+package a

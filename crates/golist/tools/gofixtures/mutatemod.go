@@ -199,12 +199,15 @@ var otherLines = []string{
 
 // wrongLines are such lines, and exclude lines, that the go command
 // refuses in the go.mod file of a main module: those that do not
-// parse, and tool lines for what is no import path.
+// parse, those that its version fixer refuses, and tool lines for
+// what is no import path.
 var wrongLines = []string{
 	"retract v2.0.0\n", "retract [v1.0.0]\n", "retract\n", "tool ./sub\n", "tool $/..\n", "tool \"\"\n",
 	"tool a b\n", "tool $/a!\n", "tool /abs\n", "ignore\n", "ignore a b\n",
 	"exclude $ v2.0.0\n", "exclude $\n", "exclude $/v2 v1.0.0\n", "exclude $ v1.0.0 v1.1.0\n",
 	"frobnicate x\n", "frobnicate (\n\tx\n)\n", "toolchain x\n", "retract v1.0.0 because\n", "require $/x\n",
+	"require $/v1 v1.0.0\n", "require $/v1 bad\n", "require gopkg.in/x.v2 v2.0.0-gopkgin-v3.0.0\n",
+	"replace $/r => $/v1 v1.0.0\n", "replace $/r => $/v2 v1.0.0\n", "replace $/r => ../d v2.0.0\n",
 }
 
 // laxLines are lines that the go command refuses in the go.mod file of

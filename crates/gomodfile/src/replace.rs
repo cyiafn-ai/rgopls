@@ -149,26 +149,43 @@ fn is_full(version: &str) -> bool {
     !version.is_empty() && canonical_version(version) == version
 }
 
-/// Why the `go` command refuses `version` of a `retract` directive of
-/// the module at `module`: Go's `fixVersion` for a version that it
-/// asks no server about.
-fn refused(rules: &Rules, module: Text, version: Text) -> Result<(), Reason> {
-    let path = rules.found.syntax.text(module);
-    let written = rules.found.syntax.text(version);
-    let looked = looked_at(path, written);
-    let fail = |invalid: InvalidVersion| Reason {
-        directive: rules.directive(Verb::Retract, module),
-        message: invalid.to_string(),
-    };
+/// The version that the version fixer of the `go` command, Go's
+/// `fixVersion`, makes of `version` of the module at `path`, as far as
+/// it asks no server: for a module of `gopkg.in`, what [`looked_at`]
+/// says, where that is written in full, and else `version` itself.
+///
+/// # Errors
+///
+/// The version the fixer looks at and why it refuses it: a path with
+/// no major version that Go can read, or a version written in full
+/// with another major version than the path.
+pub fn fix_version<'v>(path: &[u8], version: &'v [u8]) -> Result<&'v [u8], InvalidVersion> {
+    let looked = looked_at(path, version);
     let Some(major) = path_major(path) else {
-        return Err(fail(InvalidVersion {
-            version: looked.map_or(written, str::as_bytes).into(),
+        return Err(InvalidVersion {
+            version: looked.map_or(version, str::as_bytes).into(),
             reason: format!("malformed module path {}", quote_bytes(path)).into(),
-        }));
+        });
     };
     match looked {
-        Some(version) if is_full(version) => check_path_major(version, major).map_err(fail),
-        Some(_) | None => Ok(()),
+        Some(looked) if is_full(looked) => {
+            check_path_major(looked, major)?;
+            Ok(looked.as_bytes())
+        }
+        Some(_) | None => Ok(version),
+    }
+}
+
+/// Why the `go` command refuses `version` of a `retract` directive of
+/// the module at `module`: see [`fix_version`].
+fn refused(rules: &Rules, module: Text, version: Text) -> Result<(), Reason> {
+    let path = rules.found.syntax.text(module);
+    match fix_version(path, rules.found.syntax.text(version)) {
+        Ok(_) => Ok(()),
+        Err(invalid) => Err(Reason {
+            directive: rules.directive(Verb::Retract, module),
+            message: invalid.to_string(),
+        }),
     }
 }
 
