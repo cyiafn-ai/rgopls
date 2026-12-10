@@ -190,7 +190,7 @@ pub fn methods_of(cx: &mut Compare<'_>, typ: TypeId) -> MethodSet {
             gather(cx, &mut walk, at, &mut table);
         }
         table.settled = table.slots.len();
-        if !walk.descend() {
+        if !walk.descend(store) {
             break;
         }
     }

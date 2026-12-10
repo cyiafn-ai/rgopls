@@ -9,9 +9,9 @@ use std::error::Error;
 use std::fmt;
 
 use gosyntax::ast::{
-    ArrayType, BasicLit, BinaryExpr, CallExpr, ChanType, Decl, Ellipsis, Expr, ExprId, FieldList,
-    FuncType, GenDecl, Id, Ident, InterfaceType, MapType, Node, ParenExpr, SelectorExpr, Spec,
-    StarExpr, StructType, Tree, TypeSpec, UnaryExpr, children,
+    ArrayType, BasicLit, BinaryExpr, CallExpr, ChanType, CompositeLit, Decl, Ellipsis, Expr,
+    ExprId, FieldList, FuncType, GenDecl, Id, Ident, InterfaceType, KeyValueExpr, MapType, Node,
+    ParenExpr, SelectorExpr, Spec, StarExpr, StructType, Tree, TypeSpec, UnaryExpr, children,
 };
 use gosyntax::token::Token;
 
@@ -20,8 +20,9 @@ use gosyntax::token::Token;
 pub enum Unchecked {
     /// A file has syntax other than declarations of constants,
     /// variables and types whose expressions are names, literals,
-    /// parentheses, operators, conversions, selectors and types, or an
-    /// interface type whose methods Go sorts in an order of its own.
+    /// parentheses, operators, conversions, selectors, composite
+    /// literals and types, or an interface type whose methods Go sorts
+    /// in an order of its own.
     Syntax,
     /// A call names a built-in function.
     BuiltinCall,
@@ -71,6 +72,10 @@ pub enum Built {
     Call(Id<CallExpr>),
     /// `x.f`.
     Selector(Id<SelectorExpr>),
+    /// `T{..}`, or `{..}` inside one.
+    Composite(Id<CompositeLit>),
+    /// `key: value` in a composite literal.
+    KeyValue(Id<KeyValueExpr>),
     /// `[n]T`, `[]T` or `[...]T`.
     Array(Id<ArrayType>),
     /// `map[K]V`.
@@ -102,6 +107,8 @@ pub const fn kind(x: ExprId) -> Built {
         Expr::Star(id) => Built::Star(id),
         Expr::Call(id) => Built::Call(id),
         Expr::Selector(id) => Built::Selector(id),
+        Expr::CompositeLit(id) => Built::Composite(id),
+        Expr::KeyValue(id) => Built::KeyValue(id),
         Expr::ArrayType(id) => Built::Array(id),
         Expr::MapType(id) => Built::Map(id),
         Expr::ChanType(id) => Built::Chan(id),
@@ -110,12 +117,10 @@ pub const fn kind(x: ExprId) -> Built {
         Expr::InterfaceType(id) => Built::Interface(id),
         Expr::Ellipsis(id) => Built::Ellipsis(id),
         Expr::FuncLit(_)
-        | Expr::CompositeLit(_)
         | Expr::Index(_)
         | Expr::IndexList(_)
         | Expr::Slice(_)
-        | Expr::TypeAssert(_)
-        | Expr::KeyValue(_) => Built::Other,
+        | Expr::TypeAssert(_) => Built::Other,
     }
 }
 

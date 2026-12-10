@@ -309,7 +309,7 @@ pub fn find(cx: &mut Compare<'_>, typ: TypeId, addressable: bool, wanted: &Wante
             }
             Level::Nothing => {}
         }
-        if !walk.descend() {
+        if !walk.descend(store) {
             return Lookup::Missing;
         }
     }

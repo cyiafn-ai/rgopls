@@ -9,9 +9,11 @@
   later ones, 1,000 lines of types made of names, pointers, arrays,
   maps and channels, 1,000 lines of struct and function types
   with variables of them, 1,000 lines of interface types that
-  embed each other with variables of them, and 1,000 lines of struct
+  embed each other with variables of them, 1,000 lines of struct
   and interface types with variables whose values select their
-  fields and methods. Its first line is the memory that the answer for 100,000 constants
+  fields and methods, and 1,000 lines of struct types with
+  variables whose values are struct, slice, map and array literals
+  inside each other. Its first line is the memory that the answer for 100,000 constants
   holds. `../../tools/gobench/main.go` is the same program for Go's
   `go/types`.
 

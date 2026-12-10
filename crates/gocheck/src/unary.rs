@@ -1,10 +1,11 @@
 //! Operators with one operand: Go's `unary` and `op` of `expr.go`.
 
 use goconstant::{Kind, make_unknown, unary_op};
-use gosyntax::ast::{ExprId, UnaryExpr};
+use gosyntax::ast::{ExprId, UnaryExpr, unparen};
 use gosyntax::token::Token;
 use gotypes::{ChanDir, Info, Type, all_basic, is_basic, under};
 
+use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::constant::overflow;
@@ -53,7 +54,8 @@ pub fn unary(check: &mut Checker<'_>, x: &mut Operand, unary: UnaryExpr, e: Expr
         return;
     }
     if unary.op == Token::And {
-        address(check, x);
+        let inner = unparen(check.tree(), unary.x);
+        address(check, x, matches!(kind(inner), Built::Composite(_)));
         return;
     }
     if unary.op == Token::Arrow {
@@ -101,9 +103,10 @@ pub fn unary(check: &mut Checker<'_>, x: &mut Operand, unary: UnaryExpr, e: Expr
     overflow(check, x, unary.op_pos);
 }
 
-/// Checks `&x`: only a variable has an address.
-fn address(check: &mut Checker<'_>, x: &mut Operand) {
-    if x.mode == Mode::Variable {
+/// Checks `&x`: only a variable has an address, and a composite
+/// `literal`, which Go makes a variable for.
+fn address(check: &mut Checker<'_>, x: &mut Operand, literal: bool) {
+    if literal || x.mode == Mode::Variable {
         x.mode = Mode::Value;
         x.typ = check.store.types.push(Type::Pointer(x.typ));
     } else {

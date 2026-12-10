@@ -94,6 +94,8 @@ pub struct Walk {
     deeper: Vec<Deeper>,
     /// The places of the depth that is looked at.
     level: Range<usize>,
+    /// How many depths the walk went down.
+    depth: usize,
     seen: Seen,
 }
 
@@ -109,6 +111,7 @@ impl Walk {
             root,
             deeper: Vec::new(),
             level: 0..1,
+            depth: 0,
             seen: Seen::default(),
         }
     }
@@ -182,8 +185,22 @@ impl Walk {
     }
 
     /// Goes one depth down and says whether there is a type.
-    pub fn descend(&mut self) -> bool {
+    ///
+    /// A walk enters a defined type once, so it goes on without end
+    /// only through struct types without a name that embed each other
+    /// by the names of aliases. Go reports most such rings as a cycle
+    /// and never comes back from a lookup in the others. A way of more
+    /// types than there are has one of them twice, and below the second
+    /// time only types without a name are new, so a walk that is twice
+    /// as deep as there are types is in such a ring: it ends here, and
+    /// the types are noted as stuck.
+    pub fn descend(&mut self, store: &Store) -> bool {
         self.level = self.level.end..self.deeper.len() + 1;
+        self.depth += 1;
+        if self.depth > store.types.len().saturating_mul(2).saturating_add(2) {
+            store.types.stick();
+            return false;
+        }
         !self.level.is_empty()
     }
 

@@ -16,6 +16,7 @@ use crate::constant::overflow;
 use crate::cycles::is_complete;
 use crate::deep::nested;
 use crate::ident::ident;
+use crate::literals::composite_lit;
 use crate::operand::{Mode, Operand, operand_text};
 use crate::report::{error, span, span_of};
 use crate::selector::selector;
@@ -43,20 +44,19 @@ const LITERALS: [(Token, Basic); 5] = [
 pub fn raw_expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
     nested(check, |checker| {
         expr_internal(checker, x, e);
-        if x.is_valid() {
-            non_generic(checker, x.typ);
-        }
         record(checker, x);
     });
 }
 
 /// Records the type and the value of the operand `x` for its
-/// expression: Go's `record`. An untyped operand is remembered
-/// instead, because an outer expression may still give it a type.
+/// expression: the end of Go's `rawExpr` with its `record`. An
+/// untyped operand is remembered instead, because an outer
+/// expression may still give it a type.
 fn record(check: &mut Checker<'_>, x: &Operand) {
     let (Some(e), true) = (x.expr, x.is_valid()) else {
         return;
     };
+    non_generic(check, x.typ);
     let val = x.is_const().then(|| x.val.clone());
     let typed = is_typed(check.store, x.typ);
     if let Some(info) = check.found() {
@@ -79,6 +79,10 @@ fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
         Built::Paren(paren) => raw_expr(check, x, check.tree().get(paren).x),
         Built::Call(call) => call_expr(check, x, check.tree().get(call), e),
         Built::Selector(id) => selector(check, x, id, e, false),
+        Built::Composite(id) => {
+            let hint = check.hint.take();
+            composite_lit(check, x, (id, e), hint);
+        }
         Built::Star(id) => star(check, x, check.tree().get(id)),
         Built::Unary(id) => unary(check, x, check.tree().get(id), e),
         Built::Binary(id) => binary(check, x, check.tree().get(id), e),
@@ -91,7 +95,11 @@ fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
             x.mode = Mode::TypeExpr;
             x.typ = type_expr(check, e);
         }
-        Built::Ellipsis(_) | Built::Other => check.decline(Unchecked::Syntax),
+        // The parser gives a key with a value only as an element of a
+        // composite literal, which reads it itself.
+        Built::KeyValue(_) | Built::Ellipsis(_) | Built::Other => {
+            check.decline(Unchecked::Syntax);
+        }
     }
     x.expr = Some(e);
 }

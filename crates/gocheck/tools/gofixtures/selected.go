@@ -841,6 +841,26 @@ var a = q.f`,
 	b
 	c
 )`,
+	// The two structs of composites that embed each other: Go never
+	// ends on a name or a method that they do not have, and without T
+	// it reports the cycle.
+	`type T struct{ y U }
+type A struct{ B }
+type U = struct{ A; *B }
+type B = struct{ U }
+var u U
+var b = u.x`,
+	`type T struct{ y U }
+type A struct{ B }
+type U = struct{ A; *B }
+type B = struct{ U }
+var u U
+var i interface{ m() } = u`,
+	`type A struct{ B }
+type U = struct{ A; *B }
+type B = struct{ U }
+var u U
+var b = u.x`,
 }
 
 // selectedPackages are packages of several files that select fields

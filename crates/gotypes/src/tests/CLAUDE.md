@@ -79,7 +79,9 @@
   found under it, that a type nobody asked follows its right-hand
   side, the three questions after which a store is stuck, and that
   two aliases without a right-hand side are identical to each other
-  alone. No
+  alone, and that a lookup and a method set end in two structs
+  without names that embed each other, where Go's lookup never
+  does. No
   record reaches them: the recorder makes types through Go's
   constructors.
 - `exprs.rs` is Go's `TestExprString`, which reads the table of

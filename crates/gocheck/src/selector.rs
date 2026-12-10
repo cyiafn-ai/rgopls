@@ -162,29 +162,39 @@ fn why_missing(check: &Checker<'_>, x: &Operand, sel: &str) -> String {
     {
         return format!("type {typ} is pointer to interface, not interface");
     }
-    let alt = lookup_any_case(store, x.typ, x.mode == Mode::Variable, sel);
-    let alt = if let Lookup::Found { obj, .. } = alt {
-        store.objects.get(obj)
-    } else {
-        None
-    };
     let missing = format!("type {typ} has no field or method {sel}");
-    let Some(alt) = alt else {
+    let Some(alt) = misspelled(check, x.typ, x.mode == Mode::Variable, sel) else {
         return missing;
     };
-    let other = store.names.get(alt.name);
-    let tail = |text: &str| text.chars().skip(1).collect::<String>();
-    let misspelled = alt.pkg == Some(check.pkg)
-        || (is_exported(other) && (is_exported(sel) || tail(sel) == tail(other)));
-    if !misspelled {
-        return missing;
-    }
     let what = if matches!(alt.kind, ObjKind::Var { .. }) {
         "field"
     } else {
         "method"
     };
+    let other = store.names.get(alt.name);
     format!("{missing}, but does have {what} {other}")
+}
+
+/// The field or method that the type `typ` has under the name `sel`
+/// in other letters, if Go's `lookupError` names it: always one of
+/// this package, and the `Error` of the universe only if the name
+/// asked is exported or differs in its first letter alone.
+pub fn misspelled<'c>(
+    check: &'c Checker<'_>,
+    typ: TypeId,
+    addressable: bool,
+    sel: &str,
+) -> Option<&'c Object> {
+    let store = &*check.store;
+    let Lookup::Found { obj, .. } = lookup_any_case(store, typ, addressable, sel) else {
+        return None;
+    };
+    let alt = store.objects.get(obj)?;
+    let other = store.names.get(alt.name);
+    let tail = |text: &str| text.chars().skip(1).collect::<String>();
+    let named = alt.pkg == Some(check.pkg)
+        || (is_exported(other) && (is_exported(sel) || tail(sel) == tail(other)));
+    named.then_some(alt)
 }
 
 /// Notes what the selector expression `id` selects, and that its

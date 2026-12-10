@@ -5,8 +5,9 @@
 use gosyntax::ast::Pos;
 
 use crate::{
-    Basic, Object, Store, Type, TypeId, declare_alias, declare_named, identical, new_named,
-    resolve_alias, resolve_under, set_rhs, settle_declared, unalias, under,
+    Basic, Lookup, Object, Store, Type, TypeId, declare_alias, declare_named, identical,
+    lookup_field_or_method, method_set, new_named, new_struct, resolve_alias, resolve_under,
+    set_rhs, settle_declared, unalias, under,
 };
 
 /// The object of a type name.
@@ -174,4 +175,57 @@ fn two_unread_aliases_are_identical_and_one_is_identical_to_nothing_else() {
     assert!(!identical(&store, a, t));
     assert!(!identical(&store, t, a));
     assert!(!store.types.stuck());
+}
+
+/// A struct that embeds the types `embedded`, each as a field of the
+/// name it is given.
+fn embedding(store: &mut Store, embedded: &[(&str, TypeId)]) -> TypeId {
+    let fields: Vec<crate::ObjId> = embedded
+        .iter()
+        .map(|&(text, typ)| {
+            let name = store.names.intern(text);
+            let field = Object::field(Pos::NONE, None, name, true);
+            store.objects.push(field.of(Some(typ)))
+        })
+        .collect();
+    new_struct(store, &fields, &[]).unwrap()
+}
+
+/// `type A struct{ B }; type U = struct{ A; *B }; type B = struct{ U }`
+/// as a checker makes them, and `U`.
+fn ring() -> (Store, TypeId) {
+    let mut store = Store::new();
+    let obj = type_name(&mut store, "U");
+    let u = declare_alias(&mut store, obj);
+    let obj = type_name(&mut store, "B");
+    let b = declare_alias(&mut store, obj);
+    let holds_b = embedding(&mut store, &[("B", b)]);
+    let a = defined(&mut store, "A", Some(holds_b));
+    let to_b = store.types.push(Type::Pointer(b));
+    let both = embedding(&mut store, &[("A", a), ("B", to_b)]);
+    set_rhs(&mut store, u, both);
+    let holds_u = embedding(&mut store, &[("U", u)]);
+    set_rhs(&mut store, b, holds_u);
+    (store, u)
+}
+
+#[test]
+fn a_walk_through_structs_without_names_that_embed_each_other_ends() {
+    // Go looks for a name that is not there without end, because a
+    // walk remembers only the defined types it went into.
+    let (store, u) = ring();
+    // A name that is there is found, two levels down.
+    let found = lookup_field_or_method(&store, u, false, (None, "U"));
+    assert!(
+        matches!(found, Lookup::Found { indirect: true, .. }),
+        "{found:?}"
+    );
+    assert!(!store.types.stuck());
+    let missing = lookup_field_or_method(&store, u, false, (None, "x"));
+    assert_eq!(missing, Lookup::Missing);
+    assert!(store.types.stuck());
+    // The method set goes the same way.
+    let (store, u) = ring();
+    assert_eq!(method_set(&store, u).selections(), []);
+    assert!(store.types.stuck());
 }

@@ -193,6 +193,38 @@ func selected(n int) string {
 	return src.String()
 }
 
+// composed is a file of n declarations of eight kinds: two struct
+// types, the second with the first embedded and a slice and a map, a
+// struct literal by position, one by keys with literals inside, a
+// slice of structs and a map of pointers whose elements leave their
+// types out, an array that counts its elements at indices, and a
+// pointer to a slice of maps of arrays.
+func composed(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		switch at % 8 {
+		case 0:
+			fmt.Fprintf(&src, "type P%d struct { x, y int; name string }\n", at)
+		case 1:
+			fmt.Fprintf(&src, "type Q%d struct { P%d; tags []string; by map[string]int }\n", at, at-1)
+		case 2:
+			fmt.Fprintf(&src, "var a%d = P%d{1, 2, \"p\"}\n", at, at-2)
+		case 3:
+			fmt.Fprintf(&src, "var b%d = Q%d{P%d: P%d{x: %d, name: \"q\"}, tags: []string{\"a\", \"b\", \"c\"}, by: map[string]int{\"a\": 1, \"b\": 2}}\n", at, at-2, at-3, at-3, at)
+		case 4:
+			fmt.Fprintf(&src, "var c%d = []P%d{{1, 2, \"a\"}, {x: 3}, {}, {name: \"d\", y: 4}}\n", at, at-4)
+		case 5:
+			fmt.Fprintf(&src, "var d%d = map[string]*Q%d{\"a\": {}, \"b\": {tags: nil}, \"c\": &Q%d{}}\n", at, at-4, at-4)
+		case 6:
+			fmt.Fprintf(&src, "var e%d = [...]int{0: 1, 5: 2, 3, 4, %d%%7 + 10: 9}\n", at, at)
+		default:
+			fmt.Fprintf(&src, "var f%d = &[]map[string][2]float64{{\"a\": {1, 2}}, {\"b\": {3.5, 4}, \"c\": {}}}\n", at)
+		}
+	}
+	return src.String()
+}
+
 // variables is a file of n variables of eight kinds that refer to
 // variables before them and after them.
 func variables(n int) string {
@@ -328,4 +360,5 @@ func main() {
 	timed("check/shapes", shaped(count))
 	timed("check/faces", faced(count))
 	timed("check/selects", selected(count))
+	timed("check/literals", composed(count))
 }

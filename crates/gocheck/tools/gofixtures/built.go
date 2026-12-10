@@ -20,6 +20,7 @@ func plain(n ast.Node) bool {
 		return n.TypeParams == nil
 	case *ast.BadExpr, *ast.Ident, *ast.BasicLit, *ast.ParenExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.StarExpr, *ast.CallExpr:
 	case *ast.SelectorExpr:
+	case *ast.CompositeLit, *ast.KeyValueExpr:
 	case *ast.ArrayType, *ast.MapType, *ast.ChanType, *ast.Ellipsis:
 	case *ast.StructType, *ast.FieldList, *ast.Field, *ast.FuncType:
 	case *ast.InterfaceType:

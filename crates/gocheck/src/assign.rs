@@ -126,8 +126,13 @@ pub fn new_target(check: &Checker<'_>, typ: TypeId) {
 ///
 /// An untyped operand that goes into an interface gets its default
 /// type. Go's case of a target without a type is the blank name of an
-/// assignment statement, which is not built.
-fn assignment(check: &mut Checker<'_>, x: &mut Operand, target: TypeId, context: &str) {
+/// assignment statement, which is not built. Nothing is said of an
+/// invalid operand, and every caller gives a value: none is a type, a
+/// built-in function or the result of a call without one.
+pub fn assignment(check: &mut Checker<'_>, x: &mut Operand, target: TypeId, context: &str) {
+    if !x.is_valid() {
+        return;
+    }
     if !is_typed(check.store, x.typ) {
         let aim = if is_plain_interface(check, target) {
             default_type(check.store, x.typ)
