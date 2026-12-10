@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write;
+use std::sync::OnceLock;
 
 use gosyntax::literal::quote;
 
@@ -15,6 +16,7 @@ use super::diagnostics::Report;
 use super::packages::Packages;
 use super::server::{Server, State};
 use crate::filters;
+use crate::load::Native;
 use crate::settings::{List, Settings};
 use crate::views::{Definition, Folder, GoEnv, Workspace};
 
@@ -66,6 +68,9 @@ pub struct View {
     pub filter: filters::Folder,
     /// The packages its loads found.
     pub packages: Packages,
+    /// What lets `golist` answer its loads, once the first load asked
+    /// for it: nothing where the `go` command must.
+    pub native: OnceLock<Option<Native>>,
 }
 
 impl View {
@@ -285,6 +290,7 @@ fn made<W: Write>(server: &mut Server<W>, folder: Folder, mut definition: Defini
         read,
         filter,
         packages: Packages::default(),
+        native: OnceLock::new(),
     };
     server.link.log(Level::Info, &view.created());
     view

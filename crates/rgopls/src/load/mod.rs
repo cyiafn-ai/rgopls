@@ -4,6 +4,7 @@
 
 mod contains;
 mod invoke;
+mod native;
 mod overlay;
 mod package;
 mod read;
@@ -20,6 +21,7 @@ mod shown;
 mod tests;
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 use std::{fmt, thread};
 
@@ -32,6 +34,7 @@ use crate::gocommand::{Invocation, RELEASE_TAGS, Ran, Surroundings, version};
 
 use contains::{Files, Found, Gathered};
 use invoke::listed;
+pub use native::Native;
 use overlay::Overlaid;
 pub use overlay::Unsaved;
 pub use package::{ARGUMENTS, Listed, Module, Package, Problem};
@@ -67,6 +70,9 @@ pub struct Request<'a> {
     pub tell: Option<Tell<'a>>,
     /// The clock that says how long a command took.
     pub now: fn() -> SystemTime,
+    /// What lets `golist` list the packages in place of the `go`
+    /// command, if it can for the view.
+    pub native: Option<&'a Native>,
 }
 
 impl fmt::Debug for Request<'_> {
@@ -113,6 +119,13 @@ fn shown(arg: &str) -> String {
 /// it, and what it found out once.
 struct Load<'a> {
     request: &'a Request<'a>,
+    /// What answers in place of the `go` command: only where the load
+    /// has no build flags and no unsaved texts.
+    native: Option<&'a Native>,
+    /// Whether `golist` listed packages for the load, which it does
+    /// only where the `go` command reads the module without fault: then
+    /// the question for the sizes of types is answered here too.
+    answered: AtomicBool,
     /// The flag that names the texts to a command, if there are any.
     overlay: Option<&'a str>,
     /// The directories whose packages have an import path by where
@@ -121,10 +134,14 @@ struct Load<'a> {
 }
 
 impl Load<'_> {
-    /// Runs `go <verb>` with `args`, behind the build flags if
-    /// `flagged`, and with `more` as one more variable.
-    fn run(&self, verb: &str, flagged: bool, args: &[&str], more: Option<(&str, &str)>) -> Ran {
+    /// Runs `go <verb>` with `args`, behind the build flags unless
+    /// the verb is `env` or the run asks for the release tags
+    /// (`tags`), which it does without modules, or takes `instead`
+    /// for what it printed. Either is told of the same way.
+    fn run(&self, verb: &str, args: &[&str], tags: bool, instead: Option<Vec<u8>>) -> Ran {
         let request = self.request;
+        let flagged = verb != "env" && !tags;
+        let more = tags.then_some(("GO111MODULE", "off"));
         let flags = request.build_flags.iter().filter(|_| flagged);
         // The runner of go/packages puts the texts behind the build
         // flags, before everything the caller asks for.
@@ -142,8 +159,18 @@ impl Load<'_> {
             env: &env,
             dir: request.dir,
         };
+        let go = || {
+            instead.map_or_else(
+                || request.host.run(&invocation, &never),
+                |out| Ran {
+                    out,
+                    err: Vec::new(),
+                    failure: None,
+                },
+            )
+        };
         let Some(tell) = request.tell else {
-            return request.host.run(&invocation, &never);
+            return go();
         };
         let seen = |name| request.host.seen(&invocation, name);
         let pwd = if request.dir.is_empty() {
@@ -166,7 +193,7 @@ impl Load<'_> {
         );
         tell(&format!("starting {command}"));
         let start = (request.now)();
-        let ran = request.host.run(&invocation, &never);
+        let ran = go();
         let took = (request.now)().duration_since(start).unwrap_or_default();
         let nanos = i64::try_from(took.as_nanos()).unwrap_or(i64::MAX);
         tell(&format!("{} for {command}", duration::format(nanos)));
@@ -176,7 +203,11 @@ impl Load<'_> {
     /// The compiler and the processor the `go` command builds for:
     /// `getSizesForArgs`.
     fn sizes(&self) -> Result<(String, String), String> {
-        let ran = self.run("list", true, &SIZES, None);
+        let native = self
+            .native
+            .filter(|_| self.answered.load(Ordering::Relaxed))
+            .map(|native| format!("{} gc\n", native.arch()).into_bytes());
+        let ran = self.run("list", &SIZES, false, native);
         if let Some(error) = ran.friendly() {
             return Err(error);
         }
@@ -195,7 +226,13 @@ impl Load<'_> {
     /// The number after `go1.` of the release of the command, which
     /// a load asks for once.
     fn release(&self) -> Result<i64, String> {
-        let asked = self.run("list", false, &RELEASE_TAGS, Some(("GO111MODULE", "off")));
+        let native = self.native.map(|native| {
+            let tags: Vec<String> = (1..=native.release())
+                .map(|minor| format!("go1.{minor}"))
+                .collect();
+            format!("[{}]\n", tags.join(" ")).into_bytes()
+        });
+        let asked = self.run("list", &RELEASE_TAGS, true, native);
         version(&asked.answer()?)
     }
 
@@ -204,7 +241,7 @@ impl Load<'_> {
     fn invoke(&self, verb: &str, args: &[&str]) -> Result<Vec<u8>, String> {
         // As Go's `strings.HasSuffix`: `A.GO` names no file to it.
         let named_file = args.iter().any(|arg| arg.strip_suffix(".go").is_some());
-        listed(self.run(verb, verb != "env", args, None), named_file)
+        listed(self.run(verb, args, false, None), named_file)
     }
 
     /// The packages that `go list` lists for `words`, asked of a
@@ -227,7 +264,23 @@ impl Load<'_> {
         args.extend(self.request.build_flags.iter().map(String::as_str));
         args.push("--");
         args.extend(words);
-        let out = self.invoke("list", &args)?;
+        let more = self
+            .request
+            .env
+            .iter()
+            .rev()
+            .find(|(name, _)| *name == "GOPROXY");
+        let goproxy = more.map(|&(_, value)| value);
+        let native = self
+            .native
+            .and_then(|native| native.list(self.request.dir, words, goproxy));
+        let out = match native {
+            Some(out) => {
+                self.answered.store(true, Ordering::Relaxed);
+                self.run("list", &args, false, Some(out)).out
+            }
+            None => self.invoke("list", &args)?,
+        };
         let mut around = Around {
             go,
             dir: self.request.dir,
@@ -359,16 +412,27 @@ pub fn list(request: &Request<'_>) -> Result<Loaded, String> {
     let texts = Overlaid::write(request.host, request.unsaved)?;
     let load = Load {
         request,
+        native: request
+            .native
+            .filter(|_| request.build_flags.is_empty() && request.unsaved.is_empty()),
+        answered: AtomicBool::new(false),
         overlay: texts.as_ref().map(Overlaid::flag),
         roots: OnceLock::new(),
     };
-    let (sizes, found) = thread::scope(|scope| {
-        let sizes = scope.spawn(|| load.sizes());
+    // Where `golist` may list the packages, the sizes are asked for
+    // after them, because they are answered here only if it did.
+    let (sizes, found) = if load.native.is_some() {
         let found = load.answer();
-        (sizes.join(), found)
-    });
-    let died = |_| "rgopls: the thread that asked for the sizes of types died".to_owned();
-    let (compiler, arch) = sizes.map_err(died)??;
+        (load.sizes(), found)
+    } else {
+        thread::scope(|scope| {
+            let sizes = scope.spawn(|| load.sizes());
+            let found = load.answer();
+            let died = |_| "rgopls: the thread that asked for the sizes of types died".to_owned();
+            (sizes.join().map_err(died).and_then(|sizes| sizes), found)
+        })
+    };
+    let (compiler, arch) = sizes?;
     let found = found?;
     let Some(sizes) = Sizes::of(&compiler, &arch) else {
         let (compiler, arch) = (quote(&compiler), quote(&arch));
