@@ -120,6 +120,7 @@ fn main() -> io::Result<()> {
             unsaved: &[],
             tell: None,
             now: SystemTime::now,
+            native: None,
         };
         let load = || list(&request).map_or(0, |loaded| loaded.packages.len());
         stopwatch::report(&format!("load/{count}"), load)?;

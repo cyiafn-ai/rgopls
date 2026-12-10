@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 buildconstraint = { path = "../buildconstraint" }
 gobuild = { path = "../gobuild" }
+golist = { path = "../golist" }
 gomodfile = { path = "../gomodfile" }
 gopath = { path = "../gopath" }
 gosort = { path = "../gosort" }

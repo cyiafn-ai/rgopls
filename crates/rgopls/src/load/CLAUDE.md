@@ -33,6 +33,9 @@ It runs the `go` command (`goListDriver`, `getSizesForArgs`,
   what it comes to, and `Files`, the packages of the files of a query.
 - `refine.rs` is `Loaded` with its `Import`s and `refine`: the graph
   of imports.
+- `native.rs` is `Native`: what the `go` command of a view builds
+  with, asked once (`probe`), and `list`, which has the `golist` crate
+  print what `go list` would, where it answers as the command does.
 - `overlay.rs` is `Overlaid`: the unsaved texts of a load, written to
   a directory of their own with the file that tells the `go` command
   of them, and removed when the load is over.
@@ -55,7 +58,7 @@ It runs the `go` command (`goListDriver`, `getSizesForArgs`,
 
 ## What go/packages does, and this copies
 
-- A load runs two things side by side. One asks `go list -f
+- A load runs two things side by side, unless `golist` answers. One asks `go list -f
   "{{context.GOARCH}} {{context.Compiler}}" -- unsafe` behind the
   build flags, for the sizes of types. The other asks for the release
   tags again, as `crate::gocommand` does, and then `go list -e
@@ -146,6 +149,39 @@ It runs the `go` command (`goListDriver`, `getSizesForArgs`,
   through `Request::tell`: `starting <command>` and `<duration> for
   <command>`, the command with `GOROOT`, `GOPATH`, `GO111MODULE`,
   `GOPROXY` and `PWD` as it sees them in front.
+
+## Listing without the `go` command
+
+The `golist` crate lists packages as Go 1.27's `go list` does, in
+about half the time of the first load. A view asks its command once,
+when it first loads (`Native::probe`): `go env -json` for the
+variables a listing depends on, and `go list -e -f
+{{context.ToolTags}} -- unsafe`, both with `GOTOOLCHAIN=local` and
+`GO111MODULE=off`. Nothing is asked unless `GOROOT/VERSION` says
+`go1.27.`, so a command that stands in for `go` in a test is never
+probed. The view has no `Native` when the command's `GOROOT` is not
+the view's, its `GOVERSION` is not Go 1.27, `GOFLAGS` is set,
+`GOOS` is `windows`, `GO111MODULE` is not one of the four values Go
+knows, or `GOWORK` names a relative path.
+
+- A load with build flags or unsaved texts goes to the command.
+- `golist` declines whatever it cannot answer as the command would
+  (`golist::NeedsGo`), and the load then runs the command.
+- A package outside `GOROOT` with files that `cgo` makes goes to the
+  command: their names are in the command's build cache.
+- `golist::TESTMAIN`, the test program's file, becomes
+  `$GOCACHE/testmain.go`, so gopls's `isTestMain` drops the program
+  as it drops the command's, whose file is in the build cache.
+- Where `golist` listed the packages the release tags and the sizes
+  are answered here too, the sizes after the packages. Where it did
+  not, both are asked of the command as before: in a module whose
+  `go.mod` is broken only the command's failure to tell the sizes
+  makes the load fail as go/packages's does.
+- With `verboseOutput` an answer of `golist` is told of as a run of
+  the command. Its test program's file is named `$GOCACHE/testmain.go`
+  where the command's has a hashed name in the build cache: the one
+  difference that a comparison of whole sessions on real folders
+  found.
 
 ## Decisions
 

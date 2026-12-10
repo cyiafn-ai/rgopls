@@ -91,7 +91,8 @@ folding ranges, selection ranges and document symbols of a file.
   the check for a second view of one directory. `renew` is gopls's
   `UpdateFolders`, new views for all folders at once. `place` is the URI
   gopls remembers a folder by. `check_go_versions` is what the user
-  is told about an old Go.
+  is told about an old Go. `View::native` is what
+  `crate::load::Native::probe` found when the view first loaded.
 - `loading.rs` is the loads of a view: `workspace` for all its
   packages, `again` for the stale ones by their paths, and `file`
   for the package of one file. What the `go`

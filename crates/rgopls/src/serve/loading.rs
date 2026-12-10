@@ -19,7 +19,7 @@ use super::server::Server;
 use super::view::View;
 use crate::duration;
 use crate::kind::{Built, Kind};
-use crate::load::{self, Request, Unsaved};
+use crate::load::{self, Native, Request, Unsaved};
 use crate::metadata::PkgPath;
 use crate::oserror::path_error;
 use crate::settings::{Flag, List};
@@ -181,8 +181,12 @@ fn load<W: Write + Send>(
     let settings = &view.folder.settings;
     let env = env(view);
     let env = env.iter().map(|(name, value)| (&**name, &**value));
-    let env: Vec<(&str, &str)> = env.chain(more.iter().copied()).collect();
+    let own: Vec<(&str, &str)> = env.collect();
     let root = protocol::path_of(&view.definition.root).unwrap_or_default();
+    let native = view
+        .native
+        .get_or_init(|| Native::probe(&server.host, &root, &own, &view.folder.env));
+    let env: Vec<(&str, &str)> = own.iter().copied().chain(more.iter().copied()).collect();
     let tell = |text: &str| link.log(Level::Info, text);
     let unsaved = unsaved(server);
     let unsaved: Vec<Unsaved<'_>> = unsaved
@@ -198,6 +202,7 @@ fn load<W: Write + Send>(
         unsaved: &unsaved,
         tell: settings.flag(Flag::VERBOSE_OUTPUT).then_some(&tell),
         now: link.now,
+        native: native.as_ref(),
     };
     let start = (link.now)();
     let listed = load::list(&request);

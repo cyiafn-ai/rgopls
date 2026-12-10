@@ -13,7 +13,8 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   known, which tells a program of one file. `gounicode` splits
   what the `go` command prints at white space as Go does, and
   `gotypes` knows which compilers and processors have sizes of types,
-  which a load of packages asks the command for. For tests only, `recorded`
+  which a load of packages asks the command for. `golist` lists
+  packages in place of `go list` where it answers as the command does. For tests only, `recorded`
   compares with what gopls answered, `goregexp` matches the patterns
   of gopls's own tests and `marker` runs gopls's marker tests, and
   `stopwatch` times the benchmark. A dependency from outside the workspace needs
