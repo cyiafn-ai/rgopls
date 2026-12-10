@@ -5,16 +5,52 @@
 //! child is a 32-bit id where Go has a pointer or an interface, and text is
 //! a position in the source where Go has a string.
 
-/// Evaluates `$body` with `$node` bound to the node that a tagged id
-/// names, once for each kind in the list.
-macro_rules! with_node {
-    ($tree:expr, $id:expr, |$node:ident| $body:expr, $kind:ident { $($variant:ident)+ }) => {
+/// Evaluates `$body` with `$typed` bound to the id that a tagged id
+/// names in the arena of its kind, once for each kind in the list.
+macro_rules! with_kind {
+    ($id:expr, |$typed:ident| $body:expr, $kind:ident { $($variant:ident)+ }) => {
         match $id.kind() {
-            $($kind::$variant(id) => {
-                let $node = $tree.get(id);
-                $body
-            })+
+            $($kind::$variant($typed) => $body,)+
         }
+    };
+}
+
+/// Evaluates `$body` with `$typed` bound to the id of the expression `$id`
+/// in the arena of its kind.
+macro_rules! with_expr_id {
+    ($id:expr, |$typed:ident| $body:expr) => {
+        with_kind!($id, |$typed| $body, Expr {
+            Bad Ident Ellipsis BasicLit FuncLit CompositeLit Paren Selector Index IndexList
+            Slice TypeAssert Call Star Unary Binary KeyValue ArrayType StructType FuncType
+            InterfaceType MapType ChanType
+        })
+    };
+}
+
+/// Evaluates `$body` with `$typed` bound to the id of the statement `$id`
+/// in the arena of its kind.
+macro_rules! with_stmt_id {
+    ($id:expr, |$typed:ident| $body:expr) => {
+        with_kind!($id, |$typed| $body, Stmt {
+            Bad Decl Empty Labeled Expr Send IncDec Assign Go Defer Return Branch Block If Case
+            Switch TypeSwitch Comm Select For Range
+        })
+    };
+}
+
+/// Evaluates `$body` with `$typed` bound to the id of the spec `$id` in
+/// the arena of its kind.
+macro_rules! with_spec_id {
+    ($id:expr, |$typed:ident| $body:expr) => {
+        with_kind!($id, |$typed| $body, Spec { Import Value Type })
+    };
+}
+
+/// Evaluates `$body` with `$typed` bound to the id of the declaration
+/// `$id` in the arena of its kind.
+macro_rules! with_decl_id {
+    ($id:expr, |$typed:ident| $body:expr) => {
+        with_kind!($id, |$typed| $body, Decl { Bad Gen Func })
     };
 }
 
@@ -22,10 +58,9 @@ macro_rules! with_node {
 /// `$id`, whatever its kind.
 macro_rules! with_expr {
     ($tree:expr, $id:expr, |$node:ident| $body:expr) => {
-        with_node!($tree, $id, |$node| $body, Expr {
-            Bad Ident Ellipsis BasicLit FuncLit CompositeLit Paren Selector Index IndexList
-            Slice TypeAssert Call Star Unary Binary KeyValue ArrayType StructType FuncType
-            InterfaceType MapType ChanType
+        with_expr_id!($id, |typed| {
+            let $node = $tree.get(typed);
+            $body
         })
     };
 }
@@ -34,9 +69,9 @@ macro_rules! with_expr {
 /// `$id`, whatever its kind.
 macro_rules! with_stmt {
     ($tree:expr, $id:expr, |$node:ident| $body:expr) => {
-        with_node!($tree, $id, |$node| $body, Stmt {
-            Bad Decl Empty Labeled Expr Send IncDec Assign Go Defer Return Branch Block If Case
-            Switch TypeSwitch Comm Select For Range
+        with_stmt_id!($id, |typed| {
+            let $node = $tree.get(typed);
+            $body
         })
     };
 }
@@ -44,7 +79,10 @@ macro_rules! with_stmt {
 /// Evaluates `$body` with `$node` bound to the node of the spec `$id`.
 macro_rules! with_spec {
     ($tree:expr, $id:expr, |$node:ident| $body:expr) => {
-        with_node!($tree, $id, |$node| $body, Spec { Import Value Type })
+        with_spec_id!($id, |typed| {
+            let $node = $tree.get(typed);
+            $body
+        })
     };
 }
 
@@ -52,7 +90,10 @@ macro_rules! with_spec {
 /// `$id`.
 macro_rules! with_decl {
     ($tree:expr, $id:expr, |$node:ident| $body:expr) => {
-        with_node!($tree, $id, |$node| $body, Decl { Bad Gen Func })
+        with_decl_id!($id, |typed| {
+            let $node = $tree.get(typed);
+            $body
+        })
     };
 }
 
@@ -64,6 +105,7 @@ mod extent;
 mod fields;
 mod id;
 mod pos;
+mod remap;
 mod slots;
 mod stmts;
 #[cfg(test)]
@@ -85,14 +127,14 @@ pub use fields::{Fields, Visitor, children, go_name, visit};
 pub(crate) use id::MAX_NODES;
 pub use id::{Decl, DeclId, Expr, ExprId, Id, List, Spec, SpecId, Stmt, StmtId};
 pub use pos::Pos;
+pub use remap::{graft, replace};
 pub use slots::Slots;
 pub use stmts::{
     AssignStmt, BadStmt, BlockStmt, BranchStmt, CaseClause, CommClause, DeclStmt, DeferStmt,
     EmptyStmt, ExprStmt, ForStmt, GoStmt, IfStmt, IncDecStmt, LabeledStmt, RangeStmt, ReturnStmt,
     SelectStmt, SendStmt, SwitchStmt, TypeSwitchStmt,
 };
-pub(crate) use tree::Arena;
-pub use tree::{Stored, Tree};
+pub use tree::{Arena, Stored, Tree};
 
 /// Any node of a tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -117,29 +159,30 @@ pub enum Node {
     File,
 }
 
-impl From<Id<Field>> for Node {
-    fn from(id: Id<Field>) -> Self {
-        Self::Field(id)
-    }
+/// Converts between [`Node`] and the ids of the node types that are not
+/// behind a tagged id.
+macro_rules! plain_nodes {
+    ($($variant:ident),+) => {
+        $(impl From<Id<$variant>> for Node {
+            fn from(id: Id<$variant>) -> Self {
+                Self::$variant(id)
+            }
+        }
+
+        impl TryFrom<Node> for Id<$variant> {
+            type Error = Node;
+
+            fn try_from(node: Node) -> Result<Self, Node> {
+                if let Node::$variant(id) = node {
+                    return Ok(id);
+                }
+                Err(node)
+            }
+        })+
+    };
 }
 
-impl From<Id<FieldList>> for Node {
-    fn from(id: Id<FieldList>) -> Self {
-        Self::FieldList(id)
-    }
-}
-
-impl From<Id<Comment>> for Node {
-    fn from(id: Id<Comment>) -> Self {
-        Self::Comment(id)
-    }
-}
-
-impl From<Id<CommentGroup>> for Node {
-    fn from(id: Id<CommentGroup>) -> Self {
-        Self::CommentGroup(id)
-    }
-}
+plain_nodes!(Field, FieldList, Comment, CommentGroup);
 
 /// `x` without the parentheses around it: Go's `ast.Unparen`.
 #[must_use]

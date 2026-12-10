@@ -57,7 +57,9 @@ func selected(snapshot *cache.Snapshot, pgf *parsego.File, at protocol.Position)
 	for i, node := range path {
 		rng, err := pgf.NodeRange(node)
 		if err != nil {
-			return "error " + err.Error()
+			// The words name positions of gopls's file set, which
+			// differ from run to run.
+			return "error unplaced"
 		}
 		words[i] = fmt.Sprintf("%d:%d-%d:%d", rng.Start.Line, rng.Start.Character, rng.End.Line, rng.End.Character)
 	}
@@ -88,7 +90,7 @@ func selectionPositions(rng *rand.Rand, src string) []protocol.Position {
 // recordSelection writes the records of the seeds and of n edited
 // files of the gopls module in src: for selection.tsv, the positions
 // and the text, and what gopls answers for each position, for files
-// without syntax errors; for enclosing.tsv, ten parts of the file,
+// with or without syntax errors; for enclosing.tsv, ten parts of the file,
 // each start:end, and the path that encloses each, for every file.
 // what is "selection" or "enclosing".
 func recordSelection(out *bufio.Writer, what, src string, n int) {
@@ -109,7 +111,7 @@ func recordSelection(out *bufio.Writer, what, src string, n int) {
 		}
 		handle := foldedText{uri: "file:///f/selected.go", src: []byte(text)}
 		pgf, err := snapshot.ParseGo(context.Background(), handle, parsego.Full)
-		if err != nil || pgf.ParseErr != nil {
+		if err != nil {
 			return
 		}
 		positions := selectionPositions(rng, text)

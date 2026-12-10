@@ -22,6 +22,12 @@ type checker and every feature of the server will read it.
 - `fields.rs` is the table of every node's fields under their Go names and
   in Go's order, `visit`, which shows them to a `Visitor`, and `children`,
   the nodes that a node holds.
+- `remap.rs` is how one tree takes nodes from another or swaps a child:
+  `graft` copies a statement with every node below it from another tree
+  and moves their positions, and `replace` puts a node in the place of a
+  child of a parent. The `Mapper` that both use visits every position
+  and child field of a node, through the table of `fields.rs`. gopls's
+  repair of broken files needs both.
 - `slots.rs` is `Slots`: a number for each expression of a tree, from 0
   and without gaps, so that a pass keeps what it learns about the
   expressions in a `Vec` instead of a map.
@@ -47,9 +53,10 @@ change that grows a node must say why.
 
 ## Invariants
 
-- A child is made before its parent, except where `extract_name` in the
-  parser rewrites one node in place with `Tree::set`. No node can reach
-  itself.
+- The parser makes a child before its parent, except where
+  `extract_name` rewrites one node in place with `Tree::set`. `graft`
+  and `replace` give old parents new children, so a tree they changed
+  has no such order. No node can reach itself.
 - `Tree::get` with an id that names no node answers a node of zeros. It
   never panics, so an id of another tree is harmless.
 - One arena holds at most `MAX_NODES` nodes, 2^27 - 1, the largest index a
@@ -60,7 +67,8 @@ change that grows a node must say why.
 - `extent.rs` and the tests walk trees with loops and their own stacks. A
   tree can be 100,000 nodes deep, so nothing here recurses over nodes.
 - `Tree::all::<ImportSpec>()` and `Tree::all::<CommentGroup>()` are in
-  source order. They are Go's `File.Imports` and `File.Comments`, which is
+  source order. `graft` adds no import, as gopls's grafts add none to
+  `File.Imports`. They are Go's `File.Imports` and `File.Comments`, which is
   why `File` has neither field.
 
 ## Differences from go/ast

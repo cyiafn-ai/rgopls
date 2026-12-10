@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 use gosyntax::ast::{Pos, go_name};
+use gosyntax::parser::{Mode, parse_file};
 use protocol::{Position, Range};
 
 use super::File;
@@ -79,8 +80,9 @@ fn number(pos: Pos) -> usize {
 /// part that it asks about.
 fn enclosed(input: &[u8]) -> String {
     let (words, src) = question(input);
-    let file = File::parse(src);
-    let tree = file.tree();
+    // The recorder asks Go's own parse, which mends nothing.
+    let parsed = parse_file(src, Mode::ALL_ERRORS | Mode::PARSE_COMMENTS);
+    let tree = &parsed.tree;
     let lines: Vec<String> = words
         .split(' ')
         .map(|word| {
@@ -123,7 +125,7 @@ fn selected(input: &[u8]) -> String {
                     .collect::<Vec<_>>()
                     .join(" "),
                 Err(Unranged::Position(error)) => format!("error {error}"),
-                Err(Unranged::Node) => "error node".to_owned(),
+                Err(Unranged::Node) => "error unplaced".to_owned(),
             }
         })
         .collect();
@@ -143,7 +145,7 @@ fn enclosing_agrees() {
 
 #[test]
 fn the_seeds_select_as_in_gopls() {
-    assert_eq!(recorded::compare(SELECTION, selected), Ok(271));
+    assert_eq!(recorded::compare(SELECTION, selected), Ok(399));
 }
 
 #[test]

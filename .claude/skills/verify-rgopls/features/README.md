@@ -67,8 +67,8 @@ files beside the code.
   `null` and the errors, and the same sessions played to gopls.
 - [Selection ranges](./selection-ranges.md):
   `textDocument/selectionRange` for open files and files on disk,
-  positions in UTF-16 and outside the file, files of other kinds, the
-  refusal of a file with a syntax error, and the same session played
+  positions in UTF-16 and outside the file, files of other kinds, files
+  with syntax errors, and the same session played
   to gopls.
 - [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
   on a tree with one planted violation per check.

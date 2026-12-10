@@ -4,6 +4,7 @@
 pub mod enclosing;
 mod file;
 pub mod folding;
+pub mod mend;
 pub mod selection;
 
 pub use file::File;

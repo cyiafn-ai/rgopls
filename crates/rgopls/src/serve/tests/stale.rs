@@ -189,14 +189,23 @@ fn asked(got: &[String], folder: &str) -> Vec<String> {
 
 /// What the `go` command is asked to list after the `change` in a
 /// session with the settings `settings`.
-fn asks(settings: &str, (listing, before, change, _): &Change) -> Vec<String> {
+fn asks(settings: &str, (listing, before, change, want): &Change) -> Vec<String> {
     let (root, path) = staged(listing, "");
     let folder = format!("{path}/m");
     let placed = |step: &String| step.replace(FOLDER, &folder);
     let (mut session, _) = viewed(&root, &folder, settings);
     let before: Vec<String> = before.iter().map(placed).collect();
     heard(&session, &before, (8, 300));
-    let got = heard(&session, &[placed(change)], (9, 300));
+    let mut got = heard(&session, &[placed(change)], (9, 300));
+    // The diagnosis is due at once after the change, but on a busy
+    // machine it can start after the request that ends `heard`. Wait
+    // a while for the lists the case expects before judging.
+    for id in 10..60 {
+        if asked(&got, &folder).len() >= want.len() {
+            break;
+        }
+        got.extend(heard(&session, &[], (id, 100)));
+    }
     assert_eq!(session.end(true).code, 0);
     fs::remove_dir_all(root).unwrap();
     asked(&got, &folder)

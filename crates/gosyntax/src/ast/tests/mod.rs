@@ -6,6 +6,7 @@
 
 mod comment;
 mod directive;
+mod remap;
 mod slots;
 
 use super::{

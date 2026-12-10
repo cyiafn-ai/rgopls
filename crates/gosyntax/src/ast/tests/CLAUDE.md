@@ -9,6 +9,9 @@
   Go's own tables.
 - `directive.rs` tests `Directive` on the tables of Go's
   `directive_test.go`.
+- `remap.rs` tests that `graft` moves the positions of the statement it
+  copies and adds no import, and that `replace` swaps a child only where
+  a node of its kind can be.
 - `slots.rs` tests that every expression of a parsed file has a slot of
   its own and that a file without expressions has none.
 

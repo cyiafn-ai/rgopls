@@ -64,6 +64,15 @@ func selectedSeeds() [][]step {
 		viewed(fold, soon+`,"templateExtensions":["foo",""]`, plain, selectAt(1, "fold/a.foo", "0:0"),
 			selectAt(2, "fold/none", "0:0"), selectAt(3, "fold/f.txt", "0:0"), stop),
 		viewed(fold, soon+`,"templateExtensions":[".foo"]`, plain, selectAt(1, "fold/a.foo", "0:0"), stop),
+		// Files with syntax errors, which gopls mends first: one whose
+		// braces it adds, and one whose positions move with what it adds
+		// to the text. An empty file is left out: gopls's error for it
+		// names a position of its file set, which differs between runs.
+		viewed(fold, soon, plain,
+			opened(3, "fold/b.go", "go", 1, "package fold\n\nfunc f() {\n\tif x\n\tdefer y.\n\tz.\n}\n"),
+			selectAt(4, "fold/b.go", "3:4", "3:5", "4:8", "4:9", "5:3", "6:0", "1:0"),
+			edited(5, "fold/b.go", 2, whole("package fold\n\nfunc f() {\n\tfor i := 0; i < n\n\ta := []int\n\tswitch {\n\tdef\n}\n")),
+			selectAt(6, "fold/b.go", "3:9", "3:18", "4:9", "4:11", "6:2", "7:0"), stop),
 		// What the editor calls an open file counts before its name.
 		viewed(fold, soon, plain,
 			opened(1, "fold/f.txt", "go", 1, foldedClauses), selectAt(2, "fold/f.txt", "8:3", "11:2"),
@@ -82,10 +91,11 @@ func selectedSeeds() [][]step {
 	}
 }
 
-// What a session about selection ranges draws from: texts without
-// syntax errors, places in them and outside. An empty text has one.
+// What a session about selection ranges draws from: texts with and without
+// syntax errors, and places in them and outside.
 var (
-	selectedTexts     = []string{foldedOnDisk, foldedClauses, foldedReturns, "package fold\n", "package fold\n\nvar s = \"\U0001F600é\" + x\n"}
+	selectedTexts = []string{foldedOnDisk, foldedClauses, foldedReturns, "package fold\n", "package fold\n\nvar s = \"\U0001F600é\" + x\n",
+		"package fold\n\nfunc f() {\n\tif x\n\tdefer y.\n\tz.\n}\n"}
 	selectedPositions = []string{"0:0", "0:3", "2:4", "4:6", "5:2", "6:3", "8:3", "9:5", "11:2", "2:200", "40:0", "3:1"}
 )
 

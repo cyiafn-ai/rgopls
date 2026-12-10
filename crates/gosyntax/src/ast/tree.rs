@@ -2,6 +2,7 @@
 
 use super::id::{DeclId, ExprId, Id, List, MAX_NODES, SpecId, StmtId};
 use super::pos::Pos;
+use super::remap::{Mapper, Remap};
 use super::{Node, decls as d, exprs as e, extent, stmts as s};
 
 /// A type the tree keeps in an arena: a node, or an id in a list of ids.
@@ -11,9 +12,17 @@ pub trait Stored: Copy + Default {
     fn all(tree: &Tree) -> &[Self];
 }
 
-/// The parser's side of [`Stored`]: the arena to add to.
+/// The arena of a type that [`Tree::push`] adds to.
 pub trait Arena: Stored {
+    /// The arena of the type in `tree`.
     fn arena(tree: &mut Tree) -> &mut Vec<Self>;
+}
+
+/// An [`Arena`] whose nodes [`graft`](super::graft) can move to another
+/// tree.
+pub trait Placed: Arena + Remap {
+    /// How many values of the type a tree held, by `lengths`.
+    fn base(lengths: &Lengths) -> usize;
 }
 
 /// How many nodes of one kind a tree holds at most.
@@ -56,7 +65,34 @@ macro_rules! arenas {
                     &mut tree.$field
                 }
             }
+
+            impl Placed for $ty {
+                fn base(lengths: &Lengths) -> usize {
+                    lengths.$field
+                }
+            }
         )+
+
+        /// How many values each arena of a tree held.
+        #[derive(Clone, Copy, Debug)]
+        pub struct Lengths {
+            $($field: usize,)+
+        }
+
+        /// How many values each arena of `tree` holds.
+        pub const fn lengths(tree: &Tree) -> Lengths {
+            Lengths { $($field: tree.$field.len(),)+ }
+        }
+
+        /// Adds every value of `from` to `into` in the same order, after
+        /// `mapper` has seen its positions and children.
+        pub fn append<M: Mapper>(into: &mut Tree, from: &Tree, mapper: &mut M) {
+            $(for value in &from.$field {
+                let mut value = *value;
+                value.remap(mapper);
+                into.push(value);
+            })+
+        }
 
         /// Gives the spare capacity of every arena of `tree` back.
         fn shrink(tree: &mut Tree) {
@@ -187,7 +223,7 @@ impl Tree {
     /// Adds `node` and returns its id. A tree that already holds as many
     /// nodes of the kind as an id can name drops `node`, answers with the
     /// last node it has, and is full from then on.
-    pub(crate) fn push<T: Arena>(&mut self, node: T) -> Id<T> {
+    pub fn push<T: Arena>(&mut self, node: T) -> Id<T> {
         let capacity = self.capacity.0;
         let arena = T::arena(self);
         let index = arena.len();
@@ -204,8 +240,10 @@ impl Tree {
         self.capacity = Capacity(nodes.min(MAX_NODES));
     }
 
-    /// Whether the tree has dropped a node for lack of room.
-    pub(crate) const fn is_full(&self) -> bool {
+    /// Whether the tree has dropped a node for lack of room. Nothing may
+    /// read a full tree.
+    #[must_use]
+    pub const fn is_full(&self) -> bool {
         self.full
     }
 
@@ -218,10 +256,15 @@ impl Tree {
     }
 
     /// Replaces the node `id` names.
-    pub(crate) fn set<T: Arena>(&mut self, id: Id<T>, node: T) {
+    pub fn set<T: Arena>(&mut self, id: Id<T>, node: T) {
         if let Some(slot) = T::arena(self).get_mut(id.index()) {
             *slot = node;
         }
+    }
+
+    /// Replaces the file node.
+    pub(crate) const fn set_file(&mut self, file: d::File) {
+        self.file = file;
     }
 
     /// Sets the file node and gives spare capacity back.

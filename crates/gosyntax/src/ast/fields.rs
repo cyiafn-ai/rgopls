@@ -6,6 +6,7 @@
 
 use super::id::{Decl, Expr, List, Spec, Stmt};
 use super::pos::Pos;
+use super::remap::{Mapper, Remap};
 use super::tree::Stored;
 use super::{Node, Tree, decls as d, exprs as e, stmts as s};
 use crate::token::Token;
@@ -54,216 +55,274 @@ where
     (0..list.len()).map(move |index| Node::from(list.id(index)))
 }
 
-/// Implements [`Fields`] for node types. Each entry is the type and the
-/// calls it makes on the visitor `$v`, over the node `$n` and the tree
-/// `$t`.
+/// Tells a [`Visitor`] one field of `$n`, by the kind of the field.
+macro_rules! tell {
+    ($v:ident, $t:ident, $n:ident, pos $name:ident $field:ident) => {
+        $v.pos(stringify!($name), $n.$field)
+    };
+    ($v:ident, $t:ident, $n:ident, token $name:ident $field:ident) => {
+        $v.token(stringify!($name), $n.$field)
+    };
+    ($v:ident, $t:ident, $n:ident, flag $name:ident $field:ident) => {
+        $v.flag(stringify!($name), $n.$field)
+    };
+    ($v:ident, $t:ident, $n:ident, dir $name:ident $field:ident) => {
+        $v.dir(stringify!($name), $n.$field)
+    };
+    ($v:ident, $t:ident, $n:ident, node $name:ident $field:ident) => {
+        $v.node(stringify!($name), Some($n.$field))
+    };
+    ($v:ident, $t:ident, $n:ident, opt $name:ident $field:ident) => {
+        $v.node(stringify!($name), $n.$field)
+    };
+    ($v:ident, $t:ident, $n:ident, list $name:ident $field:ident) => {
+        $v.nodes(stringify!($name), ids($t, $n.$field))
+    };
+    ($v:ident, $t:ident, $n:ident, values $name:ident $field:ident) => {
+        $v.nodes(stringify!($name), values($n.$field))
+    };
+}
+
+/// Shows a [`Mapper`] one field of `$n` that it may change: a position or
+/// a child. Tokens, flags and directions stay as they are.
+macro_rules! show {
+    ($m:ident, $n:ident, pos $field:ident) => {
+        $m.pos(&mut $n.$field)
+    };
+    ($m:ident, $n:ident, node $field:ident) => {
+        $m.child(&mut $n.$field)
+    };
+    ($m:ident, $n:ident, opt $field:ident) => {
+        if let Some(child) = &mut $n.$field {
+            $m.child(child);
+        }
+    };
+    ($m:ident, $n:ident, list $field:ident) => {
+        $m.list(&mut $n.$field)
+    };
+    ($m:ident, $n:ident, values $field:ident) => {
+        $m.values(&mut $n.$field)
+    };
+    ($m:ident, $n:ident, $other:ident $field:ident) => {};
+}
+
+/// Implements [`Fields`] and [`Remap`] for node types from one table: each
+/// entry is the type and its fields in Go's order, each field as its kind,
+/// its Go name and its name here.
 macro_rules! fields {
-    ($n:ident, $t:ident, $v:ident; $($from:ident :: $node:ident { $($call:expr;)* })+) => {
+    ($($from:ident :: $node:ident { $($kind:ident $name:ident $field:ident;)* })+) => {
         $(impl Fields for $from::$node {
             const NAME: &'static str = stringify!($node);
 
-            fn fields<V: Visitor>(&self, $t: &Tree, $v: &mut V) {
-                let (_, $n): (&Tree, &Self) = ($t, self);
-                $($call;)*
+            fn fields<V: Visitor>(&self, tree: &Tree, visitor: &mut V) {
+                let (_, node): (&Tree, &Self) = (tree, self);
+                $(tell!(visitor, tree, node, $kind $name $field);)*
+            }
+        }
+
+        impl Remap for $from::$node {
+            fn remap<M: Mapper>(&mut self, mapper: &mut M) {
+                let node = self;
+                $(show!(mapper, node, $kind $field);)*
             }
         })+
     };
 }
 
-fields! { n, tree, v;
-    e::BadExpr { v.pos("From", n.from); v.pos("To", n.to); }
-    e::Ident { v.pos("NamePos", n.pos); }
-    e::Ellipsis { v.pos("Ellipsis", n.ellipsis); v.node("Elt", n.elt); }
-    e::BasicLit { v.pos("ValuePos", n.pos); v.pos("ValueEnd", n.end); v.token("Kind", n.kind); }
-    e::FuncLit { v.node("Type", Some(n.ty)); v.node("Body", Some(n.body)); }
+fields! {
+    e::BadExpr { pos From from; pos To to; }
+    e::Ident { pos NamePos pos; }
+    e::Ellipsis { pos Ellipsis ellipsis; opt Elt elt; }
+    e::BasicLit { pos ValuePos pos; pos ValueEnd end; token Kind kind; }
+    e::FuncLit { node Type ty; node Body body; }
     e::CompositeLit {
-        v.node("Type", n.ty);
-        v.pos("Lbrace", n.lbrace);
-        v.nodes("Elts", ids(tree, n.elts));
-        v.pos("Rbrace", n.rbrace);
+        opt Type ty;
+        pos Lbrace lbrace;
+        list Elts elts;
+        pos Rbrace rbrace;
     }
-    e::ParenExpr { v.pos("Lparen", n.lparen); v.node("X", Some(n.x)); v.pos("Rparen", n.rparen); }
-    e::SelectorExpr { v.node("X", Some(n.x)); v.node("Sel", Some(n.sel)); }
+    e::ParenExpr { pos Lparen lparen; node X x; pos Rparen rparen; }
+    e::SelectorExpr { node X x; node Sel sel; }
     e::IndexExpr {
-        v.node("X", Some(n.x));
-        v.pos("Lbrack", n.lbrack);
-        v.node("Index", Some(n.index));
-        v.pos("Rbrack", n.rbrack);
+        node X x;
+        pos Lbrack lbrack;
+        node Index index;
+        pos Rbrack rbrack;
     }
     e::IndexListExpr {
-        v.node("X", Some(n.x));
-        v.pos("Lbrack", n.lbrack);
-        v.nodes("Indices", ids(tree, n.indices));
-        v.pos("Rbrack", n.rbrack);
+        node X x;
+        pos Lbrack lbrack;
+        list Indices indices;
+        pos Rbrack rbrack;
     }
     e::SliceExpr {
-        v.node("X", Some(n.x));
-        v.pos("Lbrack", n.lbrack);
-        v.node("Low", n.low);
-        v.node("High", n.high);
-        v.node("Max", n.max);
-        v.flag("Slice3", n.slice3);
-        v.pos("Rbrack", n.rbrack);
+        node X x;
+        pos Lbrack lbrack;
+        opt Low low;
+        opt High high;
+        opt Max max;
+        flag Slice3 slice3;
+        pos Rbrack rbrack;
     }
     e::TypeAssertExpr {
-        v.node("X", Some(n.x));
-        v.pos("Lparen", n.lparen);
-        v.node("Type", n.ty);
-        v.pos("Rparen", n.rparen);
+        node X x;
+        pos Lparen lparen;
+        opt Type ty;
+        pos Rparen rparen;
     }
     e::CallExpr {
-        v.node("Fun", Some(n.fun));
-        v.pos("Lparen", n.lparen);
-        v.nodes("Args", ids(tree, n.args));
-        v.pos("Ellipsis", n.ellipsis);
-        v.pos("Rparen", n.rparen);
+        node Fun fun;
+        pos Lparen lparen;
+        list Args args;
+        pos Ellipsis ellipsis;
+        pos Rparen rparen;
     }
-    e::StarExpr { v.pos("Star", n.star); v.node("X", Some(n.x)); }
-    e::UnaryExpr { v.pos("OpPos", n.op_pos); v.token("Op", n.op); v.node("X", Some(n.x)); }
+    e::StarExpr { pos Star star; node X x; }
+    e::UnaryExpr { pos OpPos op_pos; token Op op; node X x; }
     e::BinaryExpr {
-        v.node("X", Some(n.x));
-        v.pos("OpPos", n.op_pos);
-        v.token("Op", n.op);
-        v.node("Y", Some(n.y));
+        node X x;
+        pos OpPos op_pos;
+        token Op op;
+        node Y y;
     }
-    e::KeyValueExpr { v.node("Key", Some(n.key)); v.pos("Colon", n.colon); v.node("Value", Some(n.value)); }
-    e::ArrayType { v.pos("Lbrack", n.lbrack); v.node("Len", n.len); v.node("Elt", Some(n.elt)); }
-    e::StructType { v.pos("Struct", n.struct_pos); v.node("Fields", Some(n.fields)); }
+    e::KeyValueExpr { node Key key; pos Colon colon; node Value value; }
+    e::ArrayType { pos Lbrack lbrack; opt Len len; node Elt elt; }
+    e::StructType { pos Struct struct_pos; node Fields fields; }
     e::FuncType {
-        v.pos("Func", n.func_pos);
-        v.node("TypeParams", n.type_params);
-        v.node("Params", Some(n.params));
-        v.node("Results", n.results);
+        pos Func func_pos;
+        opt TypeParams type_params;
+        node Params params;
+        opt Results results;
     }
-    e::InterfaceType { v.pos("Interface", n.interface_pos); v.node("Methods", Some(n.methods)); }
-    e::MapType { v.pos("Map", n.map_pos); v.node("Key", Some(n.key)); v.node("Value", Some(n.value)); }
+    e::InterfaceType { pos Interface interface_pos; node Methods methods; }
+    e::MapType { pos Map map_pos; node Key key; node Value value; }
     e::ChanType {
-        v.pos("Begin", n.begin);
-        v.pos("Arrow", n.arrow);
-        v.dir("Dir", n.dir);
-        v.node("Value", Some(n.value));
+        pos Begin begin;
+        pos Arrow arrow;
+        dir Dir dir;
+        node Value value;
     }
-    s::BadStmt { v.pos("From", n.from); v.pos("To", n.to); }
-    s::DeclStmt { v.node("Decl", Some(n.decl)); }
-    s::EmptyStmt { v.pos("Semicolon", n.semicolon); v.flag("Implicit", n.implicit); }
-    s::LabeledStmt { v.node("Label", Some(n.label)); v.pos("Colon", n.colon); v.node("Stmt", Some(n.stmt)); }
-    s::ExprStmt { v.node("X", Some(n.x)); }
-    s::SendStmt { v.node("Chan", Some(n.chan)); v.pos("Arrow", n.arrow); v.node("Value", Some(n.value)); }
-    s::IncDecStmt { v.node("X", Some(n.x)); v.pos("TokPos", n.tok_pos); v.token("Tok", n.tok); }
+    s::BadStmt { pos From from; pos To to; }
+    s::DeclStmt { node Decl decl; }
+    s::EmptyStmt { pos Semicolon semicolon; flag Implicit implicit; }
+    s::LabeledStmt { node Label label; pos Colon colon; node Stmt stmt; }
+    s::ExprStmt { node X x; }
+    s::SendStmt { node Chan chan; pos Arrow arrow; node Value value; }
+    s::IncDecStmt { node X x; pos TokPos tok_pos; token Tok tok; }
     s::AssignStmt {
-        v.nodes("Lhs", ids(tree, n.lhs));
-        v.pos("TokPos", n.tok_pos);
-        v.token("Tok", n.tok);
-        v.nodes("Rhs", ids(tree, n.rhs));
+        list Lhs lhs;
+        pos TokPos tok_pos;
+        token Tok tok;
+        list Rhs rhs;
     }
-    s::GoStmt { v.pos("Go", n.go_pos); v.node("Call", Some(n.call)); }
-    s::DeferStmt { v.pos("Defer", n.defer_pos); v.node("Call", Some(n.call)); }
-    s::ReturnStmt { v.pos("Return", n.return_pos); v.nodes("Results", ids(tree, n.results)); }
-    s::BranchStmt { v.pos("TokPos", n.tok_pos); v.token("Tok", n.tok); v.node("Label", n.label); }
-    s::BlockStmt { v.pos("Lbrace", n.lbrace); v.nodes("List", ids(tree, n.list)); v.pos("Rbrace", n.rbrace); }
+    s::GoStmt { pos Go go_pos; node Call call; }
+    s::DeferStmt { pos Defer defer_pos; node Call call; }
+    s::ReturnStmt { pos Return return_pos; list Results results; }
+    s::BranchStmt { pos TokPos tok_pos; token Tok tok; opt Label label; }
+    s::BlockStmt { pos Lbrace lbrace; list List list; pos Rbrace rbrace; }
     s::IfStmt {
-        v.pos("If", n.if_pos);
-        v.node("Init", n.init);
-        v.node("Cond", Some(n.cond));
-        v.node("Body", Some(n.body));
-        v.node("Else", n.els);
+        pos If if_pos;
+        opt Init init;
+        node Cond cond;
+        node Body body;
+        opt Else els;
     }
     s::CaseClause {
-        v.pos("Case", n.case_pos);
-        v.nodes("List", ids(tree, n.list));
-        v.pos("Colon", n.colon);
-        v.nodes("Body", ids(tree, n.body));
+        pos Case case_pos;
+        list List list;
+        pos Colon colon;
+        list Body body;
     }
     s::SwitchStmt {
-        v.pos("Switch", n.switch_pos);
-        v.node("Init", n.init);
-        v.node("Tag", n.tag);
-        v.node("Body", Some(n.body));
+        pos Switch switch_pos;
+        opt Init init;
+        opt Tag tag;
+        node Body body;
     }
     s::TypeSwitchStmt {
-        v.pos("Switch", n.switch_pos);
-        v.node("Init", n.init);
-        v.node("Assign", Some(n.assign));
-        v.node("Body", Some(n.body));
+        pos Switch switch_pos;
+        opt Init init;
+        node Assign assign;
+        node Body body;
     }
     s::CommClause {
-        v.pos("Case", n.case_pos);
-        v.node("Comm", n.comm);
-        v.pos("Colon", n.colon);
-        v.nodes("Body", ids(tree, n.body));
+        pos Case case_pos;
+        opt Comm comm;
+        pos Colon colon;
+        list Body body;
     }
-    s::SelectStmt { v.pos("Select", n.select_pos); v.node("Body", Some(n.body)); }
+    s::SelectStmt { pos Select select_pos; node Body body; }
     s::ForStmt {
-        v.pos("For", n.for_pos);
-        v.node("Init", n.init);
-        v.node("Cond", n.cond);
-        v.node("Post", n.post);
-        v.node("Body", Some(n.body));
+        pos For for_pos;
+        opt Init init;
+        opt Cond cond;
+        opt Post post;
+        node Body body;
     }
     s::RangeStmt {
-        v.pos("For", n.for_pos);
-        v.node("Key", n.key);
-        v.node("Value", n.value);
-        v.pos("TokPos", n.tok_pos);
-        v.token("Tok", n.tok);
-        v.pos("Range", n.range_pos);
-        v.node("X", Some(n.x));
-        v.node("Body", Some(n.body));
+        pos For for_pos;
+        opt Key key;
+        opt Value value;
+        pos TokPos tok_pos;
+        token Tok tok;
+        pos Range range_pos;
+        node X x;
+        node Body body;
     }
     d::ImportSpec {
-        v.node("Doc", n.doc);
-        v.node("Name", n.name);
-        v.node("Path", Some(n.path));
-        v.node("Comment", n.comment);
+        opt Doc doc;
+        opt Name name;
+        node Path path;
+        opt Comment comment;
     }
     d::ValueSpec {
-        v.node("Doc", n.doc);
-        v.nodes("Names", ids(tree, n.names));
-        v.node("Type", n.ty);
-        v.nodes("Values", ids(tree, n.values));
-        v.node("Comment", n.comment);
+        opt Doc doc;
+        list Names names;
+        opt Type ty;
+        list Values values;
+        opt Comment comment;
     }
     d::TypeSpec {
-        v.node("Doc", n.doc);
-        v.node("Name", Some(n.name));
-        v.node("TypeParams", n.type_params);
-        v.pos("Assign", n.assign);
-        v.node("Type", Some(n.ty));
-        v.node("Comment", n.comment);
+        opt Doc doc;
+        node Name name;
+        opt TypeParams type_params;
+        pos Assign assign;
+        node Type ty;
+        opt Comment comment;
     }
-    d::BadDecl { v.pos("From", n.from); v.pos("To", n.to); }
+    d::BadDecl { pos From from; pos To to; }
     d::GenDecl {
-        v.node("Doc", n.doc);
-        v.pos("TokPos", n.tok_pos);
-        v.token("Tok", n.tok);
-        v.pos("Lparen", n.lparen);
-        v.nodes("Specs", ids(tree, n.specs));
-        v.pos("Rparen", n.rparen);
+        opt Doc doc;
+        pos TokPos tok_pos;
+        token Tok tok;
+        pos Lparen lparen;
+        list Specs specs;
+        pos Rparen rparen;
     }
     d::FuncDecl {
-        v.node("Doc", n.doc);
-        v.node("Recv", n.recv);
-        v.node("Name", Some(n.name));
-        v.node("Type", Some(n.ty));
-        v.node("Body", n.body);
+        opt Doc doc;
+        opt Recv recv;
+        node Name name;
+        node Type ty;
+        opt Body body;
     }
     d::Field {
-        v.node("Doc", n.doc);
-        v.nodes("Names", ids(tree, n.names));
-        v.node("Type", Some(n.ty));
-        v.node("Tag", n.tag);
-        v.node("Comment", n.comment);
+        opt Doc doc;
+        list Names names;
+        node Type ty;
+        opt Tag tag;
+        opt Comment comment;
     }
-    d::FieldList { v.pos("Opening", n.opening); v.nodes("List", values(n.list)); v.pos("Closing", n.closing); }
-    d::Comment { v.pos("Slash", n.slash); }
-    d::CommentGroup { v.nodes("List", values(n.list)); }
+    d::FieldList { pos Opening opening; values List list; pos Closing closing; }
+    d::Comment { pos Slash slash; }
+    d::CommentGroup { values List list; }
     d::File {
-        v.node("Doc", n.doc);
-        v.pos("Package", n.package_pos);
-        v.node("Name", n.name);
-        v.nodes("Decls", ids(tree, n.decls));
-        v.pos("FileStart", n.start);
-        v.pos("FileEnd", n.end);
+        opt Doc doc;
+        pos Package package_pos;
+        opt Name name;
+        list Decls decls;
+        pos FileStart start;
+        pos FileEnd end;
     }
 }
 
