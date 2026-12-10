@@ -154,7 +154,8 @@ fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
         | Built::Binary(_)
         | Built::Call(_)
         | Built::Composite(_)
-        | Built::Slice(_) => not_a_type(check, e),
+        | Built::Slice(_)
+        | Built::TypeAssert(_) => not_a_type(check, e),
         // The parser puts a key with a value only in a composite
         // literal, and dots only where they are read.
         Built::KeyValue(_) | Built::Ellipsis(_) | Built::Other => {

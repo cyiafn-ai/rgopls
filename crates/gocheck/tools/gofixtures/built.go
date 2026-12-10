@@ -21,7 +21,7 @@ func plain(n ast.Node) bool {
 	case *ast.BadExpr, *ast.Ident, *ast.BasicLit, *ast.ParenExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.StarExpr, *ast.CallExpr:
 	case *ast.SelectorExpr:
 	case *ast.CompositeLit, *ast.KeyValueExpr:
-	case *ast.IndexExpr, *ast.IndexListExpr, *ast.SliceExpr:
+	case *ast.IndexExpr, *ast.IndexListExpr, *ast.SliceExpr, *ast.TypeAssertExpr:
 	case *ast.ArrayType, *ast.MapType, *ast.ChanType, *ast.Ellipsis:
 	case *ast.StructType, *ast.FieldList, *ast.Field, *ast.FuncType:
 	case *ast.InterfaceType:
@@ -113,7 +113,7 @@ func mayDecline(files []*ast.File) bool {
 // mayBeValue reports whether the expression may be a value of a
 // function type, as far as its syntax says: a variable of the package,
 // what a pointer points to, what a call gives or what a channel
-// sends, or what is selected or indexed of anything.
+// sends, or what is selected, indexed or asserted of anything.
 func mayBeValue(x ast.Expr, vars map[string]bool) bool {
 	switch x := x.(type) {
 	case *ast.Ident:
@@ -122,7 +122,7 @@ func mayBeValue(x ast.Expr, vars map[string]bool) bool {
 		return mayBeValue(x.X, vars)
 	case *ast.StarExpr:
 		return mayBeValue(x.X, vars)
-	case *ast.CallExpr, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr:
+	case *ast.CallExpr, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr, *ast.TypeAssertExpr:
 		return true
 	case *ast.UnaryExpr:
 		return x.Op == token.ARROW

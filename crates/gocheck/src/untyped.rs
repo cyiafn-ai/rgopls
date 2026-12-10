@@ -37,6 +37,7 @@ fn typed_along(tree: &Tree, x: ExprId, constant: bool) -> Option<[Option<ExprId>
         | Built::Index(_)
         | Built::IndexList(_)
         | Built::Slice(_)
+        | Built::TypeAssert(_)
         | Built::Other => return None,
         Built::Paren(paren) => [Some(tree.get(paren).x), None],
         Built::Unary(unary) if !constant => [Some(tree.get(unary).x), None],

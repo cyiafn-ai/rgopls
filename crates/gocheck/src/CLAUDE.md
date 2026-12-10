@@ -48,6 +48,8 @@ takes the `Checker`, because a type has one `impl` block here.
   `fieldPath` and its `trie` (`Visited`).
 - `maplit.rs` is the elements of a map literal and the constant keys
   that it has twice: the map case of `compositeLit` and Go's `keyVal`.
+- `assert.rs` is a type assertion `x.(T)`: the case of Go's
+  `exprInternal` for it, and `typeAssertion`.
 - `index.rs` is an index or slice expression and the indices in it:
   Go's `indexExpr`, `sliceExpr`, `singleIndex`, `index` and
   `isValidIndex`. The keys of an array or slice literal are indices
@@ -115,7 +117,8 @@ get a value, the file of the value and the value as written.
 `built` allows files whose declarations are `const`, `var` and `type`
 declarations without type parameters and whose expressions are names,
 literals, parentheses, operators with one or two operands, `*x`,
-selectors, composite literals, index and slice expressions, calls,
+selectors, composite literals, index and slice expressions, type
+assertions, calls,
 and the types `[N]T`, `[]T`,
 `map[K]V`, channels, struct types, function types and interface
 types. A call must convert: a
@@ -123,7 +126,7 @@ call of a built-in function or of a value of a function type is
 declined while it is checked, and so is a struct type with a tag that
 is no UTF-8. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
-else (a type assertion, a function literal, a type parameter) is
+else (a function literal, a type parameter) is
 `Unchecked`, so no answer is ever half right. The
 recorder applies the same rule (`tools/gofixtures/built.go`), and a
 record is Go's whole answer or the word `unbuilt`.
@@ -480,6 +483,29 @@ Go facts that the code keeps:
 - A slice of an untyped string leaves the string untyped in the
   record: only the slice is a `string`.
 
+## Type assertions
+
+`type_assert` checks `x.(T)` in Go's order: the operand, which must
+be a value; `x.(type)` outside a type switch is an error at the
+whole expression; the type of `x` must be an interface, also through
+an alias or a name; then `T` is read as the type of a variable and
+must be valid and complete. An assertion to an interface is always
+possible. To another type it is impossible when `T` lacks a method
+of the interface (`assertion_lacks` of `gotypes`), and the error
+names the first method that is missing with Go's cause
+(`missing_cause`): missing, a field and not a method, wrong type,
+ambiguous, or a pointer to an interface. The value is `Mode::CommaOk`
+with the type `T`, so two variables may share it with the value that
+says whether it holds.
+
+Go facts that the code keeps:
+
+- An impossible assertion still gives a value of `T`: what uses it
+  is checked on.
+- A struct with a field of the method's name in other letters (`M`
+  for `m`) is plain `missing method m`: Go's `missingMethod` names
+  what it finds in other letters only when that is a method.
+
 ## Deep nesting
 
 The checker calls itself for each level of an expression and for each
@@ -677,6 +703,10 @@ was a deliberate break that no recorded package noticed.
   which `expr` refuses before; the core type of a type parameter;
   and the `...` of an array length with a type, which the parser
   does not make.
+- `exprInternal` for a type assertion: `cannot use type assertion on
+  type parameter value`. No type parameter is built.
+- `typeAssertion`: the words of a type switch, which needs
+  statements.
 - `isValidIndex`: the index that may be negative and the words for
   what the index is of, which `make` asks for.
 - `indexExpr`: a generic function to instantiate, the type
@@ -771,7 +801,7 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Local variables, type assertions, function literals,
+Local variables, type switches, function literals,
 type parameters, functions and statements, calls of functions and
 built-in functions, imports, and with them the rest of Go's `Info`:
 instances, and the implicits other than parameters.
