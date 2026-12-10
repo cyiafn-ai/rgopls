@@ -172,19 +172,14 @@ fn write_module(out: &mut String, module: &Module) {
 }
 
 /// Writes a module of the module cache as the value of a member of a
-/// package.
-fn write_required(out: &mut String, module: &Required) {
-    let mut object = Object::open(out, 1);
+/// package, or of the member `Replace` of a module, at `depth`.
+fn write_required(out: &mut String, module: &Required, depth: usize) {
+    let mut object = Object::open(out, depth);
     object.text("Path", &module.path);
     object.text("Version", &module.version);
     if let Some(replace) = &module.replace {
         object.name("Replace");
-        let mut inner = Object::open(object.out, 2);
-        inner.text("Path", &replace.path);
-        inner.text("Dir", &replace.dir);
-        inner.text("GoMod", &replace.go_mod);
-        inner.text("GoVersion", &replace.go_version);
-        inner.close();
+        write_required(object.out, replace, depth + 1);
     }
     object.text("Time", &module.time);
     object.flag("Indirect", module.is_indirect);
@@ -231,7 +226,7 @@ impl Owners<'_> {
             Owner::Required(place) => {
                 if let Some(required) = self.required.get(place) {
                     object.name("Module");
-                    write_required(object.out, required);
+                    write_required(object.out, required, 1);
                 }
             }
         }

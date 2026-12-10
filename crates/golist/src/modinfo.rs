@@ -3,41 +3,28 @@
 
 use super::files::Files;
 use super::modcache::{Release, dir, file, read_info};
-use super::modules::{Trouble, go_mod_key, summary};
+use super::modules::{Trouble, go_mod_key, kept_go_version, summary};
 use super::needs::{NeedsGo, Step};
 use super::package::{Loading, Owner, PackageId};
 use super::replace::Target;
 use super::session::Session;
 use gopath::join;
 
-/// The directory that a `replace` line of a main module puts in the
-/// place of a module.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Replaced {
-    /// The directory as `go list` names it: as the line spells it, or
-    /// in a workspace as seen from the `go.work` file.
-    pub path: Box<str>,
-    /// The directory.
-    pub dir: Box<str>,
-    /// Its `go.mod` file.
-    pub go_mod: Box<str>,
-    /// The version of the `go` line of that file, or nothing without
-    /// one.
-    pub go_version: Box<str>,
-}
-
-/// A module that the build takes from the module cache, or from the
-/// directory that a `replace` line puts in its place.
+/// A module that the build takes from the module cache, or from what
+/// a `replace` line puts in its place: a directory or another version
+/// of the module cache.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Required {
     /// Its path.
     pub path: Box<str>,
     /// Its version.
     pub version: Box<str>,
-    /// The directory that replaces it. Such a module has no time and
-    /// no hashes, and its directory, `go.mod` file and Go version are
-    /// those of the replacement.
-    pub replace: Option<Replaced>,
+    /// What replaces it. Such a module has no time and no hashes, and
+    /// its directory, `go.mod` file and Go version are those of the
+    /// replacement. A directory has only its path as the line spells
+    /// it, or in a workspace as seen from the `go.work` file, and its
+    /// directory, `go.mod` file and Go version.
+    pub replace: Option<Box<Self>>,
     /// When the version was made, as the module cache has it.
     pub time: Box<str>,
     /// Whether no line of a main module's `go.mod` file requires it
@@ -59,16 +46,61 @@ pub struct Required {
 }
 
 /// What `go list` says of `release`, a module that a package was found
-/// in. The module cache says when the version was made in a file that
-/// the walk did not need: where it is missing, the `go` command asks a
-/// server.
+/// in.
 fn describe<F: Files>(
     session: &mut Session<'_, F>,
     release: &Release,
 ) -> Step<Result<Required, Trouble>> {
-    if let Some(target) = session.mains.replacements.of(release).cloned() {
-        return replaced(session, release, target).map(Ok);
-    }
+    let target = session.mains.replacements.of(release).cloned();
+    let read = summary(session, release)?.ok().ok_or(NeedsGo::Internal)?;
+    // Go shows the version it kept for the module's own version.
+    let kept = target
+        .as_ref()
+        .and_then(|_| kept_go_version(session, release));
+    let go_version = kept.unwrap_or_else(|| read.go_version.clone().unwrap_or_default());
+    let replace = match target {
+        None => {
+            return Ok(
+                as_cached(session, release, go_version)?.map(|cached| Required {
+                    is_indirect: session.modules.is_indirect(&release.path),
+                    ..cached
+                }),
+            );
+        }
+        // Go asks no server and no `.info` file for a directory.
+        Some(Target::Dir { shown, dir }) => Required {
+            path: shown,
+            go_mod: join(&dir, "go.mod").into(),
+            dir,
+            go_version,
+            ..Required::default()
+        },
+        Some(Target::Module(actual)) => match as_cached(session, &actual, go_version)? {
+            Ok(replace) => replace,
+            Err(trouble) => return Ok(Err(trouble)),
+        },
+    };
+    Ok(Ok(Required {
+        path: release.path.clone(),
+        version: release.version.clone(),
+        is_indirect: session.modules.is_indirect(&release.path),
+        dir: replace.dir.clone(),
+        go_mod: replace.go_mod.clone(),
+        go_version: replace.go_version.clone(),
+        replace: Some(Box::new(replace)),
+        ..Required::default()
+    }))
+}
+
+/// What `go list` says of `release` as the module cache has it, whose
+/// `go.mod` file has the Go version `go_version`. The module cache
+/// says when the version was made in a file that the walk did not
+/// need: where it is missing, the `go` command asks a server.
+fn as_cached<F: Files>(
+    session: &mut Session<'_, F>,
+    release: &Release,
+    go_version: Box<str>,
+) -> Step<Result<Required, Trouble>> {
     let cache = session.request.module_cache;
     let name = file(cache, release, "info");
     if !session.tree.is_file(&name)? {
@@ -78,48 +110,19 @@ fn describe<F: Files>(
     let Some(info) = info.filter(|info| info.version == release.version) else {
         return Err(NeedsGo::ModuleCache(name.into()));
     };
-    let read = summary(session, release)?.ok().ok_or(NeedsGo::Internal)?;
     let sums = session.modules.sums();
     let shown = |version: &str| sums.recorded(&release.path, version).unwrap_or_default();
     Ok(Ok(Required {
         path: release.path.clone(),
         version: info.version,
-        replace: None,
         time: info.time,
-        is_indirect: session.modules.is_indirect(&release.path),
         dir: dir(cache, release).into(),
         go_mod: file(cache, release, "mod").into(),
-        go_version: read.go_version.clone().unwrap_or_default(),
+        go_version,
         sum: shown(&release.version).into(),
         go_mod_sum: shown(&go_mod_key(&release.version)).into(),
-    }))
-}
-
-/// What `go list` says of `release`, which the directory `target`
-/// replaces: Go asks no server and no `.info` file for such a module.
-fn replaced<F: Files>(
-    session: &mut Session<'_, F>,
-    release: &Release,
-    target: Target,
-) -> Step<Required> {
-    let read = summary(session, release)?.ok().ok_or(NeedsGo::Internal)?;
-    let go_version = read.go_version.clone().unwrap_or_default();
-    let go_mod: Box<str> = join(&target.dir, "go.mod").into();
-    Ok(Required {
-        path: release.path.clone(),
-        version: release.version.clone(),
-        is_indirect: session.modules.is_indirect(&release.path),
-        dir: target.dir.clone(),
-        go_mod: go_mod.clone(),
-        go_version: go_version.clone(),
-        replace: Some(Replaced {
-            path: target.shown,
-            dir: target.dir,
-            go_mod,
-            go_version,
-        }),
         ..Required::default()
-    })
+    }))
 }
 
 /// The module that the walk used as number `used`, described. Trouble

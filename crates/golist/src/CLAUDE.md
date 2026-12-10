@@ -81,11 +81,15 @@ The steps:
   as Go's `search.IgnorePatterns` holds them, and `hides`, which
   says whether a pattern with `...` passes over a directory of the
   module.
-- `replace.rs` is the `replace` lines that put a directory in the
-  place of a module: `Line`, one line as its file has it, `lines`,
+- `replace.rs` is the `replace` lines that put a directory or a
+  version of the module cache in the place of a module: `Line`, one
+  line as its file has it with its `Replacement`, `lines`,
   Go's `toReplaceMap` for one file, and `Replacements`, the lines of
   all main modules with Go's `Replacement` (`of`) and the modules that
   could hold a missing import (`holders`, Go's `highestReplaced`).
+  `Target` is what stands in a module's place; `fetch` and `summary`
+  in `modules.rs` and `describe` in `modinfo.rs` read a version
+  target as the module cache has it, Go's `resolveReplacement`.
   Every reason to leave such lines to the `go` command is found here.
 - `work.rs` reads a `go.work` file and the `go.mod` file of every
   module it names, with what each requires and replaces: Go's
@@ -163,9 +167,11 @@ The steps:
   line. For a workspace (`check_workspace`) it reads the
   graph as `keepSums` does, notes which modules the main modules
   import from and gives Go's error for an import from a module that
-  only a required module names.
+  only a required module names. `used_twice` is Go's
+  `checkMultiplePaths`: one version of the module cache for two
+  module paths stops the `go` command.
 - `modinfo.rs` is `Required`, what `go list` prints of a required
-  module, with `Replaced`, the directory that stands in its place. It
+  module, with what stands in its place as a `Required` too. It
   describes every module the walk found a package in, also
   one that the listing does not show, because the `go` command may:
   see "The read-ahead of the `go` command" in the crate's briefing.

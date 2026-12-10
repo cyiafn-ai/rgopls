@@ -11,6 +11,7 @@ use super::modules::{graph, whole_dir};
 use super::needs::{NeedsGo, Step};
 use super::paths::{base, in_dir, parent};
 use super::pattern::{Matcher, Pattern};
+use super::replace::Target;
 use super::session::Session;
 use gover::is_toolchain;
 
@@ -66,9 +67,9 @@ fn path_in_cache<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<Opti
         if is_toolchain(&release.path) {
             return Ok(None);
         }
-        let replaced = session.mains.replacements.of(release);
-        let root = match replaced.map(|target| target.dir.to_string()) {
-            Some(dir) => Some(dir),
+        let root = match session.mains.replacements.of(release) {
+            Some(Target::Dir { dir, .. }) => Some(dir.to_string()),
+            Some(Target::Module(actual)) => whole_dir(session, &actual.clone())?,
             None => whole_dir(session, release)?,
         };
         let below = root.as_deref().and_then(|root| in_dir(dir, root));

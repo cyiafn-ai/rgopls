@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -44,6 +45,25 @@ func replaceLines(root string) []replaceLine {
 	return lines
 }
 
+// isAsked reports whether rgopls leaves the line to the go command
+// for a version on its right side that the version fixer would ask a
+// server about, which it takes for one that is not written in full,
+// or for a module that stands for Go.
+func (l replaceLine) isAsked() bool {
+	if l.newVersion == "" {
+		return false
+	}
+	if strings.HasPrefix(l.new, "gopkg.in/") && strings.Contains(l.newVersion, "-gopkgin-") {
+		return true
+	}
+	return !fullVersion.MatchString(l.newVersion) || l.new == "go" || l.new == "toolchain"
+}
+
+// fullVersion matches a version written in full, as far as the edits
+// of the recorder write versions: a seed with any other version says
+// declined=.
+var fullVersion = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+incompatible)?$`)
+
 // dir is the directory of a line of the go.mod file in root that names
 // one.
 func (l replaceLine) dir(root string) string {
@@ -69,7 +89,7 @@ func replaceDeclines(root string, hasGraph bool) []string {
 	lines := replaceLines(root)
 	// rgopls reads every line before it looks at a directory.
 	for _, line := range lines {
-		if line.newVersion != "" || filepath.IsAbs(line.new) && filepath.Clean(line.new) != line.new {
+		if line.isAsked() || line.newVersion == "" && filepath.IsAbs(line.new) && filepath.Clean(line.new) != line.new {
 			return []string{"the directive replace in go.mod"}
 		}
 	}
@@ -77,7 +97,8 @@ func replaceDeclines(root string, hasGraph bool) []string {
 		// rgopls takes the first of two lines for one module, which stop
 		// the go command when they differ.
 		key := [2]string{line.old, line.oldVersion}
-		if seen[key] {
+		// A module version needs no directory when the line is read.
+		if line.newVersion != "" || seen[key] {
 			continue
 		}
 		seen[key] = true
@@ -214,7 +235,7 @@ func replaceClash(roots []string) bool {
 			isFirst := !slices.ContainsFunc(lines, func(l replaceLine) bool {
 				return l.old == line.old && l.oldVersion == line.oldVersion
 			})
-			if line.newVersion == "" && isFirst {
+			if isFirst {
 				lines = append(lines, line)
 			}
 		}
@@ -241,10 +262,10 @@ func replaceClash(roots []string) bool {
 						continue
 					}
 				}
-				if isExact && has && found != line.new {
+				if isExact && has && found != line.new+" "+line.newVersion {
 					return true
 				}
-				found, has = line.new, true
+				found, has = line.new+" "+line.newVersion, true
 			}
 		}
 	}

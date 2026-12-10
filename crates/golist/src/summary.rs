@@ -63,10 +63,14 @@ fn absent<F: Files>(session: &mut Session<'_, F>, release: &Release) -> Step<Tro
 }
 
 /// Reads the `go.mod` file of `release` from the module cache: Go's
-/// `rawGoModSummary` with the checks of `goModSummary` after it.
+/// `rawGoModSummary` with the checks of `goModSummary` after it. The
+/// file must declare one of the module paths `declared`: the path of
+/// `release`, and for a version that a `replace` line puts in the
+/// place of a module, also the path of that module.
 pub fn in_cache<F: Files>(
     session: &mut Session<'_, F>,
     release: &Release,
+    declared: &[&str],
 ) -> Step<Result<Summary, Trouble>> {
     let cache = session.request.module_cache;
     let name = file(cache, release, "mod");
@@ -89,7 +93,7 @@ pub fn in_cache<F: Files>(
     let unread =
         || NeedsGo::DependencyGoMod(format!("{}@{}", release.path, release.version).into());
     let local = session.request.toolchain.version;
-    summarise(&data, Some(&release.path), local).ok_or_else(unread)
+    summarise(&data, declared, local).ok_or_else(unread)
 }
 
 /// What the `go.mod` file with the bytes `data` says to a toolchain
@@ -97,17 +101,13 @@ pub fn in_cache<F: Files>(
 /// `ParseLax` reads, which passes over what only a main module may
 /// say. Where that reading fails there is `None`, and the file is left
 /// to the `go` command, which has words for it. So it is where the
-/// file does not declare the module `declared`: a file of the module
-/// cache must.
-pub fn summarise(
-    data: &[u8],
-    declared: Option<&str>,
-    local: &str,
-) -> Option<Result<Summary, Trouble>> {
+/// file declares none of the modules `declared`, where there are any:
+/// a file of the module cache must declare one.
+pub fn summarise(data: &[u8], declared: &[&str], local: &str) -> Option<Result<Summary, Trouble>> {
     let parsed = File::parse_lax("go.mod", data).ok()?;
     let text = |text| str::from_utf8(parsed.syntax.text(text)).ok();
-    let module = parsed.module.map(|module| text(module.value));
-    if declared.is_some_and(|declared| module != Some(Some(declared))) {
+    let module = parsed.module.and_then(|module| text(module.value));
+    if !declared.is_empty() && !module.is_some_and(|module| declared.contains(&module)) {
         return None;
     }
     let go_version = match parsed.go {
@@ -141,7 +141,7 @@ pub fn in_directory<F: Files>(
     dir: &str,
 ) -> Step<Result<Summary, Trouble>> {
     let data = session.tree.read(&join(dir, "go.mod"))?;
-    let read = summarise(&data, None, session.request.toolchain.version);
+    let read = summarise(&data, &[], session.request.toolchain.version);
     read.ok_or(NeedsGo::Internal)
 }
 

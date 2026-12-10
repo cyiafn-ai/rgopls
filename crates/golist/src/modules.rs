@@ -15,6 +15,7 @@ use super::mains::Mains;
 use super::modcache::{Release, dir, file, has_place};
 use super::modgraph::Graph;
 use super::needs::{NeedsGo, Step};
+use super::replace::Target;
 use super::session::Session;
 use super::summary::{Summary, in_cache, in_directory};
 use super::sums::{Sums, is_hash_shaped};
@@ -283,11 +284,13 @@ fn find_dir<F: Files>(session: &mut Session<'_, F>, release: &Release) -> Step<F
 /// The directory of `release` in the module cache: Go's `fetch` for a
 /// module that is not the main one.
 pub fn fetch<F: Files>(session: &mut Session<'_, F>, release: &Release) -> Step<Fetched> {
-    if let Some(target) = session.mains.replacements.of(release) {
+    let release = match session.mains.replacements.of(release) {
         // A directory needs no hash, and it was there when `go.mod`
         // was read.
-        return Ok(Ok(target.dir.clone()));
-    }
+        Some(Target::Dir { dir, .. }) => return Ok(Ok(dir.clone())),
+        Some(Target::Module(actual)) => &actual.clone(),
+        None => release,
+    };
     if lacks_sum_first(session, &release.path, &release.version)? {
         return Ok(Err(Trouble::Sum));
     }
@@ -311,18 +314,24 @@ pub fn go_mod_key(version: &str) -> String {
 /// What the `go.mod` file of `release` says: Go's `goModSummary` for a
 /// module that is not the main one.
 pub fn summary<F: Files>(session: &mut Session<'_, F>, release: &Release) -> Step<Read> {
-    let replaced = session.mains.replacements.of(release);
-    let replaced = replaced.map(|target| target.dir.clone());
-    if replaced.is_none() && lacks_sum_first(session, &release.path, &go_mod_key(&release.version))?
+    let target = session.mains.replacements.of(release).cloned();
+    let actual = match &target {
+        Some(Target::Dir { .. }) => None,
+        Some(Target::Module(actual)) => Some(actual),
+        None => Some(release),
+    };
+    if let Some(actual) = actual
+        && lacks_sum_first(session, &actual.path, &go_mod_key(&actual.version))?
     {
         return Ok(Err(Trouble::Sum));
     }
     if let Some(known) = session.modules.summaries.get(release) {
         return Ok(known.clone());
     }
-    let read = match replaced {
-        Some(dir) => in_directory(session, &dir)?,
-        None => in_cache(session, release)?,
+    let read = match &target {
+        Some(Target::Dir { dir, .. }) => in_directory(session, dir)?,
+        Some(Target::Module(actual)) => in_cache(session, actual, &[&release.path, &actual.path])?,
+        None => in_cache(session, release, &[&release.path])?,
     };
     // No `go.mod` file requires a version that a main module excludes.
     let mains = &session.mains;
@@ -337,6 +346,25 @@ pub fn summary<F: Files>(session: &mut Session<'_, F>, release: &Release) -> Ste
         .summaries
         .insert(release.clone(), read.clone());
     Ok(read)
+}
+
+/// The Go version of the `go.mod` file of `release` as the `go` command
+/// keeps it where it read that very file: Go's `rawGoVersion`, which
+/// holds the version by module version. A module is read under its
+/// own version where a `replace` line puts that version in the place
+/// of another module, also where `release` itself is replaced. `None`
+/// where no such file was read, or it has no go line.
+pub fn kept_go_version<F: Files>(session: &Session<'_, F>, release: &Release) -> Option<Box<str>> {
+    let replacements = &session.mains.replacements;
+    let mut read = session.modules.summaries.iter();
+    read.find_map(|(replaced, read)| {
+        let is_read_as = matches!(
+            replacements.of(replaced),
+            Some(Target::Module(actual)) if actual == release
+        );
+        let summary = read.as_ref().ok().filter(|_| is_read_as)?;
+        summary.go_version.clone()
+    })
 }
 
 /// The graph of the `go.mod` files, read when it is first needed: Go's

@@ -246,7 +246,7 @@ fn listings_agree_with_go_on_the_seeds_with_godebug_lines() {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds_with_replace_lines() {
-    assert_eq!(compare_within(LIMIT, REPLACED, answer), Ok(77));
+    assert_eq!(compare_within(LIMIT, REPLACED, answer), Ok(95));
 }
 
 #[test]

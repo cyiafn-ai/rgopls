@@ -197,17 +197,19 @@ fn owed<F: Files>(session: &mut Session<'_, F>, trouble: Trouble) -> Found {
     }
 }
 
-/// Go's `queryImport` as far as it looks into the directories of
-/// `replace` lines: the error for the package `path`, which no module
-/// of `graph` has, where a module that is replaced and that the graph
-/// does not take at so high a version could have it. The longest such
-/// module path with the package is named. Where none has it and no
-/// server could have the path either, the error names the longest.
+/// Go's `queryImport` as far as it looks into what `replace` lines put
+/// in the place of modules: the error for the package `path`, which no
+/// module of `graph` has, where a module that is replaced and that the
+/// graph does not take at so high a version could have it. The longest
+/// such module path with the package is named. Where none has it and no
+/// server could have the path either, the error names the longest. A
+/// version of the module cache in the place of a module is fetched as
+/// the `go` command fetches it, and trouble with it is the answer.
 fn in_replacement<F: Files>(
     session: &mut Session<'_, F>,
     path: &str,
     graph: &ModuleGraph,
-) -> Step<Option<String>> {
+) -> Step<Option<Found>> {
     let mut holders = session.mains.replacements.holders(path);
     holders.retain(|release| {
         let selected = graph.selected(&release.path);
@@ -216,8 +218,10 @@ fn in_replacement<F: Files>(
         })
     });
     for release in &holders {
-        let target = session.mains.replacements.of(release);
-        let root = target.ok_or(NeedsGo::Internal)?.dir.clone();
+        let root = match fetch(session, release)? {
+            Ok(root) => root,
+            Err(trouble) => return Ok(Some(owed(session, trouble))),
+        };
         let held = session.dir_in(path, &release.path, &root)?;
         if held.is_some_and(|held| held.has_go) {
             let module = &release.path;
@@ -227,21 +231,21 @@ fn in_replacement<F: Files>(
             } else {
                 format!("@{version}")
             };
-            return Ok(Some(format!(
+            return Ok(Some(Found::refused(format!(
                 "module {module} provides package {path} and is replaced but not required; \
                  to add it:\n\tgo get {module}{at}"
-            )));
+            ))));
         }
     }
     let Some(longest) = holders.first().filter(|_| !is_module_path(path)) else {
         return Ok(None);
     };
     let target = session.mains.replacements.of(longest);
-    let shown = &target.ok_or(NeedsGo::Internal)?.shown;
-    Ok(Some(format!(
+    let shown = target.ok_or(NeedsGo::Internal)?.shown();
+    Ok(Some(Found::refused(format!(
         "module {}@latest found ({}, replaced by {shown}), but does not contain package {path}",
         longest.path, longest.version
-    )))
+    ))))
 }
 
 /// The answer for the package `path` that no module of `graph` has,
@@ -252,8 +256,8 @@ fn missing<F: Files>(
     path: &str,
     graph: &ModuleGraph,
 ) -> Step<Option<Found>> {
-    if let Some(text) = in_replacement(session, path, graph)? {
-        return Ok(Some(Found::refused(text)));
+    if let Some(found) = in_replacement(session, path, graph)? {
+        return Ok(Some(found));
     }
     if is_standard_import_path(path) {
         return Ok(Some(Found::refused(format!(

@@ -1,9 +1,10 @@
-//! The `replace` lines of the main modules that put a directory in the
-//! place of a module: Go's `Replacement`, and what the `go` command
-//! makes of such lines when it starts.
+//! The `replace` lines of the main modules that put a directory or
+//! another module version in the place of a module: Go's
+//! `Replacement`, and what the `go` command makes of such lines when
+//! it starts.
 //!
 //! Every reason to leave a file with such lines to the `go` command is
-//! found when the file is read, from its text and from whether the
+//! found when the file is read, from its text and from whether a
 //! directory has a `go.mod` file. The `go` command meets some of them
 //! only when it looks a module up, so a listing it would answer may be
 //! left to it. A caller that compares reasons can tell them from the
@@ -28,46 +29,81 @@ use super::tree::Tree;
 /// its major version: Go's `ZeroPseudoVersion`.
 const ZERO_PSEUDO: &str = ".0.0-00010101000000-000000000000";
 
-/// A `replace` line of a main module whose right side is a directory.
+/// What the right side of a `replace` line names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Replacement {
+    /// A directory.
+    Dir {
+        /// The directory as the line spells it.
+        written: Box<str>,
+        /// The directory, a relative one seen from the directory of
+        /// the `go.mod` file.
+        dir: Box<str>,
+    },
+    /// A version of a module of the module cache.
+    Module(Release),
+}
+
+impl Replacement {
+    /// The right side as Go's `module.Version` of the line has it, a
+    /// directory as it is spelled and no version, or with `resolved`
+    /// as the `go` command resolves it: a directory from the directory
+    /// of the `go.mod` file.
+    fn side(&self, resolved: bool) -> (&str, &str) {
+        match self {
+            Self::Dir { written, dir } => (if resolved { dir } else { written }, ""),
+            Self::Module(release) => (&release.path, &release.version),
+        }
+    }
+}
+
+/// A `replace` line of a main module.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
     /// The module the line is for, at one version or, where the line
     /// names none, at every version.
     pub old: Release,
-    /// The directory as the line spells it.
-    pub written: Box<str>,
-    /// The directory, a relative one seen from the directory of the
-    /// `go.mod` file.
-    pub dir: Box<str>,
+    /// What the line puts in its place.
+    pub new: Replacement,
 }
 
 /// The `replace` line `replace` of `file`, whose bytes are `data` and
-/// whose directory is `root`. A line that puts a version of a module
-/// in the place of another is not done here. Nor is a line the `go`
-/// command first asks a server about, for a version that is not
-/// written in full, or one whose directory it has two names for.
+/// whose directory is `root`. A line the `go` command first asks a
+/// server about, for a version on either side that is not written in
+/// full, is not done here. Nor is a line for a module that stands for
+/// Go, or one whose directory the `go` command has two names for.
 fn line(file: &File, data: &[u8], root: &str, replace: &Replace) -> Step<Line> {
     let path = text(file, replace.old.path)?;
     let version = text(file, replace.old.version)?;
     let written = text(file, replace.new.path)?;
+    let new_version = text(file, replace.new.version)?;
     let source = file.syntax.line(replace.syntax);
     let source = source.and_then(|line| data.get(line.start.byte()..line.end.byte()));
-    let is_whole = version.is_empty()
-        || (is_full(version) && source.is_some_and(|source| is_spelled(source, version)));
-    let has_version = !file.syntax.text(replace.new.version).is_empty();
-    let is_odd = is_abs(written) && clean(written) != written;
-    if has_version || !is_whole || is_odd || is_toolchain(path) {
+    let is_whole = |version: &str| {
+        version.is_empty()
+            || (is_full(version) && source.is_some_and(|source| is_spelled(source, version)))
+    };
+    let is_odd = new_version.is_empty() && is_abs(written) && clean(written) != written;
+    let is_asked = !is_whole(version) || !is_whole(new_version);
+    if is_asked || is_odd || is_toolchain(path) || is_toolchain(written) {
         return Err(NeedsGo::Directive("replace"));
     }
-    let dir = if is_abs(written) {
-        written.into()
+    let new = if !new_version.is_empty() {
+        Replacement::Module(Release::new(written, new_version))
+    } else if is_abs(written) {
+        Replacement::Dir {
+            written: written.into(),
+            dir: written.into(),
+        }
     } else {
-        join(root, written)
+        Replacement::Dir {
+            written: written.into(),
+            dir: join(root, written).into(),
+        }
     };
     Ok(Line {
         old: Release::new(path, version),
-        written: written.into(),
-        dir: dir.into(),
+        new,
     })
 }
 
@@ -106,31 +142,52 @@ pub fn lines<F: Files>(
     for replace in &file.replaces {
         let line = line(file, data, root, replace)?;
         match lines.taken.iter().find(|known| known.old == line.old) {
-            Some(known) => lines.clash |= known.written != line.written,
+            Some(known) => lines.clash |= known.new.side(false) != line.new.side(false),
             None => lines.taken.push(line),
         }
     }
     for line in &lines.taken {
-        if !tree.is_dir(&line.dir)? {
-            return Err(NeedsGo::Replacement(line.dir.clone()));
+        let Replacement::Dir { dir, .. } = &line.new else {
+            continue;
+        };
+        if !tree.is_dir(dir)? {
+            return Err(NeedsGo::Replacement(dir.clone()));
         }
-        let name = join(&line.dir, "go.mod");
-        let is_read = tree.is_file(&name)? && summarise(&tree.read(&name)?, None, local).is_some();
+        let name = join(dir, "go.mod");
+        let is_read = tree.is_file(&name)? && summarise(&tree.read(&name)?, &[], local).is_some();
         if !is_read && lines.unread.is_none() {
-            lines.unread = Some(line.dir.clone());
+            lines.unread = Some(dir.clone());
         }
     }
     Ok(lines)
 }
 
-/// What stands in the place of a module: a directory.
+/// What stands in the place of a module.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Target {
-    /// The directory as `go list` names it: as the line spells it, or
-    /// in a workspace a relative one as seen from the `go.work` file.
-    pub shown: Box<str>,
-    /// The directory.
-    pub dir: Box<str>,
+pub enum Target {
+    /// A directory.
+    Dir {
+        /// The directory as `go list` names it: as the line spells it,
+        /// or in a workspace a relative one as seen from the `go.work`
+        /// file.
+        shown: Box<str>,
+        /// The directory.
+        dir: Box<str>,
+    },
+    /// A version of another module, or of the same one, of the module
+    /// cache.
+    Module(Release),
+}
+
+impl Target {
+    /// The target as Go prints a `module.Version`: a directory alone,
+    /// or a module path and version with `@` between them.
+    pub fn shown(&self) -> String {
+        match self {
+            Self::Dir { shown, .. } => shown.to_string(),
+            Self::Module(release) => format!("{}@{}", release.path, release.version),
+        }
+    }
 }
 
 /// A version that a module has a line for, or no version for a line
@@ -174,7 +231,7 @@ fn winner<'m>(modules: &'m [Module], old: &Release) -> Step<Option<&'m Line>> {
         let lines = || module.replaces.iter();
         let exact = lines().find(|line| line.old == *old);
         if let (Some(line), Some(earlier)) = (exact, same)
-            && line.dir != earlier.dir
+            && line.new.side(true) != earlier.new.side(true)
         {
             return Err(NeedsGo::WorkStops);
         }
@@ -185,7 +242,8 @@ fn winner<'m>(modules: &'m [Module], old: &Release) -> Step<Option<&'m Line>> {
             continue;
         };
         let is_exact = !line.old.version.is_empty();
-        if is_exact && found.is_some_and(|earlier| earlier.written != line.written) {
+        if is_exact && found.is_some_and(|earlier| earlier.new.side(false) != line.new.side(false))
+        {
             return Err(NeedsGo::WorkStops);
         }
         found = Some(line);
@@ -195,13 +253,17 @@ fn winner<'m>(modules: &'m [Module], old: &Release) -> Step<Option<&'m Line>> {
 
 /// Whether the lines of `modules` put one directory in the place of
 /// two modules. The `go` command stops over that when it has loaded
-/// the packages and chose both modules.
+/// the packages and chose both modules. For a module version it stops
+/// only where both are in the build, see `used_twice` in `tidy.rs`.
 fn shares(modules: &[Module]) -> bool {
     let mut first: HashMap<&str, &str> = HashMap::new();
     let mut lines = modules.iter().flat_map(|module| &module.replaces);
     lines.any(|line| {
+        let Replacement::Dir { dir, .. } = &line.new else {
+            return false;
+        };
         first
-            .insert(&line.dir, &line.old.path)
+            .insert(dir, &line.old.path)
             .is_some_and(|old| *old != *line.old.path)
     })
 }
@@ -230,14 +292,19 @@ impl Replacements {
                 continue;
             }
             let taken = winner(modules, old)?.ok_or(NeedsGo::Internal)?;
-            let shown = match work_dir {
-                Some(work_dir) if !is_abs(&taken.written) => {
-                    directory_path(relative(work_dir, &taken.dir)).into()
-                }
-                Some(_) | None => taken.written.clone(),
+            let target = match &taken.new {
+                Replacement::Module(release) => Target::Module(release.clone()),
+                Replacement::Dir { written, dir } => Target::Dir {
+                    shown: match work_dir {
+                        Some(work_dir) if !is_abs(written) => {
+                            directory_path(relative(work_dir, dir)).into()
+                        }
+                        Some(_) | None => written.clone(),
+                    },
+                    dir: dir.clone(),
+                },
             };
-            let dir = taken.dir.clone();
-            versions.push((old.version.clone(), Target { shown, dir }));
+            versions.push((old.version.clone(), target));
         }
         let highest = found.targets.iter().filter_map(|(path, versions)| {
             let versions = versions.iter().map(|(version, _)| version);
