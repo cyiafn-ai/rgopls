@@ -147,10 +147,8 @@ func workDeclines(work string) []string {
 	}
 	text := string(data)
 	var reasons []string
-	for _, verb := range []string{"replace", "toolchain"} {
-		if len(arguments(text, verb)) > 0 {
-			reasons = append(reasons, "the directive "+verb+" in go.work")
-		}
+	if len(arguments(text, "replace")) > 0 {
+		reasons = append(reasons, "the directive replace in go.work")
 	}
 	dir := filepath.Dir(work)
 	line := goLine.FindStringSubmatch(text)

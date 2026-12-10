@@ -22,6 +22,7 @@ fn listed(
         toolchain: Toolchain {
             goroot: "/r/goroot",
             version: "1.27.0",
+            switches: false,
         },
         context: &build("linux", "amd64", false),
         modules,

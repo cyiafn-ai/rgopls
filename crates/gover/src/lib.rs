@@ -178,14 +178,15 @@ pub fn is_toolchain(path: &str) -> bool {
     matches!(path, "go" | "toolchain")
 }
 
-/// Go's `gover.GoModLookup` for the key `go`: the Go version that a
-/// `go.mod` file names, read without parsing the file.
+/// Go's `gover.GoModLookup`: what the first line of a `go.mod` or
+/// `go.work` file that starts with the word `key` says, read without
+/// parsing the file, or nothing.
 #[must_use]
-pub fn go_line(go_mod: &[u8]) -> String {
+pub fn lookup(go_mod: &[u8], key: &str) -> String {
     let mut lines = go_mod.split(|&byte| byte == b'\n');
     let found = lines.find_map(|line| {
         let line = String::from_utf8_lossy(line);
-        let rest = line.trim().strip_prefix("go")?;
+        let rest = line.trim().strip_prefix(key)?;
         if !rest.starts_with([' ', '\t']) {
             return None;
         }

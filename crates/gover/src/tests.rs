@@ -4,7 +4,7 @@
 use std::cmp::Ordering::{self, Equal, Greater, Less};
 use std::fmt::Debug;
 
-use super::{compare, from_toolchain, go_line, is_toolchain, is_valid, lang, mod_compare, version};
+use super::{compare, from_toolchain, is_toolchain, is_valid, lang, lookup, mod_compare, version};
 
 /// Holds `answer` to each row of `table`: a text and what is wanted
 /// for it.
@@ -45,7 +45,7 @@ fn versions_of_a_module_sort_by_its_kind() {
 }
 
 #[test]
-fn the_go_line_is_found_without_parsing() {
+fn the_lines_are_found_without_parsing() {
     let table = [
         ("module m\n\ngo 1.21 // why\n", "1.21"),
         ("go 1.22 // why // and why\n", "1.22"),
@@ -56,8 +56,10 @@ fn the_go_line_is_found_without_parsing() {
     agree(
         "go line",
         &table.map(|(text, wanted)| (text, wanted.to_owned())),
-        |text| go_line(text.as_bytes()),
+        |text| lookup(text.as_bytes(), "go"),
     );
+    let toolchain = "go 1.21\ntoolchainx go1.1\n toolchain go1.22.0-x // why\ntoolchain go1.23.0\n";
+    assert_eq!(lookup(toolchain.as_bytes(), "toolchain"), "go1.22.0-x");
 }
 
 #[test]

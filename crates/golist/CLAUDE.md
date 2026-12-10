@@ -234,7 +234,7 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   lines of the modules that the `go` command cannot take together. It
   is one reason and it comes before the others, see the recorder's
   rules,
-- a `go.work` file with a `replace` or `toolchain` line, or
+- a `go.work` file with a `replace` line, or
   with a directory written as an absolute path that is not clean
   (`NeedsGo::WorkDirective`), and one that names no module,
 - a workspace with a requirement whose `go.mod` file, or one below it
@@ -285,8 +285,15 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   workspace only the directory beside `go.work` counts, by the go
   line of `go.work`, and a `vendor` directory of a module is like any
   other directory,
-- a `go` or `toolchain` line that makes the `go` command switch
-  toolchains or rewrite the file,
+- where GOTOOLCHAIN lets the `go` command switch
+  (`Toolchain::switches`), a `go` or `toolchain` line of the `go.work`
+  or `go.mod` file it works with that names a newer Go, and a
+  `toolchain` line that names no Go, which stops it before it parses
+  the file: Go's `toolchain.Select`, `gomod::select`, which finds the
+  lines as Go's `GoModLookup` does, without parsing. With `local` the
+  `go` command passes over the `toolchain` line of either file. A go
+  line of `go.mod` for a newer Go is left to the `go` command either
+  way, and so is a `toolchain` line that makes it rewrite the file,
 - the patterns `all`, `std`, `cmd`, `tool` and `work`, and a pattern
   with `...` that is no directory,
 - Go files on the command line that stop the `go` command
@@ -492,6 +499,9 @@ directory, found in its source and by hand, and held by the seeds of
   alone, or in a workspace the main modules, which never clash. The
   graph that the `go` command reads afterwards for the hashes it keeps
   comes too late to count.
+- In a workspace a module of the graph for a newer Go stops the `go`
+  command as it loads the packages, before it looks for one version
+  that stands for two paths (`NeedsGo::Stops`).
 - A replaced module's `GoVersion` is the go line kept for its own
   version where another module is replaced by exactly that version,
   and else the replacement's: Go's `rawGoVersion` is keyed by module
@@ -720,9 +730,33 @@ seeds of `depmod.txt`:
   not built: `NeedsGo::DependencyGoMod`, and for a directory
   `NeedsGo::Replacement`.
 
+### The toolchain line
+
+What Go 1.27 does with a `toolchain` line, found in its source
+(`Select` in `cmd/go/internal/toolchain`, `UpdateGoModFromReqs` in
+`modload`) and held by seeds at the end of `seeds.txt`, `work.txt`
+and `files.txt` and by `src/tests/toolchain.rs`:
+
+- With GOTOOLCHAIN `local`, which the recorder sets, the line of
+  `go.mod` or `go.work` changes no listing, whatever Go it names.
+- Where GOTOOLCHAIN lets it switch, the `go` command reads the go and
+  toolchain lines of the one file it works with, `go.work` before
+  `go.mod`, before anything else and without parsing (Go's
+  `GoModLookup`, `gover::lookup`), and runs the newer Go that either
+  names. A toolchain line that names no Go stops it then: `invalid
+  toolchain`. `gomod::select` leaves all of these to the `go` command,
+  and so a go line of `go.work` for a newer Go, which stops a `go`
+  command that may not switch (`NeedsGo::WorkStops`).
+- `toolchain default` switches nothing.
+- The `go` command takes out of `go.mod` a toolchain line that says
+  what the go line says, or names a Go older than 1.21 or none, as
+  `default` does. It wants the file written when the packages are
+  loaded, and stops then (`Alone::drops_toolchain`, which sets
+  `Mains::needs_change`). Go files of the command line that stop it
+  come first. A `go.work` file keeps such a line.
+
 Still to come, in the order of what real modules ask for, see "Real
-modules": the `toolchain` line where GOTOOLCHAIN is `local`,
-`vendor/modules.txt`. Then the `replace` lines
+modules": `vendor/modules.txt`. Then the `replace` lines
 of `go.work`, patterns with `...` without modules, packages of
 GOPATH, the errors for a `go.mod` file of a dependency that does not
 read and for a missing `go.sum` line in Go's words, and patterns
@@ -846,7 +880,9 @@ and `compose` asked for nothing else. Of the 7 that are left to the
 side (`syncthing`, `loki`) and 2 a `toolchain` line for a Go newer
 than 1.27.0 (`cli`, and `traefik`, which has such a `replace` line
 too), which the `go` command lists all the same where GOTOOLCHAIN
-is `local`. The last 3 say nothing (`etcd`, `terraform`, `consul`):
+is `local`. With `replace` lines with a version `syncthing` (740
+packages) is equal too, and `loki` stops at a replacement directory
+that the proxy's copy lacks. The last 3 say nothing (`etcd`, `terraform`, `consul`):
 a `replace` line names a directory of their repository, and the
 proxy's copy of a module has none of the modules nested in it and
 no `vendor` directory. So `replace` lines with a directory and
@@ -1171,7 +1207,9 @@ file): each parses, so the file of a required module may get one.
 The lines that the `go` command refuses (`wrongLines`) go to the
 `go.mod` file of the main module alone, one edit of that file in
 twelve, where a `tool` line for a package of the module cache is
-written as often. `reason` and `workFatal` take `malformed tool
+written as often. One such edit in three writes a `toolchain` line
+that parses in place of a line of `wrongLines` (`toolchainLines`),
+and the edits of `go.work` write such lines too. `reason` and `workFatal` take `malformed tool
 path` for a stop like the others. An `exclude` line is two edits
 of a main module's `go.mod` file in eight (`excludeLineFor`): most
 often for a module of the module cache at the version it has there,
@@ -1306,10 +1344,10 @@ the `go` command where it stops. A seed has one reason, and the
 recorder refuses a seed with two. That is why a rule must not depend
 on what the walk finds: the recorder could not follow it.
 
-Two reasons have no rule, and the random edits stay away from them:
-a left side with a version that is not written in full, for which a
-seed says `declined=`, and a line for the module `go` or
-`toolchain`.
+`isAsked` is the rule for a version on either side that is not
+written in full and for a line to the module `go` or `toolchain`.
+A line for the module `go` or `toolchain` has no rule, and the
+random edits stay away from it.
 
 In a seed, `$R` in a `go.mod` file is the directory that holds all
 files, as in `go.work`, for a line with an absolute directory.
@@ -1948,9 +1986,10 @@ between two listings, are the next steps.
 - A path is text with `/`. Windows paths are not done.
 - The environment is not read. `Request` and `gobuild::Context` hold
   what GOOS, GOARCH, CGO_ENABLED, `-tags`, GOROOT, GOMODCACHE,
-  GO111MODULE, GOWORK and GOPATH would say. GOFLAGS and GOTOOLCHAIN
-  are taken as not set, so a caller whose environment sets them has
-  to run the `go` command. A GOWORK that is no absolute path stops
+  GO111MODULE, GOWORK and GOPATH would say, and `Toolchain::switches`
+  what GOTOOLCHAIN allows. GOFLAGS is taken as not set, so a caller
+  whose environment sets it has to run the `go` command, and so does
+  one whose GOTOOLCHAIN names another toolchain than this one. A GOWORK that is no absolute path stops
   the `go` command, and a caller must not pass one on. GOSUMDB does
   not matter, because whatever would be downloaded is left to the
   `go` command, and so is a workspace with a file of the module cache

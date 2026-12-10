@@ -16,7 +16,7 @@ use super::files::Files;
 use super::gomod::Module;
 use super::modcache::Release;
 use super::modgraph::Graph as ModuleGraph;
-use super::modules::{Spot, graph, graph_first, graph_if_read, spot_check};
+use super::modules::{Spot, Trouble, graph, graph_first, graph_if_read, spot_check};
 use super::needs::{NeedsGo, Step};
 use super::package::Owner;
 use super::replace::Target;
@@ -370,7 +370,15 @@ fn implicit_import<F: Files>(
 /// module names gets Go's error for that.
 pub fn check_workspace<F: Files>(session: &mut Session<'_, F>, found: &mut Graph) -> Step<()> {
     if used_twice(session) {
-        return Err(NeedsGo::WorkStops);
+        // A module of the graph for a newer Go stops the `go` command
+        // first, as it loads the packages.
+        let too_new = graph_if_read(session)
+            .is_some_and(|read| matches!(read.trouble(), Some(Trouble::TooNew)));
+        return Err(if too_new {
+            NeedsGo::Stops
+        } else {
+            NeedsGo::WorkStops
+        });
     }
     if !found.has_owned() && !found.has_stray() {
         return Ok(());

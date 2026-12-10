@@ -3,7 +3,7 @@
 - `lib.rs` is `internal/gover`: `compare`, `lang`, `is_valid` and
   `from_toolchain` for versions without `go` in front, and what the
   `go` command adds for modules: `mod_compare`, `is_toolchain` and
-  `go_line`, the go line of a `go.mod` file read without parsing it.
+  `lookup`, a line of a `go.mod` or `go.work` file read without parsing it.
 - `version.rs` is `go/version`: `lang`, `compare` and `is_valid` for
   names such as `go1.21.3`.
 - `tests.rs` holds the tables of Go's own tests of both packages and

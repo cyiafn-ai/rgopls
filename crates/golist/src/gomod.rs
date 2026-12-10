@@ -15,9 +15,9 @@ use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
 use super::paths::{parent, relative};
 use super::replace::{Line, Replacements, lines};
-use super::request::Request;
+use super::request::{Request, Toolchain};
 use super::tree::Tree;
-use gover::{compare, from_toolchain, is_toolchain, mod_compare};
+use gover::{compare, from_toolchain, is_toolchain, lookup, mod_compare};
 
 /// The first Go that knows toolchain lines: Go's `GoStrictVersion`.
 pub const FIRST_STRICT_GO: &str = "1.21";
@@ -121,6 +121,9 @@ pub struct Alone {
     /// Why the `go` command does not build from the vendor directory
     /// that the module has, in Go's words, or `None` without one.
     pub vendor_unused: Option<Box<str>>,
+    /// Whether the `go` command takes out the `toolchain` line, which
+    /// it wants written when the packages are loaded.
+    pub drops_toolchain: bool,
 }
 
 /// The nearest directory at or above `dir` that has the file `name`,
@@ -304,7 +307,7 @@ pub fn vendor_unused<F: Files>(
 /// Whether the `go` command keeps the toolchain line `toolchain` of a
 /// `go.mod` file whose go line says `go_version`. It takes out a line
 /// that says what the go line says, or names a Go from before there
-/// were such lines, and it refuses to work until that is done. A line
+/// were such lines, and it stops when the packages are loaded. A line
 /// for an older Go than the go line stays until the graph is read,
 /// which asks for the toolchain of the go line.
 fn is_kept(toolchain: &str, go_version: &str) -> bool {
@@ -349,13 +352,39 @@ fn is_after(version: &str, local: &str) -> bool {
 /// toolchain, is left to the `go` command.
 fn versions<'f>(file: &'f File, local: &str) -> Step<(&'f str, &'f str)> {
     let go_version = file.go.map_or(Ok(DEFAULT_GO), |go| text(file, go.value))?;
+    if is_after(go_version, local) {
+        return Err(NeedsGo::NewerGo);
+    }
     let toolchain = file
         .toolchain
         .map_or(Ok(""), |entry| text(file, entry.value))?;
-    if is_after(go_version, local) || is_after(from_toolchain(toolchain), local) {
+    Ok((go_version, toolchain))
+}
+
+/// Go's `toolchain.Select`, which runs before the `go` command reads
+/// anything else: where `toolchain` lets it switch, it runs the newer
+/// Go that the go line or the toolchain line of `data`, the `go.work`
+/// or `go.mod` file it works with, asks for, and it stops over a
+/// toolchain line that names no Go. It reads the lines without
+/// parsing the file. Both are left to the `go` command.
+pub fn select(data: &[u8], toolchain: &Toolchain<'_>) -> Step<()> {
+    if !toolchain.switches {
+        return Ok(());
+    }
+    let named = lookup(data, "toolchain");
+    if !named.is_empty() && named != "default" {
+        let version = from_toolchain(&named);
+        if version.is_empty() {
+            return Err(NeedsGo::Directive("toolchain"));
+        }
+        if is_after(version, toolchain.version) {
+            return Err(NeedsGo::NewerGo);
+        }
+    }
+    if is_after(&lookup(data, "go"), toolchain.version) {
         return Err(NeedsGo::NewerGo);
     }
-    Ok((go_version, toolchain))
+    Ok(())
 }
 
 /// Reads the `go.mod` file of the module in `root`, the main module of
@@ -363,6 +392,7 @@ fn versions<'f>(file: &'f File, local: &str) -> Step<(&'f str, &'f str)> {
 pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str) -> Step<Alone> {
     let name = join(root, "go.mod");
     let data = tree.read(&name)?;
+    select(&data, &request.toolchain)?;
     let file = parse(request, &name, &data)?;
     if let Some(verb) = unhandled(&file) {
         return Err(NeedsGo::Directive(verb));
@@ -395,9 +425,6 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str)
         return Err(NeedsGo::ModulePath);
     }
     let tools = tools(&file).ok_or(NeedsGo::Stops)?;
-    if file.toolchain.is_some() && !is_kept(toolchain, go_version) {
-        return Err(NeedsGo::Stops);
-    }
     let written = file.go.is_some().then_some(go_version);
     let module = Module {
         path: path.into(),
@@ -413,6 +440,7 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str)
     Ok(Alone {
         module,
         vendor_unused: vendor_unused(tree, root, "go.mod", written)?,
+        drops_toolchain: file.toolchain.is_some() && !is_kept(toolchain, go_version),
     })
 }
 

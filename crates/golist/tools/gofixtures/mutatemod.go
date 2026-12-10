@@ -234,6 +234,11 @@ func withLaxLine(random *rand.Rand, text string) string {
 	return withOtherLine(random, text, laxLines)
 }
 
+// toolchainLines are toolchain lines that the go command takes with
+// GOTOOLCHAIN=local, or takes out of go.mod, for newer and older Go.
+var toolchainLines = []string{"toolchain go1.28.0\n", "toolchain go1.27.4\n", "toolchain go1.27.0\n",
+	"toolchain go1.21.0\n", "toolchain go1.20\n", "toolchain default\n", "toolchain go1.99.0-custom\n"}
+
 // newerGoLines are go lines for a Go newer than the toolchain, in the
 // form of the go line and in forms that only the reading of the go.mod
 // file of a dependency takes. The go command reads a go.mod file with
@@ -449,7 +454,11 @@ func editModules(random *rand.Rand, in *input, n names) {
 			if len(n.deps) > 0 && random.Intn(2) == 0 {
 				return text + "tool " + pick(random, n.deps) + "\n"
 			}
-			text = withOtherLine(random, text, wrongLines)
+			if random.Intn(3) == 0 {
+				text += pick(random, toolchainLines)
+			} else {
+				text = withOtherLine(random, text, wrongLines)
+			}
 			if random.Intn(3) == 0 {
 				text = withGoLine(text, pick(random, newerGoLines))
 			}

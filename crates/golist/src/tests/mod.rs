@@ -15,6 +15,7 @@ mod edges;
 mod godebug;
 mod named;
 mod outside;
+mod toolchain;
 mod workspace;
 
 /// The made-up GOROOT that the recorder gave the `go` command.
@@ -190,6 +191,7 @@ fn answer(input: &[u8]) -> String {
         toolchain: Toolchain {
             goroot: &goroot,
             version: "1.27.0",
+            switches: false,
         },
         context: &context,
         modules: match mode {
@@ -221,7 +223,7 @@ fn answer(input: &[u8]) -> String {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds() {
-    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(232));
+    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(234));
 }
 
 #[test]
@@ -231,12 +233,12 @@ fn listings_agree_with_go_on_the_seeds_without_modules() {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds_with_a_workspace() {
-    assert_eq!(compare_within(LIMIT, WORKSPACES, answer), Ok(153));
+    assert_eq!(compare_within(LIMIT, WORKSPACES, answer), Ok(156));
 }
 
 #[test]
 fn listings_agree_with_go_on_the_seeds_with_go_files() {
-    assert_eq!(compare_within(LIMIT, NAMED_FILES, answer), Ok(77));
+    assert_eq!(compare_within(LIMIT, NAMED_FILES, answer), Ok(79));
 }
 
 #[test]

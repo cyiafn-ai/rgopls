@@ -37,6 +37,7 @@ pub fn listed_by(
         toolchain: Toolchain {
             goroot: "/r/goroot",
             version,
+            switches: false,
         },
         context: &build("linux", "amd64", false),
         modules: ModuleMode::On,
