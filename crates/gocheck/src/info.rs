@@ -306,12 +306,21 @@ impl FileInfo {
     }
 
     /// Gives `x` its final entry, as Go's `recordTypeAndValue`, for
-    /// an operand that is valid. No expression of a declaration has a
-    /// pending entry then: one that is checked again, for the next
+    /// an operand that is valid.
+    ///
+    /// An expression that is untyped and pending keeps that entry: Go
+    /// keeps its two maps apart and writes the untyped one last. Only
+    /// a literal where a type is read meets this, checked as a value
+    /// and then recorded as the invalid type, and nothing gives it a
+    /// type afterwards. One that is checked again, for the next
     /// constant of its group, is untyped again.
     pub(crate) fn record(&mut self, x: ExprId, mode: Mode, typ: TypeId, val: Option<Value>) {
+        let at = self.slots.at(x);
+        if self.types.get(at).is_some_and(|slot| slot.pending) {
+            return;
+        }
         let val = self.keep(x, val);
-        if let Some(slot) = self.types.get_mut(self.slots.at(x)) {
+        if let Some(slot) = self.types.get_mut(at) {
             *slot = Slot {
                 typ: Some(typ),
                 val,

@@ -32,6 +32,9 @@ type generator struct {
 	// composes says that it writes composite literals too: two
 	// packages of three that select do.
 	composes bool
+	// indexes says that it writes index and slice expressions too:
+	// three packages of four that select do.
+	indexes bool
 	// later are the types that a composing file declares after the
 	// one that is being written.
 	later []string
@@ -128,6 +131,9 @@ func (g *generator) leaf(kind byte) string {
 	if g.composes && g.chance(6) {
 		return pick(g, composedUses)
 	}
+	if g.indexes && g.chance(7) {
+		return pick(g, indexedUses)
+	}
 	if g.selects && g.chance(6) {
 		if g.chance(2) {
 			return g.selector(pick(g, names))
@@ -192,6 +198,9 @@ func (g *generator) expr(kind byte, depth int) string {
 	sub := func() string { return g.expr(kind, depth-1) }
 	if g.selects && g.chance(12) {
 		return g.selector(sub())
+	}
+	if g.indexes && g.chance(10) {
+		return g.indexed(sub())
 	}
 	switch g.random.IntN(12) {
 	case 0:
@@ -274,6 +283,9 @@ func (g *generator) typ(depth int) string {
 	}
 	if g.selects && g.chance(30) {
 		return g.selector(pick(g, []string{"a", "T", "x", "b"}))
+	}
+	if g.indexes && g.chance(30) {
+		return g.instance()
 	}
 	if depth <= 0 || g.chance(3) {
 		if g.chance(2) {
@@ -430,6 +442,9 @@ func (g *generator) operand() string {
 			return g.selector(pick(g, declared))
 		}
 		return g.selector(pick(g, typedVars))
+	}
+	if g.indexes && g.chance(3) {
+		return g.indexed(pick(g, typedVars))
 	}
 	return pick(g, typedVars)
 }
@@ -589,6 +604,7 @@ func (g *generator) pkg() (string, []string) {
 	g.faces = g.shapes && !g.chance(3)
 	g.selects = g.faces && !g.chance(3)
 	g.composes = g.selects && !g.chance(3)
+	g.indexes = g.selects && !g.chance(4)
 	name := "p"
 	if g.chance(15) {
 		name = pick(g, []string{"main", "_", "q", "init"})

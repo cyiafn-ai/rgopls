@@ -12,15 +12,17 @@ use crate::code::Code;
 use crate::constant::representable_const;
 use crate::deep::nested;
 use crate::delayed::{Delayed, later};
-use crate::expr::expr;
-use crate::ident::{ident, lookup};
+use crate::expr::{INVALID_OP, expr};
+use crate::ident::{ident, lookup, use_expr};
+use crate::index::Indexed;
 use crate::interfaces::interface_type;
-use crate::operand::{Mode, Operand, operand_text};
-use crate::report::{error, span, span_of};
+use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
+use crate::report::{error, span, span_of, within};
 use crate::resolve::ident_text;
 use crate::selector::selector;
 use crate::signature::func_type;
 use crate::structs::struct_type;
+use crate::version::Since;
 
 /// Asks whether the type `typ` is generic, as Go's `isGeneric` does
 /// for every type that is written and for the type of every operand.
@@ -98,10 +100,8 @@ pub fn valid_var_type(check: &mut Checker<'_>, e: ExprId, typ: TypeId) {
     later(check, Delayed::VarType { file, expr: e, typ });
 }
 
-/// The type that the expression `e` is, and the invalid type for
-/// what is none: Go's `typInternal`. The parser puts no literal, no
-/// operator and no call where a type is written, so Go's error for
-/// them is not built.
+/// The type that the expression `e` is, and the invalid type with an
+/// error for what is none: Go's `typInternal`.
 fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
     match kind(e) {
         Built::Bad => {}
@@ -119,6 +119,7 @@ fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
             selector(check, &mut x, id, e, true);
         }
         Built::Paren(paren) => return type_expr(check, check.tree().get(paren).x),
+        Built::Index(_) | Built::IndexList(_) => return instantiated_type(check, e),
         Built::Star(star) => {
             let star: StarExpr = check.tree().get(star);
             let base = var_type(check, star.x);
@@ -153,12 +154,55 @@ fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
         | Built::Binary(_)
         | Built::Call(_)
         | Built::Composite(_)
-        | Built::KeyValue(_)
-        | Built::Ellipsis(_)
-        | Built::Other => {
+        | Built::Slice(_) => not_a_type(check, e),
+        // The parser puts a key with a value only in a composite
+        // literal, and dots only where they are read.
+        Built::KeyValue(_) | Built::Ellipsis(_) | Built::Other => {
             check.decline(Unchecked::Syntax);
         }
     }
+    Basic::Invalid.id()
+}
+
+/// Reports that the expression `e` is no type, and notes what it
+/// refers to: the default case of Go's `typInternal`.
+fn not_a_type(check: &mut Checker<'_>, e: ExprId) {
+    let msg = format!("{} is not a type", expr_text(check, Some(e)));
+    error(check, span(check, e), Code::NotAType, msg);
+    use_expr(check, e);
+}
+
+/// Checks the type `e`, a generic type with type arguments: Go's
+/// `instantiatedType` and `genericType`. No generic type is built, so
+/// the type is invalid: an error says why if the generic type is a
+/// valid type. An alias of the invalid type is the type itself, as in
+/// Go. The type arguments are not read.
+fn instantiated_type(check: &mut Checker<'_>, e: ExprId) -> TypeId {
+    let Some(Indexed {
+        x: generic, lbrack, ..
+    }) = Indexed::of(check.tree(), e)
+    else {
+        return Basic::Invalid.id();
+    };
+    check.verify_version(
+        within(check, e, lbrack),
+        Since::Go1_18,
+        "type instantiation",
+    );
+    let mut typ = Basic::Invalid.id();
+    nested(check, |checker| typ = typ_internal(checker, generic));
+    if !is_valid(check.store, typ) {
+        // An alias of the invalid type stays what it is.
+        return recorded(check, generic, typ);
+    }
+    non_generic(check, typ);
+    recorded(check, generic, Basic::Invalid.id());
+    let msg = format!(
+        "{INVALID_OP}{} ({} is not a generic type)",
+        expr_text(check, Some(e)),
+        type_text(check, typ)
+    );
+    error(check, span(check, e), Code::NotAGenericType, msg);
     Basic::Invalid.id()
 }
 

@@ -238,7 +238,7 @@ fn measure(count: usize, unit: &str) -> String {
 /// `initVars` for several variables and one value.
 ///
 /// Two variables can share a value that comes with a second one that
-/// says whether it is there, such as what a channel gives: the second
+/// says whether it is there, such as what a channel or a map gives: the second
 /// variable then starts as that. Only a call can have more values
 /// and no function is built, so any other value is too few: Go's
 /// `assignError`. The variables that have no type then get the
@@ -246,7 +246,7 @@ fn measure(count: usize, unit: &str) -> String {
 pub fn init_vars(check: &mut Checker<'_>, lhs: &[ObjId], rhs: ExprId) {
     let mut x = Operand::new();
     expr(check, &mut x, rhs);
-    if let (&[first, second], Mode::CommaOk) = (lhs, x.mode) {
+    if let (&[first, second], Mode::CommaOk | Mode::MapIndex) = (lhs, x.mode) {
         let context = "multiple assignment";
         init_var(check, first, &mut x, context);
         let mut ok = Operand::new();

@@ -278,6 +278,14 @@ func (g *generator) composing(forms map[string]*form) string {
 		return pick(g, []string{"T", "U", "any", typ.text, "(" + typ.text + ")", "*", "-", "<-"}) + "(" + x + ")"
 	case 4:
 		return "(" + x + ")" + pick(g, []string{"", "", ".x", "()", "{}"})
+	case 5, 6:
+		if g.indexes {
+			return g.indexed(x)
+		}
+	case 7, 8:
+		if g.indexes {
+			return g.indexed(pick(g, []string{"a", "b", "e", "f", "g", "h", "t", "v", "c"}))
+		}
 	}
 	return x
 }

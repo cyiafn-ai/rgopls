@@ -10,8 +10,9 @@ use std::fmt;
 
 use gosyntax::ast::{
     ArrayType, BasicLit, BinaryExpr, CallExpr, ChanType, CompositeLit, Decl, Ellipsis, Expr,
-    ExprId, FieldList, FuncType, GenDecl, Id, Ident, InterfaceType, KeyValueExpr, MapType, Node,
-    ParenExpr, SelectorExpr, Spec, StarExpr, StructType, Tree, TypeSpec, UnaryExpr, children,
+    ExprId, FieldList, FuncType, GenDecl, Id, Ident, IndexExpr, IndexListExpr, InterfaceType,
+    KeyValueExpr, MapType, Node, ParenExpr, SelectorExpr, SliceExpr, Spec, StarExpr, StructType,
+    Tree, TypeSpec, UnaryExpr, children,
 };
 use gosyntax::token::Token;
 
@@ -21,7 +22,7 @@ pub enum Unchecked {
     /// A file has syntax other than declarations of constants,
     /// variables and types whose expressions are names, literals,
     /// parentheses, operators, conversions, selectors, composite
-    /// literals and types, or an interface type whose methods Go sorts
+    /// literals, index and slice expressions and types, or an interface type whose methods Go sorts
     /// in an order of its own.
     Syntax,
     /// A call names a built-in function.
@@ -72,6 +73,12 @@ pub enum Built {
     Call(Id<CallExpr>),
     /// `x.f`.
     Selector(Id<SelectorExpr>),
+    /// `x[i]`.
+    Index(Id<IndexExpr>),
+    /// `x[i, j]`, with two indices or more.
+    IndexList(Id<IndexListExpr>),
+    /// `x[i:j]` or `x[i:j:k]`.
+    Slice(Id<SliceExpr>),
     /// `T{..}`, or `{..}` inside one.
     Composite(Id<CompositeLit>),
     /// `key: value` in a composite literal.
@@ -116,11 +123,10 @@ pub const fn kind(x: ExprId) -> Built {
         Expr::FuncType(id) => Built::Func(id),
         Expr::InterfaceType(id) => Built::Interface(id),
         Expr::Ellipsis(id) => Built::Ellipsis(id),
-        Expr::FuncLit(_)
-        | Expr::Index(_)
-        | Expr::IndexList(_)
-        | Expr::Slice(_)
-        | Expr::TypeAssert(_) => Built::Other,
+        Expr::Index(id) => Built::Index(id),
+        Expr::IndexList(id) => Built::IndexList(id),
+        Expr::Slice(id) => Built::Slice(id),
+        Expr::FuncLit(_) | Expr::TypeAssert(_) => Built::Other,
     }
 }
 

@@ -225,6 +225,38 @@ func composed(n int) string {
 	return src.String()
 }
 
+// indexed is a file of n declarations of eight kinds: a struct type of
+// a slice, a map of arrays and a string, a variable of it, an element
+// of the slice, an element of an array in the map, an element of the
+// map with the value that says whether it is there, a slice of the
+// string, an element of a slice with three indices, and an element of
+// a slice of a constant string.
+func indexed(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		switch at % 8 {
+		case 0:
+			fmt.Fprintf(&src, "type R%d struct { xs []int; m map[string][4]byte; s string }\n", at)
+		case 1:
+			fmt.Fprintf(&src, "var r%d R%d\n", at, at-1)
+		case 2:
+			fmt.Fprintf(&src, "var a%d = r%d.xs[3]\n", at, at-1)
+		case 3:
+			fmt.Fprintf(&src, "var b%d = r%d.m[\"k\"][2]\n", at, at-2)
+		case 4:
+			fmt.Fprintf(&src, "var c%d, ok%d = r%d.m[\"a\"]\n", at, at, at-3)
+		case 5:
+			fmt.Fprintf(&src, "var d%d = r%d.s[1:3]\n", at, at-4)
+		case 6:
+			fmt.Fprintf(&src, "var e%d = r%d.xs[1:2:4][0]\n", at, at-5)
+		default:
+			fmt.Fprintf(&src, "var f%d = \"abcdef\"[2:][1]\n", at)
+		}
+	}
+	return src.String()
+}
+
 // variables is a file of n variables of eight kinds that refer to
 // variables before them and after them.
 func variables(n int) string {
@@ -361,4 +393,5 @@ func main() {
 	timed("check/faces", faced(count))
 	timed("check/selects", selected(count))
 	timed("check/literals", composed(count))
+	timed("check/indexes", indexed(count))
 }
