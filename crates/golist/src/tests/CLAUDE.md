@@ -62,9 +62,11 @@ recorded.
   `unpruned.tsv`, the ones for the seeds with requirements under a
   go line older than 1.17 of `unpruned.txt`, `lines.tsv`, the
   ones for the seeds with `retract`, `tool` and `ignore` lines of
-  `lines.txt`, and `exclude.tsv`, the ones for the seeds with
+  `lines.txt`, `exclude.tsv`, the ones for the seeds with
   `exclude` lines and with a `go.mod` file that has errors and is
-  for a newer Go of `exclude.txt`. They are nine files because
+  for a newer Go of `exclude.txt`, and `depmod.tsv`, the ones for
+  the seeds for the `go.mod` file of a dependency of `depmod.txt`.
+  They are ten files because
   the gate takes no file over a megabyte into a test.
   `godebugs.tsv` is what the `go` command of Go 1.27 says of every
   setting of its own table as a `godebug` line of `go.mod`, written

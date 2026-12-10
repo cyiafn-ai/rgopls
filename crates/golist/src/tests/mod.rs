@@ -51,6 +51,10 @@ const OTHER_LINES: &[u8] = include_bytes!("testdata/lines.tsv");
 /// Go's answers for the seeds of the recorder with `exclude` lines.
 const EXCLUDED: &[u8] = include_bytes!("testdata/exclude.tsv");
 
+/// Go's answers for the seeds of the recorder for the `go.mod` file of
+/// a module that is no main module.
+const DEPENDENCY_FILES: &[u8] = include_bytes!("testdata/depmod.tsv");
+
 /// Where the recorder worked: its answers name the directory.
 const WORK: &str = "/tmp/rgopls-golist";
 
@@ -217,7 +221,7 @@ fn answer(input: &[u8]) -> String {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds() {
-    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(233));
+    assert_eq!(compare_within(LIMIT, SEEDS, answer), Ok(232));
 }
 
 #[test]
@@ -258,6 +262,11 @@ fn listings_agree_with_go_on_the_seeds_with_retract_tool_and_ignore_lines() {
 #[test]
 fn listings_agree_with_go_on_the_seeds_with_exclude_lines() {
     assert_eq!(compare_within(LIMIT, EXCLUDED, answer), Ok(57));
+}
+
+#[test]
+fn listings_agree_with_go_on_the_seeds_for_go_mod_files_of_dependencies() {
+    assert_eq!(compare_within(LIMIT, DEPENDENCY_FILES, answer), Ok(41));
 }
 
 #[test]

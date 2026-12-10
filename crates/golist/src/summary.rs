@@ -93,17 +93,18 @@ pub fn in_cache<F: Files>(
 }
 
 /// What the `go.mod` file with the bytes `data` says to a toolchain
-/// of the version `local`: Go's `summaryFromModFile`. The `go` command
-/// reads the file with a parser that passes over what only a main
-/// module may say. Where the two parsers may differ there is `None`,
-/// and the file is left to it. So it is where the file does not
-/// declare the module `declared`: a file of the module cache must.
+/// of the version `local`: Go's `summaryFromModFile` of what its
+/// `ParseLax` reads, which passes over what only a main module may
+/// say. Where that reading fails there is `None`, and the file is left
+/// to the `go` command, which has words for it. So it is where the
+/// file does not declare the module `declared`: a file of the module
+/// cache must.
 pub fn summarise(
     data: &[u8],
     declared: Option<&str>,
     local: &str,
 ) -> Option<Result<Summary, Trouble>> {
-    let parsed = File::parse("go.mod", data).ok()?;
+    let parsed = File::parse_lax("go.mod", data).ok()?;
     let text = |text| str::from_utf8(parsed.syntax.text(text)).ok();
     let module = parsed.module.map(|module| text(module.value));
     if declared.is_some_and(|declared| module != Some(Some(declared))) {

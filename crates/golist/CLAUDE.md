@@ -38,8 +38,9 @@ There is no third outcome: no listing is a guess.
   ones with `godebug` and `//go:debug` lines `godebug.txt`, for the ones
   with `replace` lines `replace.txt`, for the ones with requirements
   under a go line older than 1.17 `unpruned.txt`, for the ones with
-  `retract`, `tool` and `ignore` lines `lines.txt` and for the ones with
-  `exclude` lines `exclude.txt`. `modcache.go` adds to a seed what a
+  `retract`, `tool` and `ignore` lines `lines.txt`, for the ones with
+  `exclude` lines `exclude.txt` and for the ones for the `go.mod` file
+  of a dependency `depmod.txt`. `modcache.go` adds to a seed what a
   download leaves in the module cache and the lines of `go.sum`,
   `mutate.go` makes new inputs by editing the seeds at random,
   `mutatemod.go` has the edits of `go.mod`, `go.sum` and the module
@@ -274,9 +275,9 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   of the package,
 - a requirement that is not written as the `go` command writes it, a
   `.info` file of the cache that the `go` command did not write, and
-  a `go.mod` file of a dependency that the strict parser of
-  `gomodfile` refuses: the `go` command reads such a file with a lax
-  one,
+  a `go.mod` file of a dependency that the `go` command refuses or
+  that declares another module (`NeedsGo::DependencyGoMod`), see "The
+  go.mod file of a dependency",
 - a `vendor` directory in a module whose go line says 1.14 or later:
   the `go` command builds from it. With an older go line or none the
   directory is like any other, and a missing package is worded
@@ -483,11 +484,11 @@ listings are left to it:
   say `replacement directory ../r does not exist`, required or not,
 - where a main module, in a workspace any of them, has a `require`
   line: a directory without a `go.mod` file that is a file, and a
-  replacement `go.mod` file that the strict parser of `gomodfile`
-  refuses (`NeedsGo::Replacement` with the first such directory,
-  `Lines::unread`). For the first the `go` command gives every
-  package that needs the module an error. The second it reads with a
-  parser that passes over more, if it reads the file at all. So
+  replacement `go.mod` file that does not read as the file of a
+  dependency, see "The go.mod file of a dependency"
+  (`NeedsGo::Replacement` with the first such directory,
+  `Lines::unread`). The `go` command gives every package that needs
+  the module an error, if it reads the file at all. So
   every such file is read once when the line is read, needed or not.
   Without a `require` line no module is in the graph, the `go`
   command reads no `go.mod` file of a replacement, and the listing
@@ -642,14 +643,47 @@ block, has no Go version for the second reading. The seeds are at
 the end of `exclude.txt`, because the recordings for `exclude`
 lines found the rule. A workspace is stopped either way.
 
+### The go.mod file of a dependency
+
+What Go 1.27 does with the `go.mod` file of a module that is no main
+module, one of the module cache or one of a directory that a
+`replace` line names, found in its source (`rawGoModSummary` in
+`cmd/go/internal/modload/modfile.go`) and by hand, and held by the
+seeds of `depmod.txt`:
+
+- The `go` command reads the file with `modfile.ParseLax` and no
+  version fixer, here `gomodfile::File::parse_lax` in `summarise` of
+  `src/summary.rs`. Only the `module`, `go`, `require`, `retract` and
+  `ignore` lines are read. Any other line or block is passed over,
+  whatever it says: a verb that is none, a `replace` line of one
+  word, an `exclude` line for a version that is none, a `tool` line
+  of two words, a `use` line. A file of a newer Go with a line that
+  this Go does not know is read that way.
+- A Go version that is not in the form of the go line counts as the
+  two numbers it starts with: `1.16-beta` is `1.16`, which makes the
+  module one from before pruned graphs, `v1.21x` is `1.21`, and
+  `1.99.0-x` is a newer Go than the toolchain, which stops the `go`
+  command as `go 1.99` does. `go list` prints the two numbers as the
+  module's `GoVersion`. A go line in a block is passed over, and the
+  module then has no Go version.
+- A version of a `require` line is made full without a question to a
+  server: `v1.2` is `v1.2.0`.
+- What that reading refuses too is the error of every package that
+  needs the module, `example.com/x@v1.0.0: parsing go.mod: go.mod:5:
+  usage: require module/path v1.2.3`, and under a go line older than
+  1.17 it stops the `go` command. So is a file of the module cache
+  without a `module` line or with another module's. Those words are
+  not built: `NeedsGo::DependencyGoMod`, and for a directory
+  `NeedsGo::Replacement`.
+
 Still to come, in the order of what real modules ask for, see "Real
 modules": `replace` lines that name another module
 of the module cache, the `toolchain` line where GOTOOLCHAIN is
 `local`, `vendor/modules.txt`. Then the `replace` lines
 of `go.work`, patterns with `...` without modules, packages of
-GOPATH, the lax parser for the `go.mod` file of a dependency, the
-errors for a missing `go.sum` line in Go's words, and patterns with
-`...` over the modules of the build.
+GOPATH, the errors for a `go.mod` file of a dependency that does not
+read and for a missing `go.sum` line in Go's words, and patterns
+with `...` over the modules of the build.
 
 ### A main module older than Go 1.17
 
@@ -773,7 +807,11 @@ is `local`. The last 3 say nothing (`etcd`, `terraform`, `consul`):
 a `replace` line names a directory of their repository, and the
 proxy's copy of a module has none of the modules nested in it and
 no `vendor` directory. So `replace` lines with a directory and
-`vendor` directories are not measured here.
+`vendor` directories are not measured here. With the `go.mod` file
+of a dependency read as the `go` command reads it the 38 gave the
+same: no module of the 31 has a dependency whose file only that
+reading takes, and none of the 7 was left to the `go` command for
+one.
 
 ## Checking against Go
 
@@ -916,7 +954,24 @@ with a line that the first reading refuses, and 1,350 have such a
 go line and the errors of the file all the same. Never run the
 recorder twice at once, also not for the seeds alone: a run clears
 the directory that every run works in, and the other one dies or
-records nonsense.
+records nonsense. With the `go.mod` file of a dependency read as the
+`go` command reads it all 788 seeds agreed, 232 of `seeds.txt` and
+41 of `depmod.txt`, and 109,996 edited seeds in four recordings:
+30,000 from the seeds of `depmod.txt` (random seed 1221), 39,996
+from all seeds (1222), 20,000 from those of `replace.txt` (1223) and
+20,000 from those of `work.txt` (1224). 20,109 of them have a line
+that only that reading takes in a `go.mod` file of the module cache,
+and 4,062 in the file of a directory that stands for a module.
+6,728 have a go line that only that reading takes. Both answer
+16,962 of the first and 2,884 of the second. One input of the
+109,996 differed, and not over a dependency: a main module named
+`gopkg.in/m`, which is no module path, with the line `exclude
+gopkg.in/m v2.0.0`. Both leave it to the `go` command, whose version
+fixer says `malformed module path` where `gomodfile` says `invalid
+module path`. The 30,000 inputs before these showed the same once,
+and twice an edit of the recorder that put a go line in the place
+of the start of a block, which no reading takes (`wholeGoLine` in
+`mutatemod.go`).
 `tools/std.sh` lists a module that imports the whole standard library
 of Go 1.27, and every package of that library with its tests, on the
 real GOROOT: 2,659 packages, 3,515,446 bytes of JSON, equal.
@@ -937,19 +992,20 @@ nobody has, gave 227 packages with `GOPROXY=off` and with an empty
 directory as the proxy, and 133 from its second module, equal.
 
 After adding a seed, record the gate's files again, and never edit
-them. There are nine, because the gate takes no file over a megabyte
+them. There are ten, because the gate takes no file over a megabyte
 into a test: the seeds of `seeds.txt`, the ones without modules of
 `outside.txt`, the ones with a `go.work` file of `work.txt`, the
 ones that name Go files of `files.txt`, the ones with `godebug`
 and `//go:debug` lines of `godebug.txt`, the ones with `replace`
 lines of `replace.txt`, the ones with requirements under an old
 go line of `unpruned.txt`, the ones with `retract`, `tool` and
-`ignore` lines of `lines.txt` and the ones with `exclude` lines,
-and with a `go.mod` file with errors, of `exclude.txt`. `seeds.tsv` is at 935,000
+`ignore` lines of `lines.txt`, the ones with `exclude` lines,
+and with a `go.mod` file with errors, of `exclude.txt` and the ones
+for the `go.mod` file of a dependency of `depmod.txt`. `seeds.tsv` is at 935,000
 bytes, so a new seed goes into one of the others. A seed is the
 start of random edits whichever file it is in, and `-base work`,
 `-base files`, `-base godebug`, `-base replace`, `-base unpruned`,
-`-base lines` or `-base exclude` makes every edited input start
+`-base lines`, `-base exclude` or `-base depmod` makes every edited input start
 from a seed of that file, which is how to look hard at one kind.
 
 A seed that says `declined=` is not run through Go: the recorder
@@ -978,10 +1034,12 @@ command printed.
     > ../../src/tests/testdata/lines.tsv)
 (cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds exclude \
     > ../../src/tests/testdata/exclude.tsv)
+(cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds depmod \
+    > ../../src/tests/testdata/depmod.tsv)
 ```
 
 The table of GODEBUG settings in `src/godebug.rs` is held against
-Go's own by a tenth file. With `-godebugs` the recorder takes the
+Go's own by an eleventh file. With `-godebugs` the recorder takes the
 names of the settings from the source of the Go that runs it
 (`internal/godebugs/table.go`), writes each with five values and a
 few settings beside them as the `godebug` line of a `go.mod` file,
@@ -1057,9 +1115,7 @@ difference. A wrong `godebug` line of the main module's `go.mod`
 stops the `go` command with `error loading go.mod`, which `reason`
 takes for a stop like the others. The random edits add `godebug`
 lines that parse, right and wrong, to the `go.mod` file of the main
-module and of a required module (`godebugLines` in `mutatemod.go`):
-a line that does not parse in the file of a required module has no
-rule. `//go:debug` lines are in the pool of lines of a Go file. The
+module and of a required module (`godebugLines` in `mutatemod.go`). `//go:debug` lines are in the pool of lines of a Go file. The
 random edits add `retract`, `tool` and `ignore` lines the same way
 (`otherLines` in `mutatemod.go`, with `$` for the module path of the
 file): each parses, so the file of a required module may get one.
@@ -1080,7 +1136,14 @@ a Go newer than the toolchain and some in a form that only the
 second reading takes, see "A go.mod file with errors". No such line
 has a version that is not written in full: the `go` command asks a
 server about it, and its answer then holds the words of a failed
-request.
+request. The `go.mod` file of a required module, and that of a new
+directory which a `replace` line names, gets one edit in four from
+`laxLines` and `laxGoLines` (`withLaxLine` in `mutatemod.go`): lines
+that the `go` command refuses in the file of a main module and
+passes over in any other, and go lines that count there as the two
+numbers they start with, see "The go.mod file of a dependency". None
+is a line that the reading of such a file refuses too, which has no
+rule.
 
 ### A workspace in the recorder
 
@@ -1170,9 +1233,12 @@ finds in the files, with the same rule as `src/replace.rs`: a right
 side with a version or an absolute directory that is not clean
 (`replaceDeclines`), a right side that is no directory (the same),
 where a main module has a `require` line (`requiresModules`) the
-first directory without a regular `go.mod` file or with one that the
-strict parser refuses (the same, and `parses` asks `go mod edit
--json` of the file, which reads it with that parser), lines of two
+first directory without a regular `go.mod` file or with one that
+does not read as the file of a dependency (the same, and `parses`
+asks the `go` command: `go mod edit -json` takes what both of its
+parsers take, and for any other file a module made for the question
+requires a copy of it through a `replace` line, and `go list -m all`
+says `parsing dep/go.mod` or does not), lines of two
 modules of a workspace that clash (`replaceClash`), and one
 directory for two modules (`replaceShares`). `replaceDeclines` looks
 at the text of every line before it looks at a directory, as `lines`
@@ -1581,6 +1647,12 @@ nothing asks, a `retract` line read the lax way in a `go.work` file,
 which has no such line, and a Go version without a dot, whose first
 number already takes every digit.
 
+The reading of a dependency's `go.mod` file is one call in
+`src/summary.rs`, and the seeds of `depmod.txt` catch both ways to
+get it wrong: with the reading of `gomodfile::File::parse` in its
+place 27 of the 41 differ, and with the reading of a main module's
+file, which holds `retract` lines to the module path, one does.
+
 ## Benchmark
 
 ```sh
@@ -1788,6 +1860,17 @@ against 91.9 MB. That is a smaller lead than `lazygit` has. A
 guess at why, not measured: 1,068 of those packages are in the
 module cache, in 184 modules, and the `go` command keeps an index
 of every module there.
+
+The other reading of a dependency's `go.mod` file costs nothing
+that can be counted. Three counts of each of the nine cases above,
+without the eighth, and of the first with the three blocks, lowest
+first for the code before and then for this one, in millions: 218.35
+and 218.33, 185.95 and 186.03, 261.58 and 261.65, 206.53 and 206.53,
+180.03 and 180.02, 174.10 and 174.08, 174.57 and 174.56, 223.83 and
+223.77, 218.36 and 218.43. Timed in turns on a noisy machine, lowest median of nine runs, the
+second case took 46.1 ms here, 43.4 ms with the code before and
+85.1 ms with the `go` command: the timings of one binary were
+between 43.4 and 61.4 ms that hour, so the counts are the measure.
 
 This crate starts from nothing each time: it lists every directory and
 reads every file whole, and the test files a second time for their

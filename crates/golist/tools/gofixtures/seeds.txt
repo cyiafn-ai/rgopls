@@ -3581,25 +3581,6 @@ import _ "example.com/x"
 -- /mc/example.com/x@v1.0.0/x.go --
 package x
 -- /mc/example.com/x@v1.0.0/go.mod --
-module example.com/x
-
-go 1.21
-
-frob 1
-==== m ./... declined=the go.mod file of example.com/x@v1.0.0
--- go.mod --
-module example.com/m
-
-go 1.21
-
-require example.com/x v1.0.0
--- a.go --
-package a
-
-import _ "example.com/x"
--- /mc/example.com/x@v1.0.0/x.go --
-package x
--- /mc/example.com/x@v1.0.0/go.mod --
 module example.com/other
 
 go 1.21

@@ -82,7 +82,7 @@ pub struct Lines {
     /// file and before it looks at the module path.
     pub clash: bool,
     /// The first directory of a line that has no `go.mod` file, or one
-    /// that is not read here. The `go` command reads the file only for
+    /// that does not read. The `go` command reads the file only for
     /// a module of the graph, and there is no graph where no main
     /// module requires a module.
     pub unread: Option<Box<str>>,
@@ -92,9 +92,9 @@ pub struct Lines {
 /// directory is `root`, for a toolchain of the version `local`: Go's
 /// `toReplaceMap`. What is no directory is left to the `go` command,
 /// which gives every import that could be in it an error. A directory
-/// without a `go.mod` file that can be read here is noted. The `go`
-/// command gives the packages that need such a module an error, or
-/// reads the file with a parser that passes over more.
+/// without a `go.mod` file that reads as the file of a module that is
+/// no main module is noted. The `go` command gives the packages that
+/// need such a module an error.
 pub fn lines<F: Files>(
     tree: &mut Tree<'_, F>,
     file: &File,
