@@ -67,9 +67,10 @@ recorded.
   ones for the seeds with `retract`, `tool` and `ignore` lines of
   `lines.txt`, `exclude.tsv`, the ones for the seeds with
   `exclude` lines and with a `go.mod` file that has errors and is
-  for a newer Go of `exclude.txt`, and `depmod.tsv`, the ones for
-  the seeds for the `go.mod` file of a dependency of `depmod.txt`.
-  They are ten files because
+  for a newer Go of `exclude.txt`, `depmod.tsv`, the ones for
+  the seeds for the `go.mod` file of a dependency of `depmod.txt`,
+  and `vendor.tsv`, the ones for the seeds with a vendor directory
+  of `vendor.txt`. They are eleven files because
   the gate takes no file over a megabyte into a test.
   `godebugs.tsv` is what the `go` command of Go 1.27 says of every
   setting of its own table as a `godebug` line of `go.mod`, written

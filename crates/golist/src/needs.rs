@@ -60,8 +60,13 @@ pub enum NeedsGo {
     InGoroot,
     /// The module is inside the module cache.
     InModuleCache,
-    /// The module has a `vendor` directory.
+    /// The `go` command builds from the `vendor` directory, of a
+    /// workspace or of a module older than Go 1.17.
     Vendor,
+    /// The `go` command passes over two packages of the `vendor`
+    /// directory that `vendor/modules.txt` does not list. It looks for
+    /// packages in parallel, so the order of its warnings is a race.
+    UnlistedTwice,
     /// The `go.mod` file does not parse. It holds Go's errors.
     GoMod(Box<str>),
     /// The `go.mod` file has a directive that is not handled yet, or
@@ -166,6 +171,9 @@ impl Display for NeedsGo {
             Self::InGoroot => f.write_str("a module inside GOROOT"),
             Self::InModuleCache => f.write_str("a module inside the module cache"),
             Self::Vendor => f.write_str("a vendor directory"),
+            Self::UnlistedTwice => {
+                f.write_str("two packages of the vendor directory that modules.txt does not list")
+            }
             Self::GoMod(errors) => write!(f, "go.mod does not parse: {errors}"),
             Self::Directive(verb) => write!(f, "the directive {verb} in go.mod"),
             Self::NewerGo => f.write_str("go.mod asks for a newer Go"),

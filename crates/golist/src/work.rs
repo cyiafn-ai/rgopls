@@ -17,7 +17,7 @@ use super::files::Files;
 use super::godebug::{is_known_to, stops_over};
 use super::gomod::{
     DEFAULT_GO, FIRST_STRICT_GO, Module, Requirements, above, drop_excluded, ignores,
-    roots as required, select, tools, unhandled, unplaced, vendor_unused,
+    roots as required, select, tools, unhandled, unplaced,
 };
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
@@ -25,6 +25,7 @@ use super::paths::{in_dir, parent};
 use super::replace::{Replacements, lines};
 use super::request::{Request, WorkFile};
 use super::tree::Tree;
+use super::vendor::{self, Vendor};
 use gover::{compare, is_toolchain};
 
 /// The Go version of a `go.work` file that names none.
@@ -40,9 +41,9 @@ pub struct Work {
     /// What the `replace` lines of the modules put in the place of
     /// modules.
     pub replacements: Replacements,
-    /// Why the `go` command does not build from the vendor directory
-    /// beside the file, in Go's words, or `None` without one.
-    pub vendor_unused: Option<Box<str>>,
+    /// What the vendor directory beside the file is to the `go`
+    /// command.
+    pub vendor: Vendor,
 }
 
 /// The `go.work` file of a request, or `None` where the `go` command
@@ -220,7 +221,7 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, file: &str)
     if !work.godebugs.is_empty() && !is_known_to(local) {
         return Err(NeedsGo::WorkDirective("godebug"));
     }
-    let vendor_unused = vendor_unused(tree, dir, "go.work", go)?;
+    let vendor = vendor::find(tree, dir, go, false, local)?;
     if modules.is_empty() {
         return Err(NeedsGo::WorkWithoutModules);
     }
@@ -234,6 +235,6 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, file: &str)
         dir: dir.into(),
         modules,
         replacements,
-        vendor_unused,
+        vendor,
     })
 }

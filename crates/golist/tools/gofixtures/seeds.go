@@ -13,6 +13,7 @@ var seedFiles = []struct{ name, text string }{
 	{"seeds", seedText}, {"outside", outsideText}, {"work", workText}, {"files", filesText},
 	{"godebug", godebugText}, {"replace", replaceText}, {"unpruned", unprunedText},
 	{"lines", linesText}, {"exclude", excludeText}, {"depmod", depmodText},
+	{"vendor", vendorText},
 }
 
 //go:embed seeds.txt
@@ -44,6 +45,9 @@ var excludeText string
 
 //go:embed depmod.txt
 var depmodText string
+
+//go:embed vendor.txt
+var vendorText string
 
 const gomod = "module example.com/m\n\ngo 1.27\n"
 

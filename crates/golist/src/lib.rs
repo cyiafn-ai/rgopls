@@ -51,6 +51,7 @@ mod testfuncs;
 mod tidy;
 mod tree;
 mod variants;
+mod vendor;
 mod visible;
 mod work;
 

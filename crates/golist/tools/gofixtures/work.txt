@@ -4406,3 +4406,18 @@ go 1.20
 package y
 
 const Y = "y"
+==== m ./...
+-- /go.work --
+go 1.22
+
+use ./m
+-- go.mod --
+module example.com/m
+
+go 1.22
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /vendor/x/x.go --
+package x

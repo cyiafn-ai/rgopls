@@ -114,6 +114,9 @@ pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, Needs
             package.public.deps_errors = found;
         }
     }
+    if session.unlisted > 1 {
+        return Err(NeedsGo::UnlistedTwice);
+    }
     let mut listed = Vec::with_capacity(order.len());
     for id in &order {
         listed.extend(
@@ -127,7 +130,7 @@ pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, Needs
         errors,
         modules: session.mains.modules,
         required,
-        warnings: roots.warnings,
+        warnings: [session.warnings, roots.warnings].concat(),
     })
 }
 

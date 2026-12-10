@@ -138,8 +138,8 @@ func arguments(text, verb string) []string {
 
 // workDeclines returns why rgopls leaves the workspace of the file work
 // to the go command although the command may answer: a directive of
-// go.work that is not done, a vendor directory beside it and no
-// module.
+// go.work that is not done, a vendor directory for a workspace beside
+// it and no module.
 func workDeclines(work string) []string {
 	data, err := os.ReadFile(work)
 	if err != nil {
@@ -153,9 +153,11 @@ func workDeclines(work string) []string {
 	dir := filepath.Dir(work)
 	line := goLine.FindStringSubmatch(text)
 	// The go command builds from the directory only where go.work names
-	// a Go version, and one from 1.14 on.
+	// a Go version, and one from 1.14 on, and modules.txt says it is
+	// made for a workspace.
 	isOld := line == nil || version.Compare("go"+line[1], "go1.14") < 0
-	if info, err := os.Stat(filepath.Join(dir, "vendor")); err == nil && info.IsDir() && !isOld {
+	info, err := os.Stat(filepath.Join(dir, "vendor"))
+	if err == nil && info.IsDir() && !isOld && vendorIsForWorkspace(dir) {
 		reasons = append(reasons, vendors)
 	}
 	uses := arguments(text, "use")

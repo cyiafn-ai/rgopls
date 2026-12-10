@@ -1,0 +1,588 @@
+The seeds of the recorder for a main module with a vendor directory,
+which the go command builds from where the go line says 1.14 or
+later: it reads vendor/modules.txt and takes the packages of required
+modules from vendor/<path>, never from the module cache. The head of
+seeds.txt says how a seed is written.
+
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit; go 1.20
+example.com/x
+==== m ./... test
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+require (
+	example.com/x v1.0.0
+	example.com/y v1.1.0 // indirect
+)
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- a_test.go --
+package a
+
+import "testing"
+
+func TestA(t *testing.T) {}
+-- vendor/example.com/x/x.go --
+package x
+
+import _ "example.com/y"
+-- vendor/example.com/y/y.go --
+package y
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit; go 1.20
+example.com/x
+# example.com/y v1.1.0
+## explicit; go 1.18
+example.com/y
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.23
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/example.com/x/sub/s.go --
+package sub
+-- b.go --
+package a
+
+import _ "example.com/x/sub"
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit; go 1.20
+example.com/x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/example.com/x/sub/s.go --
+package sub
+-- b.go --
+package a
+
+import _ "example.com/x/sub"
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit; go 1.20
+example.com/x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+example.com/x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- b.go --
+package a
+
+import _ "example.com/nosuch"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit; go 1.20
+example.com/x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package a
+
+import _ "example.com/m/v"
+-- v/v.go --
+package v
+-- vendor/example.com/m/v/v.go --
+package v
+-- vendor/modules.txt --
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+require example.com/x v1.0.0
+
+replace example.com/x => ../x
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- /x/go.mod --
+module example.com/x
+-- vendor/modules.txt --
+# example.com/x v1.0.0 => ../x
+## explicit; go 1.20
+example.com/x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+require example.com/x v1.0.0
+
+replace example.com/x v1.0.0 => example.com/z v1.2.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0 => example.com/z v1.2.0
+## explicit; go 1.19
+example.com/x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit; go 1.99
+example.com/x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit; go 1.20
+example.com/x
+# example.com/w v1.0.0
+## explicit
+example.com/w
+-- vendor/example.com/w/w.go --
+package w
+==== m example.com/x ./vendor/example.com/x
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit; go 1.20
+example.com/x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "fmt"
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/fmt/f.go --
+package fmt
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit; go 1.20
+example.com/x
+==== m ./... declined=a vendor directory
+-- go.mod --
+module example.com/m
+
+go 1.16
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit
+example.com/x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+require example.com/x v1.0.0 // indirect
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit; go 1.20
+example.com/x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit; go 1.20
+example.com/x
+# example.com/y v1.0.0
+## go 1.20
+example.com/y
+-- vendor/example.com/y/y.go --
+package y
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+require example.com/x v1.0.0
+
+require example.com/y v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit; go 1.20
+example.com/x
+# example.com/y v1.0.0
+## explicit
+==== m ./... test
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+
+import "C"
+-- vendor/example.com/x/x_test.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit; go 1.20
+example.com/x
+==== m ./... example.com/x
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+require example.com/x v1.0.0
+
+replace example.com/x => ../x
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0 => ../x
+## explicit
+example.com/x
+# example.com/x => ../x
+-- /x/go.mod --
+module example.com/x
+-- /x/x.go --
+package x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+## workspace
+# example.com/x v1.0.0
+## explicit
+example.com/x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.15
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/modules.txt --
+## workspace
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require (
+	example.com/x v1.0.0
+	example.com/x v1.1.0
+)
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit
+example.com/x
+# example.com/x v1.1.0
+## explicit
+example.com/x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.go --
+package a
+
+import _ "example.com/y"
+-- vendor/modules.txt --
+# example.com/x
+example.com/y
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## go 1.20
+example.com/x
+==== m ./... old test
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- b_test.go --
+//go:build ignore
+
+func TestA(t *testing.T) {}
+
+package a
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit
+example.com/x
+==== m ./... declined=two packages of the vendor directory that modules.txt does not list
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.go --
+package a
+
+import _ "example.com/x"
+import _ "example.com/y"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/example.com/y/y.go --
+package y
+-- vendor/modules.txt --
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/y"
+-- vendor/example.com/y/y.go --
+package y
+-- vendor/modules.txt --
+# example.com/x v1.0.0
+## explicit
+# example.com/x junk
+example.com/y
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+
+replace example.com/x => ../x
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0 => ../x
+## explicit; go 1.20
+example.com/x
+# example.com/x => ../x
+-- /x/go.mod --
+module example.com/x
+-- /x/x.go --
+package x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+require example.com/x v1.0.0
+
+replace example.com/x => ../x
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/example.com/x/x.go --
+package x
+-- vendor/modules.txt --
+# example.com/x v1.0.0 => ../x
+## explicit
+example.com/x
+# example.com/x => ../x
+example.com/x
+-- /x/go.mod --
+module example.com/x
+-- /x/x.go --
+package x

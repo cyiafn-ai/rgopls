@@ -12,6 +12,7 @@ use super::paths::in_dir;
 use super::replace::Replacements;
 use super::request::{ModuleMode, Request};
 use super::tree::Tree;
+use super::vendor::Vendor;
 use super::work;
 
 /// The main modules of a listing.
@@ -25,10 +26,9 @@ pub struct Mains {
     /// The directories that `replace` lines of the modules put in the
     /// place of modules.
     pub replacements: Replacements,
-    /// Why the `go` command does not build from the vendor directory
-    /// beside `go.mod` or `go.work`, in Go's words, or `None` without
-    /// such a directory.
-    pub vendor_unused: Option<Box<str>>,
+    /// What the vendor directory beside `go.mod` or `go.work` is to
+    /// the `go` command.
+    pub vendor: Vendor,
     /// The place of the module whose directory is the nearest one with
     /// a `go.mod` file at or above the working directory: Go's
     /// `modContainingCWD`.
@@ -134,7 +134,7 @@ pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Mai
             modules,
             work_dir: Some(work.dir),
             replacements: work.replacements,
-            vendor_unused: work.vendor_unused,
+            vendor: work.vendor,
             needs_change: false,
         });
     }
@@ -157,15 +157,24 @@ pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Mai
         return Err(NeedsGo::InModuleCache);
     }
     let alone = read(tree, request, &root)?;
+    let required: Vec<Release> = alone
+        .module
+        .roots
+        .iter()
+        .map(|root| root.release.clone())
+        .collect();
     let mut modules = vec![alone.module];
     let needs_change = drop_excluded(&mut modules) || alone.drops_toolchain;
     let replacements = Replacements::new(&modules, None)?;
     unplaced(&modules, &replacements).map_or(Ok(()), Err)?;
+    if let (Some(vendored), [module]) = (alone.vendor.used(), modules.as_slice()) {
+        vendored.check(module, &required)?;
+    }
     Ok(Mains {
         replacements,
         modules,
         work_dir: None,
-        vendor_unused: alone.vendor_unused,
+        vendor: alone.vendor,
         at_cwd: Some(0),
         needs_change,
     })
