@@ -6,7 +6,7 @@ gopls's `internal/cmd/serve.go`, `internal/lsprpc`, and of
 views of its folders with the packages their loads list, up to where
 gopls checks the types of a package or asks for packages again,
 the diagnosis of those views after each change to the files, and the
-folding ranges and selection ranges of a file.
+folding ranges, selection ranges and document symbols of a file.
 
 - `mod.rs` is `run`: it starts the thread that reads and the thread that
   answers, and returns the exit of the program. `refusal` says why a
@@ -58,6 +58,8 @@ folding ranges and selection ranges of a file.
 - `selection.rs` holds `textDocument/selectionRange`: it writes the
   ranges `crate::golang::selection` finds at each position, each with
   the next one out as its parent.
+- `symbols.rs` holds `textDocument/documentSymbol`: it writes what
+  `crate::golang::symbols` finds as a tree or a flat list.
 - `orphans.rs` is the look for the package of an open file (`seek`,
   gopls's `MetadataForFile`) and `diagnose`, which finds the open
   files that have none: gopls's `OrphanedFileDiagnostics`.
@@ -604,8 +606,9 @@ as without views, and then gopls's `DidChangeConfiguration` goes on
 
 ## Questions about a file
 
-`textDocument/foldingRange` was the first and
-`textDocument/selectionRange` the second. What follows up to the kind
+`textDocument/foldingRange` was the first,
+`textDocument/selectionRange` the second and
+`textDocument/documentSymbol` the third. What follows up to the kind
 of the file holds for every question gopls answers with `FileOf`.
 
 - gopls finds the view of the file first (`lookup::view_of`): the
@@ -667,6 +670,26 @@ of the file holds for every question gopls answers with `FileOf`.
   the file, gopls's error names positions of its own file set, which
   change from run to run; here it is `rgopls: a node of the mended
   tree has no place in the file`.
+- Document symbols are a tree of `DocumentSymbol` (`name`, `detail`
+  when there is one, `kind`, `range`, `selectionRange`, `children`
+  when there are some) for an editor whose `initialize` announced
+  `textDocument.documentSymbol.hierarchicalDocumentSymbolSupport`,
+  and before `initialize`. Any other editor gets the top symbols
+  alone as `SymbolInformation`: `location` with the URI as gopls
+  writes it back, `name`, `kind`. No symbols is `[]`. A file that is
+  no Go file is `null`. A Go file that cannot be read is `null` too,
+  and gopls logs with type 1 `DocumentSymbols failed: getting file
+  for DocumentSymbols: <Go's error>`. A template by the setting
+  `templateExtensions` is read for gopls's parser of templates: when
+  it cannot be read the log is `DocumentSymbols failed: <Go's
+  error>`, when it has no `{{` the answer is `[]`, and else the
+  answer is code 0, `rgopls: document symbols of template files are
+  not built yet`. A broken Go file gets the symbols of its repaired
+  tree. A keystroke in a file of 2,000 functions and the symbols after
+  it take 3.7 ms here against 10.2 for gopls, and 0.26 against 1.62
+  for 100 functions (best median of five runs of 200 changes, over a
+  pipe, with a client that does not decode the answer, which costs
+  about 6 ms in Python for 2,000 symbols).
 - An answer deeper than Go's encoder writes, a selection 9,997 nodes
   deep, is not sent at all, and gopls logs why with type 1 (see
   `crates/jsonrpc`). The request is never answered.
@@ -774,8 +797,8 @@ it is `diagnoseChangedViews` (`round.rs`).
 
 - Only what is listed above is built. A method that gopls has and this
   does not is answered with code 0 and `rgopls: the method "<Function>"
-  is not built yet`. Of the questions about Go code only
-  `textDocument/foldingRange` is answered.
+  is not built yet`. Of the questions about Go code only folding
+  ranges, selection ranges and document symbols are answered.
 - `initialize` reads the capabilities named above, the settings and
   the folders from its parameters and nothing else.
 - A view is built up to the graph of its packages. Where

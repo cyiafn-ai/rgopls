@@ -15,8 +15,8 @@ mapped feature still runs "Launch" and one drive of the nearest feature.
 
 `rgopls` reads its command line as gopls does and speaks LSP over stdio:
 it runs a session from `initialize` to `exit`, and of the questions about
-Go code it answers two, the folding ranges and the selection ranges
-of a file. That is the
+Go code it answers three, the folding ranges, the selection ranges
+and the document symbols of a file. That is the
 primary surface. `scripts/lsp.sh` plays a file of messages to a server
 and prints what it sends, and `scripts/lsp-same.sh` plays one file to
 rgopls and to the real gopls and compares.

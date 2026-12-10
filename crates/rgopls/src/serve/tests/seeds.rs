@@ -153,3 +153,14 @@ fn the_seeds_with_selection_ranges_get_the_answers_of_gopls() {
     let recorded = include_bytes!("selected.tsv");
     assert_eq!(recorded::compare_on(8, recorded, answer), Ok(9));
 }
+
+/// And every seed in which an editor asks for document symbols: in
+/// every state of the session, of files on disk and open, of files of
+/// other kinds or that cannot be read, of files with syntax errors, as
+/// a tree and as a flat list.
+#[cfg(unix)]
+#[test]
+fn the_seeds_with_document_symbols_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("symbolled.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(9));
+}

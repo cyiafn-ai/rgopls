@@ -70,6 +70,10 @@ files beside the code.
   positions in UTF-16 and outside the file, files of other kinds, files
   with syntax errors, and the same session played
   to gopls.
+- [Document symbols](./document-symbols.md):
+  `textDocument/documentSymbol` as a tree and as a flat list, for open
+  files and files on disk, broken files, files of other kinds and files
+  that cannot be read, and the same sessions played to gopls.
 - [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
   on a tree with one planted violation per check.
 - [Full gate](./full-gate.md): `cargo xtask check`, the hooks-installed rule,
@@ -82,8 +86,8 @@ files beside the code.
 
 ## Not mapped
 
-- What a language server answers about Go code beyond folding and
-  selection ranges:
+- What a language server answers about Go code beyond folding ranges,
+  selection ranges and document symbols:
   hover, completion, the diagnostics of a package and the rest.
   rgopls refuses those methods for now, and the language server
   feature shows the refusal.

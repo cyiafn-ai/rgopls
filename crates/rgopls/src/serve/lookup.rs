@@ -111,12 +111,15 @@ pub fn kind_of<W: Write + Send>(server: &Server<W>, place: usize, uri: &str) -> 
 }
 
 /// What a request about a Go file finds: the answer made of the file,
-/// or the kind of a file that is no Go file.
+/// the kind of a file that is no Go file, or why the file could not be
+/// read.
 pub enum Read<T> {
     /// The answer.
     Go(T),
     /// The kind, where it is not Go.
     Other(Option<Kind>),
+    /// Go's error, where the file is not open and cannot be read.
+    Unread(String),
 }
 
 /// The answer `answer` makes of the Go file that `params` name in
@@ -126,8 +129,7 @@ pub enum Read<T> {
 ///
 /// # Errors
 ///
-/// Those of [`asked`], and Go's error when the file is not open and
-/// cannot be read.
+/// Those of [`asked`].
 pub fn read_go<W, T, F>(
     server: &mut Server<W>,
     params: Option<Value<'_, '_>>,
@@ -150,7 +152,8 @@ where
             open.lines(),
         ))));
     }
-    let text = server.session.text(uri);
-    let text = text.map_err(|error| ResponseError::new(0, error))?;
-    Ok(Read::Go(answer(&File::parse(&text))))
+    Ok(match server.session.text(uri) {
+        Ok(text) => Read::Go(answer(&File::parse(&text))),
+        Err(error) => Read::Unread(error),
+    })
 }

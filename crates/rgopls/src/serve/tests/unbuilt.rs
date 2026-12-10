@@ -1,6 +1,7 @@
 //! Tests of where the server says that it does not check the types of
 //! the packages a view works on, as gopls does there, or answer about a
-//! file that gopls's repair changes ten times: no recording can be
+//! file that gopls's repair changes ten times or document symbols of
+//! a template with an action: no recording can be
 //! compared. The stand-in `go` command and the editor's steps
 //! here also serve the tests of stale packages.
 
@@ -319,11 +320,38 @@ fn selection_ranges_of_a_file_that_gopls_changes_ten_times_are_refused() {
         r#"{"jsonrpc":"2.0","id":7,"method":"textDocument/selectionRange","params":"#,
         r#"{"textDocument":{"uri":"file://$F/b.go"},"positions":[{"line":0,"character":0}]}}"#,
     );
-    let sent = session.to_server.as_ref().unwrap();
-    sent.send(framed(&opened.replace("$F", &folder))).unwrap();
-    sent.send(framed(&asked.replace("$F", &folder))).unwrap();
-    let got = until(&session, r#""id":7"#);
     let refusal =
         "rgopls: selection ranges in a file that gopls changes ten times are not built yet";
+    refused(&session, &folder, [opened, asked], refusal);
+}
+
+/// Sends the editor's messages `steps` with `$F` for the folder, and
+/// checks that the answer to the last one, with id 7, is `refusal`.
+fn refused(session: &Session, folder: &str, steps: [&str; 2], refusal: &str) {
+    let sent = session.to_server.as_ref().unwrap();
+    for step in steps {
+        sent.send(framed(&step.replace("$F", folder))).unwrap();
+    }
+    let got = until(session, r#""id":7"#);
     assert!(got.last().unwrap().contains(refusal), "{got:?}");
+}
+
+/// A template with an action has symbols that gopls's parser of
+/// templates finds, which the server says it cannot find yet.
+#[test]
+fn document_symbols_of_a_template_with_an_action_are_refused() {
+    let (root, _) = staged("", "");
+    let folder = format!("{}/m", root.to_str().unwrap());
+    let wishes = format!(r#"{NEVER},"templateExtensions":["tmpl"]"#);
+    let (session, _) = viewed(&root, &folder, &wishes);
+    let opened = concat!(
+        r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":"#,
+        r#"{"uri":"file://$F/a.tmpl","languageId":"gotmpl","version":1,"text":"{{define \"x\"}}{{end}}"}}}"#,
+    );
+    let asked = concat!(
+        r#"{"jsonrpc":"2.0","id":7,"method":"textDocument/documentSymbol","params":"#,
+        r#"{"textDocument":{"uri":"file://$F/a.tmpl"}}}"#,
+    );
+    let refusal = "rgopls: document symbols of template files are not built yet";
+    refused(&session, &folder, [opened, asked], refusal);
 }
