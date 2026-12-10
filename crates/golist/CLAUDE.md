@@ -553,6 +553,19 @@ nothing.
   (`NeedsGo::Directive("retract")`). For a module of `gopkg.in` the
   fixer looks at what follows the first `-gopkgin-` of a version and
   names that part in its error.
+- The same fixer reads every version of a `require`, `exclude` or
+  `replace` line, both sides of `replace`, before the line's own
+  checks. A path with no major version that Go can read is refused
+  with the version the fixer looked at, `require x.y/z/v1: version
+  "v1.0.0" invalid: malformed module path "x.y/z/v1"`, where the
+  reading without a fixer says `invalid module path`. A version in
+  full must have the major version of its path, and the right side
+  of `replace` is held to that too: `replace ../d: version "v2.0.0"
+  invalid: should be v0 or v1, not v2`. A version of `gopkg.in` in
+  the old form becomes what follows `-gopkgin-`, so `as_written`
+  finds it not spelled and leaves it to the `go` command. The left
+  side of `replace` is still checked for its path before the fixer
+  runs. The seeds are at the end of `lines.txt`.
 - A `tool` line must name an import path (Go's
   `module.CheckImportPath`), or the `go` command stops with
   `malformed tool path`, after it has looked at the module path and
@@ -971,7 +984,13 @@ fixer says `malformed module path` where `gomodfile` says `invalid
 module path`. The 30,000 inputs before these showed the same once,
 and twice an edit of the recorder that put a go line in the place
 of the start of a block, which no reading takes (`wholeGoLine` in
-`mutatemod.go`).
+`mutatemod.go`). With the version fixer for `require`, `exclude` and
+`replace` lines, see "Retract, tool and ignore lines", all 794 seeds
+agreed, 53 of `lines.txt`, and 79,996 edited seeds in three
+recordings: 10,000 and 30,000 from the seeds of `lines.txt` (random
+seeds 1301 and 1302) and 39,996 from all seeds (1303). 3,267 of them
+carry the fixer's `malformed module path`, and the input above
+agrees now.
 `tools/std.sh` lists a module that imports the whole standard library
 of Go 1.27, and every package of that library with its tests, on the
 real GOROOT: 2,659 packages, 3,515,446 bytes of JSON, equal.

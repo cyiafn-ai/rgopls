@@ -256,7 +256,7 @@ fn listings_agree_with_go_on_the_seeds_with_an_old_go_line() {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds_with_retract_tool_and_ignore_lines() {
-    assert_eq!(compare_within(LIMIT, OTHER_LINES, answer), Ok(47));
+    assert_eq!(compare_within(LIMIT, OTHER_LINES, answer), Ok(53));
 }
 
 #[test]

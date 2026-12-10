@@ -33,19 +33,22 @@
   `ParseLax`: a line or block with a verb it does not read is passed
   over, and a `go` line takes a version in the form of
   `lax_go_version`. `read` is Go's `Parse` or `ParseLax` without a
-  version fixer, and `read_main` adds the check of the `retract`
-  directives that the fixer of the `go` command makes.
+  version fixer, and `read_main` reads with the fixer of the `go`
+  command as far as it asks no server (`Rules::fixer`): the versions
+  of `require`, `exclude` and `replace` pass `fix_version`, and the
+  `retract` directives are held to the module path.
 - `replace.rs` is the two directives with a grammar: `replace` and the
   version interval of `retract`, which the lax reading passes over
   where it does not read. It also has what the `go` command
-  adds for the file of a main module, `fix_retracts`: Go's
-  `fixRetract` with the command's version fixer, as far as that fixer
-  asks no server. For a module of `gopkg.in` the fixer looks at what
+  adds for the file of a main module: `fix_version`, the command's
+  version fixer as far as it asks no server, and `fix_retracts`, Go's
+  `fixRetract` with that fixer. For a module of `gopkg.in` the fixer looks at what
   follows `-gopkgin-` in a version, a form from before modules
   (`looked_at`). `File::parse_main` is the way in, and
   `File::asks_about_retract` says where the fixer would ask one.
 - `word.rs` reads one token as a value: Go's `parseString`,
-  `parseVersion` and `MustQuote`, the forms of a `go` version and a
+  `parseVersion` in three `Form`s (as written, in full, through the
+  fixer) and `MustQuote`, the forms of a `go` version and a
   toolchain name, the form of a `go` version that only the lax
   reading takes (`lax_go_version`, Go's `laxGoVersionRE`), and
   `is_directory_path`.

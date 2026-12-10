@@ -295,7 +295,8 @@ func moduleRoot(dir string) string {
 // first, so an edited input has every reason, and a seed has one.
 func replaced(answer, dir string, isSeed bool) string {
 	root := moduleRoot(dir)
-	if root == "" || answer == dropped {
+	// rgopls reads the replace lines of a go.mod file that parses.
+	if root == "" || answer == dropped || strings.HasPrefix(answer, "needs go: go.mod does not parse: ") {
 		return answer
 	}
 	reasons := replaceDeclines(root, requiresModules([]string{root}))

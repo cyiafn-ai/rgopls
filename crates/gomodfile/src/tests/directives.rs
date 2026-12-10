@@ -201,6 +201,93 @@ fn the_retractions_of_a_main_module_are_held_to_its_path() {
     }
 }
 
+/// `go.mod` files of a main module whose `require`, `exclude` or
+/// `replace` lines have versions that the version fixer of the `go`
+/// command looks at, and what the `go` command of Go 1.27 says of each,
+/// as [`RETRACTED`] has it. They are the recorded answers of
+/// `crates/golist` for its seeds.
+const FIXED: [[&str; 2]; 12] = [
+    [
+        "module gopkg.in/m\n\ngo 1.27\n\nexclude gopkg.in/m v2.0.0\n",
+        "go.mod:5: exclude gopkg.in/m: version \"v2.0.0\" invalid: malformed module path \
+         \"gopkg.in/m\"",
+    ],
+    [
+        "module example.com/m\n\ngo 1.27\n\nrequire x.y/z/v1 bad\n",
+        "go.mod:5: require x.y/z/v1: version \"bad\" invalid: malformed module path \"x.y/z/v1\"",
+    ],
+    [
+        "module example.com/m\n\ngo 1.27\n\nrequire gopkg.in/x.v2 v2.0.0-gopkgin-v3.0.0\n",
+        "go.mod:5: require gopkg.in/x.v2: version \"v3.0.0\" invalid: should be v2, not v3",
+    ],
+    [
+        "module example.com/m\n\ngo 1.27\n\nrequire gopkg.in/x v2.0.0-gopkgin-v3.0.0\n",
+        "go.mod:5: require gopkg.in/x: version \"v3.0.0\" invalid: malformed module path \
+         \"gopkg.in/x\"",
+    ],
+    [
+        "module example.com/m\n\ngo 1.27\n\nrequire gopkg.in/x.v2 v2.0.0-gopkgin-v2.1.0\n",
+        "",
+    ],
+    [
+        "module example.com/m\n\ngo 1.27\n\nreplace a.b/c => x.y/z/v1 v1.0.0\n",
+        "go.mod:5: replace x.y/z/v1: version \"v1.0.0\" invalid: malformed module path \
+         \"x.y/z/v1\"",
+    ],
+    [
+        "module example.com/m\n\ngo 1.27\n\nreplace a.b/c => x.y/z/v2 v1.0.0\n",
+        "go.mod:5: replace x.y/z/v2: version \"v1.0.0\" invalid: should be v2, not v1",
+    ],
+    [
+        "module example.com/m\n\ngo 1.27\n\nreplace a.b/c => ../d v2.0.0\n",
+        "go.mod:5: replace ../d: version \"v2.0.0\" invalid: should be v0 or v1, not v2",
+    ],
+    [
+        "module example.com/m\n\ngo 1.27\n\nreplace a.b/c => ./d/v1 v1.0.0\n",
+        "go.mod:5: replace ./d/v1: version \"v1.0.0\" invalid: malformed module path \"./d/v1\"",
+    ],
+    [
+        "module example.com/m\n\ngo 1.27\n\nreplace gopkg.in/c.v1 v2.0.0-gopkgin-v1.0.0 => ../d\n",
+        "",
+    ],
+    [
+        "module example.com/m\n\ngo 1.27\n\nreplace x.y/z/v1 v1.0.0 => ../d\n",
+        "go.mod:5: replace x.y/z/v1: invalid module path",
+    ],
+    [
+        "module example.com/m\n\ngo 1.28x\n\nrequire x.y/z/v1 v1.0.0\n",
+        "go.mod:3: invalid go version '1.28x': must match format 1.23.0\n\
+         go.mod:5: require x.y/z/v1: version \"v1.0.0\" invalid: malformed module path \
+         \"x.y/z/v1\"",
+    ],
+];
+
+#[test]
+fn the_versions_of_a_main_module_pass_the_version_fixer() {
+    for [text, want] in FIXED {
+        let read = File::parse_main("go.mod", text.as_bytes());
+        let said = read.map_or_else(|errors| errors.to_string(), |_| String::new());
+        assert_eq!(said, want, "{text:?}");
+    }
+}
+
+#[test]
+fn the_version_fixer_takes_the_version_after_gopkgin() {
+    let text = "module m\n\nrequire gopkg.in/x.v2 v2.0.0-gopkgin-v2.1.0\n";
+    let file = File::parse_main("go.mod", text.as_bytes()).unwrap();
+    let version = file
+        .requires
+        .first()
+        .map(|require| file.syntax.text(require.module.version));
+    assert_eq!(version, Some(&b"v2.1.0"[..]));
+    let file = File::parse("go.mod", text.as_bytes()).unwrap();
+    let version = file
+        .requires
+        .first()
+        .map(|require| file.syntax.text(require.module.version));
+    assert_eq!(version, Some(&b"v2.0.0-gopkgin-v2.1.0"[..]));
+}
+
 #[test]
 fn a_retraction_that_is_not_written_in_full_is_asked_about() {
     for (line, want) in [

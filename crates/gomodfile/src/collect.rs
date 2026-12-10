@@ -1,5 +1,6 @@
 //! Reading the directives off the tree: Go's `parseToFile`, `ParseWork`,
-//! `File.add` and `WorkFile.add`, with no version fixer.
+//! `File.add` and `WorkFile.add`, with or without the version fixer of the
+//! `go` command.
 
 use gounicode::{fields, lossy};
 
@@ -9,7 +10,7 @@ use crate::parse::{check_size, parse};
 use crate::replace;
 use crate::rule::{Entry, Exclude, File, Godebug, ModVersion, Require};
 use crate::tree::{FileSyntax, LineId, Pos, Run, Stmt, Text};
-use crate::word::{self, is_go_version, is_toolchain, lax_go_version};
+use crate::word::{self, Form, is_go_version, is_toolchain, lax_go_version};
 
 /// How a file is read. The two files share most directives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,6 +129,9 @@ pub struct Rules {
     /// The `use` directives, which only a `go.work` file has.
     pub uses: Vec<Entry>,
     pub errors: Vec<ParseError>,
+    /// Whether the versions are read as the `go` command reads them in
+    /// the `go.mod` file of a main module, with its version fixer.
+    pub fixer: bool,
 }
 
 /// Whether the line `id` of `file` has an `// indirect` comment, as Go's
@@ -156,26 +160,32 @@ pub fn is_indirect(file: &FileSyntax, id: LineId) -> bool {
 ///
 /// The fault of syntax, or every directive that is wrong.
 pub fn read(name: &str, data: &[u8], kind: Kind) -> Result<Rules, ParseErrors> {
-    finish(name, scan(name, data, kind)?)
+    finish(name, scan(name, data, kind, false)?)
 }
 
 /// Reads the directives of the `go.mod` file `data` as [`read`] does
-/// for `kind`, and then holds its `retract` directives to its module
-/// path as the `go` command does: see [`replace::fix_retracts`].
+/// for `kind`, but with the version fixer of the `go` command, as far
+/// as it asks no server: the versions of `require`, `exclude` and
+/// `replace` directives pass its checks first, see
+/// [`replace::fix_version`], and its `retract` directives are held to
+/// its module path, see [`replace::fix_retracts`].
 ///
 /// # Errors
 ///
 /// The fault of syntax, or every directive that is wrong.
 pub fn read_main(name: &str, data: &[u8], kind: Kind) -> Result<Rules, ParseErrors> {
-    let mut rules = scan(name, data, kind)?;
+    let mut rules = scan(name, data, kind, true)?;
     replace::fix_retracts(&mut rules);
     finish(name, rules)
 }
 
 /// The tree of the file and what its statements say, with the errors
 /// of the directives kept in the rules.
-fn scan(name: &str, data: &[u8], kind: Kind) -> Result<Rules, ParseErrors> {
-    let mut rules = Rules::default();
+fn scan(name: &str, data: &[u8], kind: Kind, fixer: bool) -> Result<Rules, ParseErrors> {
+    let mut rules = Rules {
+        fixer,
+        ..Rules::default()
+    };
     rules.found.syntax = parse(name, data)?;
     for index in 0..rules.found.syntax.stmts.len() {
         rules.statement(index, kind);
@@ -425,7 +435,12 @@ impl Rules {
         index: usize,
         canonical: bool,
     ) -> Result<Text, Reason> {
-        let read = word::version(&mut self.found.syntax, index, canonical);
+        let form = match (canonical, self.fixer) {
+            (false, _) => Form::Written,
+            (true, false) => Form::Full,
+            (true, true) => Form::Fixed(path),
+        };
+        let read = word::version(&mut self.found.syntax, index, form);
         read.map_err(|invalid| Reason::plain(format!("{}{invalid}", self.directive(verb, path))))
     }
 

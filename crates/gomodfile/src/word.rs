@@ -4,6 +4,7 @@
 use gosyntax::literal::{quote_bytes, unquote_bytes};
 
 use crate::modpath::{InvalidVersion, canonical_version};
+use crate::replace::fix_version;
 use crate::tree::{FileSyntax, Text};
 
 /// Whether `path` is a directory, not a module path, as Go's
@@ -148,27 +149,42 @@ fn inner(token: &[u8]) -> &[u8] {
     token.get(1..token.len() - 1).unwrap_or_default()
 }
 
+/// How [`version`] takes a version.
+#[derive(Clone, Copy, Debug)]
+pub enum Form {
+    /// As written: the versions of `retract`, which Go leaves alone.
+    Written,
+    /// As a semantic version, in its full form: `v1.2.0` for `v1.2`.
+    Full,
+    /// As [`Self::Full`], after the version fixer of the `go` command
+    /// for the module at this path, see [`fix_version`].
+    Fixed(Text),
+}
+
 /// Reads the token at `index` of the token list of `file` as a version,
-/// as Go's `parseVersion`, and makes the token the value. With
-/// `canonical` the version must be a semantic version, and the value is
-/// its full form: `v1.2.0` for `v1.2`. Without, it is any string: that is
-/// `retract`, whose versions Go leaves alone.
+/// as Go's `parseVersion`, in the `form` asked for, and makes the token
+/// the value.
 ///
 /// # Errors
 ///
 /// The version and why it cannot be used.
-pub fn version(
-    file: &mut FileSyntax,
-    index: usize,
-    canonical: bool,
-) -> Result<Text, InvalidVersion> {
+pub fn version(file: &mut FileSyntax, index: usize, form: Form) -> Result<Text, InvalidVersion> {
     let token = file.token(index);
     let value = match string(file, index) {
         Ok(value) => value,
         Err(reason) => return Err(invalid(file.text(token), &reason)),
     };
+    let value = if let Form::Fixed(path) = form {
+        let written = file.text(value);
+        let kept = fix_version(file.text(path), written)?.len();
+        value.part(written.len() - kept, written.len())
+    } else {
+        value
+    };
     let text = file.text(value);
-    let fixed = if canonical {
+    let fixed = if matches!(form, Form::Written) {
+        value
+    } else {
         let full = str::from_utf8(text).map_or_else(|_| "".into(), canonical_version);
         if full.is_empty() {
             return Err(invalid(text, "must be of the form v1.2.3"));
@@ -179,8 +195,6 @@ pub fn version(
             let full = full.into_owned();
             file.add_text(full.as_bytes())
         }
-    } else {
-        value
     };
     file.set_token(index, fixed);
     Ok(fixed)
