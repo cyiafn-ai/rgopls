@@ -53,8 +53,8 @@ The steps:
 - `mains.rs` is `Mains`, the main modules of a listing, and `find`,
   which decides whether the `go` command works with modules at all,
   with one module or with a workspace: Go's `modload.Init`. It also
-  knows the module the command runs in (`at_cwd`), why a vendor
-  directory is not used, and the import path of a directory among the
+  knows the module the command runs in (`at_cwd`), what the vendor
+  directory is to the `go` command (`vendor`), and the import path of a directory among the
   main modules (`dir_import_path`, Go's `DirImportPath`).
   `excludes` says whether an `exclude` line of any main module names
   a version, and `needs_change` that the file of a module that is
@@ -209,6 +209,13 @@ The steps:
 - `checks.rs` is what Go decides from a package alone: the imports it
   adds for cgo, and the file names it refuses.
 - `linking.rs` is what the linker adds to the imports of a program.
+- `vendor.rs` is the vendor directory beside `go.mod` or `go.work`:
+  whether the `go` command builds from it (`Vendor`, `find`), what
+  `vendor/modules.txt` says (`Vendored`) and Go's check of it against
+  `go.mod` (`Vendored::check`). Where it is used, `locate.rs` looks in
+  it and in no module of the cache (`vendored`), `modinfo.rs`
+  describes its modules from the file alone, and `tidy.rs` reads no
+  graph.
 - `visible.rs` is who may import a package: `internal` and `vendor`.
 - `embed.rs` resolves `//go:embed` patterns to files.
 

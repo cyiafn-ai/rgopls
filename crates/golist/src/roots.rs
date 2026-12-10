@@ -188,10 +188,15 @@ fn resolve_in_mains<F: Files>(session: &mut Session<'_, F>, abs: &str) -> Step<O
         let Some(suffix) = in_dir(abs, &module.root).filter(|rest| !rest.contains('@')) else {
             continue;
         };
-        if suffix.starts_with("vendor/") {
-            return Ok(Some(Resolved::Fault(MatchFault::Other(
-                format!("without -mod=vendor, directory {abs} has no package path").into(),
-            ))));
+        if let Some(package) = suffix.strip_prefix("vendor/") {
+            let text = match session.mains.vendor.used() {
+                None => format!("without -mod=vendor, directory {abs} has no package path"),
+                Some(vendored) if vendored.lists(package) => {
+                    return Ok(Some(Resolved::Package(package.into())));
+                }
+                Some(_) => format!("directory {abs} is not a package listed in vendor/modules.txt"),
+            };
+            return Ok(Some(Resolved::Fault(MatchFault::Other(text.into()))));
         }
         let module = module.path.clone();
         let package = format!("{module}/{suffix}");

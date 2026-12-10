@@ -39,13 +39,15 @@ There is no third outcome: no listing is a guess.
   with `replace` lines `replace.txt`, for the ones with requirements
   under a go line older than 1.17 `unpruned.txt`, for the ones with
   `retract`, `tool` and `ignore` lines `lines.txt`, for the ones with
-  `exclude` lines `exclude.txt` and for the ones for the `go.mod` file
-  of a dependency `depmod.txt`. `modcache.go` adds to a seed what a
+  `exclude` lines `exclude.txt`, for the ones for the `go.mod` file
+  of a dependency `depmod.txt` and for the ones with a vendor
+  directory `vendor.txt`. `modcache.go` adds to a seed what a
   download leaves in the module cache and the lines of `go.sum`,
   `mutate.go` makes new inputs by editing the seeds at random,
   `mutatemod.go` has the edits of `go.mod`, `go.sum` and the module
   cache, `mutatework.go` the edits of a workspace, `mutatereplace.go`
-  the edits of `replace` lines, `replace.go` knows where this crate
+  the edits of `replace` lines, `mutatevendor.go` the edits of a
+  vendor directory and its `modules.txt`, `replace.go` knows where this crate
   leaves `replace` lines to the `go` command, `gopath.go` knows where
   this crate leaves a listing without modules to the `go` command, `work.go` where it
   leaves a workspace to it, `named.go` what the `go` command makes
@@ -278,13 +280,11 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   a `go.mod` file of a dependency that the `go` command refuses or
   that declares another module (`NeedsGo::DependencyGoMod`), see "The
   go.mod file of a dependency",
-- a `vendor` directory in a module whose go line says 1.14 or later:
-  the `go` command builds from it. With an older go line or none the
-  directory is like any other, and a missing package is worded
-  differently (`Mains::vendor_unused` in `src/mains.rs`). In a
-  workspace only the directory beside `go.work` counts, by the go
-  line of `go.work`, and a `vendor` directory of a module is like any
-  other directory,
+- a `vendor` directory that the `go` command builds from, where that
+  is not a main module alone with a go line from 1.17 on: a module
+  whose go line says 1.14, 1.15 or 1.16, and a workspace whose
+  `vendor/modules.txt` says `## workspace`. See "Vendor directories"
+  for the rest,
 - where GOTOOLCHAIN lets the `go` command switch
   (`Toolchain::switches`), a `go` or `toolchain` line of the `go.work`
   or `go.mod` file it works with that names a newer Go, and a
@@ -762,6 +762,72 @@ GOPATH, the errors for a `go.mod` file of a dependency that does not
 read and for a missing `go.sum` line in Go's words, and patterns
 with `...` over the modules of the build.
 
+### Vendor directories
+
+`src/vendor.rs` is Go's `setDefaultBuildMod` for the directory beside
+`go.mod` or `go.work` (`Vendor`: absent, unused with Go's reason, or
+used), `readVendorList` (`Vendored`) and `checkVendorConsistency`
+with the root check of `initVendor` (`Vendored::check`). Go 1.27
+rules, from `modload/vendor.go`, `import.go`, `init.go`, `build.go`:
+
+- The directory is used where the go line says 1.14 or later and the
+  first line of `modules.txt` (512 bytes) says `## workspace` exactly
+  when a `go.work` file is used. Otherwise the reason is `Outside
+  workspace mode, but vendor directory is for a workspace.` or `In
+  workspace mode, but vendor directory is not for a workspace` (no
+  period), and it ends the error for a missing import with
+  `-mod=readonly`. A missing `modules.txt` is an empty one.
+- `modules.txt`: `# path version [=> new [version]]`, `# path => new`
+  for every version; a `# ` line with fewer than two words keeps the
+  module before it, one that is no module line clears it. `## `
+  lines join their notes: `explicit`, `go 1.x`; a `## go` newer than
+  the toolchain stops the `go` command. A package line is one word
+  that is an import path. The modules with packages, each at its
+  first highest version, are Go's `vendorList`.
+- Any of these stops the `go` command: a `require` line (excluded or
+  not) that `modules.txt` does not mark explicit; a `replace` line
+  whose `=>` differs from the file's, written as in `go.mod`; an
+  explicit module that `go.mod` does not require; a module the file
+  replaces that no line replaces; a module with packages that is not
+  required at the highest version for its path.
+- The graph is the requirements: no module cache, no `go.sum`, no
+  spot check (`selection` in `src/tidy.rs`).
+- An import is looked for in the standard library, the main module
+  and `vendor/<path>` (no check for a nested `go.mod`), in that order,
+  and two of them are `ambiguous import: found package P in multiple
+  directories:` with the directories. From go 1.23 a package that the
+  file does not list is passed over with a line on standard error;
+  before, it has no module. A missing import still asks the replaced
+  modules (`in_replacement`), then gets the `-mod=vendor` words.
+- A vendored package's module has `Path`, `Version`, `Indirect` and
+  the `## go` version, no directory, `go.mod`, time or hashes. Its
+  replacement has `Path`, `Version`, the same Go version, and a
+  directory with its `go.mod` file (`in_vendor` in `src/modinfo.rs`).
+- The pattern `./vendor/P` is the package `P` where the file lists
+  it, else `directory D is not a package listed in vendor/modules.txt`.
+- Every package outside GOROOT is read with `go/build`, never through
+  the index (`PackageModRoot` is empty with `-mod=vendor`), so a file
+  that `//go:build` leaves out has no syntax error. Whether a
+  directory has Go files is still asked of the index (`dirInModule`).
+- A file can list a package under a version the main module does not
+  require, such as under `# path => dir`. The importing package of
+  the main module then gets `imports P from implicitly required
+  module` for its first such import (`check_vendored_imports` in
+  `src/tidy.rs`).
+- Two packages passed over make two warnings whose order is a race
+  of the `go` command: left to it (`NeedsGo::UnlistedTwice`).
+
+The recorder's `usesVendor` declines go 1.14 to 1.16 alone, and
+`workDeclines` a workspace whose `modules.txt` says `## workspace`. Proof: 30
+seeds, 110,000 edited records equal (random seeds 1601, 1602, 1606
+from `vendor.txt`, 1603, 1604, 1605, 1607, 1608), 20 of 21 breaks
+caught by the seeds; the 21st, a workspace whose module is used twice
+while a `go.mod` file of the graph would be downloaded (Go may then
+stop over it being for a newer Go: `NeedsGo::Download`), only by
+recording 1604.
+Seeds in `vendor.txt`; `mutatevendor.go` edits `modules.txt` and the
+vendored packages, and can write a file that `go mod vendor` would.
+
 ### A main module older than Go 1.17
 
 What Go 1.27 does for one main module whose go line is older than
@@ -811,8 +877,8 @@ none of these rules, whatever the go lines of its modules.
 - A `// indirect` comment stays what `go list` says of the module,
   whatever imports from it.
 - With a `vendor` directory and a go line from 1.14 the `go` command
-  builds from the directory, as it does for a newer module
-  (`NeedsGo::Vendor`).
+  builds from the directory. Below 1.17 the requirements are not the
+  whole graph there, so that is left to it (`NeedsGo::Vendor`).
 
 ## The loads of gopls
 
@@ -1186,7 +1252,7 @@ that file.
 
 Where this crate leaves an input to the `go` command although the
 command answers, the recorder has to know: `usesVendor` in `main.go`
-is the rule for a vendor directory, `reason` knows the words of the
+is the rule for a vendor directory of an old module, `reason` knows the words of the
 `go` command for a vendor directory that does not fit an old go
 line, and `canonical` there has the ones
 for two test copies without Go files, for a test copy of a package
@@ -1249,7 +1315,8 @@ are those of a workspace (`workFatal`), the answer is the one reason
 `NeedsGo::WorkStops`. Where this crate leaves a workspace to the `go`
 command although the command answers, `workDeclines` finds why in the
 files: a directive of `go.work`, a `vendor` directory beside it that
-the `go` command builds from, no module. An input can have several of
+the `go` command builds from (`modules.txt` says `## workspace`), no
+module. An input can have several of
 these, and a stop as well, so the
 recorder writes them all with `or` between them and the test takes
 any. That is why `src/work.rs` looks for a stop in `go.work` and in

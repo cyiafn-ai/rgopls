@@ -32,6 +32,11 @@ pub struct Session<'a, F> {
     pub goroot_src: String,
     /// The `src` directories of GOPATH, for a listing without modules.
     pub gopath_src: Vec<String>,
+    /// What the `go` command writes to its standard error as it looks
+    /// for packages.
+    pub warnings: String,
+    /// How many packages of the vendor directory it passed over.
+    pub unlisted: usize,
 }
 
 /// A directory of a module.
@@ -67,6 +72,8 @@ impl<'a, F: Files> Session<'a, F> {
             mains,
             goroot_src: request.goroot_src(),
             gopath_src,
+            warnings: String::new(),
+            unlisted: 0,
         })
     }
 
@@ -125,11 +132,16 @@ impl<'a, F: Files> Session<'a, F> {
             }
             at = parent(at);
         }
-        let id = self.tree.open(&dir)?;
-        let has_go = id
-            .and_then(|id| self.tree.dir(id))
-            .is_some_and(super::tree::Dir::has_go);
+        let has_go = self.has_go(&dir)?;
         Ok(Some(InModule { dir, has_go }))
+    }
+
+    /// Whether the directory `dir` is there and has Go files.
+    pub(crate) fn has_go(&mut self, dir: &str) -> Step<bool> {
+        let id = self.tree.open(dir)?;
+        Ok(id
+            .and_then(|id| self.tree.dir(id))
+            .is_some_and(super::tree::Dir::has_go))
     }
 
     /// The directory of the package `path` of the standard library, or
@@ -162,6 +174,9 @@ impl<'a, F: Files> Session<'a, F> {
     pub(crate) fn import(&mut self, dir: &str, flavour: Option<Flavour>) -> Step<Option<Package>> {
         let context = self.request.context;
         let has_modules = !self.mains.is_empty();
+        // Where the `go` command builds from the vendor directory it
+        // reads every package outside GOROOT with `go/build`.
+        let is_vendored = self.mains.vendor.used().is_some() && !self.is_in_goroot(dir);
         let Some(scanned) = self.tree.scan(dir)? else {
             return Ok(None);
         };
@@ -171,7 +186,11 @@ impl<'a, F: Files> Session<'a, F> {
             let files = &scanned.scanned;
             return Ok(Some(Package::import_outside_modules(context, dir, files)));
         }
-        let flavour = flavour.unwrap_or_else(|| scanned.flavour());
+        let flavour = match flavour {
+            Some(flavour) => flavour,
+            None if is_vendored => Flavour::Build,
+            None => scanned.flavour(),
+        };
         Ok(Some(Package::import(
             context,
             flavour,

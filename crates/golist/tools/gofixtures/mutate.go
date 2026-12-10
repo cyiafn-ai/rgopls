@@ -151,6 +151,10 @@ func mutate(random *rand.Rand, in input) input {
 			editWork(random, &in, n)
 			continue
 		}
+		if hasVendor(in) && random.Intn(2) == 0 {
+			editVendor(random, &in, n)
+			continue
+		}
 		at := random.Intn(len(in.files))
 		chosen := in.files[at]
 		isRoot := chosen.path == "m/go.mod"

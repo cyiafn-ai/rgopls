@@ -136,6 +136,24 @@ fn implicit_text(path: &str, import: &str, release: &Release) -> String {
     )
 }
 
+/// The module of the module cache that `found` has the package
+/// `import` in, or `None` for one in no such module.
+fn imported_from<'s, F: Files>(
+    session: &'s Session<'_, F>,
+    found: &Graph,
+    import: &str,
+) -> Step<Option<&'s Release>> {
+    let Owner::Required(place) = found.owner(import) else {
+        return Ok(None);
+    };
+    session
+        .modules
+        .all_used()
+        .get(place)
+        .ok_or(NeedsGo::Internal)
+        .map(Some)
+}
+
 /// Go's error for the package `path` over the first of `imports`
 /// that is in a module which the main module does not require: what
 /// Go's `updateRequirements` gives the importing package in a main
@@ -151,11 +169,9 @@ fn first_implicit<F: Files>(
 ) -> Step<Option<String>> {
     let mut first = None;
     for import in imports {
-        let Owner::Required(place) = found.owner(import) else {
+        let Some(release) = imported_from(session, found, import)? else {
             continue;
         };
-        let release = session.modules.all_used().get(place);
-        let release = release.ok_or(NeedsGo::Internal)?;
         // A module that the main module requires at another version
         // than the graph selects stops the `go` command anyway.
         if session.modules.root_version(&release.path).is_some() {
@@ -169,24 +185,19 @@ fn first_implicit<F: Files>(
     Ok(first)
 }
 
-/// What the `go` command checks for a main module that is alone and
-/// older than Go 1.17, once it has found the packages `found` with the
-/// whole graph: Go's `updateRequirements` there. A package of the main
-/// module that imports from a module which only a required module
-/// names gets Go's error for it. The imports of its tests are held to
-/// the same rule, but their error never shows.
-fn check_imports<F: Files>(session: &Session<'_, F>, found: &mut Graph) -> Step<()> {
+/// Gives each package of the main modules in `found` the error that
+/// `judge` finds for it, if any.
+fn refuse_mains(
+    found: &mut Graph,
+    judge: impl Fn(&Graph, &str) -> Step<Option<String>>,
+) -> Step<()> {
     let mut refused: Vec<Box<str>> = Vec::new();
     let mut texts: Vec<String> = Vec::new();
     let of_main = found
         .owners()
         .filter(|(_, owner)| matches!(owner, Owner::Main(_)));
     for (path, _) in of_main {
-        let Some(edges) = found.edges(path) else {
-            continue;
-        };
-        first_implicit(session, found, path, &edges.test_imports)?;
-        if let Some(text) = first_implicit(session, found, path, &edges.imports)? {
+        if let Some(text) = judge(found, path)? {
             refused.push(path.into());
             texts.push(text);
         }
@@ -195,6 +206,42 @@ fn check_imports<F: Files>(session: &Session<'_, F>, found: &mut Graph) -> Step<
         found.refuse(path, text);
     }
     Ok(())
+}
+
+/// What the `go` command checks for a main module that is alone and
+/// older than Go 1.17, once it has found the packages `found` with the
+/// whole graph: Go's `updateRequirements` there. A package of the main
+/// module that imports from a module which only a required module
+/// names gets Go's error for it. The imports of its tests are held to
+/// the same rule, but their error never shows.
+fn check_imports<F: Files>(session: &Session<'_, F>, found: &mut Graph) -> Step<()> {
+    refuse_mains(found, |found, path| {
+        let Some(edges) = found.edges(path) else {
+            return Ok(None);
+        };
+        first_implicit(session, found, path, &edges.test_imports)?;
+        first_implicit(session, found, path, &edges.imports)
+    })
+}
+
+/// What the `go` command checks where it builds from the vendor
+/// directory, once it has found the packages `found`: a package of the
+/// main module that imports from a module at another version than the
+/// main module requires, which `vendor/modules.txt` can say, gets Go's
+/// error for the first such import.
+fn check_vendored_imports<F: Files>(session: &Session<'_, F>, found: &mut Graph) -> Step<()> {
+    refuse_mains(found, |found, path| {
+        let imports = found.edges(path).map_or(&[][..], |edges| &edges.imports);
+        for import in imports {
+            let Some(release) = imported_from(session, found, import)? else {
+                continue;
+            };
+            if session.modules.root_version(&release.path) != Some(&*release.version) {
+                return Ok(Some(implicit_text(path, import, release)));
+            }
+        }
+        Ok(None)
+    })
 }
 
 /// The graph that says which version of each module is selected once
@@ -214,6 +261,11 @@ fn selection<F: Files>(
         return Ok(Some(whole));
     }
     let spot = checked(session, found, roots)?;
+    if session.mains.vendor.used().is_some() {
+        // The modules that the main module requires are the graph.
+        check_vendored_imports(session, found)?;
+        return Ok(None);
+    }
     graph_if_read(session).map_or_else(|| spot_checked(session, &spot), |modules| Ok(Some(modules)))
 }
 
@@ -314,7 +366,7 @@ pub fn check_requirements<F: Files>(
     if requires_itself_twice(module) || session.mains.needs_change || used_twice(session) {
         return Err(NeedsGo::Stops);
     }
-    if found.has_stray() {
+    if found.has_stray() && session.mains.vendor.used().is_none() {
         // The graph is read for its files alone. One that does not
         // match `go.sum` stops the `go` command, and it downloads one
         // that is missing. Any other trouble with it goes unsaid.
@@ -371,13 +423,13 @@ fn implicit_import<F: Files>(
 pub fn check_workspace<F: Files>(session: &mut Session<'_, F>, found: &mut Graph) -> Step<()> {
     if used_twice(session) {
         // A module of the graph for a newer Go stops the `go` command
-        // first, as it loads the packages.
-        let too_new = graph_if_read(session)
-            .is_some_and(|read| matches!(read.trouble(), Some(Trouble::TooNew)));
-        return Err(if too_new {
-            NeedsGo::Stops
-        } else {
-            NeedsGo::WorkStops
+        // first, as it loads the packages, and one that it would
+        // download may be such a module.
+        let trouble = graph_if_read(session).and_then(|read| read.trouble());
+        return Err(match trouble {
+            Some(Trouble::TooNew) => NeedsGo::Stops,
+            Some(Trouble::Download) => NeedsGo::Download,
+            Some(Trouble::Sum | Trouble::Unreachable) | None => NeedsGo::WorkStops,
         });
     }
     if !found.has_owned() && !found.has_stray() {

@@ -45,9 +45,9 @@ import (
 )
 
 var (
-	seedsOnly  = flag.String("seeds", "", "record the seeds of this file alone: seeds, outside, work, files, godebug, replace, unpruned, lines, exclude or depmod")
+	seedsOnly  = flag.String("seeds", "", "record the seeds of this file alone: seeds, outside, work, files, godebug, replace, unpruned, lines, exclude, depmod or vendor")
 	count      = flag.Int("n", 20000, "how many inputs to record")
-	baseOnly   = flag.String("base", "", "edit the seeds of this file alone: seeds, outside, work, files, godebug, replace, unpruned, lines, exclude or depmod")
+	baseOnly   = flag.String("base", "", "edit the seeds of this file alone: seeds, outside, work, files, godebug, replace, unpruned, lines, exclude, depmod or vendor")
 	seed       = flag.Int64("seed", 1, "the seed of the random edits")
 	workers    = flag.Int("j", runtime.NumCPU(), "how many go commands run at once")
 	gorootFile = flag.String("goroot", "../../src/tests/testdata/goroot.txtar", "the made-up GOROOT")
@@ -419,8 +419,10 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 			return workAnswer(workFile, "", stderr.String(), true, saw, *seedsOnly != "")
 		}
 		why := reason(stderr.String())
-		if why == filesStop && usesVendor(command.Dir) {
-			// rgopls looks at the module before it reads the files.
+		if (why == filesStop || why == stops) && usesVendor(command.Dir) {
+			// rgopls looks at the module before it reads the files, and
+			// leaves an old module with a vendor directory to the go
+			// command.
 			why = vendors
 		}
 		if isOutside {
@@ -460,6 +462,11 @@ func settled(in input, root, goroot, dir, workFile string, isOutside bool, stdou
 	}
 	if why := declaresOther(string(stdout)); why != "" {
 		return "needs go: " + why
+	}
+	if hasMain && strings.Count(listing, "go: ignoring package ") > 1 {
+		// The go command looks for packages in parallel, so the order of
+		// its warnings is a race.
+		return "needs go: " + unlistedTwice
 	}
 	answer := listing
 	if workFile != "" && answer != dropped {
@@ -523,23 +530,46 @@ func lacksInfo(files []file) bool {
 var goLine = regexp.MustCompile(`(?m)^[ \t]*go[ \t]+(\S+)`)
 
 // usesVendor reports whether the go command builds from the vendor
-// directory of the module that holds dir: the module has one and its go
-// line says 1.14 or later. rgopls leaves such a module to the go
-// command, whose answer does not say which way it built.
+// directory of the module that holds dir and rgopls leaves that to it:
+// the module has one, not made for a workspace, and its go line says
+// 1.14 or later and before 1.17, where the module's requirements are
+// not the whole graph.
 func usesVendor(dir string) bool {
 	for {
 		data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 		if err == nil {
 			info, err := os.Stat(filepath.Join(dir, "vendor"))
 			line := goLine.FindSubmatch(data)
-			return err == nil && info.IsDir() && line != nil &&
-				version.Compare("go"+string(line[1]), "go1.14") >= 0
+			return err == nil && info.IsDir() && line != nil && !vendorIsForWorkspace(dir) &&
+				version.Compare("go"+string(line[1]), "go1.14") >= 0 &&
+				version.Compare("go"+string(line[1]), "go1.17") < 0
 		}
 		if filepath.Dir(dir) == dir {
 			return false
 		}
 		dir = filepath.Dir(dir)
 	}
+}
+
+// vendorIsForWorkspace reports whether vendor/modules.txt in dir says
+// on its first line that it is made for a workspace: Go's
+// modulesTextIsForWorkspace, which reads 512 bytes.
+func vendorIsForWorkspace(dir string) bool {
+	data, _ := os.ReadFile(filepath.Join(dir, "vendor", "modules.txt"))
+	if len(data) > 512 {
+		data = data[:512]
+	}
+	line, _, _ := strings.Cut(string(data), "\n")
+	annotations, ok := strings.CutPrefix(line, "## ")
+	if !ok {
+		return false
+	}
+	for entry := range strings.SplitSeq(annotations, ";") {
+		if strings.TrimSpace(entry) == "workspace" {
+			return true
+		}
+	}
+	return false
 }
 
 // reason is why rgopls does not answer where the go command fails with
@@ -561,11 +591,6 @@ func reason(stderr string) string {
 	if stopsOverScan(stderr) {
 		return filesStop
 	}
-	if strings.Contains(stderr, "updates to go.mod needed, disabled by -mod=vendor") {
-		// A vendor directory that does not fit the go.mod file of a
-		// module older than go 1.17, in the go command's words for it.
-		return vendors
-	}
 	// What stops the go command after it has read go.mod is one reason
 	// for rgopls: the go command meets these in an order of its own.
 	for _, stop := range []string{
@@ -578,7 +603,7 @@ func reason(stderr string) string {
 		}
 	}
 	if strings.Contains(stderr, "go: inconsistent vendoring in ") {
-		return vendors
+		return stops
 	}
 	return "? " + stderr
 }
@@ -614,6 +639,10 @@ const stops = "go.mod, go.sum or the module cache stops the go command"
 // vendors is why rgopls does not answer for a module that the go
 // command builds from its vendor directory.
 const vendors = "a vendor directory"
+
+// unlistedTwice is why rgopls does not answer where two packages of the
+// vendor directory are passed over, each with a warning.
+const unlistedTwice = "two packages of the vendor directory that modules.txt does not list"
 
 // A packageError is the go command's load.PackageError as it prints it.
 type packageError struct {

@@ -208,11 +208,14 @@ fn owed<F: Files>(session: &mut Session<'_, F>, trouble: Trouble) -> Found {
 fn in_replacement<F: Files>(
     session: &mut Session<'_, F>,
     path: &str,
-    graph: &ModuleGraph,
+    graph: Option<&ModuleGraph>,
 ) -> Step<Option<Found>> {
     let mut holders = session.mains.replacements.holders(path);
     holders.retain(|release| {
-        let selected = graph.selected(&release.path);
+        let selected = graph.map_or_else(
+            || session.modules.root_version(&release.path),
+            |graph| graph.selected(&release.path),
+        );
         selected.is_none_or(|selected| {
             mod_compare(&release.path, selected, &release.version) == Ordering::Less
         })
@@ -250,11 +253,12 @@ fn in_replacement<F: Files>(
 
 /// The answer for the package `path` that no module of `graph` has,
 /// or `None` where the words of the error wait for the end of the
-/// walk.
+/// walk. Where the `go` command builds from the vendor directory, the
+/// modules that the main module requires are the graph.
 fn missing<F: Files>(
     session: &mut Session<'_, F>,
     path: &str,
-    graph: &ModuleGraph,
+    graph: Option<&ModuleGraph>,
 ) -> Step<Option<Found>> {
     if let Some(found) = in_replacement(session, path, graph)? {
         return Ok(Some(found));
@@ -265,12 +269,12 @@ fn missing<F: Files>(
             join(&session.goroot_src, path)
         ))));
     }
-    let Some(reason) = session.mains.vendor_unused.as_deref() else {
+    let Some((mode, reason)) = session.mains.vendor.reason() else {
         return Ok(None);
     };
     Ok(Some(Found::refused(format!(
         "cannot find module providing package {path}: \
-         import lookup disabled by -mod=readonly\n\t({reason})"
+         import lookup disabled by -mod={mode}\n\t({reason})"
     ))))
 }
 
@@ -329,6 +333,9 @@ pub fn locate<F: Files>(session: &mut Session<'_, F>, path: &str) -> Step<Option
         return Ok(Some(Found::refused(text)));
     }
     let standard = session.standard_dir(path)?;
+    if session.mains.vendor.used().is_some() {
+        return vendored(session, path, standard);
+    }
     let mut graph: Option<Rc<ModuleGraph>> = graph_first(session)?;
     loop {
         let mut search = match search(session, path, graph.as_deref())? {
@@ -361,12 +368,71 @@ pub fn locate<F: Files>(session: &mut Session<'_, F>, path: &str) -> Step<Option
             return held(session, hit).map(Some);
         }
         if let Some(graph) = &graph {
-            return missing(session, path, graph);
+            return missing(session, path, Some(graph));
         }
         let read = module_graph(session)?;
         if let Some(trouble) = read.trouble() {
             return Ok(Some(owed(session, trouble)));
         }
         graph = Some(read);
+    }
+}
+
+/// Go's `importFromModules` where the `go` command builds from the
+/// vendor directory of the main module: the package `path` is in the
+/// standard library, at `standard`, in the main module, or in the
+/// vendor directory, and no module of the module cache is asked.
+fn vendored<F: Files>(
+    session: &mut Session<'_, F>,
+    path: &str,
+    standard: Option<String>,
+) -> Step<Option<Found>> {
+    let mut places: Vec<(Owner, String)> =
+        standard.into_iter().map(|dir| (Owner::None, dir)).collect();
+    let mut refused = None;
+    if let Some(found) = session.dir_in_main(0, path)? {
+        if found.has_go {
+            places.push((Owner::Main(0), found.dir));
+        } else if session.tree.is_under_file(&found.dir)? {
+            refused = Some(format!("open {}: not a directory", found.dir));
+        }
+    }
+    let dir = join(&join(&session.main()?.root, "vendor"), path);
+    if session.has_go(&dir)? {
+        let vendored = session.mains.vendor.used().ok_or(NeedsGo::Internal)?;
+        if vendored.takes(path) {
+            let module = vendored.module_of(path).cloned();
+            let owner = module.map_or(Owner::None, |module| {
+                Owner::Required(session.modules.used(&module))
+            });
+            places.push((owner, dir));
+        } else {
+            session.unlisted += 1;
+            let warnings = &mut session.warnings;
+            warnings.push_str("go: ignoring package ");
+            warnings.push_str(path);
+            warnings.push_str(
+                " which exists in the vendor directory but is missing from vendor/modules.txt. \
+                 To sync the vendor directory run go mod vendor.\n",
+            );
+        }
+    }
+    if places.len() > 1 {
+        let dirs: Vec<&str> = places.iter().map(|(_, dir)| dir.as_str()).collect();
+        return Ok(Some(Found::refused(format!(
+            "ambiguous import: found package {path} in multiple directories:\n\t{}",
+            dirs.join("\n\t")
+        ))));
+    }
+    if let Some(text) = refused {
+        return Ok(Some(Found::refused(text)));
+    }
+    match places.pop() {
+        Some((owner, dir)) => Ok(Some(Found {
+            dir: Some(dir.into()),
+            owner,
+            refusal: None,
+        })),
+        None => missing(session, path, None),
     }
 }

@@ -8,6 +8,7 @@ use super::needs::{NeedsGo, Step};
 use super::package::{Loading, Owner, PackageId};
 use super::replace::Target;
 use super::session::Session;
+use super::vendor::Vendored;
 use gopath::join;
 
 /// A module that the build takes from the module cache, or from what
@@ -52,6 +53,9 @@ fn describe<F: Files>(
     release: &Release,
 ) -> Step<Result<Required, Trouble>> {
     let target = session.mains.replacements.of(release).cloned();
+    if let Some(vendored) = session.mains.vendor.used() {
+        return Ok(Ok(in_vendor(session, release, vendored, target)));
+    }
     let read = summary(session, release)?.ok().ok_or(NeedsGo::Internal)?;
     // Go shows the version it kept for the module's own version.
     let kept = target
@@ -90,6 +94,45 @@ fn describe<F: Files>(
         replace: Some(Box::new(replace)),
         ..Required::default()
     }))
+}
+
+/// What `go list` says of `release`, a module of the vendor directory
+/// `vendored` that `target` may replace. The `go` command reads only
+/// `vendor/modules.txt` for it: the Go version is that of its `## go`
+/// line, and a replacement has the directory it names but the module
+/// does not.
+fn in_vendor<F: Files>(
+    session: &Session<'_, F>,
+    release: &Release,
+    vendored: &Vendored,
+    target: Option<Target>,
+) -> Required {
+    let go_version: Box<str> = vendored.go_version(release).unwrap_or_default().into();
+    let replace = target.map(|target| {
+        Box::new(match target {
+            Target::Dir { shown, dir } => Required {
+                path: shown,
+                go_mod: join(&dir, "go.mod").into(),
+                dir,
+                go_version: go_version.clone(),
+                ..Required::default()
+            },
+            Target::Module(actual) => Required {
+                path: actual.path,
+                version: actual.version,
+                go_version: go_version.clone(),
+                ..Required::default()
+            },
+        })
+    });
+    Required {
+        path: release.path.clone(),
+        version: release.version.clone(),
+        is_indirect: session.modules.is_indirect(&release.path),
+        go_version,
+        replace,
+        ..Required::default()
+    }
 }
 
 /// What `go list` says of `release` as the module cache has it, whose

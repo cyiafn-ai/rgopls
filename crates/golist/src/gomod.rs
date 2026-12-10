@@ -17,13 +17,11 @@ use super::paths::{parent, relative};
 use super::replace::{Line, Replacements, lines};
 use super::request::{Request, Toolchain};
 use super::tree::Tree;
+use super::vendor::{self, Vendor};
 use gover::{compare, from_toolchain, is_toolchain, lookup, mod_compare};
 
 /// The first Go that knows toolchain lines: Go's `GoStrictVersion`.
 pub const FIRST_STRICT_GO: &str = "1.21";
-
-/// The first Go whose modules are built from their vendor directory.
-const FIRST_VENDOR_GO: &str = "1.14";
 
 /// The Go version of a module that names none.
 pub const DEFAULT_GO: &str = "1.16";
@@ -118,9 +116,9 @@ impl Module {
 pub struct Alone {
     /// The module.
     pub module: Module,
-    /// Why the `go` command does not build from the vendor directory
-    /// that the module has, in Go's words, or `None` without one.
-    pub vendor_unused: Option<Box<str>>,
+    /// What the vendor directory beside `go.mod` is to the `go`
+    /// command.
+    pub vendor: Vendor,
     /// Whether the `go` command takes out the `toolchain` line, which
     /// it wants written when the packages are loaded.
     pub drops_toolchain: bool,
@@ -281,29 +279,6 @@ pub fn unplaced(modules: &[Module], replacements: &Replacements) -> Option<Needs
     odd.map(|root| NeedsGo::Requirement(root.release.path.clone()))
 }
 
-/// Why the `go` command does not build from the vendor directory in
-/// `root`, the directory of the file `source`, `go.mod` or `go.work`,
-/// whose go line says `written`: Go's `BuildModReason`. It is `None`
-/// without such a directory, and where the `go` command does build from
-/// it the listing is left to it.
-pub fn vendor_unused<F: Files>(
-    tree: &mut Tree<'_, F>,
-    root: &str,
-    source: &str,
-    written: Option<&str>,
-) -> Step<Option<Box<str>>> {
-    if !tree.is_dir(&join(root, "vendor"))? {
-        return Ok(None);
-    }
-    let version = match written {
-        None => "unspecified",
-        Some(version) if compare(version, FIRST_VENDOR_GO) == Ordering::Less => version,
-        Some(_) => return Err(NeedsGo::Vendor),
-    };
-    let reason = format!("Go version in {source} is {version}, so vendor directory was not used.");
-    Ok(Some(reason.into()))
-}
-
 /// Whether the `go` command keeps the toolchain line `toolchain` of a
 /// `go.mod` file whose go line says `go_version`. It takes out a line
 /// that says what the go line says, or names a Go from before there
@@ -402,6 +377,8 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str)
         return Err(NeedsGo::Directive("godebug"));
     }
     let (go_version, toolchain) = versions(&file, local)?;
+    let written = file.go.is_some().then_some(go_version);
+    let vendor = vendor::find(tree, root, written, true, local)?;
     let module = file.module.ok_or(NeedsGo::ModulePath)?;
     let path = text(&file, module.value)?;
     if is_toolchain(path) {
@@ -425,7 +402,6 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str)
         return Err(NeedsGo::ModulePath);
     }
     let tools = tools(&file).ok_or(NeedsGo::Stops)?;
-    let written = file.go.is_some().then_some(go_version);
     let module = Module {
         path: path.into(),
         root: root.into(),
@@ -438,8 +414,8 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str)
         ignores: ignores(&file),
     };
     Ok(Alone {
+        vendor,
         module,
-        vendor_unused: vendor_unused(tree, root, "go.mod", written)?,
         drops_toolchain: file.toolchain.is_some() && !is_kept(toolchain, go_version),
     })
 }

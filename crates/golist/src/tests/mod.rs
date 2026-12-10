@@ -56,6 +56,10 @@ const EXCLUDED: &[u8] = include_bytes!("testdata/exclude.tsv");
 /// a module that is no main module.
 const DEPENDENCY_FILES: &[u8] = include_bytes!("testdata/depmod.tsv");
 
+/// Go's answers for the seeds of `vendor.txt`: a main module with a
+/// vendor directory.
+const VENDORED: &[u8] = include_bytes!("testdata/vendor.tsv");
+
 /// Where the recorder worked: its answers name the directory.
 const WORK: &str = "/tmp/rgopls-golist";
 
@@ -233,7 +237,7 @@ fn listings_agree_with_go_on_the_seeds_without_modules() {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds_with_a_workspace() {
-    assert_eq!(compare_within(LIMIT, WORKSPACES, answer), Ok(156));
+    assert_eq!(compare_within(LIMIT, WORKSPACES, answer), Ok(157));
 }
 
 #[test]
@@ -269,6 +273,11 @@ fn listings_agree_with_go_on_the_seeds_with_exclude_lines() {
 #[test]
 fn listings_agree_with_go_on_the_seeds_for_go_mod_files_of_dependencies() {
     assert_eq!(compare_within(LIMIT, DEPENDENCY_FILES, answer), Ok(41));
+}
+
+#[test]
+fn listings_agree_with_go_on_the_seeds_with_a_vendor_directory() {
+    assert_eq!(compare_within(LIMIT, VENDORED, answer), Ok(30));
 }
 
 #[test]
