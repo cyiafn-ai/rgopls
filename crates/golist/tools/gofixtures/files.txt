@@ -846,3 +846,27 @@ package a
 package x
 
 import _ "Command-Line-Arguments"
+==== m a.go
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/dep v1.0.0
+require example.com/dep v1.0.0
+toolchain default
+-- a.go --
+package a
+
+import "C"
+==== m a.go
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+toolchain go1.27
+-- a.go --
+package a
+
+import "C"

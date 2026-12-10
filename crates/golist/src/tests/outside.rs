@@ -19,6 +19,7 @@ fn listed<F: Files>(
         toolchain: Toolchain {
             goroot: &format!("{root}/goroot"),
             version: "1.27.0",
+            switches: false,
         },
         context: &build("linux", "amd64", false),
         modules,

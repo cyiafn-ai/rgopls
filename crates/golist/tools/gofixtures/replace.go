@@ -46,10 +46,13 @@ func replaceLines(root string) []replaceLine {
 }
 
 // isAsked reports whether rgopls leaves the line to the go command
-// for a version on its right side that the version fixer would ask a
+// for a version on either side that the version fixer would ask a
 // server about, which it takes for one that is not written in full,
-// or for a module that stands for Go.
+// or for a module that stands for Go on its right side.
 func (l replaceLine) isAsked() bool {
+	if l.oldVersion != "" && !fullVersion.MatchString(l.oldVersion) {
+		return true
+	}
 	if l.newVersion == "" {
 		return false
 	}

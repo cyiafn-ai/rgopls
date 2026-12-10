@@ -28,6 +28,9 @@ recorded.
   system that only links with cgo, a directory with a line break in
   its name, and a GOROOT without a package that every test program
   imports.
+- `toolchain.rs` tests what GOTOOLCHAIN changes, which the records,
+  made with `local`, cannot show: a `go` command that may switch
+  leaves a newer `go` or `toolchain` line to the `go` command.
 - `outside.rs` tests what no record shows of a listing without
   modules: the error for a package that is nowhere with no GOPATH and
   with two entries, the entries of GOPATH that the `go` command

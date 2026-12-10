@@ -34,9 +34,10 @@ pub struct Mains {
     /// `modContainingCWD`.
     pub at_cwd: Option<usize>,
     /// Whether the `go.mod` file of a module that is alone requires a
-    /// version that it excludes. The `go` command passes over the
-    /// requirement, and when the packages are loaded it wants the file
-    /// changed. It asks no such thing of a workspace.
+    /// version that it excludes, or has a `toolchain` line that the
+    /// `go` command takes out. It passes over the line, and when the
+    /// packages are loaded it wants the file changed. It asks no such
+    /// thing of a workspace.
     pub needs_change: bool,
 }
 
@@ -157,7 +158,7 @@ pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Mai
     }
     let alone = read(tree, request, &root)?;
     let mut modules = vec![alone.module];
-    let needs_change = drop_excluded(&mut modules);
+    let needs_change = drop_excluded(&mut modules) || alone.drops_toolchain;
     let replacements = Replacements::new(&modules, None)?;
     unplaced(&modules, &replacements).map_or(Ok(()), Err)?;
     Ok(Mains {

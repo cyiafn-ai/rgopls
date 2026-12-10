@@ -10,6 +10,12 @@ pub struct Toolchain<'a> {
     pub goroot: &'a str,
     /// The version without the `go` in front, such as `1.27.0`.
     pub version: &'a str,
+    /// Whether the `go` command runs a newer toolchain where `go.mod`
+    /// or `go.work` asks for one: GOTOOLCHAIN is `auto`, `path`, or a
+    /// name of this toolchain followed by `+auto` or `+path`. With
+    /// `local` it runs this one whatever the files say. A GOTOOLCHAIN
+    /// that names another toolchain is not for a listing here.
+    pub switches: bool,
 }
 
 /// Whether the `go` command works with modules: GO111MODULE.

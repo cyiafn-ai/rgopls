@@ -9,7 +9,8 @@ The request and its answer:
 
 - `lib.rs` names what the crate exports.
 - `request.rs` is what a listing is asked for: `Request`,
-  `Toolchain`, `ModuleMode`, the setting of GO111MODULE, `WorkFile`,
+  `Toolchain` (with `switches`, what GOTOOLCHAIN allows), `ModuleMode`,
+  the setting of GO111MODULE, `WorkFile`,
   the setting of GOWORK, and `Proxy`, what GOPROXY leaves to ask.
 - `files.rs` is the file system the loader reads through: the trait
   `Files` with `Folder`, `Entry` and `Kind`.
@@ -58,7 +59,9 @@ The steps:
   `excludes` says whether an `exclude` line of any main module names
   a version, and `needs_change` that the file of a module that is
   alone required one, which the `go` command wants changed.
-- `gomod.rs` is `Module`, a main module, and reads the `go.mod` file
+- `gomod.rs` is `Module`, a main module, and `select`, Go's choice of
+  toolchain from the `go.mod` or `go.work` file the `go` command works
+  with, and reads the `go.mod` file
   of the one above the working directory, with the modules it requires
   (`Root`, which keeps the place of its line, because a workspace
   reads them in the order of the file), its `replace` lines, the

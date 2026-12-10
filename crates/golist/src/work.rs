@@ -17,7 +17,7 @@ use super::files::Files;
 use super::godebug::{is_known_to, stops_over};
 use super::gomod::{
     DEFAULT_GO, FIRST_STRICT_GO, Module, Requirements, above, drop_excluded, ignores,
-    roots as required, tools, unhandled, unplaced, vendor_unused,
+    roots as required, select, tools, unhandled, unplaced, vendor_unused,
 };
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
@@ -163,7 +163,6 @@ fn roots(work: &Parsed, dir: &str) -> Step<Vec<String>> {
 fn undone(work: &Parsed, roots: &[String]) -> Option<&'static str> {
     [
         ("replace", work.replaces.is_empty()),
-        ("toolchain", work.toolchain.is_none()),
         ("use", roots.iter().all(|root| clean(root) == *root)),
     ]
     .into_iter()
@@ -176,7 +175,9 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, file: &str)
     if !tree.is_file(file)? {
         return Err(NeedsGo::WorkStops);
     }
-    let work = Parsed::parse(file, &tree.read(file)?).or(Err(NeedsGo::WorkStops))?;
+    let data = tree.read(file)?;
+    select(&data, &request.toolchain)?;
+    let work = Parsed::parse(file, &data).or(Err(NeedsGo::WorkStops))?;
     let go = work.go.map(|go| str::from_utf8(work.syntax.text(go.value)));
     let go = go.transpose().or(Err(NeedsGo::WorkStops))?;
     let local = request.toolchain.version;

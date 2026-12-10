@@ -68,6 +68,21 @@ fn proxy(goproxy: &str) -> Proxy<'_> {
     }
 }
 
+/// Whether the `go` command may switch toolchains with the GOTOOLCHAIN
+/// setting `gotoolchain`.
+fn switches(gotoolchain: &str) -> bool {
+    matches!(gotoolchain.rsplit('+').next(), Some("auto" | "path"))
+}
+
+/// The module mode of the GO111MODULE setting `setting`.
+fn module_mode(setting: &str) -> ModuleMode {
+    match setting {
+        "auto" => ModuleMode::Auto,
+        "off" => ModuleMode::Off,
+        _ => ModuleMode::On,
+    }
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<String> = env::args().skip(1).collect();
     let [mode, goroot, dir, patterns @ ..] = arguments.as_slice() else {
@@ -100,13 +115,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         toolchain: Toolchain {
             goroot,
             version: &version,
+            // GOROOT/go.env says `auto` where GOTOOLCHAIN is not set.
+            switches: switches(&setting("GOTOOLCHAIN", "auto")),
         },
         context: &context,
-        modules: match setting("GO111MODULE", "").as_str() {
-            "auto" => ModuleMode::Auto,
-            "off" => ModuleMode::Off,
-            _ => ModuleMode::On,
-        },
+        modules: module_mode(&setting("GO111MODULE", "")),
         work: match work.as_str() {
             "" | "auto" => WorkFile::Auto,
             "off" => WorkFile::Off,

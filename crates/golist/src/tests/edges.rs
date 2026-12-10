@@ -72,6 +72,7 @@ fn listed_for<F: Files>(
         toolchain: Toolchain {
             goroot: &format!("{root}/goroot"),
             version: "1.27.0",
+            switches: false,
         },
         context,
         modules: ModuleMode::On,
@@ -357,6 +358,7 @@ fn a_go_mod_file_is_named_by_the_shorter_of_its_paths() {
             toolchain: Toolchain {
                 goroot: "/r/goroot",
                 version: "1.27.0",
+                switches: false,
             },
             context: &context,
             modules: ModuleMode::On,

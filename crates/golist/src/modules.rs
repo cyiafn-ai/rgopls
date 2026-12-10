@@ -19,7 +19,7 @@ use super::replace::Target;
 use super::session::Session;
 use super::summary::{Summary, in_cache, in_directory};
 use super::sums::{Sums, is_hash_shaped};
-use gover::{compare, go_line, mod_compare};
+use gover::{compare, lookup, mod_compare};
 
 /// Why a module of the module cache cannot be used. The `go` command
 /// gives the packages that need the module an error and goes on, so the
@@ -270,7 +270,7 @@ fn find_dir<F: Files>(session: &mut Session<'_, F>, release: &Release) -> Step<F
     let go_mod = join(&found, "go.mod");
     match session.tree.kind(&go_mod)? {
         Some(Kind::File) => {
-            let wanted = go_line(&session.tree.read(&go_mod)?);
+            let wanted = lookup(&session.tree.read(&go_mod)?, "go");
             if compare(&wanted, session.request.toolchain.version) == Ordering::Greater {
                 return Ok(Err(Trouble::TooNew));
             }
