@@ -81,7 +81,9 @@ func replaceLineFor(random *rand.Rand, dir string, roots []string, n names) stri
 
 // editReplace changes the replace lines of the go.mod file goMod: a
 // line less, a line for another version or for all, a new line, or a
-// new module in a directory of its own with a line that names it.
+// new module in a directory of its own with a line that names it. The
+// go.mod file of one such module in four has a line that only the
+// file of a module that is no main module may have.
 func editReplace(random *rand.Rand, in *input, goMod string, n names) {
 	dir := path.Dir(goMod)
 	roots, _ := moduleRoots(*in)
@@ -106,8 +108,12 @@ func editReplace(random *rand.Rand, in *input, goMod string, n names) {
 	case 2, 3:
 		made := pick(random, replacementDirs)
 		module := pick(random, replacedPaths)
+		written := "module " + module + "\n\n" + pick(random, replacementGo)
+		if random.Intn(4) == 0 {
+			written = withLaxLine(random, written)
+		}
 		in.files = append(in.files,
-			file{path.Join(made, "go.mod"), "module " + module + "\n\n" + pick(random, replacementGo)},
+			file{path.Join(made, "go.mod"), written},
 			file{path.Join(made, pick(random, dirNames), pick(random, fileNames)), goSource(random, n)})
 		*in = dedup(*in)
 		line := "replace " + module + " => " + rightSide(random, dir, made) + "\n"

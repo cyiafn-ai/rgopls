@@ -58,11 +58,11 @@ func (l replaceLine) dir(root string) string {
 // line that puts a version of a module in the place of another, a
 // directory written as an absolute path that is not clean, which the
 // go command has two names for, what is no directory, and a directory
-// that has no go.mod file or one that only a parser that passes over
-// more would take. The go command reads the go.mod file of a
-// replacement for a module of the graph alone, so the last counts
-// only with hasGraph, which says that a main module requires a
-// module, and rgopls names the first such directory.
+// that has no go.mod file or one that the go command does not take
+// for the file of a replacement. The go command reads the go.mod file
+// of a replacement for a module of the graph alone, so the last
+// counts only with hasGraph, which says that a main module requires
+// a module, and rgopls names the first such directory.
 func replaceDeclines(root string, hasGraph bool) []string {
 	var reasons []string
 	seen := map[[2]string]bool{}
@@ -161,14 +161,41 @@ func placeable(path string) bool {
 	return true
 }
 
+// laxCheck is the go.mod file of a module that requires a module in
+// the directory dep beside it, which is how the go command is made to
+// read one go.mod file as that of a module that is no main module.
+const laxCheck = "module example.com/laxcheck\n\ngo 1.27\n\n" +
+	"require example.com/laxcheck/dep v0.0.0\n\nreplace example.com/laxcheck/dep => ./dep\n"
+
 // parses reports whether the go command takes the go.mod file name as
-// that of a main module. It reads the file of a replacement with a
-// parser that passes over more, and rgopls has the strict one alone.
+// that of a module that is no main module. It reads such a file with a
+// parser that passes over what only a main module may say, and so does
+// rgopls. A file that go mod edit takes is fine for both parsers. For
+// any other, a module of its own requires a copy of the file, and the
+// go command says whether it parses when it lists that module.
 func parses(name string) bool {
-	command := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "mod", "edit", "-json", name)
-	command.Env = append(os.Environ(), "GOFLAGS=", "GOWORK=off", "GOTOOLCHAIN=local")
-	command.Dir = "/"
-	return command.Run() == nil
+	run := func(dir string, args ...string) string {
+		command := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), args...)
+		command.Env = append(os.Environ(), "GOFLAGS=", "GOWORK=off", "GOTOOLCHAIN=local", "GOPROXY=off")
+		command.Dir = dir
+		out, err := command.CombinedOutput()
+		if err == nil {
+			return ""
+		}
+		return "failed: " + string(out)
+	}
+	if run("/", "mod", "edit", "-json", name) == "" {
+		return true
+	}
+	data, err := os.ReadFile(name)
+	check(err)
+	dir, err := os.MkdirTemp("", "laxcheck")
+	check(err)
+	defer os.RemoveAll(dir)
+	check(os.Mkdir(filepath.Join(dir, "dep"), 0o777))
+	check(os.WriteFile(filepath.Join(dir, "dep", "go.mod"), data, 0o666))
+	check(os.WriteFile(filepath.Join(dir, "go.mod"), []byte(laxCheck), 0o666))
+	return !strings.Contains(run(dir, "list", "-m", "all"), ": parsing dep/go.mod: ")
 }
 
 // replaceClash reports whether the go command would complain of the

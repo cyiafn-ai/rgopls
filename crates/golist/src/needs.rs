@@ -98,17 +98,17 @@ pub enum NeedsGo {
     /// module path that no server has. It holds the module path.
     Requirement(Box<str>),
     /// A `replace` line of a main module names a directory that has no
-    /// `go.mod` file, or one that the parser for the main module's
-    /// refuses. The `go` command gives the packages that need the
-    /// module an error, or reads the file with a parser that passes
-    /// over more. It holds the directory.
+    /// `go.mod` file, or one that does not read as the file of a
+    /// module that is no main module. The `go` command gives the
+    /// packages that need the module an error. It holds the directory.
     Replacement(Box<str>),
     /// The module cache holds something for a module that is not as the
     /// `go` command leaves it. It holds the path of the file.
     ModuleCache(Box<str>),
-    /// The `go.mod` file of a required module is one that the parser
-    /// for the main module's refuses. The `go` command reads it with a
-    /// parser that passes over more. It holds the module and version.
+    /// The `go.mod` file of a required module does not read as the
+    /// file of a module that is no main module, or declares another
+    /// module. The `go` command gives the packages that need the
+    /// module an error, or stops. It holds the module and version.
     DependencyGoMod(Box<str>),
     /// The module cache lacks a file or a directory of a module, which
     /// the `go` command would download.

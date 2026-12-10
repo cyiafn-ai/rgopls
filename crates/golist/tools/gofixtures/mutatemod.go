@@ -29,8 +29,10 @@ var majorSuffix = regexp.MustCompile(`/v[0-9]+\s*$`)
 // a block or alone, and its version.
 var requirement = regexp.MustCompile(`^(\s*(?:require\s+)?[^\s()]+\s+)(v[^\s/]+)(.*\n)$`)
 
-// wholeGoLine finds the go line of a go.mod file with its end.
-var wholeGoLine = regexp.MustCompile(`(?m)^go .*\n`)
+// wholeGoLine finds the go line of a go.mod file with its end. The
+// start of a block is none: a new go line in its place would leave the
+// rest of the block behind, which no reading of the file takes.
+var wholeGoLine = regexp.MustCompile(`(?m)^go [^(\n]*\n`)
 
 // names is what an edit may name: the path of the main module and the
 // packages and directories of the module cache.
@@ -205,6 +207,30 @@ var wrongLines = []string{
 	"frobnicate x\n", "frobnicate (\n\tx\n)\n", "toolchain x\n", "retract v1.0.0 because\n", "require $/x\n",
 }
 
+// laxLines are lines that the go command refuses in the go.mod file of
+// a main module and passes over in that of any other module. A file
+// with such lines still parses as the file of a dependency.
+var laxLines = []string{
+	"frob 1\n", "frob (\n\trequire example.com/nosuch v1.0.0\n)\n", "replace example.com/y\n",
+	"replace $ v1 => ../y\n", "exclude $ v1\n", "exclude $/v2 v1.0.0\n", "toolchain x\n", "godebug nokey\n",
+	"tool a b\n", "retract v1.0.0 because\n", "retract [v1.0.0\n", "retract v2.0.0\n", "use ./x\n",
+}
+
+// laxGoLines are go lines that only the reading of the go.mod file of a
+// dependency takes: for a Go before and after modules are pruned, and
+// for one newer than the toolchain.
+var laxGoLines = []string{"go 1.21.0-x\n", "go v1.20x\n", "go 1.16-beta\n", "go 1.17rc1x\n", "go 1.99.0-x\n"}
+
+// withLaxLine adds to the go.mod file text of a module that is no main
+// module a line of laxLines, or one time in three gives it a go line
+// of laxGoLines.
+func withLaxLine(random *rand.Rand, text string) string {
+	if random.Intn(3) == 0 {
+		return withGoLine(text, pick(random, laxGoLines))
+	}
+	return withOtherLine(random, text, laxLines)
+}
+
 // newerGoLines are go lines for a Go newer than the toolchain, in the
 // form of the go line and in forms that only the reading of the go.mod
 // file of a dependency takes. The go command reads a go.mod file with
@@ -316,10 +342,16 @@ func settle(in *input, c *cached) {
 // editDependency changes the go.mod file of a module of the cache.
 // Most often the cache and go.sum follow, so that the go command takes
 // the new file. Otherwise it meets a file that it did not download.
+// One edit in four is a line that only such a file may have.
 func editDependency(random *rand.Rand, in *input, modules []*cached) {
 	c := modules[random.Intn(len(modules))]
 	dir := "mc/" + c.escaped + "@" + c.version
-	text := editGoMod(random, c.goMod(), modules, depGo)
+	text := c.goMod()
+	if random.Intn(4) == 0 {
+		text = withLaxLine(random, text)
+	} else {
+		text = editGoMod(random, text, modules, depGo)
+	}
 	if !edit(in, dir+"/go.mod", func(string) string { return text }) {
 		in.files = append(in.files, file{dir + "/go.mod", text})
 	}

@@ -136,8 +136,9 @@ The steps:
 - `summary.rs` is `Summary`, what the `go.mod` file of a module that
   is no main module says, read from the module cache (`in_cache`) or
   from a directory that replaces a module (`in_directory`): Go's
-  `rawGoModSummary`. `summarise` is the reading itself, which
-  `replace.rs` asks when a line is read. `absent` says what a file
+  `rawGoModSummary`. `summarise` is the reading itself, with
+  `gomodfile::File::parse_lax`, which passes over what only a main
+  module may say, and `replace.rs` asks it when a line is read. `absent` says what a file
   that the cache lacks is: a download, or in a workspace whose proxy
   cannot have it `Trouble::Unreachable`, which the `go` command passes
   over.
@@ -378,13 +379,14 @@ Ports of small Go packages that the steps use:
   one main module, and `Line::dir` is the directory itself. In a
   workspace `go list` prints the directory as seen from `go.work`
   (`Target::shown`).
-- The `go.mod` file of a replacement is read with the strict parser
-  of `gomodfile`, as every file is. Where that refuses a file the
+- The `go.mod` file of a replacement is read as that of a module of
+  the module cache is, with `gomodfile::File::parse_lax`
+  (`summarise` in `summary.rs`). Where that refuses a file the
   listing is left to the `go` command (`NeedsGo::Replacement`), which
-  reads it with a lax one. `lines` reads every such file for that
-  alone, and `in_directory` reads it again where the module is
-  needed: a second reading of a small file, for a `Line` that holds
-  nothing but text. A directory without a file that reads is
+  has an error for the packages of the module. `lines` reads every
+  such file for that alone, and `in_directory` reads it again where
+  the module is needed: a second reading of a small file, for a
+  `Line` that holds nothing but text. A directory without a file that reads is
   `Lines::unread`, and whoever read the main modules declines over it
   where one of them has a `require` line (`read` in `gomod.rs` and in
   `work.rs`). Without such a line no module is in the graph and the
