@@ -180,6 +180,10 @@ instead, to 328 million.
   with it, so a request cannot be answered twice. Go checks both at run
   time and panics (`MustReplyHandler`). A request that is never given to
   `finish` holds the queue for ever here.
+- A result nested more than 10,000 levels deep, counting the response
+  around it, is not sent, as Go's encoder refuses it and gopls then
+  answers nothing. `Queue::finish` returns gopls's words for that, which
+  the server logs as gopls does.
 - `Queue::release` twice is once. Go's `jsonrpc2.Async` panics the
   second time.
 - With one thread that handles, answers go out in the order of the

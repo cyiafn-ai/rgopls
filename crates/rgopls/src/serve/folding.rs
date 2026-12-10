@@ -3,16 +3,13 @@
 
 use std::io::Write;
 
-use jsonrpc::{Reply, ResponseError};
+use jsonrpc::Reply;
 use lsptypes::Value;
 
-use super::lookup;
+use super::lookup::{self, Read};
 use super::options::Ability;
 use super::server::Server;
-use crate::golang::File;
 use crate::golang::folding::{self, Fold, Kind as Held};
-use crate::kind::Kind;
-use crate::views;
 
 /// The folding ranges of the file that `params` name, as JSON: a list,
 /// or nothing, which is `null`, for a file that is no Go file, has a
@@ -23,23 +20,11 @@ use crate::views;
 /// When the session has no view for the file, and Go's error when the
 /// file is not open and cannot be read.
 pub fn ranges<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_, '_>>) -> Reply {
-    let uri = params.and_then(|params| params.at(&["textDocument", "uri"]));
-    let uri = uri.map_or("", Value::text);
-    lookup::asked(server, uri)?;
-    // What the editor calls an open file counts before its name.
-    if views::kind_of(&server.session, uri) != Some(Kind::Go) {
-        return Ok(String::new());
-    }
     let line_only = server.options.can(Ability::LineFoldingOnly);
-    let folds = if let Some(open) = server.session.overlay(uri) {
-        let file = File::with_lines(open.text(), open.lines());
-        folding::ranges(&file, line_only)
-    } else {
-        let text = server.session.text(uri);
-        let text = text.map_err(|error| ResponseError::new(0, error))?;
-        folding::ranges(&File::parse(&text), line_only)
-    };
-    Ok(written(&folds))
+    match lookup::read_go(server, params, |file| folding::ranges(file, line_only))? {
+        Read::Go(folds) => Ok(written(&folds)),
+        Read::Other(_) => Ok(String::new()),
+    }
 }
 
 /// `folds` as the JSON of gopls's `[]protocol.FoldingRange`.

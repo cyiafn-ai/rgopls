@@ -24,6 +24,17 @@ use crate::message::{Request, ResponseError};
 /// The method of the notification that cancels a call.
 const CANCEL: &str = "$/cancelRequest";
 
+/// The deepest nesting of arrays and objects that Go's encoder of JSON
+/// writes.
+const MAX_DEPTH: usize = 10_000;
+
+/// What gopls logs for a result that is too deep to encode.
+const TOO_DEEP: &str = "jsonrpc2 async message delivery failed: exceeded max depth";
+
+/// What gopls logs for a result that it can encode, in a response that
+/// is one level too deep.
+const RESPONSE_TOO_DEEP: &str = "jsonrpc2 async message delivery failed: marshaling message: json: error calling MarshalJSON for type *jsonrpc2.Response: marshaling notification: json: error calling MarshalJSON for type *jsontext.Value: exceeded max depth";
+
 /// What a handler makes of a request: the result as JSON text, which is
 /// `null` when empty, or the error. A notification gets no answer, so
 /// what its handler returns is dropped.
@@ -303,21 +314,40 @@ impl Queue {
     ///
     /// A call that was cancelled is answered with the error of gopls for
     /// that, also when its handler made a result. An error of the
-    /// handler is sent as it is.
+    /// handler is sent as it is. A result that Go's encoder of JSON
+    /// refuses, because it is too deep, is not sent at all, as in gopls:
+    /// then this returns what gopls logs instead.
     ///
     /// # Errors
     ///
     /// Returns the error of the writer.
-    pub fn finish<W: Write>(&self, conn: &Conn<W>, mut job: Job, reply: Reply) -> io::Result<()> {
+    pub fn finish<W: Write>(
+        &self,
+        conn: &Conn<W>,
+        mut job: Job,
+        reply: Reply,
+    ) -> io::Result<Option<&'static str>> {
         self.settle(&mut job, true);
         let Some(call) = job.call.as_deref() else {
-            return Ok(());
+            return Ok(None);
         };
         match reply {
             Ok(_) if job.is_cancelled() => conn.error(&call.id, &ResponseError::cancelled()),
-            Ok(result) => conn.result(&call.id, |out| out.push_str(&result)),
+            Ok(result) => {
+                // Go encodes the result first, and then the response
+                // around it, one level deeper.
+                let depth = json::depth(result.as_bytes());
+                if depth > MAX_DEPTH {
+                    return Ok(Some(TOO_DEEP));
+                }
+                if depth == MAX_DEPTH {
+                    return Ok(Some(RESPONSE_TOO_DEEP));
+                }
+                conn.result(&call.id, |out| out.push_str(&result))
+            }
             Err(error) => conn.error(&call.id, &error),
         }
+        .map(|()| None)
     }
 
     /// Handles requests with `handler` in the order they arrived, until

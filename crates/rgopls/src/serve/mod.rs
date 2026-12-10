@@ -26,6 +26,7 @@ mod orphans;
 mod packages;
 mod progress;
 mod round;
+mod selection;
 mod server;
 mod session;
 mod stamp;
@@ -50,7 +51,7 @@ use jsonrpc::{Conn, Queue, ReadError, Reader, Stop};
 use crate::cli::{self, Assigned, Exit, Run};
 use crate::gocommand::Surroundings;
 
-use client::Link;
+use client::{Level, Link};
 use server::Server;
 
 /// What a server needs to know from the program around it.
@@ -140,7 +141,9 @@ where
                 let Some(reply) = server.handle(&job) else {
                     return Ok(());
                 };
-                link.queue.finish(&link.conn, job, reply)?;
+                if let Some(failed) = link.queue.finish(&link.conn, job, reply)? {
+                    link.log(Level::Error, failed);
+                }
             }
             None if link.queue.is_closed() => return Ok(()),
             None => {

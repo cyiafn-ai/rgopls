@@ -55,3 +55,16 @@ fn a_raw_value_is_checked_as_the_parser_checks_it() {
         assert!(scanned.is_err(), "{text}");
     }
 }
+
+#[test]
+fn depth_counts_open_arrays_and_objects_outside_strings() {
+    let texts: [&[u8]; 6] = [
+        b"1",
+        b"[]",
+        b"[{},[[]]]",
+        br#"{"a":"[[[{"}"#,
+        br#"["\"[",[["\\"]]]"#,
+        b"[[]][[[]]]",
+    ];
+    assert_eq!(texts.map(crate::depth), [0, 1, 3, 1, 3, 3]);
+}

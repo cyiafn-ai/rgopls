@@ -65,6 +65,11 @@ files beside the code.
   for files that are open and files on disk, for editors that fold
   any text and those that fold whole lines, the answers that are
   `null` and the errors, and the same sessions played to gopls.
+- [Selection ranges](./selection-ranges.md):
+  `textDocument/selectionRange` for open files and files on disk,
+  positions in UTF-16 and outside the file, files of other kinds, the
+  refusal of a file with a syntax error, and the same session played
+  to gopls.
 - [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
   on a tree with one planted violation per check.
 - [Full gate](./full-gate.md): `cargo xtask check`, the hooks-installed rule,
@@ -77,7 +82,8 @@ files beside the code.
 
 ## Not mapped
 
-- What a language server answers about Go code beyond folding ranges:
+- What a language server answers about Go code beyond folding and
+  selection ranges:
   hover, completion, the diagnostics of a package and the rest.
   rgopls refuses those methods for now, and the language server
   feature shows the refusal.

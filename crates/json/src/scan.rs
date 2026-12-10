@@ -250,6 +250,38 @@ pub fn agrees_with_parse(input: &[u8]) -> bool {
     }
 }
 
+/// How deep arrays and objects nest in the JSON text `input`: 0 for a
+/// text with neither, 1 for `[1]`, 2 for `[{}]`. Go's encoder refuses a
+/// value deeper than 10,000.
+///
+/// The text is taken to be valid: brackets inside strings do not count,
+/// and nothing else is checked.
+#[must_use]
+pub fn depth(input: &[u8]) -> usize {
+    let (mut deepest, mut open, mut quoted, mut escaped) = (0, 0_usize, false, false);
+    for &byte in input {
+        if quoted {
+            match byte {
+                _ if escaped => escaped = false,
+                b'\\' => escaped = true,
+                b'"' => quoted = false,
+                _ => {}
+            }
+            continue;
+        }
+        match byte {
+            b'"' => quoted = true,
+            b'[' | b'{' => {
+                open += 1;
+                deepest = deepest.max(open);
+            }
+            b']' | b'}' => open = open.saturating_sub(1),
+            _ => {}
+        }
+    }
+    deepest
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Shape, agrees_with_parse, members};

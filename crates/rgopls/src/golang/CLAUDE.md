@@ -11,9 +11,19 @@ the editor can do, and asks here.
   of the text as an editor names them.
 - `folding.rs` is `ranges`, the folding ranges of a file: gopls's
   `golang.FoldingRange`.
-- `tests.rs` compares `ranges` with gopls on the records of
+- `enclosing.rs` is `path`, the nodes that enclose a part of a file,
+  innermost first: `astutil.PathEnclosingInterval` of x/tools, which
+  many answers of gopls start from.
+- `selection.rs` is `ranges`, the selection ranges at one position:
+  the ranges of the nodes of `path` there, as gopls's
+  `server.SelectionRange` makes them.
+- `tests.rs` compares `folding::ranges` with gopls on the records of
   `folding.tsv`, and with `RGOPLS_FOLDING=FILE` on those that
-  `record.sh folding` wrote. It has the unit test of `File`.
+  `record.sh folding` wrote; `path` with Go on `enclosing.tsv` and
+  `RGOPLS_ENCLOSING=FILE` (`record.sh enclosing`); and
+  `selection::ranges` with gopls on `selection.tsv` and
+  `RGOPLS_SELECTION=FILE` (`record.sh selection`). It has the unit
+  test of `File`.
 - `folding.tsv` is 86 Go files written by hand and 300 short files of
   gopls's source after random edits, each with what gopls folds in
   it. `record.sh seeds` writes it. A record is the text and two lines:
@@ -21,6 +31,16 @@ the editor can do, and asks here.
   that folds whole lines only. A range is
   `startLine:startCharacter-endLine:endCharacter`, with `c` after it
   for a comment and `i` for imports.
+
+- `enclosing.tsv` is the same files, syntax errors or not, each with
+  ten parts to ask about and the path Go finds for each, and two
+  short broken files with every part of them. A record is the parts,
+  each `start:end` as Go positions of a file of base 1, then the
+  text; the answer is a line for each part: `exact` or `inexact`,
+  then each node of the path as its Go type and its `Pos` and `End`.
+- `selection.tsv` is those of the same files that have no syntax
+  error, each with seven positions and gopls's answer for each: the
+  ranges from the innermost out, or `error` and gopls's words.
 
 ## What gopls does, and this copies
 
@@ -56,6 +76,21 @@ the editor can do, and asks here.
   too early by as many bytes. An end of a line that has a carriage
   return before its line feed is named before the carriage return.
 
+- `PathEnclosingInterval` treats tokens as children of their nodes
+  that never end a path: a part on a keyword or a bracket ends the
+  path at the node of the token, exactly. A part between two
+  children ends it inexactly at the node. The `]` of an array type is
+  placed after its element type, as Go places it. `ILLEGAL`, the
+  token of a `range` without a key, is a token seven bytes long at no
+  position. A function declaration lists its own children, without
+  its comment, and puts its type in the path in front of a field list
+  other than the receiver.
+- The children are sorted by where they start with Go's sort, which
+  only matters for nodes without places in a broken tree.
+- A selection range is a node's `Pos` to its `End`, so a position in
+  blanks next to a node is in its range only when the node encloses
+  it, as Go decides.
+
 ## Decisions
 
 - `ranges` walks the tree from the file down and does not read the
@@ -68,7 +103,10 @@ the editor can do, and asks here.
   or in a place that is none, and `Span::placed` gives no range for
   those. Deliberate breaks showed the checks to change no answer.
 - The sort is `gosort::sort_by_key`: Go's steps only where two ranges
-  start at one place.
+  start at one place. `path` sorts the children of a node with
+  `gosort::sort_by`, Go's steps always, since they are few.
+- `path` goes down the tree in a loop where Go recurses: a tree can
+  be 100,000 nodes deep.
 - `File::parse` makes its own table of line starts for the places.
   The server keeps one for every open file, and `File::with_lines`
   borrows that one.
@@ -78,6 +116,16 @@ the editor can do, and asks here.
 None that an answer shows.
 
 ## Proof
+
+On 2026-12-10 `path` agreed with Go on all 303,990 parts of 30,000
+files that `record.sh enclosing` asked about one at a time, after a
+fix: a part between two children ended the path exactly where the
+node was empty, which only two of those records showed. The two short
+files of `enclosing.tsv` show it now. `selection::ranges` agreed with
+gopls on all 16,769 files without syntax errors of `record.sh
+selection`.
+
+Folding:
 
 On 2026-12-09 all 30,386 records of `record.sh folding` agreed. In
 20,994 of them gopls folds something, and the rest are mostly files

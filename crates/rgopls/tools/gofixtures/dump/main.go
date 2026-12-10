@@ -116,6 +116,8 @@ func main() {
 	graphs := flag.Int("graphs", -1, "record the package graphs gopls makes of the seed loads and of this many more, instead of argument lists")
 	filters := flag.Int("filters", -1, "record what gopls's directory filters say of the seeds and of this many more, instead of argument lists")
 	foldings := flag.Int("folding", -1, "record what gopls folds in the seed files and in this many edited files of the gopls module in -src, instead of argument lists")
+	selections := flag.Int("selection", -1, "record what gopls answers for selection ranges in the seed files and in this many edited files of the gopls module in -src, instead of argument lists")
+	enclosings := flag.Int("enclosing", -1, "record the paths astutil.PathEnclosingInterval finds in the seed files and in this many edited files of the gopls module in -src, instead of argument lists")
 	timed := flag.Bool("bench", false, "time the choice of views on the cases of examples/views.rs and a load of packages on those of examples/load.rs, instead of recording")
 	flag.Parse()
 	if *timed {
@@ -142,6 +144,14 @@ func main() {
 	}
 	if *foldings >= 0 {
 		recordFolding(out, *src, *foldings)
+		return
+	}
+	if *selections >= 0 {
+		recordSelection(out, "selection", *src, *selections)
+		return
+	}
+	if *enclosings >= 0 {
+		recordSelection(out, "enclosing", *src, *enclosings)
 		return
 	}
 	if *judged >= 0 {

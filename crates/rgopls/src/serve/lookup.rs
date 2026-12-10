@@ -4,13 +4,18 @@
 use std::io::Write;
 
 use jsonrpc::ResponseError;
+use lsptypes::Value;
 
 use super::changed;
 use super::diagnose;
 use super::round;
 use super::server::{Server, State};
 use super::view::View;
+use crate::golang::File;
+use crate::kind::Kind;
 use crate::metadata::of_arguments;
+use crate::settings::List;
+use crate::views;
 
 /// Whether `view` has loaded a package that says what the file `uri`
 /// is part of: one the `go` command did not make for the file because
@@ -88,4 +93,64 @@ pub fn asked<W: Write + Send>(
 ) -> Result<usize, ResponseError<'static>> {
     round::step_due(server);
     file_of(server, uri)
+}
+
+/// The kind of the file `uri` as the snapshot of the view at `place`
+/// takes it: gopls's `Snapshot.FileKind`. A file of no kind that gopls
+/// knows by itself is a template where its extension is one of those
+/// of the setting `templateExtensions`, with or without the dot.
+pub fn kind_of<W: Write + Send>(server: &Server<W>, place: usize, uri: &str) -> Option<Kind> {
+    views::kind_of(&server.session, uri).or_else(|| {
+        let view = server.views.get(place)?;
+        let path = protocol::path_of(uri).unwrap_or_default();
+        let ext = gopath::ext(&path);
+        let extensions = view.folder.settings.list(List::TEMPLATE_EXTENSIONS);
+        let template = |known: &String| ext == known || ext.strip_prefix('.') == Some(known);
+        extensions.iter().any(template).then_some(Kind::Tmpl)
+    })
+}
+
+/// What a request about a Go file finds: the answer made of the file,
+/// or the kind of a file that is no Go file.
+pub enum Read<T> {
+    /// The answer.
+    Go(T),
+    /// The kind, where it is not Go.
+    Other(Option<Kind>),
+}
+
+/// The answer `answer` makes of the Go file that `params` name in
+/// their `textDocument`, with the text the editor has or else the one
+/// on disk: what gopls's requests about a file do after `FileOf`, up
+/// to `ParseGo`.
+///
+/// # Errors
+///
+/// Those of [`asked`], and Go's error when the file is not open and
+/// cannot be read.
+pub fn read_go<W, T, F>(
+    server: &mut Server<W>,
+    params: Option<Value<'_, '_>>,
+    answer: F,
+) -> Result<Read<T>, ResponseError<'static>>
+where
+    W: Write + Send,
+    F: FnOnce(&File<'_>) -> T,
+{
+    let uri = params.and_then(|params| params.at(&["textDocument", "uri"]));
+    let uri = uri.map_or("", Value::text);
+    let place = asked(server, uri)?;
+    let kind = kind_of(server, place, uri);
+    if kind != Some(Kind::Go) {
+        return Ok(Read::Other(kind));
+    }
+    if let Some(open) = server.session.overlay(uri) {
+        return Ok(Read::Go(answer(&File::with_lines(
+            open.text(),
+            open.lines(),
+        ))));
+    }
+    let text = server.session.text(uri);
+    let text = text.map_err(|error| ResponseError::new(0, error))?;
+    Ok(Read::Go(answer(&File::parse(&text))))
 }

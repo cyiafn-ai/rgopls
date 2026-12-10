@@ -869,7 +869,9 @@ func record(gopls, dir string, steps []step) session {
 		io.WriteString(stdin, frame(sent))
 		c.noted(m)
 		c.heard(m, sent)
-		if m.isCall() && m.Method != "exit" {
+		// gopls answers no call whose answer it cannot write. The
+		// seeds give such a call an id that starts with "unanswered".
+		if m.isCall() && m.Method != "exit" && !strings.HasPrefix(string(m.ID), `"unanswered`) {
 			c.awaiting = append(c.awaiting, string(m.ID))
 		}
 		switch {
@@ -979,6 +981,7 @@ func seedGroups() map[string][][][]step {
 		"landed":    {landedSeeds()},
 		"reloaded":  {reloadedSeeds()},
 		"folded":    {foldedSeeds()},
+		"selected":  {selectedSeeds()},
 	}
 }
 
@@ -986,7 +989,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)
@@ -1013,6 +1016,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 	landed := rand.New(rand.NewSource(5))
 	// With the group folded named, all ask for folding ranges.
 	folds := rand.New(rand.NewSource(6))
+	// With the group selected named, all ask for selection ranges.
+	selections := rand.New(rand.NewSource(7))
 	for n := 0; n < count; n++ {
 		script := randomSession(rng)
 		kind := n % 8
@@ -1021,6 +1026,9 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 		}
 		if about == "folded" {
 			kind = 8
+		}
+		if about == "selected" {
+			kind = 9
 		}
 		switch kind {
 		case 1:
@@ -1035,6 +1043,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 			script = loadSession(tools)
 		case 8:
 			script = foldedSession(folds)
+		case 9:
+			script = selectedSession(selections)
 		}
 		scripts = append(scripts, script)
 	}

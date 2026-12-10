@@ -77,7 +77,7 @@ fn version(params: Option<Value<'_, '_>>, path: &[&str]) -> i32 {
 }
 
 /// The position that `value` holds.
-fn position(value: Option<Value<'_, '_>>) -> Position {
+pub fn position(value: Option<Value<'_, '_>>) -> Position {
     let number = |name: &str| {
         let number = at(value, &[name]).map_or(0, Value::int);
         u32::try_from(number).unwrap_or_default()
