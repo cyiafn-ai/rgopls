@@ -44,10 +44,10 @@ func rightSide(random *rand.Rand, dir, target string) string {
 
 // replaceLineFor is a new replace line for the go.mod file in dir, and
 // most often a line that requires the module it replaces. The line
-// names one of the directories with a go.mod file, roots, or now and
-// then a directory that is not there or a version of another module,
-// which rgopls leaves to the go command.
-func replaceLineFor(random *rand.Rand, dir string, roots []string, n names) string {
+// names one of the directories with a go.mod file, roots, or a version
+// of a module of the cache, modules, or now and then a directory that
+// is not there or a version that the cache does not have.
+func replaceLineFor(random *rand.Rand, dir string, roots []string, modules []*cached, n names) string {
 	old := pick(random, replacedPaths)
 	if len(n.deps) > 0 && random.Intn(3) == 0 {
 		// The module of a package of the module cache: its path up to
@@ -65,6 +65,9 @@ func replaceLineFor(random *rand.Rand, dir string, roots []string, n names) stri
 	switch at := random.Intn(12); {
 	case at == 0:
 		target = "example.com/y v1.0.0"
+	case at == 1 && len(modules) > 0, at > 7 && len(modules) > 0:
+		c := modules[random.Intn(len(modules))]
+		target = c.path() + " " + unescape(c.version)
 	case at > 1 && len(roots) > 0:
 		target = rightSide(random, dir, pick(random, roots))
 	}
@@ -122,7 +125,8 @@ func editReplace(random *rand.Rand, in *input, goMod string, n names) {
 		}
 		edit(in, goMod, func(text string) string { return text + line })
 	default:
-		edit(in, goMod, func(text string) string { return text + replaceLineFor(random, dir, roots, n) })
+		modules := cachedModules(in.files)
+		edit(in, goMod, func(text string) string { return text + replaceLineFor(random, dir, roots, modules, n) })
 	}
 }
 

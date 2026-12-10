@@ -468,17 +468,48 @@ directory, found in its source and by hand, and held by the seeds of
   whose `go.mod` file is then the directory's.
 - A `go.mod` file of a replacement for a newer Go stops the `go`
   command where it reads the file, as one of the module cache does.
+- A right side with a version names that version of a module of the
+  module cache, the same module or another one (Go's
+  `resolveReplacement`). The `go` command reads it as it reads any
+  module of the cache: the hashes of `go.sum` are those of the
+  replacement, and so are the directory, the `go.mod` file and the Go
+  version of the module. That file must declare the path of the
+  replaced module or of the replacement. `go list` prints the
+  module with the version that is required and no `Time` or hashes,
+  then `Replace` with the replacement's `Path`, `Version`, `Time`,
+  `Dir`, `GoMod`, `GoVersion`, `Sum` and `GoModSum`. A module that
+  is replaced but not required is fetched before it is searched for
+  an import, so a missing hash or download is the answer there. Where
+  no module could have an import path, the error names the
+  replacement as `path@version`.
+- One version of the module cache that stands for two module paths
+  in the build, such as the replacement of one module and a
+  requirement of another, stops the `go` command when it has loaded
+  the packages (Go's `checkMultiplePaths`, `used_twice` in
+  `src/tidy.rs`, `NeedsGo::Stops` or `WorkStops`). It looks at the
+  build list where the walk or the check of `go.mod` read the graph,
+  and else at the roots: the requirements of a main module that is
+  alone, or in a workspace the main modules, which never clash. The
+  graph that the `go` command reads afterwards for the hashes it keeps
+  comes too late to count.
+- A replaced module's `GoVersion` is the go line kept for its own
+  version where another module is replaced by exactly that version,
+  and else the replacement's: Go's `rawGoVersion` is keyed by module
+  version (`kept_go_version` in `src/modules.rs`).
 
 Left to the `go` command, all decided when `go.mod` is read, from its
 text and from what is at the directory. The `go` command meets some
 of these only later, or only for some listings, and all such
 listings are left to it:
 
-- a right side with a version, which is another module in the module
-  cache, a left side with a version that is not written in full, a
-  line for the module `go` or `toolchain`, and an absolute directory
-  that is not clean, which the `go` command has two names for
-  (`NeedsGo::Directive("replace")`),
+- a version on either side that is not written in full or is
+  spelled another way, such as one of `gopkg.in` in the old form, a
+  line for or to the module `go` or `toolchain`, and an absolute
+  directory that is not clean, which the `go` command has two names
+  for (`NeedsGo::Directive("replace")`),
+- a replacement version whose `go.mod` file declares another module
+  path, for which the `go` command gives every package that needs the
+  module an error (`NeedsGo::DependencyGoMod`),
 - a right side that is no directory (`NeedsGo::Replacement` with the
   directory): an import under the module path makes the `go` command
   say `replacement directory ../r does not exist`, required or not,
@@ -690,9 +721,8 @@ seeds of `depmod.txt`:
   `NeedsGo::Replacement`.
 
 Still to come, in the order of what real modules ask for, see "Real
-modules": `replace` lines that name another module
-of the module cache, the `toolchain` line where GOTOOLCHAIN is
-`local`, `vendor/modules.txt`. Then the `replace` lines
+modules": the `toolchain` line where GOTOOLCHAIN is `local`,
+`vendor/modules.txt`. Then the `replace` lines
 of `go.work`, patterns with `...` without modules, packages of
 GOPATH, the errors for a `go.mod` file of a dependency that does not
 read and for a missing `go.sum` line in Go's words, and patterns

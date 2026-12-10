@@ -9,7 +9,7 @@
 //! which modules the main modules import from, and reads the graph for
 //! the hashes it keeps.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use super::files::Files;
@@ -19,6 +19,7 @@ use super::modgraph::Graph as ModuleGraph;
 use super::modules::{Spot, graph, graph_first, graph_if_read, spot_check};
 use super::needs::{NeedsGo, Step};
 use super::package::Owner;
+use super::replace::Target;
 use super::resolve::Graph;
 use super::session::Session;
 
@@ -245,6 +246,39 @@ fn roots_selected<F: Files>(
     Ok(())
 }
 
+/// Whether one version of the module cache stands for two module paths
+/// in the build: Go's `checkMultiplePaths`, which the `go` command
+/// stops over when the module loader is done. It looks at the build
+/// list where the graph was read, and else at the modules that the
+/// main modules require. A module counts as what a `replace` line puts
+/// in its place. One directory in the place of two modules is left to
+/// the `go` command when the lines are read, see `shares` in
+/// `replace.rs`. The graph counts only where the walk or the check of
+/// `go.mod` read it, not where the `go` command reads it afterwards
+/// for the hashes it keeps. A workspace without that has its main
+/// modules for roots, which never clash.
+fn used_twice<F: Files>(session: &Session<'_, F>) -> bool {
+    let required = || {
+        let alone = session.mains.single().into_iter();
+        let roots = alone.flat_map(|module| &module.roots);
+        roots.map(|root| root.release.clone()).collect()
+    };
+    let listed: Vec<Release> =
+        graph_if_read(session).map_or_else(required, |modules| modules.build_list().collect());
+    let replacements = &session.mains.replacements;
+    let mut first: HashMap<&Release, &str> = HashMap::with_capacity(listed.len());
+    listed.iter().any(|release| {
+        let source = match replacements.of(release) {
+            Some(Target::Dir { .. }) => return false,
+            Some(Target::Module(actual)) => actual,
+            None => release,
+        };
+        first
+            .insert(source, &release.path)
+            .is_some_and(|path| *path != *release.path)
+    })
+}
+
 /// What the `go` command checks of the `go.mod` file of a main module
 /// that is alone before it reads Go files of the command line: Go's
 /// `LoadModFile`, which looks at once at a file with a line for the
@@ -277,7 +311,7 @@ pub fn check_requirements<F: Files>(
     let modules = selection(session, found, roots)?;
     let module = session.main()?;
     roots_selected(session, module, modules.as_deref())?;
-    if requires_itself_twice(module) || session.mains.needs_change {
+    if requires_itself_twice(module) || session.mains.needs_change || used_twice(session) {
         return Err(NeedsGo::Stops);
     }
     if found.has_stray() {
@@ -335,6 +369,9 @@ fn implicit_import<F: Files>(
 /// and a package that imports from a module which only a required
 /// module names gets Go's error for that.
 pub fn check_workspace<F: Files>(session: &mut Session<'_, F>, found: &mut Graph) -> Step<()> {
+    if used_twice(session) {
+        return Err(NeedsGo::WorkStops);
+    }
     if !found.has_owned() && !found.has_stray() {
         return Ok(());
     }

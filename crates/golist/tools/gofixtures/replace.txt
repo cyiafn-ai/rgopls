@@ -1856,3 +1856,426 @@ replace local/x v1.1.0 => ../r
 package a
 -- /r/go.mod --
 module local/x
+==== m ./... test
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+replace example.com/x => example.com/y v1.1.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+import _ "example.com/x/sub"
+-- a_test.go --
+package a
+
+import _ "example.com/x/tested"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.22
+-- /mc/example.com/y@v1.1.0/x.go --
+package x
+-- /mc/example.com/y@v1.1.0/sub/s.go --
+package sub
+-- /mc/example.com/y@v1.1.0/tested/t.go --
+package tested
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require (
+	example.com/x v1.0.0
+	example.com/z v1.0.0 // indirect
+)
+replace example.com/x v1.0.0 => example.com/y v1.1.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/x
+
+go 1.22
+
+require example.com/z v1.0.0
+-- /mc/example.com/y@v1.1.0/x.go --
+package x
+
+import _ "example.com/z"
+-- /mc/example.com/z@v1.0.0/go.mod --
+module example.com/z
+
+go 1.20
+-- /mc/example.com/z@v1.0.0/z.go --
+package z
+==== m ./... declined=the go.mod file of example.com/y@v1.1.0
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+replace example.com/x => example.com/y v1.1.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/other
+
+go 1.22
+-- /mc/example.com/y@v1.1.0/x.go --
+package x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+replace example.com/x => example.com/x v1.2.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.20
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+const V = 1
+-- /mc/example.com/x@v1.2.0/go.mod --
+module example.com/x
+
+go 1.21
+-- /mc/example.com/x@v1.2.0/x.go --
+package x
+
+const V = 2
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+replace example.com/x => example.com/y v1.1.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+replace example.com/x => example.com/y v1.1.0
+-- a.go --
+package a
+
+import _ "example.com/x/sub"
+import _ "example.com/x/nosuch"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.22
+-- /mc/example.com/y@v1.1.0/sub/s.go --
+package sub
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+replace local/x => example.com/y v1.1.0
+-- a.go --
+package a
+
+import _ "local/x/nosuch"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.22
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require (
+	example.com/x v1.0.0
+	example.com/y v1.1.0
+)
+replace example.com/x => example.com/y v1.1.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.22
+-- /mc/example.com/y@v1.1.0/x.go --
+package x
+==== m ./... declined=the directive replace in go.mod
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+replace example.com/x => example.com/y v1.1
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.22
+-- /mc/example.com/y@v1.1.0/x.go --
+package x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require gopkg.in/x.v1 v1.0.0
+replace gopkg.in/x.v1 => gopkg.in/y.v1 v1.0.0-gopkgin-v1.1.0
+-- a.go --
+package a
+
+import _ "gopkg.in/x.v1"
+-- /mc/gopkg.in/y.v1@v1.1.0/go.mod --
+module gopkg.in/y.v1
+
+go 1.22
+-- /mc/gopkg.in/y.v1@v1.1.0/x.go --
+package x
+==== m ./... $R/b/...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+replace example.com/x => example.com/y v1.1.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+require example.com/x v1.0.0
+-- /b/b.go --
+package b
+
+import _ "example.com/x"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.22
+-- /mc/example.com/y@v1.1.0/x.go --
+package x
+==== m ./... declined=the directive replace in go.mod
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+replace example.com/x => go v1.21.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+replace example.com/x => example.com/y v1.1.0
+-- go.sum --
+-- a.go --
+package a
+
+import _ "example.com/x/sub"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.22
+-- /mc/example.com/y@v1.1.0/sub/s.go --
+package sub
+==== m $C/example.com/y@v1.1.0/sub
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+replace example.com/x => example.com/y v1.1.0
+-- a.go --
+package a
+
+import _ "example.com/x/sub"
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.22
+-- /mc/example.com/y@v1.1.0/sub/s.go --
+package sub
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.16
+
+require (
+	example.com/w v1.0.0
+	example.com/x v1.0.0
+)
+replace example.com/x => example.com/y v1.1.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+import _ "example.com/w"
+-- /mc/example.com/w@v1.0.0/go.mod --
+module example.com/w
+
+go 1.16
+
+require example.com/y v1.1.0
+-- /mc/example.com/w@v1.0.0/w.go --
+package w
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.16
+-- /mc/example.com/y@v1.1.0/x.go --
+package x
+==== m ./... $R/b/...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+replace example.com/x v1.0.0 => example.com/y v1.1.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+replace example.com/x v1.0.0 => example.com/y v1.2.0
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.22
+-- /mc/example.com/y@v1.1.0/x.go --
+package x
+-- /mc/example.com/y@v1.2.0/go.mod --
+module example.com/y
+
+go 1.22
+-- /mc/example.com/y@v1.2.0/x.go --
+package x
+==== m ./... $R/b/...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+replace example.com/x => example.com/y v1.1.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+replace example.com/x v1.0.0 => example.com/y v1.2.0
+-- /b/b.go --
+package b
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.22
+-- /mc/example.com/y@v1.1.0/x.go --
+package x
+-- /mc/example.com/y@v1.2.0/go.mod --
+module example.com/y
+
+go 1.22
+-- /mc/example.com/y@v1.2.0/x.go --
+package x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0 // indirect
+replace example.com/x => ../r
+require example.com/x/sub v1.0.0 // indirect
+replace example.com/x/sub v1.0.0 => example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /r/go.mod --
+module example.com/x
+
+go 1.20
+-- /r/x.go --
+package x
+
+import _ "example.com/x/sub"
+-- /r/sub/sub.go --
+package sub
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.21
+-- /mc/example.com/x@v1.0.0/x.go --
+package x

@@ -458,6 +458,9 @@ func settled(in input, root, goroot, dir, workFile string, isOutside bool, stdou
 	if hasMain && usesVendor(dir) {
 		return "needs go: " + vendors
 	}
+	if why := declaresOther(string(stdout)); why != "" {
+		return "needs go: " + why
+	}
 	answer := listing
 	if workFile != "" && answer != dropped {
 		answer = workAnswer(workFile, answer, "", false, saw, *seedsOnly != "")
@@ -578,6 +581,27 @@ func reason(stderr string) string {
 		return vendors
 	}
 	return "? " + stderr
+}
+
+// declaresOther is why rgopls leaves an input to the go command where
+// the go command printed that the go.mod file of a module of the
+// module cache declares another module path, or nothing: the go.mod
+// file of the version it read, which is the replacement where a
+// replace line names one.
+func declaresOther(printed string) string {
+	before, _, found := strings.Cut(printed, `: parsing go.mod:\n\tmodule declares its path as: `)
+	if !found {
+		return ""
+	}
+	start := strings.LastIndex(before, `"Err": "`)
+	if start < 0 {
+		return ""
+	}
+	release := before[start+len(`"Err": "`):]
+	if _, replacement, isReplaced := strings.Cut(release, " (replaced by "); isReplaced {
+		release = strings.TrimSuffix(replacement, ")")
+	}
+	return "the go.mod file of " + release
 }
 
 // dropped is the answer for an input that is not recorded.
