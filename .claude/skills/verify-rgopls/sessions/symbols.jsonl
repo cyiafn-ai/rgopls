@@ -1,0 +1,11 @@
+{"jsonrpc":"2.0","id":1,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/f.go"}}}
+{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"workspaceFolders":[{"uri":"file:///tmp/verify-rgopls/fold","name":"fold"}],"initializationOptions":{"diagnosticsDelay":"1h"},"capabilities":{"textDocument":{"documentSymbol":{"hierarchicalDocumentSymbolSupport":true}}}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/f.go"}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/s.go","languageId":"go","version":1,"text":"package fold\n\ntype S struct {\n\tio.Reader\n\tx, y int\n}\n\nfunc (s *S) Get() int { return s.x }\n\nconst A = 1\n\nfunc H() {\n"}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/s.go"}}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/none.go"}}}
+{"jsonrpc":"2.0","id":6,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/go.mod"}}}
+{"jsonrpc":"2.0","id":7,"method":"shutdown"}
+{"jsonrpc":"2.0","id":8,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/f.go"}}}
+{"jsonrpc":"2.0","method":"exit","params":{}}

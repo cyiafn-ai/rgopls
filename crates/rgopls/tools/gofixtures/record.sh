@@ -11,7 +11,8 @@
 #                              folders.tsv, goenv.tsv, loads.tsv and
 #                              kept.tsv, files.tsv, asked.tsv,
 #                              taken.tsv, retuned.tsv, landed.tsv,
-#                              reloaded.tsv, folded.tsv and selected.tsv there,
+#                              reloaded.tsv, folded.tsv, selected.tsv and
+#                              symbolled.tsv there,
 #                              src/settings/tests/seeds.tsv, the seeds
 #                              alone, src/settings/tests/defaults.tsv
 #                              and src/settings/tests/changes.tsv,
@@ -20,7 +21,8 @@
 #                              src/filters/seeds.tsv,
 #                              src/golang/folding.tsv, selection.tsv
 #                              and enclosing.tsv, and
-#                              src/golang/mend/mended.tsv
+#                              src/golang/mend/mended.tsv and
+#                              src/golang/symbols/symbols.tsv
 #   record.sh all > FILE       records 30,000 argument lists for RGOPLS_LINES
 #   record.sh sessions > FILE  records 12,000 sessions for RGOPLS_SESSIONS
 #   record.sh landed > FILE    records 5,000 sessions with a go command
@@ -29,6 +31,8 @@
 #                              for folding ranges, for RGOPLS_SESSIONS
 #   record.sh selected > FILE  records 5,000 sessions with requests
 #                              for selection ranges, for RGOPLS_SESSIONS
+#   record.sh symbolled > FILE records 5,000 sessions with requests
+#                              for document symbols, for RGOPLS_SESSIONS
 #   record.sh settings > FILE  records 100,000 inputs of Options.Set for
 #                              RGOPLS_SETTINGS
 #   record.sh changes > FILE   records whether the options of a folder
@@ -50,8 +54,10 @@
 #                              files of its own source, for
 #                              RGOPLS_FOLDING
 #   record.sh selection > FILE records what gopls answers for selection
-#                              ranges in 30,000 edited files without
-#                              syntax errors, for RGOPLS_SELECTION
+#                              ranges in 30,000 edited files, for
+#                              RGOPLS_SELECTION
+#   record.sh symbols > FILE   records the document symbols gopls finds
+#                              in 30,000 edited files, for RGOPLS_SYMBOLS
 #   record.sh mended > FILE    records what gopls's parse makes of 30,000
 #                              edited files with syntax errors, for
 #                              RGOPLS_MENDED
@@ -99,7 +105,7 @@ table)
     ;;
 seeds)
     "$work/dump" -gopls "$work/gopls" -seeds > "$crate/src/cli/tests/lines.tsv"
-    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded selected; do
+    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded selected symbolled; do
         "$work/dump" -gopls "$work/gopls" -sessions=0 -about="$about" > "$crate/src/serve/tests/$about.tsv"
     done
     "$work/dump" -src "$work/src" -settings=0 > "$crate/src/settings/tests/seeds.tsv"
@@ -114,6 +120,7 @@ seeds)
     "$work/dump" -src "$work/src" -selection=0 > "$crate/src/golang/selection.tsv"
     "$work/dump" -src "$work/src" -enclosing=0 > "$crate/src/golang/enclosing.tsv"
     "$work/dump" -src "$work/src" -mended=0 > "$crate/src/golang/mend/mended.tsv"
+    "$work/dump" -src "$work/src" -symbols=0 > "$crate/src/golang/symbols/symbols.tsv"
     ;;
 bench) "$work/dump" -bench ;;
 all) "$work/dump" -gopls "$work/gopls" ;;
@@ -121,6 +128,7 @@ sessions) "$work/dump" -gopls "$work/gopls" -sessions=12000 ;;
 landed) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=landed ;;
 folded) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=folded ;;
 selected) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=selected ;;
+symbolled) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=symbolled ;;
 settings) "$work/dump" -src "$work/src" -settings=100000 ;;
 changes) "$work/dump" -src "$work/src" -changes=60000 ;;
 views) "$work/dump" -views=200000 ;;
@@ -132,8 +140,9 @@ folding) "$work/dump" -src "$work/src" -folding=30000 ;;
 selection) "$work/dump" -src "$work/src" -selection=30000 ;;
 enclosing) "$work/dump" -src "$work/src" -enclosing=30000 ;;
 mended) "$work/dump" -src "$work/src" -mended=30000 ;;
+symbols) "$work/dump" -src "$work/src" -symbols=30000 ;;
 *)
-    echo "usage: record.sh table|seeds|all|sessions|landed|folded|selected|settings|changes|views|constraints|listed|graphs|filters|folding|selection|enclosing|mended|bench" >&2
+    echo "usage: record.sh table|seeds|all|sessions|landed|folded|selected|symbolled|settings|changes|views|constraints|listed|graphs|filters|folding|selection|enclosing|mended|symbols|bench" >&2
     exit 2
     ;;
 esac

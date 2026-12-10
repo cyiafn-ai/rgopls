@@ -55,6 +55,7 @@ pub fn ranges<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_, 
             let text = format!("SelectionRange not supported for file of type {name}");
             Err(ResponseError::new(0, text))
         }
+        Read::Unread(error) => Err(ResponseError::new(0, error)),
     }
 }
 

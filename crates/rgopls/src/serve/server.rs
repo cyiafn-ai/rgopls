@@ -25,7 +25,7 @@ use super::status::{self, Status};
 use super::table;
 use super::view::View;
 use super::watch::Watched;
-use super::{folding, handshake, lifecycle, progress, selection, sync, workspace};
+use super::{folding, handshake, lifecycle, progress, selection, symbols, sync, workspace};
 use crate::gocommand::Surroundings;
 use crate::platform;
 use crate::settings::{Flag, Settings};
@@ -260,6 +260,7 @@ impl<W: Write + Send + 'static> Server<W> {
             "textDocument/didClose" => sync::did_close(self, job, params),
             "textDocument/foldingRange" => Some(folding::ranges(self, params)),
             "textDocument/selectionRange" => Some(selection::ranges(self, params)),
+            "textDocument/documentSymbol" => Some(symbols::symbols_of(self, params)),
             "window/workDoneProgress/cancel" => {
                 let diagnosing = self.round.as_ref().and_then(Round::token);
                 let live = [self.status.token(), diagnosing];

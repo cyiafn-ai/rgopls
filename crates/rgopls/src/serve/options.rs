@@ -20,17 +20,20 @@ pub enum Ability {
     RelativePatterns,
     /// It folds whole lines only, and no part of one.
     LineFoldingOnly,
+    /// It shows the symbols of a file as a tree.
+    HierarchicalSymbols,
 }
 
 impl Ability {
     /// Every ability.
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Configuration,
         Self::DynamicConfiguration,
         Self::DynamicWatchedFiles,
         Self::WorkDoneProgress,
         Self::RelativePatterns,
         Self::LineFoldingOnly,
+        Self::HierarchicalSymbols,
     ];
 
     /// Where the parameters of `initialize` announce the ability.
@@ -62,6 +65,12 @@ impl Ability {
                 "foldingRange",
                 "lineFoldingOnly",
             ],
+            Self::HierarchicalSymbols => &[
+                "capabilities",
+                "textDocument",
+                "documentSymbol",
+                "hierarchicalDocumentSymbolSupport",
+            ],
         }
     }
 
@@ -74,6 +83,7 @@ impl Ability {
             Self::WorkDoneProgress => 8,
             Self::RelativePatterns => 16,
             Self::LineFoldingOnly => 32,
+            Self::HierarchicalSymbols => 64,
         }
     }
 }
@@ -88,13 +98,15 @@ pub struct Options {
 
 impl Options {
     /// gopls's defaults, which hold until `initialize`: an editor that
-    /// answers and lets the server register, and no more. Progress is
+    /// answers, lets the server register and shows symbols as a tree,
+    /// and no more. Progress is
     /// not among gopls's options: its `progress.Tracker` keeps it, and
     /// takes it for missing until an `initialize` says otherwise.
     pub const DEFAULT: Self = Self {
         abilities: Ability::Configuration.bit()
             | Ability::DynamicConfiguration.bit()
-            | Ability::DynamicWatchedFiles.bit(),
+            | Ability::DynamicWatchedFiles.bit()
+            | Ability::HierarchicalSymbols.bit(),
     };
 
     /// What the editor that sent `params` with its `initialize` can do.

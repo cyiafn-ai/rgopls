@@ -31,6 +31,7 @@ mod server;
 mod session;
 mod stamp;
 mod status;
+mod symbols;
 mod sync;
 mod table;
 #[cfg(test)]

@@ -3,7 +3,7 @@
 
 use std::io::Write;
 
-use jsonrpc::Reply;
+use jsonrpc::{Reply, ResponseError};
 use lsptypes::Value;
 
 use super::lookup::{self, Read};
@@ -24,6 +24,7 @@ pub fn ranges<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_, 
     match lookup::read_go(server, params, |file| folding::ranges(file, line_only))? {
         Read::Go(folds) => Ok(written(&folds)),
         Read::Other(_) => Ok(String::new()),
+        Read::Unread(error) => Err(ResponseError::new(0, error)),
     }
 }
 

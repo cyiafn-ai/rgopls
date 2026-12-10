@@ -6,6 +6,7 @@ mod file;
 pub mod folding;
 pub mod mend;
 pub mod selection;
+pub mod symbols;
 
 pub use file::File;
 

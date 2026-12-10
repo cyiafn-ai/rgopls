@@ -20,6 +20,8 @@ the editor can do, and asks here.
 - `selection.rs` is `ranges`, the selection ranges at one position:
   the ranges of the nodes of `path` there, as gopls's
   `server.SelectionRange` makes them.
+- `symbols/` is the document symbols of a file: gopls's
+  `golang.DocumentSymbols`.
 - `tests.rs` compares `folding::ranges` with gopls on the records of
   `folding.tsv`, and with `RGOPLS_FOLDING=FILE` on those that
   `record.sh folding` wrote; `path` with Go on `enclosing.tsv` and

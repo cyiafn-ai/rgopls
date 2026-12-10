@@ -27,8 +27,8 @@
   makes of the packages of a load, and the graph they are in.
 - `golang/` is what gopls answers about the text of one Go file, a
   question at a time: so far the file as an answer reads it, repaired
-  as gopls repairs a broken file, its folding ranges and its selection
-  ranges, which `serve/` answers requests with.
+  as gopls repairs a broken file, its folding ranges, its selection
+  ranges and its symbols, which `serve/` answers requests with.
 - `duration.rs` is Go's `time.ParseDuration`, with its three errors,
   and `Duration.String`. A flag and a setting can be a length of time.
 - `oserror.rs` words an error of the system as Go does.

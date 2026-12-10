@@ -96,7 +96,11 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   for `RGOPLS_MENDED=FILE cargo test --release -p rgopls mending_agrees`.
   `record.sh selected > FILE` records 5,000 sessions in which an editor
   asks for selection ranges (`dump/selected.go`, with their seeds), for
-  `RGOPLS_SESSIONS`.
+  `RGOPLS_SESSIONS`, and `record.sh symbolled > FILE` 5,000 in which
+  it asks for document symbols (`dump/symbolled.go`).
+  `record.sh symbols > FILE` records the document symbols gopls finds
+  in 30,000 such files (`dump/symbols.go`), for
+  `RGOPLS_SYMBOLS=FILE cargo test --release -p rgopls symbols_agree`.
   `record.sh bench` times gopls on the cases of `examples/views.rs`,
   go/packages and gopls's package graph on those of
   `examples/load.rs`, and gopls's folding ranges on those of

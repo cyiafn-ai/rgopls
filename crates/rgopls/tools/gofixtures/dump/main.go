@@ -117,6 +117,7 @@ func main() {
 	filters := flag.Int("filters", -1, "record what gopls's directory filters say of the seeds and of this many more, instead of argument lists")
 	foldings := flag.Int("folding", -1, "record what gopls folds in the seed files and in this many edited files of the gopls module in -src, instead of argument lists")
 	selections := flag.Int("selection", -1, "record what gopls answers for selection ranges in the seed files and in this many edited files of the gopls module in -src, instead of argument lists")
+	symbols := flag.Int("symbols", -1, "record the document symbols gopls finds in the symbol seed files and in this many edited files of the gopls module in -src, instead of argument lists")
 	mendeds := flag.Int("mended", -1, "record what gopls's parse makes of the mended seed files and of this many edited files of the gopls module in -src, instead of argument lists")
 	enclosings := flag.Int("enclosing", -1, "record the paths astutil.PathEnclosingInterval finds in the seed files and in this many edited files of the gopls module in -src, instead of argument lists")
 	timed := flag.Bool("bench", false, "time the choice of views on the cases of examples/views.rs and a load of packages on those of examples/load.rs, instead of recording")
@@ -149,6 +150,10 @@ func main() {
 	}
 	if *selections >= 0 {
 		recordSelection(out, "selection", *src, *selections)
+		return
+	}
+	if *symbols >= 0 {
+		recordSymbols(out, *src, *symbols)
 		return
 	}
 	if *mendeds >= 0 {
