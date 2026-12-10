@@ -192,6 +192,8 @@ pub struct Checker<'a> {
     pub faces: Vec<Written>,
     /// The file whose Go version the types were told of last.
     pub told: usize,
+    /// The type of a literal without one, for the literal read next.
+    pub hint: Option<TypeId>,
     /// Why the package is not checked after all.
     pub unchecked: Option<Unchecked>,
     /// How many steps that lead to themselves the checker is inside.
@@ -242,6 +244,7 @@ impl<'a> Checker<'a> {
             delayed: Vec::new(),
             faces: Vec::new(),
             told: usize::MAX,
+            hint: None,
             unchecked: None,
             depth: 0,
         }

@@ -133,6 +133,7 @@ func main() {
 	gate := flag.String("gate", "", "record a file of the gate: hand or random")
 	one := flag.String("run", "", "print the answer of this record and stop")
 	from := flag.Int("from", -1, "record the packages from this one on, in this process: what survive asks")
+	show := flag.Int("show", -1, "print the package of this number without asking Go, and stop: for a recording that hangs")
 	flag.Parse()
 	if what, words, ok := strings.Cut(*one, " "); ok {
 		full = true
@@ -140,6 +141,14 @@ func main() {
 		return
 	}
 	next := sequence(*gate, *count, *seed)
+	if *show >= 0 {
+		for range *show {
+			next()
+		}
+		version, sources, _ := next()
+		fmt.Println("check " + strings.Join(program(version, sources), " "))
+		return
+	}
 	if *from < 0 {
 		survive(next, os.Args[1:])
 		return
@@ -152,6 +161,11 @@ func main() {
 		}
 		if i < *from {
 			continue
+		}
+		if i == *from {
+			// Says that Go is asked from here on: see patience.
+			out.WriteString("\n")
+			out.Flush()
 		}
 		words := program(version, sources)
 		write(out, words, observeCheck("check", words))

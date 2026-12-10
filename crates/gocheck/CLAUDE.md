@@ -11,8 +11,8 @@ The checker is built in slices. So far it checks packages of
 constant, variable and type declarations (types without type
 parameters, made of names, pointers, arrays, slices, maps, channels,
 structs, functions and interfaces), with selectors of fields and
-methods in their values, and declines every other package, so that
-it never gives half an answer. Nothing calls it yet: the server
+methods and composite literals in their values, and declines every
+other package, so that it never gives half an answer. Nothing calls it yet: the server
 needs functions first.
 
 - `Cargo.toml` inherits everything from the workspace. `gotypes` is
@@ -26,16 +26,20 @@ needs functions first.
 - `tools/gofixtures/` is a Go program that records what `go/types`
   answers for packages it makes up: `main.go` writes the records,
   `survive.go` runs it again as a process of its own, which Go's
-  checker can end, `check.go` runs the checker and writes its answer, `built.go` is
+  checker can end or never leave, `check.go` runs the checker and
+  writes its answer, `built.go` is
   the rule of what the Rust checker checks and of the packages Go is
   not asked about, `written.go` has the packages written by hand,
   `typed.go` those with type declarations, `shaped.go` those with
   struct and function types, `faced.go` those with interface
-  types and `selected.go` those with selectors, `random.go` makes
+  types, `selected.go` those with selectors and `composed.go` those
+  with composite literals, `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
-  function types, `faces.go` their interface types and
+  function types, `faces.go` their interface types,
   `selectors.go` their selectors and the declarations that selectors
-  find something in, and `corpus.go` reads the constant
+  find something in and `composing.go` their composite literals and
+  the declarations whose types those literals are of, and
+  `corpus.go` reads the constant
   declarations of Go's own source for them, and the variable and
   type declarations that are in the slice. It is its own Go module.
   Nothing in the gate builds it.
@@ -44,8 +48,8 @@ needs functions first.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 2,748 packages
-without needing Go: 774 packages written by hand, each at two Go
+The gate compares with Go's recorded answers for 2,892 packages
+without needing Go: 846 packages written by hand, each at two Go
 versions, in `src/tests/recorded.tsv`, and 1,200 random ones in
 `src/tests/random.tsv`. They are two files because a file that a
 test includes may not pass a million bytes. After a change, compare
@@ -59,15 +63,22 @@ GOTOOLCHAIN=go1.27.0 go build -o /tmp/gocheck-rec .
 GOCHECK_FIXTURES=/tmp/gocheck.tsv cargo test --release -p gocheck --lib a_recorded_file
 ```
 
-Go takes 38 seconds for 100,000 packages and the comparison 9. Three
+Go takes 46 seconds for 100,000 packages and the comparison 10, and
+the six packages by hand on which Go never ends cost five seconds
+each. Three
 random packages of four declare variables too, two of three of those
 declare types, two of three of those write struct and function
 types, and two of three of those write interface types. Two of
 three of those select: they write selectors where a value or a type
 stands, and two times in three a file of theirs declares struct and
 interface types with a few names and variables of them, so that a
-selector finds something. A large run draws on the declarations of
-the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
+selector finds something. Two of three selecting packages compose
+too: one expression in six is a composite literal, and two times in
+three a file of theirs declares struct, array, slice and map types
+by name and variables whose values are literals of them, with keys
+that are sometimes twice there, misspelled or of the wrong kind
+(`composingDecls` in `composing.go`). A large run draws on the
+declarations of the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
 
 ```sh
@@ -78,11 +89,36 @@ files again:
 `RECORDED_SHORTEST=/tmp/short.tsv` on the comparison writes the
 shortest record that differs. `-run "check v= <words>"` prints Go's
 whole answer for it, and the test `one_package_in_full` the Rust one
-(`src/tests/CLAUDE.md`).
+(`src/tests/CLAUDE.md`). `-show N` prints the package of the number
+N of a run without asking Go.
 
-On 2026-12-09, with selectors in the slice, all 1,307,740 answers of
+On 2026-12-09, with composite literals in the slice, all 1,308,450
+answers of the two commands above and of three more files of 300,000
+(`-seed 3` to `5`) agreed. Go answered 1,256,836 of the packages in
+full, and 194,376 of those write a composite literal. 47,723 are
+`unbuilt` on both sides, 3,142 are `endless`, 704 are `panic`, 120
+of them with `unbuilt` as a second answer, 31 are `silent` and 14
+are `overflow` (see below).
+
+With composite literals the large files found no mistake in the
+checker, and the recorder two more places where Go 1.27 gives no
+answer: the panic for a literal without a type inside a literal of a
+type that is still being declared, and a lookup that never ends,
+which stopped the recording of the fourth file for good until the
+recorder learned to kill a silent process. The lookup of `gotypes`
+never ended there either, also for a selector, so that fault had
+been on `main` since selectors. Two lessons for the generator: a
+random type needs a hard end of its depth, because a soft one
+(`type T *T` at depth 0) overflowed Go's stack twice, and a
+recording must send what Go writes to its error stream to a file,
+since one such trace is 30,000 bytes. A tally of the errors that Go reports for 2,500 random packages
+with a brace behind a type (`-run` for each, the words counted)
+showed every error of a literal between 7 and 240 times but `is not
+a field`, which only a package by hand has.
+
+With selectors all 1,307,740 answers of
 the two commands above and of three more files of 300,000 (`-seed 3`
-to `5`) agreed. Go answered 1,251,755 of the packages in full, and
+to `5`) had agreed. Go answered 1,251,755 of the packages in full, and
 42,658 of those answers hold a selection. 52,075 are `unbuilt` on
 both sides, 3,230 are `endless`, 669 are `panic`, 162 of them with
 `unbuilt` as a second answer, and 11 are `overflow` (see below). An
@@ -95,7 +131,7 @@ packages found none in the checker and two more places where Go 1.27
 gives no answer: the panic of a lookup through an embedded type that
 is still being declared, and a stack overflow, which ended the
 recording of the fourth file after 5,984 random packages. They
-also showed what the recorder lacked. A random name is seldom a field
+had also shown what the recorder lacked. A random name is seldom a field
 of a random type: 3 to 5 of 1,150 answers held a selection. Two files
 of three in a selecting package now declare struct and interface
 types over a few names and variables of them (`selectingDecls` in
@@ -158,7 +194,7 @@ the module cache, where a downloaded toolchain lives.
 
 ### Where Go gives no answer
 
-The recorder found five bugs of `go/types` at Go 1.27
+The recorder found seven bugs of `go/types` at Go 1.27
 (`src/CLAUDE.md`, "Where Go does not come back"). It does not ask Go
 about a package whose type declarations name each other in a ring
 through parentheses (`namesRing` in `built.go`), because Go may never
@@ -168,18 +204,25 @@ for a package that also has what the Rust checker declines when it
 reaches it (`mayDecline` in `built.go`: a call of something named
 like a built-in function or of what may be a value of a function
 type, a struct tag that is no UTF-8): nobody knows whether Go would
-have reached that place. A recording that hangs has met a new way for Go never to end: find
-the package and widen the rule.
+have reached that place.
 
-The fifth bug it cannot catch: Go's stack overflows, and that ends a
-Go program whatever it defers. So the recorder records in other
-processes of itself (`survive.go`). A process is asked for the
-packages from one number on (`-from`) and writes each record when it
-has it. When it dies of a stack overflow, the package after its last
+Two bugs it cannot catch inside one process: Go's stack overflows,
+and that ends a Go program whatever it defers, and a lookup of Go
+never ends where no rule on the syntax says so. So the recorder
+records in other processes of itself (`survive.go`). A process is
+asked for the packages from one number on (`-from`), writes an empty
+line when it has come to that package and each record when it has
+it. When it dies of a stack overflow, the package after its last
 record gets the answer `overflow`, and a new process goes on behind
-it. The Rust checker declines such a package for its depth
+it. When it writes nothing for five seconds (a minute before the
+empty line), it is killed and the package gets `silent`, `or` and
+`panic` on three lines: nobody waited for how Go would end, and the
+Rust checker says `stuck` as for a panic. The time is the only
+proof, so a `silent` record of a busy machine deserves a second
+look. The Rust checker declines such a package for its depth
 (`Unchecked::Deep`, after 0.06 seconds), and the test writes that as
-`overflow`. One random package in 1.3 million overflows.
+`overflow`. Four random packages in 1.3 million overflow, and one
+is silent.
 
 With variables alone in the slice, all 400,956 answers of the two
 commands had agreed, and the first run had found one mistake: the
@@ -211,37 +254,56 @@ nanoseconds for one check:
 
 | case | Rust | Go 1.27 | Go / Rust |
 | --- | ---: | ---: | ---: |
-| `check/small` | 7,100 | 14,244 | 2.0 |
-| `check/table` | 843,619 | 4,677,320 | 5.5 |
-| `check/errors` | 629,463 | 3,560,860 | 5.7 |
-| `check/joined` | 5,663,268 | 1,293,335,634 | 228 |
-| `check/forward` | 2,707,314 | 9,752,981 | 3.6 |
-| `check/files` | 3,754,938 | 20,664,584 | 5.5 |
-| `check/vars` | 663,327 | 4,565,048 | 6.9 |
-| `check/types` | 329,779 | 2,242,632 | 6.8 |
-| `check/shapes` | 649,834 | 5,019,200 | 7.7 |
-| `check/faces` | 1,016,889 | 7,222,943 | 7.1 |
-| `check/selects` | 726,150 | 5,852,199 | 8.1 |
+| `check/small` | 7,011 | 14,100 | 2.0 |
+| `check/table` | 836,030 | 4,356,928 | 5.2 |
+| `check/errors` | 624,164 | 3,636,048 | 5.8 |
+| `check/joined` | 5,513,510 | 1,290,907,994 | 234 |
+| `check/forward` | 2,593,847 | 10,821,070 | 4.2 |
+| `check/files` | 3,812,559 | 20,692,333 | 5.4 |
+| `check/vars` | 661,481 | 5,134,959 | 7.8 |
+| `check/types` | 333,291 | 2,562,758 | 7.7 |
+| `check/shapes` | 650,613 | 6,032,618 | 9.3 |
+| `check/faces` | 1,026,622 | 6,832,983 | 6.7 |
+| `check/selects` | 720,416 | 6,120,968 | 8.5 |
+| `check/literals` | 1,901,297 | 9,667,044 | 5.1 |
 
-The highest of the five medians was up to 51 in 100 above the lowest
-here and up to 52 in 100 for Go, so a difference of a few in 100
+The highest of the five medians was up to 18 in 100 above the lowest
+here and up to 53 in 100 for Go, so a difference of a few in 100
 between two tables says nothing. What a change costs the old cases is
 counted in instructions (callgrind, a scratch crate for each side
 that runs one case, minus a run of no rounds), against the checker
-before selectors:
+before composite literals:
 
-| case | before | with selectors | |
+| case | before | with literals | |
 | --- | ---: | ---: | ---: |
-| 20,000 constants of `check/table` | 236,258,569 | 236,299,738 | +0.02% |
-| 20,000 lines of `check/vars` | 170,881,087 | 170,865,380 | -0.01% |
-| 20,000 lines of `check/types` | 100,807,470 | 100,774,954 | -0.03% |
-| 20,000 lines of `check/shapes` | 202,377,529 | 202,290,514 | -0.04% |
-| 20,000 lines of `check/faces` | 297,512,188 | 297,360,668 | -0.05% |
-| 3,000 lines of `check/errors` | 26,690,806 | 26,695,766 | +0.02% |
-| `check/small` | 121,955 | 121,953 | -0.00% |
+| 20,000 constants of `check/table` | 236,299,738 | 236,762,220 | +0.20% |
+| 20,000 lines of `check/vars` | 170,865,380 | 171,270,364 | +0.24% |
+| 20,000 lines of `check/types` | 100,774,954 | 100,942,437 | +0.17% |
+| 20,000 lines of `check/shapes` | 202,290,514 | 202,505,505 | +0.11% |
+| 20,000 lines of `check/faces` | 297,360,668 | 297,568,181 | +0.07% |
+| 20,000 lines of `check/selects` | 223,967,283 | 224,807,297 | +0.38% |
+| 20,000 lines of `check/errors` | 182,093,230 | 183,039,870 | +0.52% |
+| `check/small` | 121,814 | 121,954 | +0.11% |
 
-Selectors are one more arm where an expression and a type are told
-by their kind, and nothing else of the old cases changed.
+What the old cases pay is the kind of an expression: `kind` tells
+two more kinds apart, and where an expression is told by its kind
+that is up to 27 instructions for a line of `check/table`. The first
+count was +0.57%, +0.76% and +0.83% for the table, the variables and
+the errors, because `record` had lost its place inside `raw_expr`
+when `element` became its second caller. Now the type for a literal
+without one waits in the checker (`Checker::hint`), `element` goes
+through `expr` like every caller, and `record` has one caller
+again.
+
+The table of times is from before that last change, which moved no
+count by more than 0.2%. Two sets of five runs after it, on a
+machine that had become noisy (medians up to three times the
+lowest), gave 1.82 and 2.27 ms for `check/literals` against 12.4
+and 12.0 ms for Go.
+
+With selectors the counts against the checker before had been
+between -0.05% and +0.02%: one more arm where an expression and a
+type are told by their kind.
 
 With interface types the counts against the checker before had been
 +0.4%, +1.1%, +1.4%, +1.1%, +0.5% and +0.5% for the six cases then.
@@ -334,6 +396,19 @@ has more than 4.4 in 100 of them: copying memory (4.4), the place
 of a name in the table of names (2.7), the text of an identifier
 read as UTF-8 (2.4), the search of the lookup (2.3), and the
 allocator with about 5.
+
+`check/literals` is 1,000 lines of eight kinds: two struct types,
+the second with the first embedded and a slice and a map, a struct
+literal by position, one by keys with a struct, a slice and a map
+literal inside, a slice of structs and a map of pointers whose
+elements leave their types out, an array that counts its elements at
+indices, and a pointer to a slice of maps of arrays: 21 literals
+with 36 constant keys and elements on 8 lines, 23,858 instructions
+for a line. No function of the literals stands out. Most of a literal is
+what any assignment of an untyped constant costs: each of the
+constants is converted to the type of its element and its row
+written again (`convert_untyped`, `update_expr_type`), and a string
+constant allocates its value.
 
 `under`, `unalias` and `all_basic` of `gotypes` got a short way for
 basic types in this crate's first change, measured here: 263 million
@@ -534,3 +609,67 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Composite literals
+
+The change for composite literals was broken on its own lines alone,
+on 2026-12-09: 214 one-line breaks, 9 of them in `gotypes`. 144 fail
+a test (3 by never ending), 53 do not compile and 17 pass. The first
+round had 19 that passed: 300,000 recorded packages caught two, and
+each has a package by hand now (an element that is no expression is
+assigned nothing, and an index past the end of an array that is met
+twice is no duplicate). The 17, of which the 14 outside the bound
+of the walk also pass against 300,000 recorded packages:
+
+- 4 are the numbers of the bound in `Walk::descend` of `gotypes`.
+  No walk that ends comes near it.
+- 3 are whether the lookup is told that the operand is a variable,
+  in `why_missing` and in `key_field` (2), as with selectors.
+- 2 are which negative number stands for "no length": the length
+  that `indexed_elts` gets for a slice and the length of `[...]T`
+  before its elements are counted.
+- 2 were a reset of the operand in `element`, which then called
+  `composite_lit` itself. That is gone: the type for the literal
+  waits in the checker and `element` goes through `expr`.
+- 2 are the answer for what cannot be missing: the type under the
+  type of a literal in `no_literal` and the object of a field in
+  `key_field`.
+- 2 are keys that no key type holds: the answer of `is_duplicate`
+  for a whole number that is kept as a float, and the bits of a part
+  of a complex number that is no `float64`.
+- 1 is `is_elem` for a literal without any type. It is read for the
+  words of a type that is reported, and the invalid type is not.
+- 1 is which of `true` and `false` a boolean key is noted as.
+
+70 more breaks were made by hand, for what one changed line does not
+reach: the completeness test, the pointer that a hint stands for,
+each part of `[...]T` (the open array, its element type as the type
+of a variable, the count, the record of the type), the elements of
+a type without literals and their keys, the mode of a literal, the
+record of a literal without a type, each rule of the indices (the
+count that wraps, the highest index, an index that is no constant
+or not valid), the order of value and key in a struct literal,
+`too many` and `too few` and where they stand, the key as a use,
+each of the three ways two keys of a struct meet in `Visited`, the
+Go version and the pointer on the way of a promoted field, each
+`continue` of a map literal, the keys by type, each kind of `Key`,
+the hint of keys and elements, the hint taken by its literal and
+left for no other expression, `&(T{})`, and the walk that ends
+without `stick`. 67 fail a test, 3 of them only since two packages
+by hand were written (an index that was met before the ones below
+it, an index that is no constant among indices that are, and a
+constraint as the element type of `[...]T`). The 3 that pass:
+
+- 1 is a variable index asked for its sign and its size: its value
+  is unknown, and the unknown value passes both.
+- 1 is speed alone: every index kept in the set, and none in the
+  count of the indices from 0 on.
+- 1 is the values of the shared keys not kept (`Keys::kept`). They
+  are kept so that the place of a number is not given to another
+  while the literal is checked. In every test such a value was held
+  somewhere else too.
+
+One more break by hand passed and showed an arm that nothing
+reaches, which is gone: the place of a whole number past 64 bits of
+the kind of integers as a key. No integer type holds such a number,
+and as a float it is a fraction.

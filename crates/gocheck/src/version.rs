@@ -30,18 +30,21 @@ pub enum Since {
     Go1_18,
     /// The conversion of a slice to an array.
     Go1_20,
+    /// A key of a struct literal that names a promoted field.
+    Go1_27,
 }
 
 impl Since {
     /// Every version that is asked for, in the order of the bits of
     /// [`Lang`].
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Go1_9,
         Self::Go1_13,
         Self::Go1_14,
         Self::Go1_17,
         Self::Go1_18,
         Self::Go1_20,
+        Self::Go1_27,
     ];
 
     /// The version as Go writes it, and its bit in a [`Lang`].
@@ -53,6 +56,7 @@ impl Since {
             Self::Go1_17 => ("go1.17", 4),
             Self::Go1_18 => ("go1.18", 8),
             Self::Go1_20 => ("go1.20", 16),
+            Self::Go1_27 => ("go1.27", 64),
         }
     }
 

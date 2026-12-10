@@ -399,6 +399,17 @@ are embedded at one depth and identical are one type that is marked
 `multiples`, and anything found in it is a collision: Go's
 `consolidateMultiples`.
 
+A walk that goes into each defined type once still has no end in
+structs without a name that embed each other by the names of aliases
+(`type U = struct{ A; *B }; type B = struct{ U }`). Go's checker
+reports most such rings as a cycle, and its lookup never comes back
+from the ones it misses. `Walk::descend` counts the depths. A way of
+more types than the store has holds one of them twice, and below the
+second time only types without a name are new, so a walk twice as
+deep as the store has types is in such a ring: it ends, nothing is
+found, and the types are noted as stuck (`Types::stick`). An ordinary
+walk pays one count and one comparison for a depth.
+
 `Wanted` is the name that is looked for. The store is asked for its
 `Name` once, and a field or a method is then compared by that number.
 The texts are compared only where case does not count, which is how

@@ -86,6 +86,52 @@ fn where_the_stack_of_go_overflows_the_package_is_declined() {
 }
 
 #[test]
+fn a_lookup_through_structs_that_embed_each_other_ends() {
+    // Two structs without a name that embed each other behind a
+    // pointer. Beside `T` Go reports no cycle of them, and then looks
+    // for a name that they do not have without end: a walk enters a
+    // defined type once, and these have no name.
+    let ring =
+        "type T struct{ y U }\ntype A struct{ B }\ntype U = struct{ A; *B }\ntype B = struct{ U }";
+    let itself = "invalid recursive type: A refers to itself";
+    let asked = [
+        (
+            "var b = U{x: 1}",
+            "unknown field x in struct literal of type U",
+        ),
+        (
+            "var b = B{x: 1}",
+            "unknown field x in struct literal of type B",
+        ),
+        (
+            "var b = A{x: 1}",
+            "unknown field x in struct literal of type A",
+        ),
+        (
+            "var u U\nvar b = u.x",
+            "u.x undefined (type U has no field or method x)",
+        ),
+        (
+            "var u *U\nvar b = u.x",
+            "u.x undefined (type *U has no field or method x)",
+        ),
+        (
+            "var u U\nvar i interface{ m() } = u",
+            "cannot use u (variable of struct type U) as interface{m()} value in variable declaration: struct{A; *B} does not implement interface{m()} (missing method m)",
+        ),
+    ];
+    for (asks, missing) in asked {
+        let src = format!("package p\n\n{ring}\n{asks}\n");
+        let (mut said, stuck) = outcome(&src);
+        said.sort_by_key(|msg| msg != itself);
+        assert_eq!((said, stuck), (owned(&[itself, missing]), true), "{asks}");
+    }
+    // A name that they have is found, as Go finds it.
+    let src = format!("package p\n\n{ring}\nvar u U\nvar b = u.A.B.U\n");
+    assert_eq!(outcome(&src), (owned(&[itself]), false));
+}
+
+#[test]
 fn a_package_that_go_answers_is_not_stuck() {
     let plain = "package p\n\ntype T [2]T\ntype U = *U\nvar a T = 1\n";
     let (said, stuck) = outcome(plain);

@@ -195,6 +195,42 @@ fn selected(at: usize) -> String {
     }
 }
 
+/// The declaration `at` of a table of composite literals, which is
+/// one of eight kinds: two struct types, the second with the first
+/// embedded and a slice and a map, a struct literal by position, one
+/// by keys with literals inside, a slice of structs and a map of
+/// pointers whose elements leave their types out, an array that counts
+/// its elements at indices, and a pointer to a slice of maps of
+/// arrays.
+fn composed(at: usize) -> String {
+    let before = |back: usize| at - back;
+    match at % 8 {
+        0 => format!("type P{at} struct {{ x, y int; name string }}\n"),
+        1 => format!(
+            "type Q{at} struct {{ P{}; tags []string; by map[string]int }}\n",
+            before(1)
+        ),
+        2 => format!("var a{at} = P{}{{1, 2, \"p\"}}\n", before(2)),
+        3 => format!(
+            "var b{at} = Q{}{{P{1}: P{1}{{x: {at}, name: \"q\"}}, tags: []string{{\"a\", \"b\", \"c\"}}, by: map[string]int{{\"a\": 1, \"b\": 2}}}}\n",
+            before(2),
+            before(3)
+        ),
+        4 => format!(
+            "var c{at} = []P{}{{{{1, 2, \"a\"}}, {{x: 3}}, {{}}, {{name: \"d\", y: 4}}}}\n",
+            before(4)
+        ),
+        5 => format!(
+            "var d{at} = map[string]*Q{0}{{\"a\": {{}}, \"b\": {{tags: nil}}, \"c\": &Q{0}{{}}}}\n",
+            before(4)
+        ),
+        6 => format!("var e{at} = [...]int{{0: 1, 5: 2, 3, 4, {at}%7 + 10: 9}}\n"),
+        _ => format!(
+            "var f{at} = &[]map[string][2]float64{{{{\"a\": {{1, 2}}}}, {{\"b\": {{3.5, 4}}, \"c\": {{}}}}}}\n"
+        ),
+    }
+}
+
 /// A file of `count` constants, each with an error of one of three
 /// kinds.
 fn wrong(count: usize) -> String {
@@ -303,5 +339,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     timed("check/types", vec![file((0..COUNT).map(typed))])?;
     timed("check/shapes", vec![file((0..COUNT).map(shaped))])?;
     timed("check/faces", vec![file((0..COUNT).map(faced))])?;
-    timed("check/selects", vec![file((0..COUNT).map(selected))])
+    timed("check/selects", vec![file((0..COUNT).map(selected))])?;
+    timed("check/literals", vec![file((0..COUNT).map(composed))])
 }

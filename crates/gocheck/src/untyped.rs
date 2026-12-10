@@ -25,6 +25,8 @@ fn typed_along(tree: &Tree, x: ExprId, constant: bool) -> Option<[Option<ExprId>
     Some(match kind(x) {
         Built::Bad
         | Built::Star(_)
+        | Built::Composite(_)
+        | Built::KeyValue(_)
         | Built::Array(_)
         | Built::Map(_)
         | Built::Chan(_)

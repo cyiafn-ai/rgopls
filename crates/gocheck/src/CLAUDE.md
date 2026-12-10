@@ -39,6 +39,17 @@ takes the `Checker`, because a type has one `impl` block here.
   `use`.
 - `selector.rs` is a selector expression `x.f`: Go's `selector`, its
   use of `lookupError` and `recordSelection`.
+- `literals.rs` is a composite literal: Go's `compositeLit` with the
+  type of the literal, the elements of an array or slice literal
+  (`indexedElts`) and `element`, an element that may be a literal
+  without a type of its own.
+- `structlit.rs` is the elements of a struct literal, by position or
+  by the names of fields: the struct case of `compositeLit`, Go's
+  `fieldPath` and its `trie` (`Visited`).
+- `maplit.rs` is the elements of a map literal and the constant keys
+  that it has twice: the map case of `compositeLit` and Go's `keyVal`.
+- `index.rs` is a constant index: Go's `index` and `isValidIndex`,
+  as far as the keys of an array or slice literal need them.
 - `typexpr.rs` is a type as written: Go's `typ`, `declaredType`
   (`defined_type`, for the right-hand side of a type declaration),
   `varType`, `typInternal` and `arrayLength`, and `non_generic`, the
@@ -101,13 +112,14 @@ get a value, the file of the value and the value as written.
 `built` allows files whose declarations are `const`, `var` and `type`
 declarations without type parameters and whose expressions are names,
 literals, parentheses, operators with one or two operands, `*x`,
-selectors, calls, and the types `[N]T`, `[]T`, `map[K]V`, channels, struct
-types, function types and interface types. A call must convert: a
+selectors, composite literals, calls, and the types `[N]T`, `[]T`,
+`map[K]V`, channels, struct types, function types and interface
+types. A call must convert: a
 call of a built-in function or of a value of a function type is
 declined while it is checked, and so is a struct type with a tag that
 is no UTF-8. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
-else (a composite literal, an index, a type parameter) is
+else (an index, a function literal, a type parameter) is
 `Unchecked`, so no answer is ever half right. The
 recorder applies the same rule (`tools/gofixtures/built.go`), and a
 record is Go's whole answer or the word `unbuilt`.
@@ -219,7 +231,7 @@ files of the module cache) and compare who asks first.
 
 ### Where Go does not come back
 
-`go/types` of Go 1.27 does not answer five kinds of package in this
+`go/types` of Go 1.27 does not answer seven kinds of package in this
 slice:
 
 - It never ends on a used type whose ring of names goes through
@@ -242,11 +254,27 @@ slice:
   them (`type T = interface{ U }; type U = struct{ y V; T }; type W
   struct{ U }; type V struct{ x *T }`). No cycle is reported for
   them, and `validType` knows only the defined types it has met.
+- The assertion in `Named.Underlying` fails also for a composite
+  literal without a type whose type comes from a literal of a type
+  that is still being declared (`type U struct{ f [[]U{{}}]int }`,
+  `type W struct{ f [map[string]W{"a": {}}]int }`). `compositeLit`
+  tests that the type of the outer literal is complete, and asks
+  what is under the type of the inner one before.
+- It never ends on the lookup of a name that is not found in two
+  structs without a name that embed each other, one behind a
+  pointer, where it reports no cycle of them (`type T struct{ y U };
+  type A struct{ B }; type U = struct{ A; *B }; type B = struct{ U }`
+  with `var b = U{x: 1}`, or `u.x`, or a value of `U` held against
+  an interface with a method). The lookup goes into a defined type
+  once and has no memory of the others. Without `T` Go reports the
+  cycle and the embedded fields are invalid.
 
 The checker here goes on and answers, and says `stuck` in `Checked`
-where Go panics: `gotypes` notes a question that Go's checker has no
-answer for, and `update_expr_type` notes Go's assertion. On every
-recorded package `stuck` is true exactly where Go panicked. Where
+where Go panics or never ends: `gotypes` notes a question that Go's
+checker has no answer for, also a walk through embedded fields that
+is twice as deep as the store has types (`Walk::descend`), and
+`update_expr_type` notes Go's assertion. On every recorded package
+`stuck` is true exactly where Go panicked or was silent. Where
 Go's stack overflows, `valid_type` goes down as Go does, through
 `nested`, and the package is declined with `Unchecked::Deep`.
 
@@ -329,6 +357,73 @@ one; what a pointer points to must be complete too; and then
 Go also makes the type of an operand that ends invalid the invalid
 type. Nothing reads the type of an invalid operand here, so that is
 not written.
+
+## Composite literals
+
+`composite_lit` is a kind of expression like the others, with one
+difference: a literal inside another may leave its type out, and
+then has the type of the elements around it. Go hands that type down
+every expression as a hint. Here `raw_expr` has no such argument,
+which every expression would pay for: `element` in `literals.rs`
+checks the elements and keys of array, slice and map literals, and
+for a literal it leaves the hint in `Checker::hint`, where the arm
+for composite literals of `expr_internal` takes it at once. So the
+hint is there for the literal that is read next and for nothing
+after it. A pointer type as the hint stands for `&T{..}`.
+
+- The type is checked first. `[...]T` is an array whose length the
+  elements give (`open_array` makes it with the length -1, and
+  `close_array` sets the length and records the type for the type
+  expression, which nothing has read as a type). No literal is made
+  of a type that is still being declared (`is_complete`).
+- A struct literal is by position or by keys, as its first element
+  says, and each element of the other kind is an error. By position
+  every element goes to the field at its place, and too few or too
+  many are reported at the closing brace. By keys a key is the name
+  of a field of the struct or of a struct that it embeds
+  (`lookup_field_or_method`, then the way through the embedded
+  fields, which must not go through a pointer). A promoted field
+  needs go1.27. `Visited` holds the ways that have a value: a field
+  twice, and a field together with an embedded field around it or
+  inside it, are errors.
+- An array or slice literal counts its indices (`indexed_elts`). A
+  key is a constant index (`index.rs`), and a key that is twice or
+  past the length of the array is an error.
+- A map literal wants a key for each element. A constant key must
+  not be twice there (`Key` in `maplit.rs`, Go's `keyVal`).
+- Any other type has no literals. The elements are still read, each
+  as a value that is used, but the keys are not: nobody knows
+  whether one would be the name of a field.
+- `&T{..}` is the only operand of `&` that need not be a variable.
+
+Go facts that the code keeps:
+
+- The value of a field gets no hint: `S{f: {1}}` is `missing type
+  in composite literal`. Such a literal is a value of the invalid
+  type, so what its field is assigned to says nothing more.
+- A key of a struct literal is not checked as an expression and so
+  not recorded, but its name is a use of the field. The value is
+  checked before the key is looked up.
+- Go counts the indices of an array literal in 64 bits and goes on
+  behind the highest number at the lowest:
+  `[...]int{9223372036854775807: 1}` has the type `[0]int`.
+- `keyVal` makes one number of every whole number that 64 bits hold,
+  whatever kind of constant it is, so `1` and `1.0` are one key.
+  A whole number past 64 bits is compared as the place where Go keeps
+  it: two keys are twice there only if they share one value (the
+  same constant, also behind `+` or parentheses), and `1e100` written
+  twice is not. `Key::Shared` is the place of the number that the
+  value of `goconstant` shares, and the values are kept alive while
+  the literal is checked, so that no place is used twice.
+- Keys without a known value (constants that an error left without
+  one) are all one key.
+- With an interface as the key type two equal constants are one key
+  only if their types are identical.
+- A map literal whose key is refused does not read the element of
+  that key.
+- The elements of a literal of a type without literals stay
+  untyped in the record: nothing gives them a type.
+
 
 ## Deep nesting
 
@@ -453,8 +548,8 @@ is an error, as in Go.
 
 - A package outside the slice is declined instead of checked.
 - A package on which Go panics or never ends gets an answer, with
-  `Checked::stuck` for the first. One on which Go's stack overflows
-  is declined.
+  `Checked::stuck` once a question is asked that Go has no answer
+  for. One on which Go's stack overflows is declined.
 - A struct type with a tag that is no UTF-8 is declined: the names
   of the store are texts. Go keeps the bytes.
 - An interface type with more than 12 methods of which two have one
@@ -519,6 +614,14 @@ was a deliberate break that no recorded package noticed.
   universe.
 - `structType`: `embedded field type cannot be unsafe.Pointer`. No
   import is built.
+- `compositeLit`: `implicit assignment to unexported field` of a
+  struct of another package in a literal by position, for which no
+  import is built; `cannot assign` for an element that is no value,
+  which `expr` refuses before; the core type of a type parameter;
+  and the `...` of an array length with a type, which the parser
+  does not make.
+- `isValidIndex`: the index that may be negative and the words for
+  what the index is of, which slice expressions and `make` ask for.
 - `tag`: a tag that is no string. The parser reads only a string
   there.
 - `collectParams`: `can only use ... with final parameter in list`,
@@ -601,7 +704,7 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Local variables, composite literals and index expressions,
+Local variables, index and slice expressions, function literals,
 type parameters, functions and statements, calls of functions and
 built-in functions, imports, and with them the rest of Go's `Info`:
 instances, and the implicits other than parameters.

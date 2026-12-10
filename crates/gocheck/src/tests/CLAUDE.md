@@ -16,7 +16,7 @@
 - `ring.rs` is `names_ring`, the recorder's rule for the packages on
   which Go may never end.
 - `recorded.tsv` is what the recorder wrote with `-gate hand`: Go's
-  answers for the 774 packages written by hand, each at two Go
+  answers for the 846 packages written by hand, each at two Go
   versions. `random.tsv` is what it wrote with `-gate random`: 1,200
   random packages. They are two files because one may not pass a
   million bytes.
@@ -28,9 +28,10 @@
   with any reader.
 - `stuck.rs` tests the packages that Go does not answer: a ring of
   names behind parentheses gets its errors, the three packages on which
-  Go panics are `stuck` and still answered, the one on which its
-  stack overflows is declined for its depth, and a package that Go
-  answers is not.
+  Go panics are `stuck` and still answered, a name that is looked
+  for in two structs that embed each other is reported as missing,
+  where Go never ends, the one on which its stack overflows is
+  declined for its depth, and a package that Go answers is not.
 - `order.rs` reads the order of the values of the variables as a
   caller does: the steps across two files, one step for variables that
   share a value, and no step for a package without values.
@@ -56,7 +57,10 @@ Go may never end (`names_ring` here says the same without checking),
 `overflow` for one on which Go's stack overflows, which is what
 `render.rs` writes for a package declined for its depth,
 and `panic` where Go panicked, which is what `render.rs` writes for
-an answer that is `stuck`. Go's panic on a package that has what the
+an answer that is `stuck`. A package that Go did not answer within
+five seconds is recorded as `silent` with `panic` as a second answer:
+the recorder waits no longer, and the checker is `stuck` on it too.
+Go's panic on a package that has what the
 checker declines when it reaches it (a call of something named like
 a built-in function or of what may be a value of a function type, a
 tag that is no UTF-8) is recorded with `unbuilt` as a second answer,

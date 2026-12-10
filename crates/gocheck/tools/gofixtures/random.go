@@ -29,6 +29,12 @@ type generator struct {
 	// selects says that it selects fields and methods too: two
 	// packages of three with interface types do.
 	selects bool
+	// composes says that it writes composite literals too: two
+	// packages of three that select do.
+	composes bool
+	// later are the types that a composing file declares after the
+	// one that is being written.
+	later []string
 }
 
 func pick[T any](g *generator, of []T) T { return of[g.random.IntN(len(of))] }
@@ -118,6 +124,9 @@ func (g *generator) leaf(kind byte) string {
 	}
 	if g.faces && g.chance(8) {
 		return pick(g, facedUses)
+	}
+	if g.composes && g.chance(6) {
+		return pick(g, composedUses)
 	}
 	if g.selects && g.chance(6) {
 		if g.chance(2) {
@@ -512,12 +521,19 @@ func (g *generator) file(name string) string {
 		out = pick(g, headers)
 	}
 	out += "package " + name + "\n\n"
-	if g.selects && !g.chance(3) {
+	composing := g.composes && !g.chance(3)
+	if composing {
+		out += strings.Join(g.composingDecls(), "\n") + "\n"
+	} else if g.selects && !g.chance(3) {
 		out += strings.Join(g.selectingDecls(), "\n") + "\n"
 	} else if g.types && g.chance(2) {
 		out += strings.Join(g.typedDecls(), "\n") + "\n"
 	}
-	for range 1 + g.random.IntN(4) {
+	more := 1 + g.random.IntN(4)
+	if composing && g.chance(2) {
+		more = 0
+	}
+	for range more {
 		out += g.decl() + "\n"
 	}
 	if g.chance(7) {
@@ -572,6 +588,7 @@ func (g *generator) pkg() (string, []string) {
 	g.shapes = g.types && !g.chance(3)
 	g.faces = g.shapes && !g.chance(3)
 	g.selects = g.faces && !g.chance(3)
+	g.composes = g.selects && !g.chance(3)
 	name := "p"
 	if g.chance(15) {
 		name = pick(g, []string{"main", "_", "q", "init"})

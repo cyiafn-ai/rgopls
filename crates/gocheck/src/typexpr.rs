@@ -70,29 +70,15 @@ pub fn defined_type(check: &mut Checker<'_>, e: ExprId, def: ObjId) -> TypeId {
 /// [`defined_type`] for an expression in parentheses or an interface
 /// type, and for what is inside the parentheses.
 fn named_type(check: &mut Checker<'_>, e: ExprId, def: ObjId) -> TypeId {
-    let typ = match kind(e) {
-        Built::Paren(paren) => {
-            let inner = check.tree().get(paren).x;
-            let mut typ = Basic::Invalid.id();
-            nested(check, |checker| typ = named_type(checker, inner, def));
-            typ
-        }
-        Built::Interface(written) => interface_type(check, written, Some(def)),
-        Built::Bad
-        | Built::Ident(_)
-        | Built::BasicLit(_)
-        | Built::Unary(_)
-        | Built::Binary(_)
-        | Built::Star(_)
-        | Built::Call(_)
-        | Built::Selector(_)
-        | Built::Array(_)
-        | Built::Map(_)
-        | Built::Chan(_)
-        | Built::Struct(_)
-        | Built::Func(_)
-        | Built::Ellipsis(_)
-        | Built::Other => return type_expr(check, e),
+    let typ = if let Built::Paren(paren) = kind(e) {
+        let inner = check.tree().get(paren).x;
+        let mut typ = Basic::Invalid.id();
+        nested(check, |checker| typ = named_type(checker, inner, def));
+        typ
+    } else if let Built::Interface(written) = kind(e) {
+        interface_type(check, written, Some(def))
+    } else {
+        return type_expr(check, e);
     };
     recorded(check, e, typ)
 }
@@ -166,6 +152,8 @@ fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
         | Built::Unary(_)
         | Built::Binary(_)
         | Built::Call(_)
+        | Built::Composite(_)
+        | Built::KeyValue(_)
         | Built::Ellipsis(_)
         | Built::Other => {
             check.decline(Unchecked::Syntax);
