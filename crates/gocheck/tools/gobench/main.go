@@ -225,6 +225,37 @@ func composed(n int) string {
 	return src.String()
 }
 
+// asserted is a file of n declarations of eight kinds: an interface of
+// two methods, a struct that embeds it, a variable of the interface, an
+// assertion to the struct, one to a pointer to it with the value that
+// says whether it holds, one of any to the interface, a field of an
+// assertion, and an assertion that is impossible.
+func asserted(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		switch at % 8 {
+		case 0:
+			fmt.Fprintf(&src, "type I%d interface { m(); n() int }\n", at)
+		case 1:
+			fmt.Fprintf(&src, "type S%d struct { I%d; x int }\n", at, at-1)
+		case 2:
+			fmt.Fprintf(&src, "var i%d I%d\n", at, at-2)
+		case 3:
+			fmt.Fprintf(&src, "var a%d = i%d.(S%d)\n", at, at-1, at-2)
+		case 4:
+			fmt.Fprintf(&src, "var b%d, ok%d = i%d.(*S%d)\n", at, at, at-2, at-3)
+		case 5:
+			fmt.Fprintf(&src, "var c%d = any(i%d).(I%d)\n", at, at-3, at-5)
+		case 6:
+			fmt.Fprintf(&src, "var d%d = i%d.(S%d).x\n", at, at-4, at-5)
+		default:
+			fmt.Fprintf(&src, "var e%d = i%d.(struct{ m int })\n", at, at-5)
+		}
+	}
+	return src.String()
+}
+
 // indexed is a file of n declarations of eight kinds: a struct type of
 // a slice, a map of arrays and a string, a variable of it, an element
 // of the slice, an element of an array in the map, an element of the
@@ -394,4 +425,5 @@ func main() {
 	timed("check/selects", selected(count))
 	timed("check/literals", composed(count))
 	timed("check/indexes", indexed(count))
+	timed("check/asserts", asserted(count))
 }

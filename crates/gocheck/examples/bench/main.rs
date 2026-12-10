@@ -252,6 +252,26 @@ fn indexed(at: usize) -> String {
     }
 }
 
+/// The declaration `at` of a table of type assertions, which is one
+/// of eight kinds: an interface of two methods, a struct that embeds
+/// it, a variable of the interface, an assertion to the struct, one
+/// to a pointer to it with the value that says whether it holds, one
+/// of `any` to the interface, a field of an assertion, and an
+/// assertion that is impossible.
+fn asserted(at: usize) -> String {
+    let before = |back: usize| at - back;
+    match at % 8 {
+        0 => format!("type I{at} interface {{ m(); n() int }}\n"),
+        1 => format!("type S{at} struct {{ I{}; x int }}\n", before(1)),
+        2 => format!("var i{at} I{}\n", before(2)),
+        3 => format!("var a{at} = i{}.(S{})\n", before(1), before(2)),
+        4 => format!("var b{at}, ok{at} = i{}.(*S{})\n", before(2), before(3)),
+        5 => format!("var c{at} = any(i{}).(I{})\n", before(3), before(5)),
+        6 => format!("var d{at} = i{}.(S{}).x\n", before(4), before(5)),
+        _ => format!("var e{at} = i{}.(struct{{ m int }})\n", before(5)),
+    }
+}
+
 /// A file of `count` constants, each with an error of one of three
 /// kinds.
 fn wrong(count: usize) -> String {
@@ -362,5 +382,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     timed("check/faces", vec![file((0..COUNT).map(faced))])?;
     timed("check/selects", vec![file((0..COUNT).map(selected))])?;
     timed("check/literals", vec![file((0..COUNT).map(composed))])?;
-    timed("check/indexes", vec![file((0..COUNT).map(indexed))])
+    timed("check/indexes", vec![file((0..COUNT).map(indexed))])?;
+    timed("check/asserts", vec![file((0..COUNT).map(asserted))])
 }

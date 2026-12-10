@@ -35,6 +35,9 @@ type generator struct {
 	// indexes says that it writes index and slice expressions too:
 	// three packages of four that select do.
 	indexes bool
+	// asserts says that it writes type assertions too: three
+	// packages of four that select do.
+	asserts bool
 	// later are the types that a composing file declares after the
 	// one that is being written.
 	later []string
@@ -134,6 +137,9 @@ func (g *generator) leaf(kind byte) string {
 	if g.indexes && g.chance(7) {
 		return pick(g, indexedUses)
 	}
+	if g.asserts && g.chance(8) {
+		return pick(g, assertedUses)
+	}
 	if g.selects && g.chance(6) {
 		if g.chance(2) {
 			return g.selector(pick(g, names))
@@ -201,6 +207,9 @@ func (g *generator) expr(kind byte, depth int) string {
 	}
 	if g.indexes && g.chance(10) {
 		return g.indexed(sub())
+	}
+	if g.asserts && g.chance(12) {
+		return g.asserted(sub())
 	}
 	switch g.random.IntN(12) {
 	case 0:
@@ -286,6 +295,9 @@ func (g *generator) typ(depth int) string {
 	}
 	if g.indexes && g.chance(30) {
 		return g.instance()
+	}
+	if g.asserts && g.chance(40) {
+		return g.asserted(pick(g, []string{"a", "x", "T"}))
 	}
 	if depth <= 0 || g.chance(3) {
 		if g.chance(2) {
@@ -446,6 +458,9 @@ func (g *generator) operand() string {
 	if g.indexes && g.chance(3) {
 		return g.indexed(pick(g, typedVars))
 	}
+	if g.asserts && g.chance(3) {
+		return g.asserted(pick(g, typedVars))
+	}
 	return pick(g, typedVars)
 }
 
@@ -605,6 +620,7 @@ func (g *generator) pkg() (string, []string) {
 	g.selects = g.faces && !g.chance(3)
 	g.composes = g.selects && !g.chance(3)
 	g.indexes = g.selects && !g.chance(4)
+	g.asserts = g.selects && !g.chance(4)
 	name := "p"
 	if g.chance(15) {
 		name = pick(g, []string{"main", "_", "q", "init"})

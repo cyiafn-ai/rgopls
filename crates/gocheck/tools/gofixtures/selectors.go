@@ -139,6 +139,10 @@ func (g *generator) selectingDecls() []string {
 		case 3:
 			out = append(out, "type "+pick(g, []string{"A", "B", "T"})+" struct{ "+pick(g, members)+" ["+g.selecting()+"]int; "+pick(g, embeds)+" }")
 		default:
+			if g.asserts && g.chance(3) {
+				out = append(out, "var "+name+" = "+g.asserted(pick(g, []string{"a", "b", "c", "d", "e"})))
+				continue
+			}
 			out = append(out, "var "+name+" = "+g.selecting())
 		}
 	}

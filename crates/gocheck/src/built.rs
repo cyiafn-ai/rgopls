@@ -12,7 +12,7 @@ use gosyntax::ast::{
     ArrayType, BasicLit, BinaryExpr, CallExpr, ChanType, CompositeLit, Decl, Ellipsis, Expr,
     ExprId, FieldList, FuncType, GenDecl, Id, Ident, IndexExpr, IndexListExpr, InterfaceType,
     KeyValueExpr, MapType, Node, ParenExpr, SelectorExpr, SliceExpr, Spec, StarExpr, StructType,
-    Tree, TypeSpec, UnaryExpr, children,
+    Tree, TypeAssertExpr, TypeSpec, UnaryExpr, children,
 };
 use gosyntax::token::Token;
 
@@ -22,8 +22,9 @@ pub enum Unchecked {
     /// A file has syntax other than declarations of constants,
     /// variables and types whose expressions are names, literals,
     /// parentheses, operators, conversions, selectors, composite
-    /// literals, index and slice expressions and types, or an interface type whose methods Go sorts
-    /// in an order of its own.
+    /// literals, index and slice expressions, type assertions and
+    /// types, or an interface type whose methods Go sorts in an order
+    /// of its own.
     Syntax,
     /// A call names a built-in function.
     BuiltinCall,
@@ -79,6 +80,8 @@ pub enum Built {
     IndexList(Id<IndexListExpr>),
     /// `x[i:j]` or `x[i:j:k]`.
     Slice(Id<SliceExpr>),
+    /// `x.(T)`, or `x.(type)`.
+    TypeAssert(Id<TypeAssertExpr>),
     /// `T{..}`, or `{..}` inside one.
     Composite(Id<CompositeLit>),
     /// `key: value` in a composite literal.
@@ -126,7 +129,8 @@ pub const fn kind(x: ExprId) -> Built {
         Expr::Index(id) => Built::Index(id),
         Expr::IndexList(id) => Built::IndexList(id),
         Expr::Slice(id) => Built::Slice(id),
-        Expr::FuncLit(_) | Expr::TypeAssert(_) => Built::Other,
+        Expr::TypeAssert(id) => Built::TypeAssert(id),
+        Expr::FuncLit(_) => Built::Other,
     }
 }
 

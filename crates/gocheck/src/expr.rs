@@ -7,6 +7,7 @@ use gosyntax::token::Token;
 use gotypes::{Basic, Type, is_typed, under};
 use gounicode::lossy;
 
+use crate::assert::type_assert;
 use crate::binary::binary;
 use crate::built::{Built, Unchecked, kind};
 use crate::call::call_expr;
@@ -85,6 +86,7 @@ fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
             None => check.decline(Unchecked::Syntax),
         },
         Built::Slice(id) => slice_expr(check, x, check.tree().get(id), e),
+        Built::TypeAssert(id) => type_assert(check, x, id, e),
         Built::Composite(id) => {
             let hint = check.hint.take();
             composite_lit(check, x, (id, e), hint);

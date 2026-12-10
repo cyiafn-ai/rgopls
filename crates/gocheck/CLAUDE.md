@@ -11,8 +11,8 @@ The checker is built in slices. So far it checks packages of
 constant, variable and type declarations (types without type
 parameters, made of names, pointers, arrays, slices, maps, channels,
 structs, functions and interfaces), with selectors of fields and
-methods, composite literals and index and slice expressions in their
-values, and declines every
+methods, composite literals, index and slice expressions and type
+assertions in their values, and declines every
 other package, so that it never gives half an answer. Nothing calls it yet: the server
 needs functions first.
 
@@ -34,15 +34,15 @@ needs functions first.
   `typed.go` those with type declarations, `shaped.go` those with
   struct and function types, `faced.go` those with interface
   types, `selected.go` those with selectors, `composed.go` those
-  with composite literals and `indexed.go` those with index and slice
-  expressions, `random.go` makes
+  with composite literals, `indexed.go` those with index and slice
+  expressions and `asserted.go` those with type assertions, `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
   `selectors.go` their selectors and the declarations that selectors
   find something in and `composing.go` their composite literals and
   the declarations whose types those literals are of, `indexing.go`
   their index and slice expressions and types with type arguments,
-  and
+  `asserting.go` their type assertions, and
   `corpus.go` reads the constant
   declarations of Go's own source for them, and the variable and
   type declarations that are in the slice. It is its own Go module.
@@ -52,8 +52,8 @@ needs functions first.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 2,998 packages
-without needing Go: 899 packages written by hand, each at two Go
+The gate compares with Go's recorded answers for 3,030 packages
+without needing Go: 915 packages written by hand, each at two Go
 versions, in `src/tests/recorded.tsv`, and 1,200 random ones in
 `src/tests/random.tsv`. They are two files because a file that a
 test includes may not pass a million bytes. After a change, compare
@@ -87,6 +87,12 @@ slices, one expression in ten and one variable in three of a typed
 file are indexed or sliced with constants, variables and what is no
 index between the brackets, a composing file indexes its literals and
 variables, and one type in thirty has type arguments (`indexing.go`).
+Three of four selecting packages assert too: one leaf in eight is an
+operand with a type assertion, one expression in twelve and one
+variable in three of a typed file are asserted to a type of a list
+that holds types with and without the methods of the interfaces, and
+a selecting file asserts its variables of struct and interface types
+(`asserting.go`).
 A large run draws on the
 declarations of the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
@@ -102,7 +108,15 @@ whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
 
-On 2026-12-10, with index and slice expressions in the slice, all
+On 2026-12-10, with type assertions in the slice, all 1,309,150
+answers of the two commands above and of three more files of 300,000
+(`-seed 3` to `5`) agreed, and so did the gate's packages on the
+first run. Go answered 1,266,489 of the packages in full, and 63,423
+of those assert a type. 38,744 are `unbuilt` on both sides, 3,188 are
+`endless`, 673 are `panic`, 95 of them with `unbuilt` as a second
+answer, 32 are `silent` and 24 are `overflow`.
+
+Before that, with index and slice expressions in the slice, all
 1,308,910 answers of the two commands above and of three more files
 of 300,000 (`-seed 3` to `5`) agreed. Go answered 1,266,088 of the
 packages in full: about 80,100 of those index a value or a type and
@@ -294,13 +308,35 @@ nanoseconds for one check:
 | `check/selects` | 747,738 | 6,958,286 | 9.3 |
 | `check/literals` | 1,981,784 | 10,419,927 | 5.3 |
 | `check/indexes` | 758,947 | 6,381,962 | 8.4 |
+| `check/asserts` | 762,954 | 5,300,194 | 6.9 |
+
+`check/asserts` was timed after the others, in five runs of its own
+on 2026-12-10.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
 nothing. What a change costs the old cases is counted in
 instructions (callgrind, a scratch crate for each side that runs one
-case, minus a run of no rounds), against the checker before index
-and slice expressions:
+case, minus a run of no rounds), against the checker before type
+assertions:
+
+| case | before | with assertions | |
+| --- | ---: | ---: | ---: |
+| 20 rounds of `check/small` | 2,097,909 | 2,096,665 | -0.06% |
+| 20 rounds of `check/table` | 246,274,129 | 246,019,125 | -0.10% |
+| 20 rounds of `check/vars` | 184,224,076 | 183,964,040 | -0.14% |
+| 20 rounds of `check/types` | 113,097,444 | 112,954,760 | -0.13% |
+| 20 rounds of `check/shapes` | 215,997,186 | 215,649,522 | -0.16% |
+| 20 rounds of `check/faces` | 312,908,232 | 312,593,068 | -0.10% |
+| 20 rounds of `check/selects` | 242,202,402 | 241,832,210 | -0.15% |
+| 20 rounds of `check/literals` | 492,551,137 | 491,836,896 | -0.15% |
+| 20 rounds of `check/errors` | 190,852,149 | 190,665,425 | -0.10% |
+
+No old case reaches the new code: the fewer instructions are where
+the compiler put the code, and say nothing.
+
+With index and slice expressions the counts against the checker
+before had been:
 
 | case | before | with indexes | |
 | --- | ---: | ---: | ---: |
@@ -314,7 +350,7 @@ and slice expressions:
 | 5 rounds of `check/errors` | 47,743,673 | 47,762,001 | +0.04% |
 | 100 rounds of `check/small` | 10,527,487 | 10,543,385 | +0.15% |
 
-What the old cases pay with indexes: `record` asks whether an
+What the old cases paid with indexes: `record` asks whether an
 expression has a pending entry before it writes a final one, and
 `kind` and the type expressions tell three more kinds apart.
 
@@ -450,6 +486,14 @@ what any assignment of an untyped constant costs: each of the
 constants is converted to the type of its element and its row
 written again (`convert_untyped`, `update_expr_type`), and a string
 constant allocates its value.
+
+`check/asserts` is 1,000 lines of eight kinds: an interface of two
+methods, a struct that embeds it, a variable of the interface, an
+assertion to the struct, one to a pointer to it with the value that
+says whether it holds, one of `any` to the interface, a field of an
+assertion, and an assertion to a struct without the methods, which
+is an error. An assertion to a struct asks `gotypes` for every method
+of the interface in the struct.
 
 `under`, `unalias` and `all_basic` of `gotypes` got a short way for
 basic types in this crate's first change, measured here: 263 million
@@ -650,6 +694,20 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Type assertions
+
+The change for type assertions was broken on its own lines alone, on
+2026-12-10: 44 one-line breaks of `src/assert.rs` and the changed
+lines of `src/built.rs`, `src/expr.rs` and `src/typexpr.rs`. 34 fail
+a test, 8 do not compile and 2 pass, also against 1,309,150 recorded
+packages:
+
+- 1 is the cause of an impossible assertion where `missing_cause`
+  has none. Go panics for the text there only for instances and type
+  parameters, which no checked package has.
+- 1 is the arm of `typ_internal` for an assertion, Go's default case.
+  The parser puts no assertion where a type is read.
 
 ### Index and slice expressions
 

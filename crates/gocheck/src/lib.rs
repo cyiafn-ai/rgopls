@@ -7,6 +7,7 @@
 //! checker is built in slices, and [`check`] declines a package that
 //! needs more than is built.
 
+mod assert;
 mod assign;
 mod binary;
 mod built;
