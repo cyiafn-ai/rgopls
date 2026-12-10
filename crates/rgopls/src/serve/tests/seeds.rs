@@ -142,3 +142,14 @@ fn the_seeds_with_folding_ranges_get_the_answers_of_gopls() {
     let recorded = include_bytes!("folded.tsv");
     assert_eq!(recorded::compare_on(8, recorded, answer), Ok(20));
 }
+
+/// And every seed in which an editor asks for selection ranges: in
+/// every state of the session, of files on disk and open, of files of
+/// other kinds, at places that are not in the file, and so deep that
+/// gopls cannot write the answer.
+#[cfg(unix)]
+#[test]
+fn the_seeds_with_selection_ranges_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("selected.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(8));
+}

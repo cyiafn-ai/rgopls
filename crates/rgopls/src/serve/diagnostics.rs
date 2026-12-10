@@ -52,6 +52,15 @@ fn write_position(out: &mut String, position: Position) {
     out.push('}');
 }
 
+/// Appends `range` to `out` as JSON.
+pub fn write_range(out: &mut String, range: Range) {
+    out.push_str("{\"start\":");
+    write_position(out, range.start);
+    out.push_str(",\"end\":");
+    write_position(out, range.end);
+    out.push('}');
+}
+
 /// One thing that is wrong with a file: gopls's `cache.Diagnostic`,
 /// of which this keeps what is said before any package is loaded.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,11 +90,9 @@ impl Diagnostic {
     /// Appends the diagnostic to `out` as JSON, with its message
     /// trimmed as gopls trims it.
     fn write(&self, out: &mut String) {
-        out.push_str("{\"range\":{\"start\":");
-        write_position(out, self.range.start);
-        out.push_str(",\"end\":");
-        write_position(out, self.range.end);
-        out.push_str("},\"severity\":");
+        out.push_str("{\"range\":");
+        write_range(out, self.range);
+        out.push_str(",\"severity\":");
         json::write_int(out, i64::from(self.severity));
         out.push_str(",\"source\":");
         json::write_str(out, self.source);

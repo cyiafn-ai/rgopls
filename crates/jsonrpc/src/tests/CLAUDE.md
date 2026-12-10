@@ -20,6 +20,9 @@
   with `queues.tsv` in the gate, and with a file of 40,000 answers when
   `JSONRPC_QUEUES` names one. It runs a script on one thread, and sets a
   handler that would wait aside with its request.
+- `depths.rs` is a result too deep for Go's encoder: not sent, and
+  gopls's words for it returned, one way at 10,000 levels and another
+  past them.
 - `workers.rs` is the queue with threads, for what a script on one
   thread cannot show: a thread that waits for its turn is woken, a
   handler sees its call cancelled while it runs, a released request runs

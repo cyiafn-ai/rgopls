@@ -2,11 +2,13 @@
 
 use std::fmt::Write as _;
 
-use gosyntax::ast::Pos;
+use gosyntax::ast::{Pos, go_name};
 use protocol::{Position, Range};
 
 use super::File;
+use super::enclosing::path;
 use super::folding::{Fold, Kind, ranges};
+use super::selection::{self, Unranged};
 
 /// What gopls folds in the seed files of `tools/gofixtures` and in 300
 /// short files of its own source after random edits.
@@ -50,6 +52,104 @@ fn the_seeds_fold_as_in_gopls() {
 fn folding_agrees() {
     let count = recorded::compare_file("RGOPLS_FOLDING", folded).unwrap();
     assert!(count.is_none_or(|count| count >= 20_000), "{count:?}");
+}
+
+/// What gopls answers for selection ranges at a few places of the seed
+/// files and of 300 short files of its own source after random edits,
+/// where they have no syntax error.
+const SELECTION: &[u8] = include_bytes!("selection.tsv");
+
+/// The paths that enclose ten parts of each of the same files, syntax
+/// errors or not, and every part of two short files.
+const ENCLOSING: &[u8] = include_bytes!("enclosing.tsv");
+
+/// The question of a record, a line of words and then the text.
+fn question(input: &[u8]) -> (&str, &[u8]) {
+    let (words, src) = input.split_at(input.iter().position(|&b| b == b'\n').unwrap());
+    let (_, src) = src.split_first().unwrap();
+    (std::str::from_utf8(words).unwrap(), src)
+}
+
+/// The number Go prints for `pos`.
+fn number(pos: Pos) -> usize {
+    if pos.is_valid() { pos.offset() + 1 } else { 0 }
+}
+
+/// The paths of a record as the recorder writes them, a line for each
+/// part that it asks about.
+fn enclosed(input: &[u8]) -> String {
+    let (words, src) = question(input);
+    let file = File::parse(src);
+    let tree = file.tree();
+    let lines: Vec<String> = words
+        .split(' ')
+        .map(|word| {
+            let (start, end) = word.split_once(':').unwrap();
+            let place = |at: &str| Pos::at(at.parse().unwrap()).minus(1);
+            let (start, end) = (place(start), place(end));
+            let found = path(tree, src, start, end);
+            let mut line = String::from(if found.exact { "exact" } else { "inexact" });
+            for node in found.nodes {
+                let name = go_name(tree, node);
+                let (pos, end) = (number(tree.pos(node)), number(tree.end(node)));
+                write!(line, " {name}:{pos}-{end}").unwrap();
+            }
+            line
+        })
+        .collect();
+    lines.join("\n")
+}
+
+/// The selection ranges of a record as the recorder writes them.
+fn selected(input: &[u8]) -> String {
+    let (words, src) = question(input);
+    let file = File::parse(src);
+    let lines: Vec<String> = words
+        .split(' ')
+        .map(|word| {
+            let (line, character) = word.split_once(':').unwrap();
+            let at = Position {
+                line: line.parse().unwrap(),
+                character: character.parse().unwrap(),
+            };
+            match selection::ranges(&file, at) {
+                Ok(ranges) => ranges
+                    .iter()
+                    .map(|r| {
+                        let (start, end) = (r.start, r.end);
+                        let (from, to) = (start.line, end.line);
+                        format!("{from}:{}-{to}:{}", start.character, end.character)
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                Err(Unranged::Position(error)) => format!("error {error}"),
+                Err(Unranged::Node) => "error node".to_owned(),
+            }
+        })
+        .collect();
+    lines.join("\n")
+}
+
+#[test]
+fn the_seeds_are_enclosed_as_in_go() {
+    assert_eq!(recorded::compare(ENCLOSING, enclosed), Ok(408));
+}
+
+#[test]
+fn enclosing_agrees() {
+    let count = recorded::compare_file("RGOPLS_ENCLOSING", enclosed).unwrap();
+    assert!(count.is_none_or(|count| count >= 20_000), "{count:?}");
+}
+
+#[test]
+fn the_seeds_select_as_in_gopls() {
+    assert_eq!(recorded::compare(SELECTION, selected), Ok(271));
+}
+
+#[test]
+fn selection_agrees() {
+    let count = recorded::compare_file("RGOPLS_SELECTION", selected).unwrap();
+    assert!(count.is_none_or(|count| count >= 15_000), "{count:?}");
 }
 
 #[test]

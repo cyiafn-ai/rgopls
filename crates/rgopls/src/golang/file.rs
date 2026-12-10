@@ -3,7 +3,7 @@
 use gosyntax::ast::{Pos, Tree};
 use gosyntax::parser::{Mode, Parsed, parse_file};
 use gosyntax::scanner::line_column;
-use protocol::{Lines, Mapper, Range};
+use protocol::{Lines, MapError, Mapper, Position, Range};
 
 /// A Go file: its text, its tree, and the places of the text as an
 /// editor names them.
@@ -89,6 +89,16 @@ impl<'src> File<'src> {
     pub fn range(&self, start: Pos, end: Pos) -> Option<Range> {
         let (start, end) = (self.offset(start)?, self.offset(end)?);
         self.mapper.offset_range(start, end).ok()
+    }
+
+    /// The offset of the place an editor names `position`: gopls's
+    /// `Mapper.PositionOffset`.
+    ///
+    /// # Errors
+    ///
+    /// gopls's, when the file has no such place.
+    pub fn offset_of(&self, position: Position) -> Result<usize, MapError> {
+        self.mapper.position_offset(position)
     }
 
     /// The offset of `pos`: gopls's `safetoken.Offset`, which takes a

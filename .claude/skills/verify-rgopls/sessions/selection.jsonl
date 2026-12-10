@@ -1,0 +1,13 @@
+{"jsonrpc":"2.0","id":1,"method":"textDocument/selectionRange","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/f.go"},"positions":[{"line":0,"character":0}]}}
+{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"workspaceFolders":[{"uri":"file:///tmp/verify-rgopls/fold","name":"fold"}],"initializationOptions":{"diagnosticsDelay":"1h"},"capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/selectionRange","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/f.go"},"positions":[{"line":6,"character":3},{"line":0,"character":2}]}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/f.go","languageId":"go","version":1,"text":"package fold\n\nvar s = \"\ud83d\ude00\" + x\n"}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/selectionRange","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/f.go"},"positions":[{"line":2,"character":14}]}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/selectionRange","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/f.go"},"positions":[{"line":2,"character":40}]}}
+{"jsonrpc":"2.0","id":6,"method":"textDocument/selectionRange","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/f.go"},"positions":[]}}
+{"jsonrpc":"2.0","id":7,"method":"textDocument/selectionRange","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/go.mod"},"positions":[{"line":0,"character":0}]}}
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/f.go","version":2},"contentChanges":[{"text":"package fold\n\nfunc H() {\n"}]}}
+{"jsonrpc":"2.0","id":9,"method":"shutdown"}
+{"jsonrpc":"2.0","id":10,"method":"textDocument/selectionRange","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/f.go"},"positions":[{"line":0,"character":0}]}}
+{"jsonrpc":"2.0","method":"exit"}

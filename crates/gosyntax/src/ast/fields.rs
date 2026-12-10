@@ -319,3 +319,9 @@ impl Visitor for Children<'_> {
 pub fn children(tree: &Tree, node: Node, out: &mut Vec<Node>) {
     visit(tree, node, &mut Children(out));
 }
+
+/// The name of the type of `node` in `go/ast`, such as `CallExpr`.
+#[must_use]
+pub fn go_name(tree: &Tree, node: Node) -> &'static str {
+    visit(tree, node, &mut Children(&mut Vec::new()))
+}

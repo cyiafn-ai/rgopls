@@ -19,7 +19,8 @@
   it, as Go does with `json.RawMessage`. Open containers are one bit each
   in a fixed array, so a scan allocates only for a key with an escape.
   `raw` is the same check for the one value at a `Cursor`, and gives its
-  text. `is_field` is how Go's `encoding/json` matches a member to a
+  text. `depth` is how deep arrays and objects nest in a valid text,
+  which `crates/jsonrpc` holds against Go's limit for what it writes. `is_field` is how Go's `encoding/json` matches a member to a
   field: by name, and else without regard to case.
 - `string.rs` decodes string literals: a fast scan for the closing quote, and
   a copying decoder for literals with escapes. The scan tests eight bytes

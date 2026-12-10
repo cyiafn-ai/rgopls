@@ -84,6 +84,16 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   seeds in `dump/foldingseeds.go` and the edits in
   `dump/foldingrandom.go`), for
   `RGOPLS_FOLDING=FILE cargo test --release -p rgopls folding_agrees`.
+  `record.sh enclosing > FILE` records the paths that
+  `astutil.PathEnclosingInterval` finds for ten parts of each of 30,000
+  such files, and `record.sh selection > FILE` gopls's selection ranges
+  at seven places of each that has no syntax error (`dump/selection.go`,
+  with more seeds in `dump/enclosingseeds.go`), for `RGOPLS_ENCLOSING`
+  and `RGOPLS_SELECTION` with
+  `cargo test --release -p rgopls enclosing_agrees selection_agrees`.
+  `record.sh selected > FILE` records 5,000 sessions in which an editor
+  asks for selection ranges (`dump/selected.go`, with their seeds), for
+  `RGOPLS_SESSIONS`.
   `record.sh bench` times gopls on the cases of `examples/views.rs`,
   go/packages and gopls's package graph on those of
   `examples/load.rs`, and gopls's folding ranges on those of

@@ -11,20 +11,23 @@
 #                              folders.tsv, goenv.tsv, loads.tsv and
 #                              kept.tsv, files.tsv, asked.tsv,
 #                              taken.tsv, retuned.tsv, landed.tsv,
-#                              reloaded.tsv and folded.tsv there,
+#                              reloaded.tsv, folded.tsv and selected.tsv there,
 #                              src/settings/tests/seeds.tsv, the seeds
 #                              alone, src/settings/tests/defaults.tsv
 #                              and src/settings/tests/changes.tsv,
 #                              src/load/listed.tsv,
 #                              src/metadata/graphs.tsv,
-#                              src/filters/seeds.tsv and
-#                              src/golang/folding.tsv
+#                              src/filters/seeds.tsv,
+#                              src/golang/folding.tsv, selection.tsv
+#                              and enclosing.tsv
 #   record.sh all > FILE       records 30,000 argument lists for RGOPLS_LINES
 #   record.sh sessions > FILE  records 12,000 sessions for RGOPLS_SESSIONS
 #   record.sh landed > FILE    records 5,000 sessions with a go command
 #                              that lists packages, for RGOPLS_SESSIONS
 #   record.sh folded > FILE    records 5,000 sessions with requests
 #                              for folding ranges, for RGOPLS_SESSIONS
+#   record.sh selected > FILE  records 5,000 sessions with requests
+#                              for selection ranges, for RGOPLS_SESSIONS
 #   record.sh settings > FILE  records 100,000 inputs of Options.Set for
 #                              RGOPLS_SETTINGS
 #   record.sh changes > FILE   records whether the options of a folder
@@ -45,6 +48,12 @@
 #   record.sh folding > FILE   records what gopls folds in 30,000 edited
 #                              files of its own source, for
 #                              RGOPLS_FOLDING
+#   record.sh selection > FILE records what gopls answers for selection
+#                              ranges in 30,000 edited files without
+#                              syntax errors, for RGOPLS_SELECTION
+#   record.sh enclosing > FILE records the paths that enclose ten parts
+#                              of each of 30,000 edited files, for
+#                              RGOPLS_ENCLOSING
 #   record.sh bench            times gopls's choice of views on the cases
 #                              of examples/views.rs and go/packages'
 #                              Load on those of examples/load.rs, in the
@@ -86,7 +95,7 @@ table)
     ;;
 seeds)
     "$work/dump" -gopls "$work/gopls" -seeds > "$crate/src/cli/tests/lines.tsv"
-    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded; do
+    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded selected; do
         "$work/dump" -gopls "$work/gopls" -sessions=0 -about="$about" > "$crate/src/serve/tests/$about.tsv"
     done
     "$work/dump" -src "$work/src" -settings=0 > "$crate/src/settings/tests/seeds.tsv"
@@ -98,12 +107,15 @@ seeds)
     "$work/dump" -graphs=0 > "$crate/src/metadata/graphs.tsv"
     "$work/dump" -filters=0 > "$crate/src/filters/seeds.tsv"
     "$work/dump" -src "$work/src" -folding=0 > "$crate/src/golang/folding.tsv"
+    "$work/dump" -src "$work/src" -selection=0 > "$crate/src/golang/selection.tsv"
+    "$work/dump" -src "$work/src" -enclosing=0 > "$crate/src/golang/enclosing.tsv"
     ;;
 bench) "$work/dump" -bench ;;
 all) "$work/dump" -gopls "$work/gopls" ;;
 sessions) "$work/dump" -gopls "$work/gopls" -sessions=12000 ;;
 landed) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=landed ;;
 folded) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=folded ;;
+selected) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=selected ;;
 settings) "$work/dump" -src "$work/src" -settings=100000 ;;
 changes) "$work/dump" -src "$work/src" -changes=60000 ;;
 views) "$work/dump" -views=200000 ;;
@@ -112,8 +124,10 @@ listed) "$work/dump" -listed=20000 ;;
 graphs) "$work/dump" -graphs=20000 ;;
 filters) "$work/dump" -filters=100000 ;;
 folding) "$work/dump" -src "$work/src" -folding=30000 ;;
+selection) "$work/dump" -src "$work/src" -selection=30000 ;;
+enclosing) "$work/dump" -src "$work/src" -enclosing=30000 ;;
 *)
-    echo "usage: record.sh table|seeds|all|sessions|landed|folded|settings|changes|views|constraints|listed|graphs|filters|folding|bench" >&2
+    echo "usage: record.sh table|seeds|all|sessions|landed|folded|selected|settings|changes|views|constraints|listed|graphs|filters|folding|selection|enclosing|bench" >&2
     exit 2
     ;;
 esac

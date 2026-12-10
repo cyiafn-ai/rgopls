@@ -12,7 +12,8 @@
   `sessions.tsv`, `settings.tsv`, `progress.tsv`, `documents.tsv`,
   `folders.tsv`, `goenv.tsv`, `loads.tsv`, `kept.tsv`, `files.tsv`,
   `asked.tsv`, `taken.tsv`, `retuned.tsv`, `landed.tsv`,
-  `reloaded.tsv` and `folded.tsv`, eight sessions at a time.
+  `reloaded.tsv`, `folded.tsv` and `selected.tsv`, eight sessions at
+  a time.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths.
@@ -46,8 +47,9 @@
   loads at once, and what the server says it has not built.
 - `unbuilt.rs` tests what the server says it has not built of the
   packages of a view, with a `go` command that lists some: where
-  gopls checks types. Its command and its editor's steps also serve
-  `stale.rs`.
+  gopls checks types, and the selection ranges of a file with a
+  syntax error, which gopls mends. Its command and its editor's steps
+  also serve `stale.rs`.
 - `stale.rs` tests, rule by rule, which changes make packages stale
   and what the `go` command is then asked to list again, with a
   diagnosis at once and with one that follows the look at the
@@ -95,7 +97,12 @@
   package of it answers for, under a URI that is no clean path, of a
   file below a folder of one directory, of a file whose only package
   the `go` command made up, and of a file that is opened after it
-  was asked about. All twenty are written by
+  was asked about. `selected.tsv` is for
+  `textDocument/selectionRange`: without a view, of a file on disk
+  at places in it, outside it and at none, of files of every kind,
+  templates by the setting, open files with characters of two UTF-16
+  units and carriage returns, and places so deep that gopls answers
+  nothing. All twenty-one are written by
   `../../../tools/gofixtures/record.sh seeds`, never by hand. They are
   separate files because a test may include at most a megabyte, so a
   new subject gets a group in the recorder's `seedGroups` and a file

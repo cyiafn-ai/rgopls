@@ -6,7 +6,7 @@ gopls's `internal/cmd/serve.go`, `internal/lsprpc`, and of
 views of its folders with the packages their loads list, up to where
 gopls checks the types of a package or asks for packages again,
 the diagnosis of those views after each change to the files, and the
-folding ranges of a file.
+folding ranges and selection ranges of a file.
 
 - `mod.rs` is `run`: it starts the thread that reads and the thread that
   answers, and returns the exit of the program. `refusal` says why a
@@ -50,9 +50,14 @@ folding ranges of a file.
   packages of each are asked for first.
 - `lookup.rs` is the view that answers for a file: `view_of`,
   gopls's `SnapshotOf`, `file_of`, its `FileOf`, and `asked`, which
-  a request about a file starts with.
+  a request about a file starts with; `kind_of`, gopls's
+  `Snapshot.FileKind`; and `read_go`, which reads the Go file of a
+  request for an answer.
 - `folding.rs` holds `textDocument/foldingRange`: it finds the file
   and writes what `crate::golang::folding` folds in it.
+- `selection.rs` holds `textDocument/selectionRange`: it writes the
+  ranges `crate::golang::selection` finds at each position, each with
+  the next one out as its parent.
 - `orphans.rs` is the look for the package of an open file (`seek`,
   gopls's `MetadataForFile`) and `diagnose`, which finds the open
   files that have none: gopls's `OrphanedFileDiagnostics`.
@@ -599,7 +604,8 @@ as without views, and then gopls's `DidChangeConfiguration` goes on
 
 ## Questions about a file
 
-`textDocument/foldingRange` is the first. What follows up to the kind
+`textDocument/foldingRange` was the first and
+`textDocument/selectionRange` the second. What follows up to the kind
 of the file holds for every question gopls answers with `FileOf`.
 
 - gopls finds the view of the file first (`lookup::view_of`): the
@@ -624,7 +630,12 @@ of the file holds for every question gopls answers with `FileOf`.
 - Only a Go file has folding ranges: one the editor opened as `go`,
   or one that is not open, or was opened in a language gopls has no
   name for, and ends in `.go`. For any other file the answer is
-  `null`. The setting `templateExtensions` changes nothing here.
+  `null`. Selection ranges answer code 0, `SelectionRange not
+  supported for file of type <kind>`, with the kind as gopls names
+  it: `go.mod`, `Go assembly`, `unknown FileKind(0)`, and `tmpl` for
+  a file whose extension the setting `templateExtensions` names,
+  with or without its dot (an empty one names a file without one).
+  The kind is decided before the file is read.
 - An open file is folded as the editor has it. Any other is read from
   disk, and Go's error for a file that cannot be read is the answer,
   with code 0: `stat <path>: no such file or directory`, `read
@@ -642,6 +653,18 @@ of the file holds for every question gopls answers with `FileOf`.
   13 MB against 225 MB (median of five runs of 200 changes, each
   timed from the change to the answer over a pipe). The parse is not
   kept between two requests.
+- Selection ranges are answered for each position in turn, and the
+  first position that is not in the file makes the answer Go's error
+  for it, code 0, such as `line number 12 out of range 0-10` or
+  `column is beyond end of line`. No positions, or a list that is
+  `null` or missing, is the answer `[]`.
+- A file with a syntax error gets no selection ranges here: the
+  answer is code 0, `rgopls: selection ranges in a file with syntax
+  errors are not built yet`. gopls mends such a file first
+  (`parsego.Parse` with `fixAST` and `fixSrc`), which is not ported.
+- An answer deeper than Go's encoder writes, a selection 9,997 nodes
+  deep, is not sent at all, and gopls logs why with type 1 (see
+  `crates/jsonrpc`). The request is never answered.
 - gopls diagnoses beside its requests from the moment a change is
   taken in. So a request about a file first makes the steps of the
   diagnosis that are due by now (`lookup::asked`): the look at the

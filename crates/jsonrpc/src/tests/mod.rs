@@ -2,6 +2,7 @@
 //! package itself on recorded answers.
 
 mod bursts;
+mod depths;
 mod ends;
 mod frames;
 mod messages;

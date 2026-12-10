@@ -81,7 +81,7 @@ pub use exprs::{
     FuncLit, FuncType, Ident, IndexExpr, IndexListExpr, InterfaceType, KeyValueExpr, MapType,
     ParenExpr, SelectorExpr, SliceExpr, StarExpr, StructType, TypeAssertExpr, UnaryExpr,
 };
-pub use fields::{Fields, Visitor, children, visit};
+pub use fields::{Fields, Visitor, children, go_name, visit};
 pub(crate) use id::MAX_NODES;
 pub use id::{Decl, DeclId, Expr, ExprId, Id, List, Spec, SpecId, Stmt, StmtId};
 pub use pos::Pos;

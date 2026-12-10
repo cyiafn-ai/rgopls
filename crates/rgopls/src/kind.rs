@@ -61,6 +61,21 @@ impl Kind {
         })
     }
 
+    /// The name gopls's `Kind.String` gives `kind`, where nothing is
+    /// its unknown kind.
+    #[must_use]
+    pub const fn name(kind: Option<Self>) -> &'static str {
+        match kind {
+            Some(Self::Go) => "go",
+            Some(Self::Mod) => "go.mod",
+            Some(Self::Sum) => "go.sum",
+            Some(Self::Tmpl) => "tmpl",
+            Some(Self::Work) => "go.work",
+            Some(Self::Asm) => "Go assembly",
+            None => "unknown FileKind(0)",
+        }
+    }
+
     /// This kind as one that has build constraints, if it is.
     #[must_use]
     pub const fn built(self) -> Option<Built> {
