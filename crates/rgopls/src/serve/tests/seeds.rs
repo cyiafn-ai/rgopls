@@ -151,5 +151,5 @@ fn the_seeds_with_folding_ranges_get_the_answers_of_gopls() {
 #[test]
 fn the_seeds_with_selection_ranges_get_the_answers_of_gopls() {
     let recorded = include_bytes!("selected.tsv");
-    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(8));
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(9));
 }

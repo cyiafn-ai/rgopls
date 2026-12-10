@@ -15,8 +15,15 @@ use crate::golang::File;
 use crate::golang::selection::{self, Unranged};
 use crate::kind::Kind;
 
-/// What rgopls answers for a file that gopls would mend first.
-const BROKEN: &str = "rgopls: selection ranges in a file with syntax errors are not built yet";
+/// What rgopls answers for a file whose text gopls changes ten times and
+/// then logs.
+const STUCK: &str =
+    "rgopls: selection ranges in a file that gopls changes ten times are not built yet";
+
+/// What rgopls answers where a node of a mended tree has no range. gopls
+/// then answers with positions of its own file set, which differ from
+/// run to run.
+const UNPLACED: &str = "rgopls: a node of the mended tree has no place in the file";
 
 /// The selection ranges of each position that `params` name in their
 /// file, as JSON: for each, the range of the innermost node there with
@@ -31,14 +38,14 @@ pub fn ranges<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_, 
     let positions = params.and_then(|params| params.field("positions"));
     let positions = positions.into_iter().flat_map(Value::items);
     let answer = |file: &File<'_>| {
-        if file.broken() {
-            return Err(ResponseError::new(0, BROKEN.to_owned()));
+        if file.stuck() {
+            return Err(ResponseError::new(0, STUCK.to_owned()));
         }
         let paths = positions.map(|at| selection::ranges(file, sync::position(Some(at))));
         match paths.collect::<Result<Vec<_>, _>>() {
             Ok(paths) => Ok(written(&paths)),
             Err(Unranged::Position(error)) => Err(ResponseError::new(0, error.to_string())),
-            Err(Unranged::Node) => Err(ResponseError::new(0, BROKEN.to_owned())),
+            Err(Unranged::Node) => Err(ResponseError::new(0, UNPLACED.to_owned())),
         }
     };
     match lookup::read_go(server, params, answer)? {

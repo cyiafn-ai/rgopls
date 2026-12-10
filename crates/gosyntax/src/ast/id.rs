@@ -3,6 +3,8 @@
 use std::marker::PhantomData;
 use std::num::NonZeroU32;
 
+use super::remap::Child;
+use super::tree::Lengths;
 use super::{Node, Tree, decls as d, exprs as e, stmts as s};
 
 /// The node of type `T` at one index of the tree's arena for `T`.
@@ -98,6 +100,12 @@ impl<T> List<T> {
     pub(crate) fn of(self, arena: &[T]) -> &[T] {
         let start = self.first();
         arena.get(start..start + self.len()).unwrap_or_default()
+    }
+
+    /// The same list after its arena was added to one that held `base`
+    /// values.
+    pub(crate) fn after(self, base: usize) -> Self {
+        Self::new(self.first() + base, self.len())
     }
 
     fn first(self) -> usize {
@@ -225,6 +233,52 @@ macro_rules! tagged_id {
                 Self::$wrap(id.into())
             }
         })+
+
+        impl TryFrom<Node> for $id {
+            type Error = Node;
+
+            fn try_from(node: Node) -> Result<Self, Node> {
+                if let Node::$wrap(id) = node {
+                    return Ok(id);
+                }
+                Err(node)
+            }
+        }
+
+        impl TryFrom<Node> for Id<$first_node> {
+            type Error = Node;
+
+            fn try_from(node: Node) -> Result<Self, Node> {
+                if let Node::$wrap(id) = node
+                    && let $kind::$first(typed) = id.kind()
+                {
+                    return Ok(typed);
+                }
+                Err(node)
+            }
+        }
+
+        $(impl TryFrom<Node> for Id<$node> {
+            type Error = Node;
+
+            fn try_from(node: Node) -> Result<Self, Node> {
+                if let Node::$wrap(id) = node
+                    && let $kind::$variant(typed) = id.kind()
+                {
+                    return Ok(typed);
+                }
+                Err(node)
+            }
+        })+
+
+        impl Child for $id {
+            fn rebased(self, lengths: &Lengths) -> Self {
+                match self.kind() {
+                    $kind::$first(id) => id.rebased(lengths).into(),
+                    $($kind::$variant(id) => id.rebased(lengths).into(),)+
+                }
+            }
+        }
     };
 }
 

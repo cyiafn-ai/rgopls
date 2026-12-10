@@ -1,6 +1,7 @@
 //! Tests of where the server says that it does not check the types of
-//! the packages a view works on, as gopls does there, or mend a file
-//! with a syntax error: no recording can be compared. The stand-in `go` command and the editor's steps
+//! the packages a view works on, as gopls does there, or answer about a
+//! file that gopls's repair changes ten times: no recording can be
+//! compared. The stand-in `go` command and the editor's steps
 //! here also serve the tests of stale packages.
 
 use std::os::unix::fs::symlink;
@@ -301,17 +302,18 @@ fn the_types_of_a_package_made_for_a_file_are_said() {
     fs::remove_dir_all(root).unwrap();
 }
 
-/// A file with a syntax error has no selection ranges here: gopls
-/// mends such a file before it answers, and the server says that it
-/// cannot yet.
+/// A file whose repair still adds text in the tenth round has no
+/// selection ranges here: gopls logs a diff of that text and answers,
+/// and the server says that it cannot yet.
 #[test]
-fn selection_ranges_of_a_broken_file_are_refused() {
+fn selection_ranges_of_a_file_that_gopls_changes_ten_times_are_refused() {
     let (root, _) = staged("", "");
     let folder = format!("{}/m", root.to_str().unwrap());
     let (session, _) = viewed(&root, &folder, NEVER);
     let opened = concat!(
         r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":"#,
-        r#"{"uri":"file://$F/b.go","languageId":"go","version":1,"text":"package a\n\nfunc f() {\n"}}}"#,
+        r#"{"uri":"file://$F/b.go","languageId":"go","version":1,"text":"package a\n\nfunc f() {\n"#,
+        r#"if a\nif b\nif c\nif d\nif e\nif f\nif g\nif h\nif i\nif j\nif k\n}\n"}}}"#,
     );
     let asked = concat!(
         r#"{"jsonrpc":"2.0","id":7,"method":"textDocument/selectionRange","params":"#,
@@ -321,6 +323,7 @@ fn selection_ranges_of_a_broken_file_are_refused() {
     sent.send(framed(&opened.replace("$F", &folder))).unwrap();
     sent.send(framed(&asked.replace("$F", &folder))).unwrap();
     let got = until(&session, r#""id":7"#);
-    let refusal = "rgopls: selection ranges in a file with syntax errors are not built yet";
+    let refusal =
+        "rgopls: selection ranges in a file that gopls changes ten times are not built yet";
     assert!(got.last().unwrap().contains(refusal), "{got:?}");
 }

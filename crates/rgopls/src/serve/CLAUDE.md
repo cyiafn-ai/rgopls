@@ -658,10 +658,15 @@ of the file holds for every question gopls answers with `FileOf`.
   for it, code 0, such as `line number 12 out of range 0-10` or
   `column is beyond end of line`. No positions, or a list that is
   `null` or missing, is the answer `[]`.
-- A file with a syntax error gets no selection ranges here: the
-  answer is code 0, `rgopls: selection ranges in a file with syntax
-  errors are not built yet`. gopls mends such a file first
-  (`parsego.Parse` with `fixAST` and `fixSrc`), which is not ported.
+- A file with a syntax error gets the selection ranges of the tree
+  gopls's repair makes (`crate::golang::mend`). Two cases are refused
+  with code 0. Where the repair still adds text in its tenth round,
+  gopls logs a diff of that text and answers; here the answer is
+  `rgopls: selection ranges in a file that gopls changes ten times are
+  not built yet`. Where a node of the repaired tree has no place in
+  the file, gopls's error names positions of its own file set, which
+  change from run to run; here it is `rgopls: a node of the mended
+  tree has no place in the file`.
 - An answer deeper than Go's encoder writes, a selection 9,997 nodes
   deep, is not sent at all, and gopls logs why with type 1 (see
   `crates/jsonrpc`). The request is never answered.

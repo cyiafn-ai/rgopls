@@ -7,8 +7,11 @@ the editor can do, and asks here.
 
 - `mod.rs` names the parts.
 - `file.rs` is `File`, a Go file as an answer reads it, gopls's
-  `parsego.File`: the text, the tree with its errors, and the places
-  of the text as an editor names them.
+  `parsego.File`: the text gopls ends with, the tree after its repair,
+  the errors of the first parse, and the places of the text as an
+  editor names them.
+- `mend/` is gopls's repair of a file with syntax errors, which
+  `File` always runs.
 - `folding.rs` is `ranges`, the folding ranges of a file: gopls's
   `golang.FoldingRange`.
 - `enclosing.rs` is `path`, the nodes that enclose a part of a file,
@@ -38,14 +41,17 @@ the editor can do, and asks here.
   each `start:end` as Go positions of a file of base 1, then the
   text; the answer is a line for each part: `exact` or `inexact`,
   then each node of the path as its Go type and its `Pos` and `End`.
-- `selection.tsv` is those of the same files that have no syntax
-  error, each with seven positions and gopls's answer for each: the
-  ranges from the innermost out, or `error` and gopls's words.
+- `selection.tsv` is the same files, syntax errors or not, each with
+  seven positions and gopls's answer for each: the ranges from the
+  innermost out, or `error` and gopls's words. `error unplaced` is
+  gopls's error for a node of the repaired tree that has no place in
+  the file, whose words hold a number that changes between runs.
 
 ## What gopls does, and this copies
 
-- A file with a syntax error has no ranges. gopls mends such a file
-  for other answers and still gives none here.
+- A file with a syntax error has no folding ranges. gopls repairs
+  such a file for other answers and still gives none here. Selection
+  ranges are those of the repaired tree.
 - A range is the text between two brackets, from after the opening
   one up to the closing one: a block, the arguments of a call, the
   elements of a composite literal, a field list (parameters, results,
@@ -109,11 +115,14 @@ the editor can do, and asks here.
   be 100,000 nodes deep.
 - `File::parse` makes its own table of line starts for the places.
   The server keeps one for every open file, and `File::with_lines`
-  borrows that one.
+  borrows that one, unless the repair added text.
+- `tests.rs` asks `enclosing::path` about a tree that was not
+  repaired, since the recorder asks Go's parser alone.
 
 ## Differences from gopls
 
-None that an answer shows.
+None that an answer shows. `mend/CLAUDE.md` names the names that a
+repaired tree reads wrong; no answer here reads them.
 
 ## Proof
 
@@ -122,8 +131,8 @@ files that `record.sh enclosing` asked about one at a time, after a
 fix: a part between two children ended the path exactly where the
 node was empty, which only two of those records showed. The two short
 files of `enclosing.tsv` show it now. `selection::ranges` agreed with
-gopls on all 16,769 files without syntax errors of `record.sh
-selection`.
+gopls on all 30,399 files of `record.sh selection`, broken or not,
+after the repair was ported.
 
 Folding:
 

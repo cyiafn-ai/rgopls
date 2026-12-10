@@ -20,9 +20,11 @@ text the editor has or else the file on disk.
 - A file that is no Go file is an error with code 0, `SelectionRange
   not supported for file of type go.mod`, with gopls's name of the
   kind, `tmpl` for an extension in `templateExtensions`.
-- A file with a syntax error is refused here with code 0, `rgopls:
-  selection ranges in a file with syntax errors are not built yet`.
-  gopls mends such a file and answers.
+- A file with a syntax error is answered from the tree that gopls's
+  repair makes of it: a missing `}` is added, a `defer x.` gets a made-up
+  selector, and so on. A file that the repair still changes in its
+  tenth round is refused with code 0, `rgopls: selection ranges in a
+  file that gopls changes ten times are not built yet`.
 - An answer more than 10,000 levels deep is not sent, as in gopls,
   and a log message of type 1 says why.
 - A session without a view answers code 0, `no views`, and after
@@ -60,10 +62,13 @@ Expect, in `selection-ranges`, by the ids of the session:
 - Id 6: `"result":[]`.
 - Id 7: code 0, `SelectionRange not supported for file of type
   go.mod`.
+- Id 8, the text `func H() {` without its `}`, on the parentheses:
+  `2:6`-`2:8`, `2:0`-`2:8` (the function's type), `2:0`-`2:10` (the
+  declaration, whose body gopls's repair closes), `0:0`-`2:10`.
 - Id 10, after `shutdown`: code 0, `session is shut down`.
 - Exit code 0.
 
-`selection-ranges-same` prints `same: 19 lines, the last is "exit code
+`selection-ranges-same` prints `same: 20 lines, the last is "exit code
 0"` and exits 0.
 
 ## Gotchas

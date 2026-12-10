@@ -47,8 +47,8 @@
   loads at once, and what the server says it has not built.
 - `unbuilt.rs` tests what the server says it has not built of the
   packages of a view, with a `go` command that lists some: where
-  gopls checks types, and the selection ranges of a file with a
-  syntax error, which gopls mends. Its command and its editor's steps
+  gopls checks types, and the selection ranges of a file that gopls's
+  repair changes ten times. Its command and its editor's steps
   also serve `stale.rs`.
 - `stale.rs` tests, rule by rule, which changes make packages stale
   and what the `go` command is then asked to list again, with a
