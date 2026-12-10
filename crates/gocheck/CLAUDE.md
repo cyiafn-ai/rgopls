@@ -11,7 +11,8 @@ The checker is built in slices. So far it checks packages of
 constant, variable and type declarations (types without type
 parameters, made of names, pointers, arrays, slices, maps, channels,
 structs, functions and interfaces), with selectors of fields and
-methods and composite literals in their values, and declines every
+methods, composite literals and index and slice expressions in their
+values, and declines every
 other package, so that it never gives half an answer. Nothing calls it yet: the server
 needs functions first.
 
@@ -32,13 +33,16 @@ needs functions first.
   not asked about, `written.go` has the packages written by hand,
   `typed.go` those with type declarations, `shaped.go` those with
   struct and function types, `faced.go` those with interface
-  types, `selected.go` those with selectors and `composed.go` those
-  with composite literals, `random.go` makes
+  types, `selected.go` those with selectors, `composed.go` those
+  with composite literals and `indexed.go` those with index and slice
+  expressions, `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
   `selectors.go` their selectors and the declarations that selectors
   find something in and `composing.go` their composite literals and
-  the declarations whose types those literals are of, and
+  the declarations whose types those literals are of, `indexing.go`
+  their index and slice expressions and types with type arguments,
+  and
   `corpus.go` reads the constant
   declarations of Go's own source for them, and the variable and
   type declarations that are in the slice. It is its own Go module.
@@ -48,8 +52,8 @@ needs functions first.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 2,892 packages
-without needing Go: 846 packages written by hand, each at two Go
+The gate compares with Go's recorded answers for 2,998 packages
+without needing Go: 899 packages written by hand, each at two Go
 versions, in `src/tests/recorded.tsv`, and 1,200 random ones in
 `src/tests/random.tsv`. They are two files because a file that a
 test includes may not pass a million bytes. After a change, compare
@@ -77,7 +81,13 @@ too: one expression in six is a composite literal, and two times in
 three a file of theirs declares struct, array, slice and map types
 by name and variables whose values are literals of them, with keys
 that are sometimes twice there, misspelled or of the wrong kind
-(`composingDecls` in `composing.go`). A large run draws on the
+(`composingDecls` in `composing.go`). Three of four selecting
+packages index too: one leaf in seven is an operand that indexes or
+slices, one expression in ten and one variable in three of a typed
+file are indexed or sliced with constants, variables and what is no
+index between the brackets, a composing file indexes its literals and
+variables, and one type in thirty has type arguments (`indexing.go`).
+A large run draws on the
 declarations of the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
 
@@ -92,8 +102,25 @@ whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
 
-On 2026-12-09, with composite literals in the slice, all 1,308,450
-answers of the two commands above and of three more files of 300,000
+On 2026-12-10, with index and slice expressions in the slice, all
+1,308,910 answers of the two commands above and of three more files
+of 300,000 (`-seed 3` to `5`) agreed. Go answered 1,266,088 of the
+packages in full: about 80,100 of those index a value or a type and
+about 52,400 slice one. 38,959 are `unbuilt` on both sides, 3,146 are
+`endless`, 671 are `panic`, 32 are `silent` and 14 are `overflow`.
+
+The large files found four mistakes that the packages by hand had
+missed: a literal where a type is read lost its untyped record, `T[int]`
+with `T` an alias of the invalid type must give `T` without an error,
+an embedded field may be written `T[int]`, and any expression that is
+no type where one is read is `is not a type`. They also found a hang
+that was on `main`: once a package was declined
+for its depth, `valid_type` went down aliases that hold each other
+again from every level on its way up. Go overflows its stack there
+(`overflow`); rgopls now declines in 0.06 s.
+
+Before that, on 2026-12-09, with composite literals in the slice,
+all 1,308,450 answers of the two commands above and of three more files of 300,000
 (`-seed 3` to `5`) agreed. Go answered 1,256,836 of the packages in
 full, and 194,376 of those write a composite literal. 47,723 are
 `unbuilt` on both sides, 3,142 are `endless`, 704 are `panic`, 120
@@ -249,30 +276,50 @@ join -t "$(printf '\t')" /tmp/rust.tsv /tmp/go.tsv
 check parsed files and must print the same work: the errors plus the
 names of the package.
 
-Lowest medians of five runs each, taken in turn on 2026-12-09, in
+Lowest medians of five runs each, taken in turn on 2026-12-10, in
 nanoseconds for one check:
 
 | case | Rust | Go 1.27 | Go / Rust |
 | --- | ---: | ---: | ---: |
-| `check/small` | 7,011 | 14,100 | 2.0 |
-| `check/table` | 836,030 | 4,356,928 | 5.2 |
-| `check/errors` | 624,164 | 3,636,048 | 5.8 |
-| `check/joined` | 5,513,510 | 1,290,907,994 | 234 |
-| `check/forward` | 2,593,847 | 10,821,070 | 4.2 |
-| `check/files` | 3,812,559 | 20,692,333 | 5.4 |
-| `check/vars` | 661,481 | 5,134,959 | 7.8 |
-| `check/types` | 333,291 | 2,562,758 | 7.7 |
-| `check/shapes` | 650,613 | 6,032,618 | 9.3 |
-| `check/faces` | 1,026,622 | 6,832,983 | 6.7 |
-| `check/selects` | 720,416 | 6,120,968 | 8.5 |
-| `check/literals` | 1,901,297 | 9,667,044 | 5.1 |
+| `check/small` | 7,068 | 13,872 | 2.0 |
+| `check/table` | 864,556 | 5,135,503 | 5.9 |
+| `check/errors` | 635,559 | 3,386,580 | 5.3 |
+| `check/joined` | 6,719,084 | 1,350,956,385 | 201 |
+| `check/forward` | 3,272,110 | 11,648,571 | 3.6 |
+| `check/files` | 3,962,836 | 20,529,553 | 5.2 |
+| `check/vars` | 711,340 | 4,800,531 | 6.7 |
+| `check/types` | 336,127 | 2,376,584 | 7.1 |
+| `check/shapes` | 664,192 | 5,275,441 | 7.9 |
+| `check/faces` | 1,046,703 | 7,558,568 | 7.2 |
+| `check/selects` | 747,738 | 6,958,286 | 9.3 |
+| `check/literals` | 1,981,784 | 10,419,927 | 5.3 |
+| `check/indexes` | 758,947 | 6,381,962 | 8.4 |
 
-The highest of the five medians was up to 18 in 100 above the lowest
-here and up to 53 in 100 for Go, so a difference of a few in 100
-between two tables says nothing. What a change costs the old cases is
-counted in instructions (callgrind, a scratch crate for each side
-that runs one case, minus a run of no rounds), against the checker
-before composite literals:
+The machine was noisy: two medians of one case could be apart by
+half, so a difference of a few in 100 between two tables says
+nothing. What a change costs the old cases is counted in
+instructions (callgrind, a scratch crate for each side that runs one
+case, minus a run of no rounds), against the checker before index
+and slice expressions:
+
+| case | before | with indexes | |
+| --- | ---: | ---: | ---: |
+| 5 rounds of `check/table` | 61,690,660 | 61,699,363 | +0.01% |
+| 5 rounds of `check/vars` | 45,899,042 | 46,035,875 | +0.30% |
+| 5 rounds of `check/types` | 28,169,768 | 28,307,846 | +0.49% |
+| 5 rounds of `check/shapes` | 53,600,522 | 53,906,760 | +0.57% |
+| 5 rounds of `check/faces` | 78,056,871 | 78,371,764 | +0.40% |
+| 5 rounds of `check/selects` | 60,188,382 | 60,492,700 | +0.51% |
+| 5 rounds of `check/literals` | 122,657,355 | 123,064,463 | +0.33% |
+| 5 rounds of `check/errors` | 47,743,673 | 47,762,001 | +0.04% |
+| 100 rounds of `check/small` | 10,527,487 | 10,543,385 | +0.15% |
+
+What the old cases pay with indexes: `record` asks whether an
+expression has a pending entry before it writes a final one, and
+`kind` and the type expressions tell three more kinds apart.
+
+With composite literals the counts against the checker before had
+been:
 
 | case | before | with literals | |
 | --- | ---: | ---: | ---: |
@@ -285,7 +332,7 @@ before composite literals:
 | 20,000 lines of `check/errors` | 182,093,230 | 183,039,870 | +0.52% |
 | `check/small` | 121,814 | 121,954 | +0.11% |
 
-What the old cases pay is the kind of an expression: `kind` tells
+What the old cases paid there is the kind of an expression: `kind` tells
 two more kinds apart, and where an expression is told by its kind
 that is up to 27 instructions for a line of `check/table`. The first
 count was +0.57%, +0.76% and +0.83% for the table, the variables and
@@ -294,12 +341,6 @@ when `element` became its second caller. Now the type for a literal
 without one waits in the checker (`Checker::hint`), `element` goes
 through `expr` like every caller, and `record` has one caller
 again.
-
-The table of times is from before that last change, which moved no
-count by more than 0.2%. Two sets of five runs after it, on a
-machine that had become noisy (medians up to three times the
-lowest), gave 1.82 and 2.27 ms for `check/literals` against 12.4
-and 12.0 ms for Go.
 
 With selectors the counts against the checker before had been
 between -0.05% and +0.02%: one more arm where an expression and a
@@ -609,6 +650,34 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Index and slice expressions
+
+The change for index and slice expressions was broken on its own
+lines alone, on 2026-12-10: 141 one-line breaks in `src/index.rs`
+and the changed lines of `src/typexpr.rs`, `src/structs.rs`,
+`src/assign.rs`, `src/expr.rs`, `src/info.rs` and `src/untyped.rs`.
+121 fail a test, 11 do not compile and 9 pass. The first round had
+32 that passed. They were closed with five packages by hand (what a
+pointer points to and the elements of a map must be complete, the
+default of a missing first and last index, a constant 0 below an
+index before it) and by taking out what nothing reaches: a valid
+type from a type with type arguments, the test of a low index above
+0 before the pair loop, the indices that the parser always gives,
+a pointer to a pointer as an embedded field, and a final record kept
+behind a pending one. Of the 9, 300,000 recorded packages caught 3,
+all one test: the type of what is indexed must be complete, which
+only `type Z19 [][[]Z19{}[0][0]]int` of Go's own tests shows (a
+package by hand now). The 6 that pass:
+
+- 2 are equivalent loops in `swapped`: the third index has nothing
+  after it, and an index is never below itself.
+- 1 is the length of a constant string that is no string.
+- 1 is the decline of an index list that the parser gives with
+  fewer than two indices.
+- 1 is the slot of an expression, which every expression has.
+- 1 is Go's `isGeneric` question in `instantiated_type`, which
+  reads an alias that is already read.
 
 ### Composite literals
 

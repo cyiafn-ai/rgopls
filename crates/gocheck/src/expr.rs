@@ -16,6 +16,7 @@ use crate::constant::overflow;
 use crate::cycles::is_complete;
 use crate::deep::nested;
 use crate::ident::ident;
+use crate::index::{Indexed, index_expr, slice_expr};
 use crate::literals::composite_lit;
 use crate::operand::{Mode, Operand, operand_text};
 use crate::report::{error, span, span_of};
@@ -79,6 +80,11 @@ fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
         Built::Paren(paren) => raw_expr(check, x, check.tree().get(paren).x),
         Built::Call(call) => call_expr(check, x, check.tree().get(call), e),
         Built::Selector(id) => selector(check, x, id, e, false),
+        Built::Index(_) | Built::IndexList(_) => match Indexed::of(check.tree(), e) {
+            Some(ix) => index_expr(check, x, ix),
+            None => check.decline(Unchecked::Syntax),
+        },
+        Built::Slice(id) => slice_expr(check, x, check.tree().get(id), e),
         Built::Composite(id) => {
             let hint = check.hint.take();
             composite_lit(check, x, (id, e), hint);

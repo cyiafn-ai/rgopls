@@ -9,6 +9,7 @@ use crate::built::{Built, Unchecked, kind};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::delayed::{Delayed, later};
+use crate::index::Indexed;
 use crate::report::{at_obj, error, span};
 use crate::resolve::ident_text;
 use crate::scope::redeclared;
@@ -113,23 +114,22 @@ fn declare_in_set(check: &mut Checker<'_>, fields: &mut Fields, obj: ObjId) -> b
 
 /// The identifier that names an embedded field of the type `e`: Go's
 /// `embeddedFieldIdent`. The parser puts a name, a name selected
-/// of another (`p.T`), or a pointer to one of the two, where a field
-/// is embedded.
-fn embedded_field_ident(check: &Checker<'_>, e: ExprId) -> Option<Id<Ident>> {
-    let named = |e| {
-        if let Built::Ident(id) = kind(e) {
-            Some(id)
-        } else if let Built::Selector(id) = kind(e) {
-            Some(check.tree().get(id).sel)
+/// of another (`p.T`), either with type arguments, or a pointer to
+/// one of these, where a field is embedded.
+fn embedded_field_ident(check: &Checker<'_>, mut e: ExprId) -> Option<Id<Ident>> {
+    loop {
+        let built = kind(e);
+        e = if let Built::Ident(id) = built {
+            return Some(id);
+        } else if let Built::Selector(id) = built {
+            return Some(check.tree().get(id).sel);
+        } else if let Built::Star(star) = built {
+            // The parser puts no pointer to a pointer there.
+            check.tree().get::<StarExpr>(star).x
         } else {
-            None
-        }
-    };
-    if let Built::Star(star) = kind(e) {
-        let star: StarExpr = check.tree().get(star);
-        return named(star.x);
+            Indexed::of(check.tree(), e)?.x
+        };
     }
-    named(e)
 }
 
 /// The tag that the literal `lit` is, or no tag with an error for

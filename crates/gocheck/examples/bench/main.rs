@@ -231,6 +231,27 @@ fn composed(at: usize) -> String {
     }
 }
 
+/// The declaration `at` of a table of index and slice expressions,
+/// which is one of eight kinds: a struct type of a slice, a map of
+/// arrays and a string, a variable of it, an element of the slice, an
+/// element of an array in the map, an element of the map with the
+/// value that says whether it is there, a slice of the string, an
+/// element of a slice with three indices, and an element of a slice
+/// of a constant string.
+fn indexed(at: usize) -> String {
+    let before = |back: usize| at - back;
+    match at % 8 {
+        0 => format!("type R{at} struct {{ xs []int; m map[string][4]byte; s string }}\n"),
+        1 => format!("var r{at} R{}\n", before(1)),
+        2 => format!("var a{at} = r{}.xs[3]\n", before(1)),
+        3 => format!("var b{at} = r{}.m[\"k\"][2]\n", before(2)),
+        4 => format!("var c{at}, ok{at} = r{}.m[\"a\"]\n", before(3)),
+        5 => format!("var d{at} = r{}.s[1:3]\n", before(4)),
+        6 => format!("var e{at} = r{}.xs[1:2:4][0]\n", before(5)),
+        _ => format!("var f{at} = \"abcdef\"[2:][1]\n"),
+    }
+}
+
 /// A file of `count` constants, each with an error of one of three
 /// kinds.
 fn wrong(count: usize) -> String {
@@ -340,5 +361,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     timed("check/shapes", vec![file((0..COUNT).map(shaped))])?;
     timed("check/faces", vec![file((0..COUNT).map(faced))])?;
     timed("check/selects", vec![file((0..COUNT).map(selected))])?;
-    timed("check/literals", vec![file((0..COUNT).map(composed))])
+    timed("check/literals", vec![file((0..COUNT).map(composed))])?;
+    timed("check/indexes", vec![file((0..COUNT).map(indexed))])
 }

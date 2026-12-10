@@ -48,12 +48,15 @@ takes the `Checker`, because a type has one `impl` block here.
   `fieldPath` and its `trie` (`Visited`).
 - `maplit.rs` is the elements of a map literal and the constant keys
   that it has twice: the map case of `compositeLit` and Go's `keyVal`.
-- `index.rs` is a constant index: Go's `index` and `isValidIndex`,
-  as far as the keys of an array or slice literal need them.
+- `index.rs` is an index or slice expression and the indices in it:
+  Go's `indexExpr`, `sliceExpr`, `singleIndex`, `index` and
+  `isValidIndex`. The keys of an array or slice literal are indices
+  too.
 - `typexpr.rs` is a type as written: Go's `typ`, `declaredType`
   (`defined_type`, for the right-hand side of a type declaration),
-  `varType`, `typInternal` and `arrayLength`, and `non_generic`, the
-  question of Go's `isGeneric`.
+  `varType`, `typInternal`, `arrayLength`, and `instantiatedType` and
+  `genericType` for a type with type arguments, and `non_generic`,
+  the question of Go's `isGeneric`.
 - `structs.rs` is a struct type as written: Go's `structType`,
   `embeddedFieldIdent`, `declareInSet` and `tag`.
 - `signature.rs` is a function type as written: Go's `funcType`,
@@ -112,14 +115,15 @@ get a value, the file of the value and the value as written.
 `built` allows files whose declarations are `const`, `var` and `type`
 declarations without type parameters and whose expressions are names,
 literals, parentheses, operators with one or two operands, `*x`,
-selectors, composite literals, calls, and the types `[N]T`, `[]T`,
+selectors, composite literals, index and slice expressions, calls,
+and the types `[N]T`, `[]T`,
 `map[K]V`, channels, struct types, function types and interface
 types. A call must convert: a
 call of a built-in function or of a value of a function type is
 declined while it is checked, and so is a struct type with a tag that
 is no UTF-8. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
-else (an index, a function literal, a type parameter) is
+else (a type assertion, a function literal, a type parameter) is
 `Unchecked`, so no answer is ever half right. The
 recorder applies the same rule (`tools/gofixtures/built.go`), and a
 record is Go's whole answer or the word `unbuilt`.
@@ -425,6 +429,57 @@ Go facts that the code keeps:
   untyped in the record: nothing gives them a type.
 
 
+## Index and slice expressions
+
+`index_expr` checks `x[i]` and `x[i, j]` in Go's order. The operand
+may be a type: Go then reads the whole expression again as a type
+(`var_type`), so what is inside `x` is checked twice. Otherwise the
+type of `x` must be complete, and so must what a pointer points to
+and the elements of a map.
+
+- A string gives a byte (`Basic::Byte`, which writes itself `byte`)
+  that is no constant, also for a constant string and index. The
+  length of a constant string bounds a constant index.
+- An array gives a variable where `x` is one and a value otherwise.
+  A pointer to an array and a slice give variables.
+- A map assigns the key to the type of its keys and gives a map
+  index (`Mode::MapIndex`), which two variables share as a value and
+  the value that says whether it is there (`init_vars`), as with a
+  channel.
+- Anything else, also a pointer to what is no array, is `cannot
+  index`, and the indices are only noted (`use_expr`). Of several
+  indices the second is reported and the first is read.
+
+A type with type arguments (`T[int]`) is checked by
+`instantiated_type` as Go's `instantiatedType` and `genericType`: the
+version must allow go1.18, and no type is generic, so a valid type
+is `invalid operation: T[int] (T is not a generic type)` and the
+invalid type. The type arguments are not read. An alias of the
+invalid type stays the alias, as Go's `isValid` reads through it.
+Any other expression where a type is read (a literal, an operator,
+a call, a composite literal, a slice expression) is `is not a type`,
+and the expression is checked to note what it refers to.
+
+`slice_expr` checks `x[i:j]` and `x[i:j:k]`. A string gives a string
+(an untyped one a `string`, never a constant), and has no third
+index. An array must be a variable, and an array or a pointer to one
+gives a slice of the elements. A constant index of a string, an
+array or a pointer to an array is bounded by the length plus one, a
+missing first index is 0 and a missing other one the length where it
+is known, and of two constant indices out of order only the first
+pair is reported.
+
+Go facts that the code keeps:
+
+- `type T [p[0]]int` is read by the parser as a type parameter, so
+  such a package is not built; the hand packages write the length in
+  parentheses.
+- A value of a map shared with the value that says whether it is
+  there keeps its mode: an error writes it as a `map index
+  expression`, as Go 1.27's `multiExpr` leaves it.
+- A slice of an untyped string leaves the string untyped in the
+  record: only the slice is a `string`.
+
 ## Deep nesting
 
 The checker calls itself for each level of an expression and for each
@@ -435,7 +490,12 @@ levels, or when the system gives no thread, the package is declined
 with `Unchecked::Deep`. The parser stops at 100,000 levels of one
 expression, so only a chain of constants gets that deep, and the two
 aliases that hold each other without end ("Where Go does not come
-back").
+back"). Once the package is declined for its depth, the walk of
+`valid_type` (`inside` in `cycles.rs`) takes no step any more: down
+aliases holding each other it comes back up level by level, and went
+down again from each level into the next field, which never ended.
+The test sits there and not in `nested`, where it cost 0.2% of every
+check.
 
 A level takes 480 to 1,280 bytes of stack with optimisation and up to
 1,960 without. The steps that lead to themselves and so go through
@@ -578,9 +638,6 @@ was a deliberate break that no recorded package noticed.
 - `parseUnion` and `parseTilde`: a type parameter as a term or under
   `~`, and `typeDecl`'s `using type constraint` for a constraint of
   another package.
-- `typInternal`: the error for an operator, a literal or a call where
-  a type is written. The parser puts none there, and such a tree is
-  declined.
 - `operandString`: the words for a generic type.
 - `op`: the error for an operator that Go's tables do not have, which
   the parser does not make.
@@ -600,8 +657,8 @@ was a deliberate break that no recorded package noticed.
   list.
 - `structType` and `embeddedFieldIdent`: `embedded field type has no
   name`. The parser gives an embedded field an identifier, a
-  selector or a pointer to one of them, and the blank name where
-  none is written. Such a tree is declined.
+  selector, either with type arguments, or a pointer to one of them,
+  and the blank name where none is written. Such a tree is declined.
 - `selector`: the branch for the name of an imported package, the
   words `cannot call pointer method` and `invalid method
   expression`, which need a method with a pointer for its receiver,
@@ -621,7 +678,17 @@ was a deliberate break that no recorded package noticed.
   and the `...` of an array length with a type, which the parser
   does not make.
 - `isValidIndex`: the index that may be negative and the words for
-  what the index is of, which slice expressions and `make` ask for.
+  what the index is of, which `make` asks for.
+- `indexExpr`: a generic function to instantiate, the type
+  parameters whose types all have elements, and the test that the
+  type of an element is set. No generic type or function is built.
+- `sliceExpr`: the walk over the type set of a type parameter, and
+  `2nd and 3rd index required in 3-index slice`. The parser puts a
+  bad expression where one of the two is missing.
+- `instantiatedType`: everything after `genericType` has found a
+  generic type, and `typInternal`'s errors for a key with a value and
+  for `...`, which the parser puts nowhere a type is read. Such a
+  tree is declined.
 - `tag`: a tag that is no string. The parser reads only a string
   there.
 - `collectParams`: `can only use ... with final parameter in list`,
@@ -704,7 +771,7 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Local variables, index and slice expressions, function literals,
+Local variables, type assertions, function literals,
 type parameters, functions and statements, calls of functions and
 built-in functions, imports, and with them the rest of Go's `Info`:
 instances, and the implicits other than parameters.

@@ -3,7 +3,7 @@
 
 use gotypes::{Basic, ObjId, ObjKind, Type, TypeId, is_alias, resolve_alias, set_rhs, unalias};
 
-use crate::built::{Built, kind};
+use crate::built::{Built, Unchecked, kind};
 use crate::checker::{Checker, Decl};
 use crate::code::Code;
 use crate::decl::{decl_of, set_type, type_of};
@@ -358,9 +358,15 @@ fn holds_values(check: &Checker<'_>, typ: TypeId) -> bool {
     }
 }
 
-/// [`holds_no`] one level further down.
+/// [`holds_no`] one level further down. Once the package is too deep
+/// to check, no level is walked any more: through aliases that hold
+/// each other the walk would otherwise go down again from every level
+/// on its way up, which never ends in time.
 fn inside(check: &mut Checker<'_>, typ: TypeId, nest: &mut Vec<TypeId>) -> bool {
     let mut valid = true;
+    if check.unchecked == Some(Unchecked::Deep) {
+        return valid;
+    }
     nested(check, |check| valid = holds_no(check, typ, nest));
     valid
 }
