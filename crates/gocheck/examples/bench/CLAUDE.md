@@ -1,5 +1,8 @@
 # crates/gocheck/examples/bench
 
+- `funcs.rs` makes the files of the cases of functions: functions
+  and methods, calls, bodies of statements, function literals and
+  local types.
 - `main.rs` times the check of packages of constant, variable and
   type declarations after the parser: a block of ten constants, a table of
   1,000 constants of eight kinds that refer to earlier ones, 1,000
@@ -16,7 +19,7 @@
   inside each other, 1,000 lines of index and slice expressions,
   1,000 lines of type assertions, and 1,000 lines of calls of
   built-in functions (`make`, `len`, `cap`, `min`, `complex`, `new`,
-  `copy`, `real`, `imag`). Its first line is the memory that the answer for 100,000 constants
+  `copy`, `real`, `imag`). The cases of functions are in `funcs.rs`. Its first line is the memory that the answer for 100,000 constants
   holds. `../../tools/gobench/main.go` is the same program for Go's
   `go/types`.
 

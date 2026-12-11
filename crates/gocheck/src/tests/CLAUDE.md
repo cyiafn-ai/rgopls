@@ -16,10 +16,11 @@
 - `ring.rs` is `names_ring`, the recorder's rule for the packages on
   which Go may never end.
 - `recorded.tsv` is what the recorder wrote with `-gate hand`: Go's
-  answers for the 1,046 packages written by hand, each at two Go
-  versions. `random.tsv` is what it wrote with `-gate random`: 1,200
-  random packages. They are two files because one may not pass a
-  million bytes.
+  answers for the 1,050 packages written by hand, each at two Go
+  versions. `random.tsv` and `random2.tsv` are what it wrote with
+  `-gate random`, the first 600 and the last 600 of 1,200 random
+  packages. They are three files because one may not pass a million
+  bytes.
 - `deep.rs` tests nesting past one stack: parentheses, chains of
   operators, constants that refer to the next one, pointer types, and
   the deepest chain that is checked beside the first that is not.

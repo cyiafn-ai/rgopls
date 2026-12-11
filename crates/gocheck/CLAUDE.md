@@ -17,8 +17,8 @@ functions in their values, and functions and methods without type
 parameters whose body is missing or has statements that go straight
 on: declarations of constants and variables, assignments, `:=`,
 `op=`, `++`, sends, expression statements, `go`, `defer`, blocks and
-`return`, and function literals whose bodies are such statements. It
-declines every other package, so that it
+`return`, function literals whose bodies are such statements, and
+declarations of local types. It declines every other package, so that it
 never gives half an answer. Nothing calls it yet: the server needs
 function bodies first.
 
@@ -45,7 +45,8 @@ function bodies first.
   those with calls of built-in functions, `methods.go` those with
   functions and methods, `invoked.go` those that call functions
   and `append`, `stated.go` those with bodies of statements and
-  `closures.go` those with function literals, `random.go` makes
+  `closures.go` those with function literals, `locals.go` those with
+  local types, `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
   `selectors.go` their selectors and the declarations that selectors
@@ -64,11 +65,12 @@ function bodies first.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 3,292 packages
-without needing Go: 1,046 packages written by hand, each at two Go
+The gate compares with Go's recorded answers for 3,300 packages
+without needing Go: 1,050 packages written by hand, each at two Go
 versions, in `src/tests/recorded.tsv`, and 1,200 random ones in
-`src/tests/random.tsv`. They are two files because a file that a
-test includes may not pass a million bytes. After a change, compare
+`src/tests/random.tsv` and `src/tests/random2.tsv`, 600 each. They
+are three files because a file that a test includes may not pass a
+million bytes. After a change, compare
 on large recorded files too:
 
 ```sh
@@ -121,14 +123,17 @@ body may declare or assign and values that make sense of them
 bodies are in the slice. A statement now and then makes, calls, runs
 with `go` or `defer` a function literal up to two levels deep, and a
 file now and then declares a variable whose value is one
-(`funcLit`).
+(`funcLit`). A statement is now and then a declaration of one or two
+local types, the type declarations of a file.
 A large run draws on the
 declarations of the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
 
 ```sh
 /tmp/gocheck-rec -gate hand > ../../src/tests/recorded.tsv
-/tmp/gocheck-rec -gate random > ../../src/tests/random.tsv
+/tmp/gocheck-rec -gate random > /tmp/random.tsv
+head -600 /tmp/random.tsv > ../../src/tests/random.tsv
+tail -n +601 /tmp/random.tsv > ../../src/tests/random2.tsv
 ```
 
 `RECORDED_SHORTEST=/tmp/short.tsv` on the comparison writes the
@@ -136,6 +141,13 @@ shortest record that differs. `-run "check v= <words>"` prints Go's
 whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
+
+On 2026-12-11, with local types in the slice, all 1,310,500 answers
+of the two commands above and of three more files of 300,000 (`-seed
+3` to `5`) agreed. Go answered 1,264,822 of the packages in full, and
+about 220,000 of those declare a type in a body. 41,729 are `unbuilt`
+on both sides, 3,117 are `endless`, 756 are `panic`, 31 are `silent`
+and 45 are `overflow`. They found no mistake.
 
 On 2026-12-11, with function literals in the slice, 1,310,388 of the
 1,310,390 answers of the two commands above and of three more files
@@ -424,6 +436,7 @@ nanoseconds for one check:
 | `check/calls` | 1,510,145 | 8,944,320 | 5.9 |
 | `check/bodies` | 4,570,538 | 43,545,325 | 9.5 |
 | `check/closures` | 2,692,670 | 16,733,552 | 6.2 |
+| `check/locals` | 4,710,547 | 31,099,222 | 6.6 |
 
 `check/asserts` was timed after the others, in five runs of its own
 on 2026-12-10, and `check/builtins` in three runs on 2026-12-11, as
@@ -447,13 +460,42 @@ a `:=` took the `Mix` hash of `gotypes` instead of the standard one.
 declarations: pairs of variables whose values are function literals,
 the second calling the first of the pair before, and functions whose
 body makes two literals that read and write the function's named
-result and calls them.
+result and calls them. `check/locals`, five runs on 2026-12-11, is a
+file of 1,000 functions that each declare a struct type with a
+pointer to itself, an alias of a slice of it, a defined type and an
+interface, and make values of them.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
 nothing. What a change costs the old cases is counted in
 instructions (callgrind, a scratch crate for each side that runs one
-case, minus a run of no rounds), against the checker before function literals, in 3 rounds each:
+case, minus a run of no rounds), against the checker before local types, in 3 rounds each:
+
+| case | before | with local types | |
+| --- | ---: | ---: | ---: |
+| `check/small` | 311,616 | 311,570 | -0.01% |
+| `check/table` | 37,868,288 | 37,900,873 | +0.09% |
+| `check/errors` | 29,170,552 | 29,165,538 | -0.02% |
+| `check/joined` | 83,593,881 | 83,563,859 | -0.04% |
+| `check/forward` | 43,315,804 | 43,357,764 | +0.10% |
+| `check/vars` | 28,707,396 | 28,748,606 | +0.14% |
+| `check/types` | 17,375,003 | 17,366,230 | -0.05% |
+| `check/shapes` | 33,352,733 | 33,398,647 | +0.14% |
+| `check/faces` | 48,284,189 | 48,334,306 | +0.10% |
+| `check/selects` | 37,375,028 | 37,416,529 | +0.11% |
+| `check/literals` | 75,041,253 | 75,030,818 | -0.01% |
+| `check/indexes` | 32,817,764 | 32,856,274 | +0.12% |
+| `check/asserts` | 34,734,000 | 34,772,138 | +0.11% |
+| `check/builtins` | 37,862,173 | 37,904,133 | +0.11% |
+| `check/funcs` | 28,165,506 | 28,193,998 | +0.10% |
+| `check/calls` | 42,672,038 | 42,701,347 | +0.07% |
+| `check/bodies` | 206,406,846 | 206,311,127 | -0.05% |
+| `check/closures` | 96,149,076 | 96,176,204 | +0.03% |
+
+No old case declares a local type, and no path of them changed.
+
+With function literals the counts against the checker before them
+were:
 
 | case | before | with function literals | |
 | --- | ---: | ---: | ---: |
@@ -964,6 +1006,17 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Local types
+
+The change for local types was broken on its changed lines alone, on
+2026-12-11: 13 one-line breaks of `src/local.rs`, `src/ident.rs`,
+`src/checker.rs` and `src/built.rs`. 5 fail a test, 3 by never
+ending, 2 do not compile and 3 passed. Two of those were a guard
+that kept a function from referring to a local type, as Go's
+`objMap` does: a local type waits for nothing, so the order of the
+values passes it by either way, and the guard is gone. The one that
+passes makes the declaration grey before `on_path` does the same.
 
 ### Function literals
 

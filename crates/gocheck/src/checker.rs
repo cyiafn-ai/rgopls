@@ -110,8 +110,11 @@ pub struct Checker<'a> {
     pub info: Vec<FileInfo>,
     /// The errors so far.
     pub errors: Vec<Error>,
-    /// The declarations of the package scope. The object of the
-    /// declaration `n` has the order `n + 1`.
+    /// The declarations of the package scope, then those of the local
+    /// types, which are kept so that they can be on the path; what a
+    /// local type refers to is a reference of its function, so none
+    /// waits for anything. The object of the declaration `n` has the
+    /// order `n + 1`.
     pub decls: Vec<Decl>,
     /// The declarations of types among them, by their numbers.
     pub type_decls: Vec<u32>,
