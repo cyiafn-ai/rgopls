@@ -99,9 +99,13 @@ fn path_in_cache<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<Opti
             return Ok(Some(path));
         }
     }
-    let graph = graph(session)?;
-    for release in graph.build_list() {
-        if let Some(path) = holds(session, &release)? {
+    // In vendor mode the graph is the modules of the vendor directory.
+    let listed: Vec<Release> = match session.mains.vendor.used() {
+        Some(vendored) => vendored.build_list(),
+        None => graph(session)?.build_list().collect(),
+    };
+    for release in &listed {
+        if let Some(path) = holds(session, release)? {
             return Ok(Some(path));
         }
     }

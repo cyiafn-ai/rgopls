@@ -212,10 +212,11 @@ The steps:
 - `vendor.rs` is the vendor directory beside `go.mod` or `go.work`:
   whether the `go` command builds from it (`Vendor`, `find`), what
   `vendor/modules.txt` says (`Vendored`) and Go's check of it against
-  `go.mod` (`Vendored::check`). Where it is used, `locate.rs` looks in
-  it and in no module of the cache (`vendored`), `modinfo.rs`
-  describes its modules from the file alone, and `tidy.rs` reads no
-  graph.
+  the `go.mod` files of the main modules, which also settles the
+  versions the build selects (`Vendored::settle`). Where it is used,
+  `locate.rs` looks in it and in no module of the cache (`vendored`),
+  `modinfo.rs` describes its modules from the file alone, `roots.rs`
+  and `tidy.rs` take its build list for the graph and read no other.
 - `visible.rs` is who may import a package: `internal` and `vendor`.
 - `embed.rs` resolves `//go:embed` patterns to files.
 

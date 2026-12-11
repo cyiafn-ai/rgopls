@@ -315,8 +315,12 @@ fn used_twice<F: Files>(session: &Session<'_, F>) -> bool {
         let roots = alone.flat_map(|module| &module.roots);
         roots.map(|root| root.release.clone()).collect()
     };
-    let listed: Vec<Release> =
-        graph_if_read(session).map_or_else(required, |modules| modules.build_list().collect());
+    let vendored = session.mains.vendor.used();
+    let listed: Vec<Release> = match (graph_if_read(session), vendored) {
+        (Some(modules), _) => modules.build_list().collect(),
+        (None, Some(vendored)) if vendored.for_workspace() => vendored.build_list(),
+        (None, _) => required(),
+    };
     let replacements = &session.mains.replacements;
     let mut first: HashMap<&Release, &str> = HashMap::with_capacity(listed.len());
     listed.iter().any(|release| {
@@ -421,18 +425,25 @@ fn implicit_import<F: Files>(
 /// and a package that imports from a module which only a required
 /// module names gets Go's error for that.
 pub fn check_workspace<F: Files>(session: &mut Session<'_, F>, found: &mut Graph) -> Step<()> {
+    // The `go` command asks the graph again after the walk where the
+    // walk found a package: then any trouble of the graph stops it.
+    let asks_graph = found.has_owned() || found.has_stray();
     if used_twice(session) {
         // A module of the graph for a newer Go stops the `go` command
-        // first, as it loads the packages, and one that it would
+        // first where it asks the graph again, and one that it would
         // download may be such a module.
         let trouble = graph_if_read(session).and_then(|read| read.trouble());
         return Err(match trouble {
-            Some(Trouble::TooNew) => NeedsGo::Stops,
+            Some(Trouble::TooNew) if asks_graph => NeedsGo::Stops,
             Some(Trouble::Download) => NeedsGo::Download,
-            Some(Trouble::Sum | Trouble::Unreachable) | None => NeedsGo::WorkStops,
+            // The `go` command asks the checksum database for the hash.
+            Some(Trouble::Sum) => NeedsGo::Sums,
+            Some(Trouble::TooNew | Trouble::Unreachable) | None => NeedsGo::WorkStops,
         });
     }
-    if !found.has_owned() && !found.has_stray() {
+    // Where it builds from the vendor directory it reads no graph and
+    // notes no import: the modules there are all it has.
+    if session.mains.vendor.used().is_some() || !asks_graph {
         return Ok(());
     }
     let modules = graph(session)?;

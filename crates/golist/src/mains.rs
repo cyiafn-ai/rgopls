@@ -5,7 +5,7 @@
 use gopath::join;
 
 use super::files::Files;
-use super::gomod::{Module, above, drop_excluded, read, unplaced};
+use super::gomod::{Module, above, drop_excluded, read, unplaced, written_requires};
 use super::modcache::Release;
 use super::needs::{NeedsGo, Step};
 use super::paths::in_dir;
@@ -103,6 +103,17 @@ impl Mains {
         vendored.map_or_else(|| join(path, rest), String::from)
     }
 
+    /// The vendor directory: beside `go.work`, or in the main module
+    /// that is alone.
+    pub(crate) fn vendor_dir(&self) -> Step<String> {
+        let root = match (&self.work_dir, self.modules.as_slice()) {
+            (Some(dir), _) => &**dir,
+            (None, [module]) => &*module.root,
+            (None, _) => return Err(NeedsGo::Internal),
+        };
+        Ok(join(root, "vendor"))
+    }
+
     /// Go's words for where a directory has to be.
     pub(crate) const fn scope(&self) -> &'static str {
         if self.is_workspace() {
@@ -157,24 +168,19 @@ pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Mai
         return Err(NeedsGo::InModuleCache);
     }
     let alone = read(tree, request, &root)?;
-    let required: Vec<Release> = alone
-        .module
-        .roots
-        .iter()
-        .map(|root| root.release.clone())
-        .collect();
     let mut modules = vec![alone.module];
+    let written = written_requires(&modules);
     let needs_change = drop_excluded(&mut modules) || alone.drops_toolchain;
     let replacements = Replacements::new(&modules, None)?;
     unplaced(&modules, &replacements).map_or(Ok(()), Err)?;
-    if let (Some(vendored), [module]) = (alone.vendor.used(), modules.as_slice()) {
-        vendored.check(module, &required)?;
-    }
+    let vendor = alone.vendor.settled(&modules, &written, &replacements)?;
+    let needs_change =
+        needs_change || vendor.used().is_some() && modules.iter().any(Module::drops_indirect);
     Ok(Mains {
         replacements,
         modules,
         work_dir: None,
-        vendor: alone.vendor,
+        vendor,
         at_cwd: Some(0),
         needs_change,
     })

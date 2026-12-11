@@ -151,7 +151,7 @@ func mutate(random *rand.Rand, in input) input {
 			editWork(random, &in, n)
 			continue
 		}
-		if hasVendor(in) && random.Intn(2) == 0 {
+		if (hasVendor(in) || isWorkspace(in) && random.Intn(10) == 0) && random.Intn(2) == 0 {
 			editVendor(random, &in, n)
 			continue
 		}

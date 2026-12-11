@@ -4421,3 +4421,57 @@ package a
 import _ "example.com/x"
 -- /vendor/x/x.go --
 package x
+==== m ../...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+
+require example.com/y v1.1.0
+replace example.com/nosuch => example.com/y v1.1.0
+-- a.go --
+package a
+
+import "example.com/x"
+
+var _ = x.X
+-- go.sum --
+example.com/x v1.0.0 h1:?
+example.com/x v1.0.0/go.mod h1:?
+example.com/y v1.1.0 h1:?
+example.com/y v1.1.0/go.mod h1:?
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+require example.com/nosuch v1.0.0
+-- /b/b.go --
+package b
+-- /mc/example.com/x@v1.0.0/go.mod --
+module example.com/x
+
+go 1.99
+
+require example.com/y v1.1.0
+-- /mc/example.com/x@v1.0.0/x.go --
+package x
+
+import "example.com/y"
+
+const X = y.Y
+-- /mc/example.com/y@v1.1.0/go.mod --
+module example.com/y
+
+go 1.20
+-- /mc/example.com/y@v1.1.0/y.go --
+package y
+
+const Y = "y"
