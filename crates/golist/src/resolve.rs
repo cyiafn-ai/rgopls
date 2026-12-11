@@ -344,6 +344,14 @@ impl Graph {
         }
     }
 
+    /// Whether the walk found a package in a module of the module
+    /// cache.
+    pub(crate) fn has_required(&self) -> bool {
+        self.found
+            .values()
+            .any(|found| matches!(found.owner, Owner::Required(_)))
+    }
+
     /// Whether the walk found a package in a module.
     pub(crate) fn has_owned(&self) -> bool {
         self.found.values().any(|found| found.owner != Owner::None)

@@ -13,7 +13,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use gomodfile::{File, Replace, path_major};
+use gomodfile::{FileSyntax, Replace, path_major};
 use gopath::{clean, is_abs, join};
 use gover::{is_toolchain, mod_compare};
 
@@ -45,6 +45,18 @@ pub enum Replacement {
 }
 
 impl Replacement {
+    /// What stands in the place of a module by a line of `go.work`:
+    /// Go shows its directory as the line spells it.
+    fn as_written(&self) -> Target {
+        match self {
+            Self::Dir { written, dir } => Target::Dir {
+                shown: written.clone(),
+                dir: dir.clone(),
+            },
+            Self::Module(release) => Target::Module(release.clone()),
+        }
+    }
+
     /// The right side as Go's `module.Version` of the line has it, a
     /// directory as it is spelled and no version, or with `resolved`
     /// as the `go` command resolves it: a directory from the directory
@@ -67,17 +79,18 @@ pub struct Line {
     pub new: Replacement,
 }
 
-/// The `replace` line `replace` of `file`, whose bytes are `data` and
-/// whose directory is `root`. A line the `go` command first asks a
-/// server about, for a version on either side that is not written in
-/// full, is not done here. Nor is a line for a module that stands for
-/// Go, or one whose directory the `go` command has two names for.
-fn line(file: &File, data: &[u8], root: &str, replace: &Replace) -> Step<Line> {
-    let path = text(file, replace.old.path)?;
-    let version = text(file, replace.old.version)?;
-    let written = text(file, replace.new.path)?;
-    let new_version = text(file, replace.new.version)?;
-    let source = file.syntax.line(replace.syntax);
+/// The `replace` line `replace` of a file whose syntax is `syntax`,
+/// whose bytes are `data` and whose directory is `root`. A line the
+/// `go` command first asks a server about, for a version on either
+/// side that is not written in full, is not done here. Nor is a line
+/// for a module that stands for Go, or one whose directory the `go`
+/// command has two names for.
+fn line(syntax: &FileSyntax, data: &[u8], root: &str, replace: &Replace) -> Step<Line> {
+    let path = text(syntax, replace.old.path)?;
+    let version = text(syntax, replace.old.version)?;
+    let written = text(syntax, replace.new.path)?;
+    let new_version = text(syntax, replace.new.version)?;
+    let source = syntax.line(replace.syntax);
     let source = source.and_then(|line| data.get(line.start.byte()..line.end.byte()));
     let is_whole = |version: &str| {
         version.is_empty()
@@ -124,23 +137,28 @@ pub struct Lines {
     pub unread: Option<Box<str>>,
 }
 
-/// The `replace` lines of `file`, whose bytes are `data` and whose
-/// directory is `root`, for a toolchain of the version `local`: Go's
-/// `toReplaceMap`. What is no directory is left to the `go` command,
+/// A `go.mod` or `go.work` file whose `replace` lines are read.
+pub struct Written<'f> {
+    /// Its syntax.
+    pub syntax: &'f FileSyntax,
+    /// Its `replace` lines.
+    pub replaces: &'f [Replace],
+    /// Its bytes.
+    pub data: &'f [u8],
+    /// Its directory.
+    pub root: &'f str,
+}
+
+/// The `replace` lines of `file`, for a toolchain of the version
+/// `local`: Go's `toReplaceMap`. What is no directory is left to the `go` command,
 /// which gives every import that could be in it an error. A directory
 /// without a `go.mod` file that reads as the file of a module that is
 /// no main module is noted. The `go` command gives the packages that
 /// need such a module an error.
-pub fn lines<F: Files>(
-    tree: &mut Tree<'_, F>,
-    file: &File,
-    data: &[u8],
-    root: &str,
-    local: &str,
-) -> Step<Lines> {
+pub fn lines<F: Files>(tree: &mut Tree<'_, F>, file: &Written<'_>, local: &str) -> Step<Lines> {
     let mut lines = Lines::default();
-    for replace in &file.replaces {
-        let line = line(file, data, root, replace)?;
+    for replace in file.replaces {
+        let line = line(file.syntax, file.data, file.root, replace)?;
         match lines.taken.iter().find(|known| known.old == line.old) {
             Some(known) => lines.clash |= known.new.side(false) != line.new.side(false),
             None => lines.taken.push(line),
@@ -204,6 +222,8 @@ pub struct Replacements {
     /// with no version where every line is for all versions: Go's
     /// `highestReplaced`.
     highest: Vec<Release>,
+    /// The lines of `go.work`.
+    of_work: Vec<Line>,
 }
 
 /// Go's `ToDirectoryPath` for a relative path that is clean: one that
@@ -223,14 +243,15 @@ fn directory_path(path: String) -> String {
 /// where a line of that version comes after another module's line
 /// that is spelled another way, and stops when the listing is done.
 /// It also stops, at once, over two modules with lines for `old` that
-/// name two directories.
-fn winner<'m>(modules: &'m [Module], old: &Release) -> Step<Option<&'m Line>> {
+/// name two directories, unless `go.work` replaces the module
+/// (`by_work`).
+fn winner<'m>(modules: &'m [Module], old: &Release, by_work: bool) -> Step<Option<&'m Line>> {
     let mut found: Option<&Line> = None;
     let mut same: Option<&Line> = None;
     for module in modules {
         let lines = || module.replaces.iter();
         let exact = lines().find(|line| line.old == *old);
-        if let (Some(line), Some(earlier)) = (exact, same)
+        if let (Some(line), Some(earlier), false) = (exact, same, by_work)
             && line.new.side(true) != earlier.new.side(true)
         {
             return Err(NeedsGo::WorkStops);
@@ -251,13 +272,14 @@ fn winner<'m>(modules: &'m [Module], old: &Release) -> Step<Option<&'m Line>> {
     Ok(found)
 }
 
-/// Whether the lines of `modules` put one directory in the place of
-/// two modules. The `go` command stops over that when it has loaded
-/// the packages and chose both modules. For a module version it stops
+/// Whether the lines of `modules` and of `go.work`, `of_work`, put one
+/// directory in the place of two modules. The `go` command stops over
+/// that when it has loaded the packages and chose both modules. For a module version it stops
 /// only where both are in the build, see `used_twice` in `tidy.rs`.
-fn shares(modules: &[Module]) -> bool {
+fn shares(modules: &[Module], of_work: &[Line]) -> bool {
     let mut first: HashMap<&str, &str> = HashMap::new();
-    let mut lines = modules.iter().flat_map(|module| &module.replaces);
+    let of_mains = modules.iter().flat_map(|module| &module.replaces);
+    let mut lines = of_work.iter().chain(of_mains);
     lines.any(|line| {
         let Replacement::Dir { dir, .. } = &line.new else {
             return false;
@@ -279,19 +301,32 @@ fn by_version(path: &str, one: &str, other: &str) -> Ordering {
 
 impl Replacements {
     /// The lines of the main modules `modules`, which are those of the
-    /// `go.work` file in `work_dir` or one module that is alone.
-    pub(crate) fn new(modules: &[Module], work_dir: Option<&str>) -> Step<Self> {
-        if shares(modules) {
+    /// `go.work` file in `work_dir` or one module that is alone, and the
+    /// lines `of_work` of that `go.work` file. A line of `go.work` comes
+    /// first, and a module that it replaces at every version takes no
+    /// line of a module: Go's `replacementFrom`.
+    pub(crate) fn new(modules: &[Module], work_dir: Option<&str>, of_work: &[Line]) -> Step<Self> {
+        if shares(modules, of_work) {
             return Err(work_dir.map_or(NeedsGo::Stops, |_| NeedsGo::WorkStops));
         }
         let mut found = Self::default();
+        for line in of_work {
+            let versions = found.targets.entry(line.old.path.clone()).or_default();
+            versions.push((line.old.version.clone(), line.new.as_written()));
+        }
+        let by_work = |path: &str| of_work.iter().find(|line| *line.old.path == *path);
         for line in modules.iter().flat_map(|module| &module.replaces) {
             let old = &line.old;
+            let worked = by_work(&old.path).is_some();
+            let covers_all = |line: &Line| line.old.path == old.path && line.old.version.is_empty();
+            if of_work.iter().any(covers_all) {
+                continue;
+            }
             let versions = found.targets.entry(old.path.clone()).or_default();
             if versions.iter().any(|(version, _)| *version == old.version) {
                 continue;
             }
-            let taken = winner(modules, old)?.ok_or(NeedsGo::Internal)?;
+            let taken = winner(modules, old, worked)?.ok_or(NeedsGo::Internal)?;
             let target = match &taken.new {
                 Replacement::Module(release) => Target::Module(release.clone()),
                 Replacement::Dir { written, dir } => Target::Dir {
@@ -306,16 +341,34 @@ impl Replacements {
             };
             versions.push((old.version.clone(), target));
         }
-        let highest = found.targets.iter().filter_map(|(path, versions)| {
-            let versions = versions.iter().map(|(version, _)| version);
-            let highest = versions.max_by(|one, other| by_version(path, one, other))?;
-            Some(Release::new(path, highest))
-        });
-        found.highest = highest.collect();
+        // Go's `highestReplaced` passes over the lines of the modules
+        // for a module that `go.work` has a line for.
+        let module_lines = modules.iter().flat_map(|module| &module.replaces);
+        let counted = of_work
+            .iter()
+            .chain(module_lines.filter(|line| by_work(&line.old.path).is_none()));
+        let mut highest: HashMap<&str, &str> = HashMap::new();
+        for line in counted {
+            let (path, version) = (&*line.old.path, &*line.old.version);
+            let known = highest.entry(path).or_insert(version);
+            if by_version(path, known, version) == Ordering::Less {
+                *known = version;
+            }
+        }
+        found.highest = highest
+            .into_iter()
+            .map(|(path, version)| Release::new(path, version))
+            .collect();
         found
             .highest
             .sort_by(|one, other| one.path.cmp(&other.path));
+        found.of_work = of_work.to_vec();
         Ok(found)
+    }
+
+    /// The `replace` lines of the `go.work` file.
+    pub(crate) fn of_work(&self) -> &[Line] {
+        &self.of_work
     }
 
     /// What replaces `release`: Go's `Replacement`. A line for its

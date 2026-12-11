@@ -31,24 +31,81 @@ var workModuleStops = []string{"checksum mismatch", "malformed go.sum", "verifyi
 var newerDependency = regexp.MustCompile(`(@\S+|module \S+) requires go >= `)
 
 // lacksSum says whether a module of the module cache has a file, its
-// go.mod file or the list of all its files, whose hash is in no file
-// with hashes of the input. Where the go command reads such a file in
-// a workspace it goes on without a word, as the recorder runs it, and
-// may stop over what comes next. rgopls leaves the input to it at the
-// missing hash.
-func lacksSum(files []file) bool {
-	sums := ""
-	for _, f := range files {
-		if base := filepath.Base(f.path); (base == "go.sum" || base == "go.work.sum") && !strings.HasPrefix(f.path, "mc/") {
-			sums += "\n" + f.content
-		}
-	}
+// go.mod file or the list of all its files, whose hash is not in sums,
+// the text of the files with hashes that the go command reads. Where
+// the go command reads such a file in a workspace it goes on without a
+// word, as the recorder runs it, and may stop over what comes next.
+// rgopls leaves the input to it at the missing hash.
+func lacksSum(files []file, sums string) bool {
 	for _, c := range cachedModules(files) {
 		keys, _ := c.sums()
 		for _, key := range keys {
 			if !strings.Contains(sums, "\n"+key+" h1:") {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// usedSums is the text of the files with hashes that the go command
+// reads in the workspace of the file work: go.work.sum and the go.sum
+// file of each module that it uses.
+func usedSums(work string) string {
+	data, err := os.ReadFile(work)
+	if err != nil {
+		return ""
+	}
+	sums := ""
+	for _, name := range append(workRoots(string(data), filepath.Dir(work)), work) {
+		if name != work {
+			name = filepath.Join(name, "go")
+		}
+		if data, err := os.ReadFile(name + ".sum"); err == nil {
+			sums += "\n" + string(data)
+		}
+	}
+	return sums
+}
+
+// unhashed are the modules that a replace line of the workspace of the
+// file work puts a module version in the place of, where sums, the text
+// of the files with hashes that the go command reads, has no hash of
+// that version.
+func unhashed(work, sums string) []string {
+	data, err := os.ReadFile(work)
+	if err != nil {
+		return nil
+	}
+	byWork := replaceLinesOf(work)
+	lines := slices.Clone(byWork)
+	for _, root := range workRoots(string(data), filepath.Dir(work)) {
+		// A line of go.work for the module, at its version or at all,
+		// comes before the line of a module.
+		for _, line := range replaceLines(root) {
+			if !slices.ContainsFunc(byWork, func(over replaceLine) bool {
+				return over.old == line.old && (over.oldVersion == "" || over.oldVersion == line.oldVersion)
+			}) {
+				lines = append(lines, line)
+			}
+		}
+	}
+	var found []string
+	for _, line := range lines {
+		key := "\n" + line.new + " " + line.newVersion
+		if line.newVersion != "" && (!strings.Contains(sums, key+" h1:") || !strings.Contains(sums, key+"/go.mod h1:")) {
+			found = append(found, line.old)
+		}
+	}
+	return found
+}
+
+// importsBelow says whether answer has an error for an import of a
+// package of one of the modules modules.
+func importsBelow(answer string, modules []string) bool {
+	for _, module := range modules {
+		if regexp.MustCompile(`package ` + regexp.QuoteMeta(module) + `(/[^\s;"\\]*)?([\s;"\\]|$)`).MatchString(answer) {
+			return true
 		}
 	}
 	return false
@@ -63,6 +120,33 @@ type seen struct {
 	wroteSums bool
 	// lacksSum says that a file of the module cache has no hash.
 	lacksSum bool
+	// unhashed are the modules replaced by a version without a hash.
+	unhashed []string
+	// declares is why rgopls leaves the input to the go command for a
+	// go.mod file of the module cache that declares another module.
+	declares []string
+}
+
+// cachedDeclaresOther returns the reasons for the modules of the module
+// cache among files whose go.mod file declares another module path. In
+// a workspace rgopls meets such a file as it reads the graph, where the
+// go command goes on with an error of a package and may stop later,
+// over one module used for two paths.
+func cachedDeclaresOther(files []file) []string {
+	var reasons []string
+	for _, c := range cachedModules(files) {
+		for _, f := range c.files {
+			if f.path != "go.mod" {
+				continue
+			}
+			_, after, _ := strings.Cut(f.content, "module ")
+			declared, _, _ := strings.Cut(after, "\n")
+			if strings.TrimSpace(declared) != c.path() {
+				reasons = append(reasons, "the go.mod file of "+c.path()+"@"+unescape(c.version))
+			}
+		}
+	}
+	return reasons
 }
 
 // workSum is the content of the go.work.sum file beside the go.work
@@ -81,7 +165,9 @@ var workFatal = []string{
 	"error loading go.work", "errors parsing go.work", "reading go.work", "listed in go.work file",
 	"appears multiple times in workspace", " requires go >= ", "malformed module path",
 	"conflicting replacements", "used for two different module paths", "malformed tool path",
-	"inconsistent vendoring",
+	"inconsistent vendoring", "is replaced at all versions in the go.work file",
+	// Go 1.27 panics where -mod=vendor adds a module to a workspace.
+	"panic: add is not empty",
 }
 
 // workFileOf returns the go.work file of the go command that runs in dir
@@ -136,6 +222,20 @@ func arguments(text, verb string) []string {
 	return found
 }
 
+// workRoots is the directory of each module that the go.work file
+// with the text text in the directory dir uses.
+func workRoots(text, dir string) []string {
+	var roots []string
+	for _, use := range arguments(text, "use") {
+		use = strings.Trim(use, "\"`")
+		if !filepath.IsAbs(use) {
+			use = filepath.Join(dir, use)
+		}
+		roots = append(roots, filepath.Clean(use))
+	}
+	return roots
+}
+
 // workDeclines returns why rgopls leaves the workspace of the file work
 // to the go command although the command may answer: a directive of
 // go.work that is not done and no module.
@@ -146,15 +246,11 @@ func workDeclines(work string) []string {
 	}
 	text := string(data)
 	var reasons []string
-	if len(arguments(text, "replace")) > 0 {
-		reasons = append(reasons, "the directive replace in go.work")
-	}
 	dir := filepath.Dir(work)
 	uses := arguments(text, "use")
 	if len(uses) == 0 {
 		reasons = append(reasons, "a go.work file that names no module")
 	}
-	var roots []string
 	for _, use := range uses {
 		use = strings.Trim(use, "\"`")
 		if filepath.IsAbs(use) && filepath.Clean(use) != use {
@@ -162,11 +258,8 @@ func workDeclines(work string) []string {
 			// so has two names for one directory.
 			reasons = append(reasons, "the directive use in go.work")
 		}
-		if !filepath.IsAbs(use) {
-			use = filepath.Join(dir, use)
-		}
-		roots = append(roots, filepath.Clean(use))
 	}
+	roots := workRoots(text, dir)
 	hasGraph := requiresModules(roots)
 	for _, root := range roots {
 		for _, why := range replaceDeclines(root, hasGraph) {
@@ -175,10 +268,16 @@ func workDeclines(work string) []string {
 			}
 		}
 	}
-	if replaceClash(roots) || replaceShares(roots) {
+	byWork := replaceLinesOf(work)
+	for _, why := range linesDeclines(byWork, dir, hasGraph, "the directive replace in go.work") {
+		if !slices.Contains(reasons, why) {
+			reasons = append(reasons, why)
+		}
+	}
+	if replaceClash(roots, byWork) || replaceShares(roots, byWork, dir) {
 		reasons = append(reasons, workStops)
 	}
-	return append(reasons, unplaced(roots)...)
+	return append(reasons, unplaced(roots, byWork)...)
 }
 
 // workAnswer is the answer for an input with a go.work file, for which
@@ -214,9 +313,18 @@ func workAnswer(work, answer, stderr string, failed bool, saw seen, isSeed bool)
 		if !slices.Contains(reasons, stop) {
 			reasons = append([]string{stop}, reasons...)
 		}
+		if stop == workStops && strings.Contains(stderr, "used for two different module paths") {
+			reasons = append(reasons, saw.declares...)
+		}
 		if saw.wentOut {
 			reasons = append(reasons, strings.TrimPrefix(downloads, "needs go: "))
 		}
+	}
+	// The go command looks into a module that is replaced but not
+	// required, for an import below its path, and keeps no hash of it,
+	// where rgopls stops at the missing hash.
+	if !failed && importsBelow(answer, saw.unhashed) {
+		saw.wroteSums = true
 	}
 	if saw.wroteSums {
 		reasons = append(reasons, noSum)

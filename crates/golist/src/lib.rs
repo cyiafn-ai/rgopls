@@ -42,6 +42,7 @@ mod read;
 mod recompile;
 mod replace;
 mod request;
+mod requires;
 mod resolve;
 mod roots;
 mod session;

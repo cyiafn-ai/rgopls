@@ -236,8 +236,9 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   lines of the modules that the `go` command cannot take together. It
   is one reason and it comes before the others, see the recorder's
   rules,
-- a `go.work` file with a `replace` line, or
-  with a directory written as an absolute path that is not clean
+- a `go.work` file with a `replace` line that a module's line would
+  leave to the `go` command (see "Replace lines"), or with a `use`
+  directory written as an absolute path that is not clean
   (`NeedsGo::WorkDirective`), and one that names no module,
 - a workspace with a requirement whose `go.mod` file, or one below it
   in the graph, is not in the module cache (`NeedsGo::Download`) or
@@ -554,7 +555,34 @@ listings are left to it:
   another module's line for that version or for all that is spelled
   another way, over which it stops when it looks the module up
   (`NeedsGo::WorkStops`),
-- a `replace` line in `go.work` (`NeedsGo::WorkDirective`).
+- in `go.work`, a line for every version of a main module, which
+  the `go` command reports as `workspace module M is replaced at all
+  versions in the go.work file` and stops over, and two lines for one
+  module that name two directories (`NeedsGo::WorkStops`). Its other
+  lines follow the rules of a module's lines, a directory relative to
+  `go.work`, and a line Go first asks a server about is
+  `NeedsGo::WorkDirective("replace")`.
+
+The lines of `go.work` (`Replacements::new` with `of_work`, Go's
+`replacementFrom` and `makeMainModules`):
+
+- A line of `go.work` comes first: for its version, or for every
+  version where it names none, no module's line counts. A module's
+  line for another version still does.
+- Its directory shows as the line spells it (`Replacement::as_written`),
+  where a module's line shows relative to `go.work`.
+- Two modules whose lines for a module that `go.work` replaces name
+  two directories do not stop the `go` command.
+- Go's `highestReplaced`, the version at which a module that is not
+  required is looked for an import, passes over the lines of the
+  modules for a module that `go.work` has a line for.
+- The check of `vendor/modules.txt` takes the lines of `go.work` too
+  (`Replacements::of_work`), and one directory in the place of two
+  modules counts across `go.work` and the modules (`shares`).
+- A `go.work` file that uses no module makes the `go` command make up
+  one for the command line: it then reads neither the `replace` lines
+  of `go.work` nor the vendor directory, so `WorkWithoutModules` comes
+  before both.
 
 Four more rules of the `go` command came out of the random edits of
 `replace` lines and are older than they are:
@@ -654,7 +682,7 @@ for nothing.
   file it reads: that of a module of the module cache, that of a
   directory a `replace` line names, and in a workspace that of
   another main module too (`Mains::excludes`, used by `summary` in
-  `src/modules.rs`, and `drop_excluded` in `src/gomod.rs`). The
+  `src/modules.rs`, and `drop_excluded` in `src/requires.rs`). The
   lines of every module of a workspace count for all of them.
 - Nothing takes the place of the version. A module that was only
   required through such a line is not in the build, and an import of
@@ -664,11 +692,20 @@ for nothing.
 - A main module's own requirement on a version that it excludes is
   gone as well: Go's `rootsFromModFile` passes over it, with the
   words `ignoring requirement on excluded version`
-  (`drop_excluded` in `src/gomod.rs`, for a module that is alone and
+  (`drop_excluded` in `src/requires.rs`, for a module that is alone and
   for a workspace). For a module that is alone the `go.mod` file
   then needs a change, and the `go` command stops once the packages
   are loaded (`Mains::needs_change`, asked by `check_requirements`
-  in `src/tidy.rs`, `NeedsGo::Stops`). A workspace is not stopped.
+  in `src/tidy.rs`, `NeedsGo::Stops`). A workspace is not stopped,
+  and it gives the warning only where its vendor directory is used:
+  Go's `initVendor` asks `rootsFromModFile` for each main module,
+  which looks at that module's own `exclude` lines alone and warns
+  in the order of its `require` lines (`ignored_excluded`).
+- Which modules a workspace requires directly is read from every
+  `require` line, excluded or not (Go's `directRequirements`,
+  `direct_paths` in `src/requires.rs`): in vendor mode a module that one
+  main module excludes and another requires directly is no
+  `Indirect` module.
 - Such a requirement is no repeated one either. A file that names
   the module itself, or one module twice, makes the `go` command
   look at once whether the file needs a change, see "A main module
@@ -791,6 +828,12 @@ rules, from `modload/vendor.go`, `import.go`, `init.go`, `build.go`:
   with the file does, `NeedsGo::WorkStops`). A package line is one word
   that is an import path. The modules with packages, each at its
   first highest version, are Go's `vendorList`.
+- An import that only a module replaced but not required provides is
+  no error with `-mod=vendor`: Go's `queryImport` adds the module.
+  A module that is alone then wants `go.mod` changed
+  (`NeedsGo::Stops`), and in a workspace Go 1.27 panics with `add is
+  not empty` (`NeedsGo::WorkStops`, `in_replacement` in
+  `src/locate.rs`).
 - Any of these stops the `go` command: a `require` line (excluded or
   not) that `modules.txt` does not mark explicit; a `replace` line
   whose `=>` differs from the file's, written as in `go.mod`; an
@@ -1369,7 +1412,11 @@ dependency for a newer Go (`workModuleStops`, `newerDependency`), the
 reason is `NeedsGo::Stops`, and a missing hash that it passed over
 before the stop counts too (`lacksSum`), because this crate leaves
 the input to the `go` command at the first missing hash. The same
-holds where it then stops over the workspace (`workFatal`). A hash file
+holds where it then stops over the workspace (`workFatal`), and where
+it answers that a module is replaced but not required: it looked into
+that module and kept no hash of it. A missing hash counts only against
+the files the `go` command reads, `go.work.sum` and the `go.sum` file
+of each module it uses (`usedSums`). A hash file
 that is a directory has no rule. The `go` command answers some such
 inputs by an accident of its code, this crate declines them all, and
 a seed with `declined=` says so.
@@ -1433,6 +1480,12 @@ ends with a dot, or a byte that no module path has), and that no
 line replaces: `src/gomod.rs` leaves it to the `go` command by the
 same name, and an edit that takes a `replace` line away leaves such
 a requirement behind.
+The lines of `go.work` (`replaceLinesOf`) go through the same rules
+with the directory of `go.work` (`linesDeclines`, whose reason for a
+line it does not read is `the directive replace in go.work`); a
+module's line for a module that `go.work` replaces does not clash
+(`replaceClash`), and `replaceShares` and `unplaced` count them too.
+`mutatework.go` adds them from `workReplaceLines`.
 `replaced` puts the reasons in the place of the answer for one main
 module, and `workDeclines` adds them for a workspace. An edited input
 has every reason that holds with `or` between them, and the stop of

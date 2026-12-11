@@ -2,15 +2,18 @@
 //! directory, or the modules that a `go.work` file names. Go's
 //! `modload.Init` and what `loadModFile` makes of it.
 
+use std::collections::HashSet;
+
 use gopath::join;
 
 use super::files::Files;
-use super::gomod::{Module, above, drop_excluded, read, unplaced, written_requires};
+use super::gomod::{Module, above, read, unplaced};
 use super::modcache::Release;
 use super::needs::{NeedsGo, Step};
 use super::paths::in_dir;
 use super::replace::Replacements;
 use super::request::{ModuleMode, Request};
+use super::requires::{direct_paths, drop_excluded, written_requires};
 use super::tree::Tree;
 use super::vendor::Vendor;
 use super::work;
@@ -39,6 +42,12 @@ pub struct Mains {
     /// packages are loaded it wants the file changed. It asks no such
     /// thing of a workspace.
     pub needs_change: bool,
+    /// What the `go` command warns of as it reads the main modules.
+    pub warnings: String,
+    /// The paths that the main modules require directly: for a module
+    /// that is alone the lines it does not exclude, and for a workspace
+    /// every line (Go's `rootsFromModFile` and `directRequirements`).
+    pub direct: HashSet<Box<str>>,
 }
 
 impl Mains {
@@ -147,6 +156,8 @@ pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Mai
             replacements: work.replacements,
             vendor: work.vendor,
             needs_change: false,
+            warnings: work.warnings,
+            direct: work.direct,
         });
     }
     let Some(root) = nearest else {
@@ -171,11 +182,12 @@ pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Mai
     let mut modules = vec![alone.module];
     let written = written_requires(&modules);
     let needs_change = drop_excluded(&mut modules) || alone.drops_toolchain;
-    let replacements = Replacements::new(&modules, None)?;
+    let replacements = Replacements::new(&modules, None, &[])?;
     unplaced(&modules, &replacements).map_or(Ok(()), Err)?;
     let vendor = alone.vendor.settled(&modules, &written, &replacements)?;
     let needs_change =
         needs_change || vendor.used().is_some() && modules.iter().any(Module::drops_indirect);
+    let direct = direct_paths(&modules);
     Ok(Mains {
         replacements,
         modules,
@@ -183,5 +195,7 @@ pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Mai
         vendor,
         at_cwd: Some(0),
         needs_change,
+        warnings: String::new(),
+        direct,
     })
 }

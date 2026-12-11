@@ -392,6 +392,7 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 	command.Stdout, command.Stderr = &stdout, &stderr
 	asked := modules.count(filepath.Base(root))
 	sumsBefore := workSum(workFile)
+	sums := usedSums(workFile)
 	cachedBefore := cachedFiles(root, isLocal)
 	err := command.Run()
 	wentOut := modules.count(filepath.Base(root)) > asked
@@ -402,7 +403,9 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 	saw := seen{
 		wentOut:   wentOut,
 		wroteSums: workFile != "" && workSum(workFile) != sumsBefore,
-		lacksSum:  lacksSum(in.files),
+		lacksSum:  lacksSum(in.files, sums),
+		unhashed:  unhashed(workFile, sums),
+		declares:  cachedDeclaresOther(in.files),
 	}
 	checkNamed(kind, err != nil, stderr.String(), in)
 	if err != nil {
@@ -461,7 +464,16 @@ func settled(in input, root, goroot, dir, workFile string, isOutside bool, stdou
 		return "needs go: " + vendors
 	}
 	if why := declaresOther(string(stdout)); why != "" {
-		return "needs go: " + why
+		answer := "needs go: " + why
+		if workFile != "" {
+			// rgopls may meet a reason of the workspace first.
+			answer = workAnswer(workFile, answer, "", false, saw, *seedsOnly != "")
+		}
+		// It may also meet first what the go command downloaded.
+		if strings.HasPrefix(listing, "needs go: ") && !strings.Contains(answer, listing) {
+			answer += "\nor\n" + listing
+		}
+		return answer
 	}
 	if !isOutside && strings.Count(listing, "go: ignoring package ") > 1 {
 		// The go command looks for packages in parallel, so the order of

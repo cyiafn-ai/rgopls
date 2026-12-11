@@ -22,6 +22,16 @@ var (
 		"toolchain go1.21.0\n", "toolchain go1.28.0\n", "toolchain default\n", "bogus\n", "use\n", "// A comment.\n", "godebug tlskyber=0\n", "godebug tlskyber=1\n",
 		"godebug default=go1.21\n", "godebug default=go1.99\n", "godebug (\n\tpanicnil=1\n\thttp2client=0\n)\n",
 	}
+	workReplaceLines = []string{
+		"replace example.com/x => ./x\n", "replace example.com/x v1.0.0 => ./x\n", "replace example.com/x v1.1.0 => ./x\n",
+		"replace example.com/x => example.com/y v1.1.0\n", "replace example.com/x v1.0.0 => example.com/y v1.1.0\n",
+		"replace example.com/m => ./x\n", "replace example.com/m v1.0.0 => ./x\n", "replace example.com/b => ./x\n",
+		"replace example.com/y => ./x\n", "replace example.com/y v1.1.0 => ./b\n", "replace example.com/x => $K/x\n",
+		"replace example.com/x => $K/./x\n", "replace example.com/x => ./nosuch\n", "replace example.com/x => ./b\n",
+		"replace example.com/x v1.0 => ./x\n", "replace example.com/x => example.com/y v1.1\n",
+		"replace (\n\texample.com/x => ./x\n\texample.com/x => ./b\n)\n", "replace example.com/x => ./x // the same\nreplace example.com/x => ./x\n",
+		"replace example.com/nosuch => example.com/y v1.1.0\n", "replace example.com/x => ./m\n",
+	}
 	workModules = []string{
 		"example.com/b", "example.com/b", "example.com/m", "example.com/m/sub", "example.com/x", "b",
 		"example.com/b.", "go", "example.com/.b", "example.com/bbbbbbbb", "example.com/c", "example.com/d",
@@ -91,6 +101,8 @@ func editWorkFile(random *rand.Rand, text string, roots []string) string {
 		return strings.Join(all[:at], "") + strings.Join(all[at+1:], "")
 	case 4:
 		return text + pick(random, workLines)
+	case 8:
+		return text + inK(pick(random, workReplaceLines))
 	}
 	return text
 }

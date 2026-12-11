@@ -91,11 +91,9 @@ impl Modules {
             // The roots are sorted, so the last of a path is the highest.
             highest.insert(release.path, release.version);
         }
-        let roots = mains.modules.iter().flat_map(|module| &module.roots);
-        let direct = roots.filter(|root| !root.indirect);
         Self {
             highest,
-            direct: direct.map(|root| root.release.path.clone()).collect(),
+            direct: mains.direct.clone(),
             ..Self::default()
         }
     }

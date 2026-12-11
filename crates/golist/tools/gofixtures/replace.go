@@ -22,7 +22,13 @@ type replaceLine struct {
 
 // replaceLines reads the replace lines of the go.mod file in root.
 func replaceLines(root string) []replaceLine {
-	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	return replaceLinesOf(filepath.Join(root, "go.mod"))
+}
+
+// replaceLinesOf reads the replace lines of the go.mod or go.work file
+// name.
+func replaceLinesOf(name string) []replaceLine {
+	data, err := os.ReadFile(name)
 	if err != nil {
 		return nil
 	}
@@ -87,13 +93,19 @@ func (l replaceLine) dir(root string) string {
 // counts only with hasGraph, which says that a main module requires
 // a module, and rgopls names the first such directory.
 func replaceDeclines(root string, hasGraph bool) []string {
+	return linesDeclines(replaceLines(root), root, hasGraph, "the directive replace in go.mod")
+}
+
+// linesDeclines is replaceDeclines for the lines of a go.mod or go.work
+// file in root, where asked is the reason for a line that rgopls does
+// not read.
+func linesDeclines(lines []replaceLine, root string, hasGraph bool, asked string) []string {
 	var reasons []string
 	seen := map[[2]string]bool{}
-	lines := replaceLines(root)
 	// rgopls reads every line before it looks at a directory.
 	for _, line := range lines {
 		if line.isAsked() || line.newVersion == "" && filepath.IsAbs(line.new) && filepath.Clean(line.new) != line.new {
-			return []string{"the directive replace in go.mod"}
+			return []string{asked}
 		}
 	}
 	for _, line := range lines {
@@ -134,8 +146,8 @@ func requiresModules(roots []string) bool {
 // server could have (placeable), and that no replace line of theirs
 // puts a directory in the place of. The go
 // command asks for such a module and says what it has not found.
-func unplaced(roots []string) []string {
-	var lines []replaceLine
+func unplaced(roots []string, work []replaceLine) []string {
+	lines := slices.Clone(work)
 	for _, root := range roots {
 		lines = append(lines, replaceLines(root)...)
 	}
@@ -230,7 +242,7 @@ func parses(name string) bool {
 // a line of the version, then for one of all versions, and takes the
 // last. It looks up the modules it loads, so it answers some listings
 // of such a workspace. rgopls leaves them all to it.
-func replaceClash(roots []string) bool {
+func replaceClash(roots []string, work []replaceLine) bool {
 	var members [][]replaceLine
 	for _, root := range roots {
 		var lines []replaceLine
@@ -253,7 +265,12 @@ func replaceClash(roots []string) bool {
 	}
 	for _, lines := range members {
 		for _, key := range lines {
-			if key.oldVersion == "" {
+			// The go command takes a line of go.work first and then
+			// asks no module.
+			byWork := slices.ContainsFunc(work, func(l replaceLine) bool {
+				return l.old == key.old && (l.oldVersion == "" || l.oldVersion == key.oldVersion)
+			})
+			if key.oldVersion == "" || byWork {
 				continue
 			}
 			found, has := "", false
@@ -280,8 +297,18 @@ func replaceClash(roots []string) bool {
 // stops over that when it has loaded the packages and both modules are
 // among those it chose, so it answers some listings of such modules.
 // rgopls leaves them all to it.
-func replaceShares(roots []string) bool {
+func replaceShares(roots []string, work []replaceLine, workDir string) bool {
 	first := map[string]string{}
+	for _, line := range work {
+		if line.newVersion != "" {
+			continue
+		}
+		dir := line.dir(workDir)
+		if old, isKnown := first[dir]; isKnown && old != line.old {
+			return true
+		}
+		first[dir] = line.old
+	}
 	for _, root := range roots {
 		for _, line := range replaceLines(root) {
 			if line.newVersion != "" {
@@ -324,10 +351,10 @@ func replaced(answer, dir string, isSeed bool) string {
 		return answer
 	}
 	reasons := replaceDeclines(root, requiresModules([]string{root}))
-	if replaceShares([]string{root}) {
+	if replaceShares([]string{root}, nil, "") {
 		reasons = append(reasons, stops)
 	}
-	reasons = append(reasons, unplaced([]string{root})...)
+	reasons = append(reasons, unplaced([]string{root}, nil)...)
 	if len(reasons) == 0 {
 		return answer
 	}

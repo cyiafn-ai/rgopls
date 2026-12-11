@@ -317,7 +317,7 @@ fn used_twice<F: Files>(session: &Session<'_, F>) -> bool {
     };
     let vendored = session.mains.vendor.used();
     let listed: Vec<Release> = match (graph_if_read(session), vendored) {
-        (Some(modules), _) => modules.build_list().collect(),
+        (Some(modules), _) => modules.build_list(),
         (None, Some(vendored)) if vendored.for_workspace() => vendored.build_list(),
         (None, _) => required(),
     };
@@ -425,16 +425,14 @@ fn implicit_import<F: Files>(
 /// and a package that imports from a module which only a required
 /// module names gets Go's error for that.
 pub fn check_workspace<F: Files>(session: &mut Session<'_, F>, found: &mut Graph) -> Step<()> {
-    // The `go` command asks the graph again after the walk where the
-    // walk found a package: then any trouble of the graph stops it.
-    let asks_graph = found.has_owned() || found.has_stray();
     if used_twice(session) {
         // A module of the graph for a newer Go stops the `go` command
-        // first where it asks the graph again, and one that it would
-        // download may be such a module.
+        // first where the walk asked the graph for an import, and one
+        // that it would download may be such a module.
+        let asked = found.has_required() || found.has_stray();
         let trouble = graph_if_read(session).and_then(|read| read.trouble());
         return Err(match trouble {
-            Some(Trouble::TooNew) if asks_graph => NeedsGo::Stops,
+            Some(Trouble::TooNew) if asked => NeedsGo::Stops,
             Some(Trouble::Download) => NeedsGo::Download,
             // The `go` command asks the checksum database for the hash.
             Some(Trouble::Sum) => NeedsGo::Sums,
@@ -443,7 +441,7 @@ pub fn check_workspace<F: Files>(session: &mut Session<'_, F>, found: &mut Graph
     }
     // Where it builds from the vendor directory it reads no graph and
     // notes no import: the modules there are all it has.
-    if session.mains.vendor.used().is_some() || !asks_graph {
+    if session.mains.vendor.used().is_some() || !found.has_owned() && !found.has_stray() {
         return Ok(());
     }
     let modules = graph(session)?;

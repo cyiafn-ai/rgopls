@@ -53,7 +53,7 @@ impl<'a, F: Files> Session<'a, F> {
     pub(crate) fn new(files: &'a F, request: &'a Request<'a>) -> Step<Self> {
         let mut tree = Tree::new(files, request.module_cache);
         let asked = asked(&mut tree, request)?;
-        let mains = match &asked {
+        let mut mains = match &asked {
             // The `go` command answers before it looks for a module.
             Asked::NotGo(_) => Mains::default(),
             Asked::Patterns | Asked::Files(_) => find(&mut tree, request)?,
@@ -64,6 +64,7 @@ impl<'a, F: Files> Session<'a, F> {
         } else {
             Vec::new()
         };
+        let warnings = std::mem::take(&mut mains.warnings);
         Ok(Self {
             request,
             tree,
@@ -72,7 +73,7 @@ impl<'a, F: Files> Session<'a, F> {
             mains,
             goroot_src: request.goroot_src(),
             gopath_src,
-            warnings: String::new(),
+            warnings,
             unlisted: 0,
         })
     }
