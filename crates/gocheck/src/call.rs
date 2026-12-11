@@ -1,12 +1,13 @@
 //! Calls: the part of Go's `callExpr` of `call.go` that is built, a
-//! conversion and a call of what is no function. A call of a
-//! function is declined.
+//! conversion, a call of a built-in function and a call of what is
+//! no function. A call of a function and of `append` is declined.
 
 use gosyntax::ast::{CallExpr, ExprId};
-use gotypes::{Type, TypeId, type_set, under};
+use gotypes::{Builtin, Type, TypeId, type_set, under};
 
 use crate::assign::new_target;
 use crate::built::Unchecked;
+use crate::builtins::builtin;
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::conversion::conversion;
@@ -35,7 +36,17 @@ pub fn call_expr(check: &mut Checker<'_>, x: &mut Operand, call: CallExpr, e: Ex
                 convert(check, x, target, (call, e));
             }
         }
-        Mode::Builtin => check.decline(Unchecked::BuiltinCall),
+        Mode::Builtin => match x.id {
+            Some(id) if id != Builtin::Append => {
+                if !builtin(check, x, call, e, id) {
+                    x.invalidate();
+                }
+                if x.is_valid() && !x.is_const() {
+                    check.env.call_or_recv = true;
+                }
+            }
+            Some(_) | None => check.decline(Unchecked::BuiltinCall),
+        },
         Mode::NoValue
         | Mode::Constant
         | Mode::Variable

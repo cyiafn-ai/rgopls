@@ -138,12 +138,43 @@ fn star(check: &mut Checker<'_>, x: &mut Operand, star: StarExpr) {
     }
 }
 
+/// What an expression may be besides a value, where it is read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Wanted {
+    /// A value only.
+    Value,
+    /// A value or a type: the argument of `new`.
+    ValueOrType,
+    /// Anything that is not the missing result of a call.
+    Any,
+}
+
 /// Checks the expression `e`, which must be a value: Go's `expr`.
 pub fn expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
     raw_expr(check, x, e);
-    let (code, what) = if x.mode == Mode::Builtin {
+    exclude(check, x, Wanted::Value);
+}
+
+/// Checks the expression `e`, which may be a type: Go's
+/// `exprOrType`.
+pub fn expr_or_type(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
+    raw_expr(check, x, e);
+    exclude(check, x, Wanted::Any);
+}
+
+/// Reports the operand `x` if it is what is not `wanted`, and makes
+/// it invalid: Go's `exclude`.
+pub fn exclude(check: &mut Checker<'_>, x: &mut Operand, wanted: Wanted) {
+    let (code, what) = if x.mode == Mode::NoValue {
+        let what = if wanted == Wanted::Value {
+            "used as value"
+        } else {
+            "used as value or type"
+        };
+        (Code::TooManyValues, what)
+    } else if x.mode == Mode::Builtin && wanted != Wanted::Any {
         (Code::UncalledBuiltin, "must be called")
-    } else if x.mode == Mode::TypeExpr {
+    } else if x.mode == Mode::TypeExpr && wanted == Wanted::Value {
         (Code::NotAnExpr, "is not an expression")
     } else {
         return;
@@ -151,12 +182,6 @@ pub fn expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
     let msg = format!("{} {what}", operand_text(check, x));
     error(check, span_of(check, x), code, msg);
     x.invalidate();
-}
-
-/// Checks the expression `e`, which may be a type: Go's
-/// `exprOrType`.
-pub fn expr_or_type(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
-    raw_expr(check, x, e);
 }
 
 /// Reports a number that is written in a way the Go version of

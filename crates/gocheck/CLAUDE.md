@@ -11,8 +11,9 @@ The checker is built in slices. So far it checks packages of
 constant, variable and type declarations (types without type
 parameters, made of names, pointers, arrays, slices, maps, channels,
 structs, functions and interfaces), with selectors of fields and
-methods, composite literals, index and slice expressions and type
-assertions in their values, and declines every
+methods, composite literals, index and slice expressions, type
+assertions and calls of the built-in functions but `append` in their
+values, and declines every
 other package, so that it never gives half an answer. Nothing calls it yet: the server
 needs functions first.
 
@@ -35,14 +36,16 @@ needs functions first.
   struct and function types, `faced.go` those with interface
   types, `selected.go` those with selectors, `composed.go` those
   with composite literals, `indexed.go` those with index and slice
-  expressions and `asserted.go` those with type assertions, `random.go` makes
+  expressions, `asserted.go` those with type assertions and `called.go`
+  those with calls of built-in functions, `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
   `selectors.go` their selectors and the declarations that selectors
   find something in and `composing.go` their composite literals and
   the declarations whose types those literals are of, `indexing.go`
   their index and slice expressions and types with type arguments,
-  `asserting.go` their type assertions, and
+  `asserting.go` their type assertions, `calling.go` their calls of
+  built-in functions, and
   `corpus.go` reads the constant
   declarations of Go's own source for them, and the variable and
   type declarations that are in the slice. It is its own Go module.
@@ -52,8 +55,8 @@ needs functions first.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 3,030 packages
-without needing Go: 915 packages written by hand, each at two Go
+The gate compares with Go's recorded answers for 3,092 packages
+without needing Go: 946 packages written by hand, each at two Go
 versions, in `src/tests/recorded.tsv`, and 1,200 random ones in
 `src/tests/random.tsv`. They are two files because a file that a
 test includes may not pass a million bytes. After a change, compare
@@ -92,7 +95,12 @@ operand with a type assertion, one expression in twelve and one
 variable in three of a typed file are asserted to a type of a list
 that holds types with and without the methods of the interfaces, and
 a selecting file asserts its variables of struct and interface types
-(`asserting.go`).
+(`asserting.go`). Two packages of three, of any kind, call built-in
+functions: one leaf in ten is a call that makes sense of what a
+package may declare, one expression in ten and one variable in four
+of a typed file call a built-in function, mostly with as many
+arguments as it wants, some of them types, `...` or names that are
+no built-in function (`calling.go`).
 A large run draws on the
 declarations of the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
@@ -108,7 +116,19 @@ whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
 
-On 2026-12-10, with type assertions in the slice, all 1,309,150
+On 2026-12-11, with calls of built-in functions in the slice, all
+1,309,420 answers of the two commands above and of three more files
+of 300,000 (`-seed 3` to `5`) agreed. Go answered 1,256,660 of the
+packages in full, and 399,430 of those call a built-in function.
+48,834 are `unbuilt` on both sides, 3,155 are `endless`, 715 are
+`panic`, 109 of them with `unbuilt` as a second answer, 31 are
+`silent` and 25 are `overflow`. The first file found one mistake that
+the packages by hand had missed: whether an expression has called a
+function belongs to the declaration that is checked, as Go's
+`environment` holds it, so a call in the value of a variable that the
+argument of `len` refers to does not make the length a value.
+
+Before that, with type assertions in the slice, all 1,309,150
 answers of the two commands above and of three more files of 300,000
 (`-seed 3` to `5`) agreed, and so did the gate's packages on the
 first run. Go answered 1,266,489 of the packages in full, and 63,423
@@ -243,8 +263,8 @@ end there, and writes `endless`. It catches a panic of the checker
 and writes `panic`, and `panic`, `or` and `unbuilt` on three lines
 for a package that also has what the Rust checker declines when it
 reaches it (`mayDecline` in `built.go`: a call of something named
-like a built-in function or of what may be a value of a function
-type, a struct tag that is no UTF-8): nobody knows whether Go would
+`append` or of what may be a value of a function type, a struct tag
+that is no UTF-8): nobody knows whether Go would
 have reached that place.
 
 Two bugs it cannot catch inside one process: Go's stack overflows,
@@ -309,16 +329,37 @@ nanoseconds for one check:
 | `check/literals` | 1,981,784 | 10,419,927 | 5.3 |
 | `check/indexes` | 758,947 | 6,381,962 | 8.4 |
 | `check/asserts` | 762,954 | 5,300,194 | 6.9 |
+| `check/builtins` | 795,570 | 7,292,144 | 9.2 |
 
 `check/asserts` was timed after the others, in five runs of its own
-on 2026-12-10.
+on 2026-12-10, and `check/builtins` in three runs on 2026-12-11.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
 nothing. What a change costs the old cases is counted in
 instructions (callgrind, a scratch crate for each side that runs one
-case, minus a run of no rounds), against the checker before type
-assertions:
+case, minus a run of no rounds), against the checker before calls of
+built-in functions:
+
+| case | before | with built-in calls | |
+| --- | ---: | ---: | ---: |
+| 20 rounds of `check/small` | 2,096,651 | 2,098,637 | +0.09% |
+| 20 rounds of `check/table` | 246,019,111 | 246,884,137 | +0.35% |
+| 20 rounds of `check/vars` | 183,964,068 | 184,836,754 | +0.47% |
+| 20 rounds of `check/types` | 112,954,746 | 113,209,232 | +0.23% |
+| 20 rounds of `check/shapes` | 215,649,522 | 216,001,596 | +0.16% |
+| 20 rounds of `check/faces` | 312,593,054 | 312,842,600 | +0.08% |
+| 20 rounds of `check/selects` | 241,832,196 | 242,869,270 | +0.43% |
+| 20 rounds of `check/literals` | 491,836,093 | 493,692,767 | +0.38% |
+| 20 rounds of `check/indexes` | 211,203,450 | 212,305,644 | +0.52% |
+| 20 rounds of `check/asserts` | 223,683,299 | 223,977,933 | +0.13% |
+| 20 rounds of `check/errors` | 190,665,425 | 191,052,299 | +0.20% |
+
+No old case calls a built-in function. What they pay is `expr`,
+which is now `raw_expr` and Go's `exclude` with the set of modes
+asked for, where it was one test of the mode.
+
+With type assertions the counts against the checker before had been:
 
 | case | before | with assertions | |
 | --- | ---: | ---: | ---: |
@@ -486,6 +527,14 @@ what any assignment of an untyped constant costs: each of the
 constants is converted to the type of its element and its row
 written again (`convert_untyped`, `update_expr_type`), and a string
 constant allocates its value.
+
+`check/builtins` is 1,000 lines of eight kinds: a slice and a map
+that `make` makes, the length and capacity of the slice, a constant
+of lengths, the least of three values, a complex number, a pointer
+that `new` gives with a copy of the slice, and the parts of the
+complex number. Each call records the function type of the built-in
+function, a signature with its variables, as Go's
+`recordBuiltinType` does.
 
 `check/asserts` is 1,000 lines of eight kinds: an interface of two
 methods, a struct that embeds it, a variable of the interface, an
@@ -694,6 +743,47 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Built-in calls
+
+The change for calls of built-in functions was broken on its own
+lines alone, on 2026-12-11: 429 one-line breaks of `src/builtins.rs`,
+`src/makes.rs`, `src/numbers.rs`, the changed lines of `src/call.rs`,
+`src/assign.rs`, `src/expr.rs`, `src/unary.rs`, `src/version.rs`,
+`src/index.rs`, `src/checker.rs` and `Builtin::arity` of `gotypes`.
+320 fail a test (1 by never ending), 82 do not compile and 27 pass.
+The first round had 50 that passed. They were closed with a package
+by hand of what the breaks asked for (`called.go`: the call flag
+reset and restored around `len`, `len` of `[0]int`, `make` with equal
+sizes, `copy` into `[]byte` from what is no string, untyped shifts
+in `complex`, `real`, `imag` and `min`, a call with no value that is
+selected, indexed or called) and two lines that nothing read: Go's
+`x.expr = call`, which `raw_expr` writes for every expression, and the
+mode of `print` before `no_value` writes it. Of the 28 then left,
+300,000 recorded packages caught one, `imag(nil)` (a package by hand
+now). The 27 that pass, also against 300,000 recorded packages:
+
+- 6 are a `return false` that becomes `return true`, or is dropped,
+  where `x` is invalid already: `call_expr` makes it invalid in either
+  case, and `min` goes on to rows that an invalid operand never
+  writes.
+- 6 are the answer for an argument that the count of the arguments
+  guarantees (a `let else`).
+- 4 are the start value of `Env::call_or_recv`: `len` and `cap` set it
+  before they read it.
+- 2 are the kinds of the variables of the function type that is
+  recorded for a built-in function: its text does not show them.
+- 2 are `byte` and `uint8` for the element of `[]byte` in `copy`:
+  the two are identical.
+- 2 are the `last` flag of `update_expr_type` for the arguments of
+  `min` and `max`, and 1 the mode `Variable` for `Value` in `fold`,
+  which the end of `extreme` writes again.
+- 2 are an error of `len` and `make` for a type that has no
+  underlying type yet: `is_complete` reports such a type before.
+- 1 is the arm of `by_name` for `append` and the functions of
+  `unsafe`, which nothing reaches.
+- 1 is the cause asked for in the special case of `copy`: speed
+  alone.
 
 ### Type assertions
 

@@ -38,6 +38,9 @@ type generator struct {
 	// asserts says that it writes type assertions too: three
 	// packages of four that select do.
 	asserts bool
+	// calls says that it calls built-in functions too: two packages
+	// of three do.
+	calls bool
 	// later are the types that a composing file declares after the
 	// one that is being written.
 	later []string
@@ -140,6 +143,9 @@ func (g *generator) leaf(kind byte) string {
 	if g.asserts && g.chance(8) {
 		return pick(g, assertedUses)
 	}
+	if g.calls && g.chance(10) {
+		return pick(g, calledUses)
+	}
 	if g.selects && g.chance(6) {
 		if g.chance(2) {
 			return g.selector(pick(g, names))
@@ -210,6 +216,9 @@ func (g *generator) expr(kind byte, depth int) string {
 	}
 	if g.asserts && g.chance(12) {
 		return g.asserted(sub())
+	}
+	if g.calls && g.chance(10) {
+		return g.called(sub)
 	}
 	switch g.random.IntN(12) {
 	case 0:
@@ -461,6 +470,9 @@ func (g *generator) operand() string {
 	if g.asserts && g.chance(3) {
 		return g.asserted(pick(g, typedVars))
 	}
+	if g.calls && g.chance(4) {
+		return g.called(func() string { return pick(g, typedVars) })
+	}
 	return pick(g, typedVars)
 }
 
@@ -621,6 +633,7 @@ func (g *generator) pkg() (string, []string) {
 	g.composes = g.selects && !g.chance(3)
 	g.indexes = g.selects && !g.chance(4)
 	g.asserts = g.selects && !g.chance(4)
+	g.calls = !g.chance(3)
 	name := "p"
 	if g.chance(15) {
 		name = pick(g, []string{"main", "_", "q", "init"})

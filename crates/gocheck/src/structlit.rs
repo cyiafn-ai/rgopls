@@ -73,7 +73,7 @@ pub fn struct_lit(
             error(check, span_of(check, x), Code::InvalidStructLit, msg);
             break;
         };
-        assignment(check, x, field, CONTEXT);
+        assignment(check, x, Some(field), CONTEXT);
     }
     if elts.len() < fields.fields.len() {
         let typ = type_text(check, base);
@@ -126,7 +126,7 @@ fn keyed(
     }
     let typ = check.store.objects.get(field).and_then(|field| field.typ);
     if let Some(typ) = typ {
-        assignment(check, x, typ, CONTEXT);
+        assignment(check, x, Some(typ), CONTEXT);
     }
     let Some((other, shared)) = visited.insert(index.as_slice(), field) else {
         return;

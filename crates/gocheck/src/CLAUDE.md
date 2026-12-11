@@ -6,9 +6,10 @@ takes the `Checker`, because a type has one `impl` block here.
 
 - `lib.rs` declares the modules and names what the crate offers.
 - `checker.rs` is `check`, `Config`, `Checked` and the `Checker` with
-  its `Env`, `Decl`, `Declares` and `Group`: Go's `Checker`,
-  `checkFiles` and `initFiles`. It is near the limit of 500 lines:
-  what a slice adds goes elsewhere.
+  its `Env`: Go's `Checker`, `checkFiles` and `initFiles`. What a
+  slice adds goes elsewhere where it can.
+- `declinfo.rs` is `Decl`, `Declares` and `Group`, what a declaration
+  of the package declares: Go's `declInfo`.
 - `built.rs` is `Unchecked`, why a package gets no answer, `built`,
   the rule on the syntax that decides it, and `Built`, an expression
   by its kind as far as the kind is checked.
@@ -73,8 +74,15 @@ takes the `Checker`, because a type has one `impl` block here.
   `Written`, where an interface type stands.
 - `unary.rs` and `binary.rs` are the operators, `comparison.rs` the
   comparisons and `shift.rs` the shifts.
-- `call.rs` is a call: a conversion, the error for what is no
-  function, or the reason to decline. `conversion.rs` is Go's `conversion` and `convertibleTo`.
+- `call.rs` is a call: a conversion, a call of a built-in function,
+  the error for what is no function, or the reason to decline.
+  `conversion.rs` is Go's `conversion` and `convertibleTo`.
+- `builtins.rs` is a call of a built-in function: Go's `builtin` with
+  the arguments and their count, `len`, `cap`, `clear`, `close`,
+  `delete`, `panic`, `print`, `println` and `recover`, and
+  `recordBuiltinType`. `makes.rs` is `make`, `new` and `copy` with
+  Go's `sliceElem`, and `numbers.rs` `complex`, `real`, `imag`, `min`
+  and `max`.
 - `constant.rs` is whether a constant fits a type, its rounded value
   and the overflow of an operation: Go's `const.go`.
 - `untyped.rs` gives untyped operands their types: Go's
@@ -121,9 +129,9 @@ selectors, composite literals, index and slice expressions, type
 assertions, calls,
 and the types `[N]T`, `[]T`,
 `map[K]V`, channels, struct types, function types and interface
-types. A call must convert: a
-call of a built-in function or of a value of a function type is
-declined while it is checked, and so is a struct type with a tag that
+types. A call must convert or call a built-in function: a call of
+`append` or of a value of a function type is declined while it is
+checked, and so is a struct type with a tag that
 is no UTF-8. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
 else (a function literal, a type parameter) is
@@ -506,6 +514,55 @@ Go facts that the code keeps:
   for `m`) is plain `missing method m`: Go's `missingMethod` names
   what it finds in other letters only when that is a method.
 
+## Built-in calls
+
+`call_expr` hands a call of a built-in function to `builtin`, which
+follows Go's order: `...` is refused for all of them; the arguments
+are checked as values, but `make` and `new` read their own; then
+their count against `Builtin::arity` of `gotypes` (Go's
+`predeclaredFuncs`); then the function itself. A call that is valid
+and no constant sets `Env::call_or_recv` (Go's `hasCallOrRecv`), as
+a receive does: `len` and `cap` of an array are constants only if
+their argument calls and receives nothing, so they ask afresh for it
+and restore the question of the expression around them. The flag is
+part of the declaration's `Env`, as in Go: a call in the value of
+another declaration that the argument refers to does not count.
+
+What a call gives is recorded for the function as Go's
+`recordBuiltinType` does: a function type of the result and the
+default types of the arguments (`record_builtin`), also for each
+parenthesis around the name, and not for a call that is a constant.
+A call without a result is `Mode::NoValue` with the empty tuple as
+its type, which Go writes `()`.
+
+- `append` is declined (`Unchecked::BuiltinCall`): its arguments are
+  Go's `arguments`, which come with calls of functions. The functions
+  of `unsafe` need an import.
+- `assignment` takes no target (`None`) for `print`, `println` and an
+  untyped argument of `new`: an untyped operand gets its default type
+  and nil is `use of untyped nil in argument to ...`.
+- `expr.rs` has Go's `exclude` with the three sets that are asked
+  (`Wanted`): a value, a value or a type (`new`), anything
+  (`expr_or_type`).
+- `min`, `max` and `clear` need go1.21, and `new` of a value go1.26
+  (`Since`). Go checks the version of `new` after the argument, and
+  only if that has no error.
+- `index` returns the type of a size of `make`, the invalid type after
+  an error (`Index::typ`).
+
+Go facts that the code keeps:
+
+- `length and capacity swapped` stands at the length, Go's
+  `argList[1]`, which is the first size.
+- `len` of a pointer to an array is a constant too: Go's
+  `arrayPtrDeref`. Go 1.27 panics on `type U [len(new(U))]int`, whose
+  pointer points to a type that is still being declared, and the
+  checker says `stuck` there.
+- The arguments of `min` and `max` all get the type of the result in
+  the record, also the untyped ones (`update_expr_type` with `last`).
+- `complex` of two untyped constants makes each a float when its
+  imaginary part is zero, before it matches them.
+
 ## Deep nesting
 
 The checker calls itself for each level of an expression and for each
@@ -625,7 +682,8 @@ line can ask for another one for its file (`version.rs`, with Go's
 rule that a line which asks for less than go1.21 gets go1.21). `Lang`
 says what a
 file allows, and the checks so far are the number literals of go1.13,
-the predeclared `any` and `comparable` of go1.18, an element of an
+the predeclared `any` and `comparable` of go1.18, `min`, `max` and
+`clear` of go1.21, `new` of a value of go1.26, an element of an
 interface that is no interface (go1.18) and a method that two
 embedded interfaces both bring (go1.14). A version newer than go1.27
 is an error, as in Go.
@@ -707,8 +765,13 @@ was a deliberate break that no recorded package noticed.
   type parameter value`. No type parameter is built.
 - `typeAssertion`: the words of a type switch, which needs
   statements.
+- `builtin`: `append`, the functions of `unsafe`, `panic` recorded for
+  a function with results (`isPanic`), which needs function bodies,
+  the type sets of type parameters in every function, and
+  `mismatched slice element types` of `sliceElem`. `make` reports `no
+  specific type` only for a type parameter.
 - `isValidIndex`: the index that may be negative and the words for
-  what the index is of, which `make` asks for.
+  what the index is of, which the functions of `unsafe` ask for.
 - `indexExpr`: a generic function to instantiate, the type
   parameters whose types all have elements, and the test that the
   type of an element is set. No generic type or function is built.
@@ -802,6 +865,6 @@ Go's whole tables, though not every kind occurs.
 ## Not here yet
 
 Local variables, type switches, function literals,
-type parameters, functions and statements, calls of functions and
-built-in functions, imports, and with them the rest of Go's `Info`:
+type parameters, functions and statements, calls of functions and of
+`append`, imports, and with them the rest of Go's `Info`:
 instances, and the implicits other than parameters.

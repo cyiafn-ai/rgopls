@@ -272,6 +272,29 @@ fn asserted(at: usize) -> String {
     }
 }
 
+/// The declaration `at` of a table of calls of built-in functions,
+/// which is one of eight kinds: a slice and a map that `make` makes,
+/// the length and capacity of the slice, a constant of lengths, the
+/// least of three values, a complex number, a pointer that `new` gives
+/// with a copy of the slice, and the parts of the complex number.
+fn called(at: usize) -> String {
+    let before = |back: usize| at - back;
+    match at % 8 {
+        0 => format!("var s{at} = make([]int, {}, 10)\n", at % 7 + 1),
+        1 => format!("var m{at} = make(map[string]int, {at})\n"),
+        2 => format!("var n{at} = len(s{}) + cap(s{})\n", before(2), before(2)),
+        3 => format!("const l{at} = len(\"abcdef\") + len([4]int{{}})\n"),
+        4 => format!("var x{at} = min(n{}, len(m{}), 3)\n", before(2), before(3)),
+        5 => format!("var c{at} = complex(float64(n{}), 1)\n", before(3)),
+        6 => format!(
+            "var p{at} = len(new([4]int)) + copy(s{}, s{})\n",
+            before(6),
+            before(6)
+        ),
+        _ => format!("var r{at} = real(c{}) + imag(c{})\n", before(2), before(2)),
+    }
+}
+
 /// A file of `count` constants, each with an error of one of three
 /// kinds.
 fn wrong(count: usize) -> String {
@@ -383,5 +406,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     timed("check/selects", vec![file((0..COUNT).map(selected))])?;
     timed("check/literals", vec![file((0..COUNT).map(composed))])?;
     timed("check/indexes", vec![file((0..COUNT).map(indexed))])?;
-    timed("check/asserts", vec![file((0..COUNT).map(asserted))])
+    timed("check/asserts", vec![file((0..COUNT).map(asserted))])?;
+    timed("check/builtins", vec![file((0..COUNT).map(called))])
 }

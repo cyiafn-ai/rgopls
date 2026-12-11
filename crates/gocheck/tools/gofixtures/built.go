@@ -70,8 +70,7 @@ func plainFiles(files []*ast.File) bool {
 const panicked = "panic"
 
 // mayDecline reports whether the files have what the Rust checker
-// declines once it reaches it: a call that names a function by a name
-// that the universe has for a built-in function, a call of what may
+// declines once it reaches it: a call of `append`, a call of what may
 // be a value of a function type, or a struct tag that is no UTF-8.
 // If go/types panics on such a package, nobody knows whether it would
 // have reached that place, so the Rust checker may also decline the
@@ -97,8 +96,7 @@ func mayDecline(files []*ast.File) bool {
 			switch n := n.(type) {
 			case *ast.CallExpr:
 				if id, _ := ast.Unparen(n.Fun).(*ast.Ident); id != nil {
-					_, builtin := types.Universe.Lookup(id.Name).(*types.Builtin)
-					found = found || builtin
+					found = found || id.Name == "append"
 				}
 				found = found || mayBeValue(n.Fun, vars)
 			case *ast.Field:
@@ -143,8 +141,8 @@ func utf8Tag(lit *ast.BasicLit) bool {
 //
 // A package is built when its files have only constant, variable and
 // type declarations, their expressions and types are of the kinds of
-// plain, no call that the checker reached names a built-in function
-// or calls a value of a function type, and no struct type that it
+// plain, no call that the checker reached calls `append` or a value
+// of a function type, and no struct type that it
 // reached has a tag that is no UTF-8. The syntax is asked before
 // go/types is (plainFiles).
 func built(c *checked) bool {
@@ -159,7 +157,7 @@ func built(c *checked) bool {
 		}
 		if call, _ := n.(*ast.CallExpr); call != nil {
 			if id, _ := ast.Unparen(call.Fun).(*ast.Ident); id != nil {
-				if _, called := c.info.Uses[id].(*types.Builtin); called {
+				if called, _ := c.info.Uses[id].(*types.Builtin); called != nil && called.Name() == "append" {
 					ok = false
 				}
 			}

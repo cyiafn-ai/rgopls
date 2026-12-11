@@ -124,20 +124,25 @@ pub fn new_target(check: &Checker<'_>, typ: TypeId) {
 /// type `target` and gives an untyped operand its type: Go's
 /// `assignment`. `context` says in the error what is assigned.
 ///
-/// An untyped operand that goes into an interface gets its default
-/// type. Go's case of a target without a type is the blank name of an
-/// assignment statement, which is not built. Nothing is said of an
+/// An untyped operand that goes into an interface, or nowhere (no
+/// target, as an argument of `print` or `new`), gets its default
+/// type, and untyped nil cannot go nowhere. Nothing is said of an
 /// invalid operand, and every caller gives a value: none is a type, a
 /// built-in function or the result of a call without one.
-pub fn assignment(check: &mut Checker<'_>, x: &mut Operand, target: TypeId, context: &str) {
+pub fn assignment(check: &mut Checker<'_>, x: &mut Operand, target: Option<TypeId>, context: &str) {
     if !x.is_valid() {
         return;
     }
     if !is_typed(check.store, x.typ) {
-        let aim = if is_plain_interface(check, target) {
-            default_type(check.store, x.typ)
-        } else {
-            target
+        if target.is_none() && x.typ == Basic::UntypedNil.id() {
+            let msg = format!("use of untyped nil in {context}");
+            error(check, span_of(check, x), Code::UntypedNilUse, msg);
+            x.invalidate();
+            return;
+        }
+        let aim = match target {
+            Some(target) if !is_plain_interface(check, target) => target,
+            Some(_) | None => default_type(check.store, x.typ),
         };
         match implicit(check, x, aim) {
             Ok((typ, val)) => take(check, x, typ, val),
@@ -160,6 +165,9 @@ pub fn assignment(check: &mut Checker<'_>, x: &mut Operand, target: TypeId, cont
             }
         }
     }
+    let Some(target) = target else {
+        return;
+    };
     new_target(check, target);
     if let Err(Unassignable { code, cause }) = assignable_to(check, x, target, true) {
         let colon = if cause.is_empty() { "" } else { ": " };
@@ -192,7 +200,7 @@ pub fn init_const(check: &mut Checker<'_>, obj: ObjId, x: &mut Operand) {
     }
     let typ = declared.unwrap_or(x.typ);
     set_type(check, obj, typ);
-    assignment(check, x, typ, "constant declaration");
+    assignment(check, x, Some(typ), "constant declaration");
     if x.is_valid() {
         check.store.objects.set_value(obj, x.val.clone());
     }
@@ -225,7 +233,7 @@ pub fn init_var(check: &mut Checker<'_>, lhs: ObjId, x: &mut Operand, context: &
         return;
     }
     set_type(check, lhs, typ);
-    assignment(check, x, typ, context);
+    assignment(check, x, Some(typ), context);
 }
 
 /// A count with its unit, as Go's `measure` writes it.

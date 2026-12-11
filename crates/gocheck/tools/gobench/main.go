@@ -225,6 +225,37 @@ func composed(n int) string {
 	return src.String()
 }
 
+// called is a file of n declarations of eight kinds: a slice and a map
+// that make makes, the length and capacity of the slice, a constant of
+// lengths, the least of three values, a complex number, a pointer that
+// new gives with a copy of the slice, and the parts of the complex
+// number.
+func called(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		switch at % 8 {
+		case 0:
+			fmt.Fprintf(&src, "var s%d = make([]int, %d, 10)\n", at, at%7+1)
+		case 1:
+			fmt.Fprintf(&src, "var m%d = make(map[string]int, %d)\n", at, at)
+		case 2:
+			fmt.Fprintf(&src, "var n%d = len(s%d) + cap(s%d)\n", at, at-2, at-2)
+		case 3:
+			fmt.Fprintf(&src, "const l%d = len(\"abcdef\") + len([4]int{})\n", at)
+		case 4:
+			fmt.Fprintf(&src, "var x%d = min(n%d, len(m%d), 3)\n", at, at-2, at-3)
+		case 5:
+			fmt.Fprintf(&src, "var c%d = complex(float64(n%d), 1)\n", at, at-3)
+		case 6:
+			fmt.Fprintf(&src, "var p%d = len(new([4]int)) + copy(s%d, s%d)\n", at, at-6, at-6)
+		default:
+			fmt.Fprintf(&src, "var r%d = real(c%d) + imag(c%d)\n", at, at-2, at-2)
+		}
+	}
+	return src.String()
+}
+
 // asserted is a file of n declarations of eight kinds: an interface of
 // two methods, a struct that embeds it, a variable of the interface, an
 // assertion to the struct, one to a pointer to it with the value that
@@ -426,4 +457,5 @@ func main() {
 	timed("check/literals", composed(count))
 	timed("check/indexes", indexed(count))
 	timed("check/asserts", asserted(count))
+	timed("check/builtins", called(count))
 }
