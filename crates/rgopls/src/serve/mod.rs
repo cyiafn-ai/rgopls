@@ -15,6 +15,7 @@ mod diagnose;
 mod diagnostics;
 mod folders;
 mod folding;
+mod format;
 mod fresh;
 mod handshake;
 mod head;

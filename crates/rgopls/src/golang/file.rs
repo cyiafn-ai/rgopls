@@ -15,7 +15,9 @@ use super::mend::{self, Mended, Text};
 /// then the places are those of the text with the additions, as in gopls.
 #[derive(Debug)]
 pub struct File<'src> {
-    /// The text.
+    /// The text as the editor or the disk gave it.
+    given: &'src [u8],
+    /// The text, with gopls's additions where it has any.
     src: Cow<'src, [u8]>,
     /// Where the lines of the text start, as editors count them.
     lines: Cow<'src, Lines>,
@@ -38,25 +40,37 @@ impl<'src> File<'src> {
     }
 
     /// The file of `src`, whose lines start as `lines` says if known.
-    fn mapped(src: &'src [u8], lines: Option<&'src Lines>) -> Self {
-        let mut mended = mend::parse(src);
+    fn mapped(given: &'src [u8], lines: Option<&'src Lines>) -> Self {
+        let mut mended = mend::parse(given);
         let (src, lines) = mended.src.take().map_or_else(
             || {
-                let lines = lines.map_or_else(|| Cow::Owned(Lines::of(src)), Cow::Borrowed);
-                (Cow::Borrowed(src), lines)
+                let lines = lines.map_or_else(|| Cow::Owned(Lines::of(given)), Cow::Borrowed);
+                (Cow::Borrowed(given), lines)
             },
             |added| {
                 let lines = Cow::Owned(Lines::of(&added));
                 (Cow::Owned(added), lines)
             },
         );
-        Self { src, lines, mended }
+        Self {
+            given,
+            src,
+            lines,
+            mended,
+        }
     }
 
-    /// The text.
+    /// The text, with gopls's additions where it has any.
     #[must_use]
     pub fn src(&self) -> &[u8] {
         &self.src
+    }
+
+    /// The text as the editor or the disk gave it, before gopls added
+    /// to it: what gopls formats when the file has a syntax error.
+    #[must_use]
+    pub const fn given(&self) -> &[u8] {
+        self.given
     }
 
     /// The tree, mended where the file has a syntax error.
@@ -103,7 +117,8 @@ impl<'src> File<'src> {
     }
 
     /// How an editor names the places of the text.
-    fn mapper(&self) -> Mapper<'_> {
+    #[must_use]
+    pub fn mapper(&self) -> Mapper<'_> {
         Mapper::with_lines(&self.src, &self.lines)
     }
 

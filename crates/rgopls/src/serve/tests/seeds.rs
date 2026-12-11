@@ -164,3 +164,39 @@ fn the_seeds_with_document_symbols_get_the_answers_of_gopls() {
     let recorded = include_bytes!("symbolled.tsv");
     assert_eq!(recorded::compare_on(8, recorded, answer), Ok(9));
 }
+
+/// And every seed in which an editor asks for the edits that format a
+/// file: Go files clean, messy, broken and with bytes that are not
+/// UTF-8, `go.mod` and `go.work` files, files of other kinds or that
+/// cannot be read, and gofumpt.
+#[cfg(unix)]
+#[test]
+fn the_seeds_with_formatting_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("formatted.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(9));
+}
+
+/// gopls formats a Go file without errors with gofumpt when the setting
+/// `gofumpt` is on, which is not ported. The last seed with formatting
+/// has the setting and a broken file, which gofmt formats; made clean,
+/// the file is refused.
+#[cfg(unix)]
+#[test]
+fn formatting_with_gofumpt_is_refused() {
+    let recorded = include_bytes!("formatted.tsv");
+    let last = recorded
+        .split(|&byte| byte == b'\n')
+        .rfind(|line| !line.is_empty())
+        .unwrap();
+    let quoted = last.split(|&byte| byte == b'\t').next().unwrap();
+    let input = gosyntax::literal::unquote_bytes(quoted).unwrap();
+    let input = String::from_utf8(input.into_owned()).unwrap();
+    assert!(input.contains("gofumpt"), "{input}");
+    let clean = input.replacen("if x", "x()", 1);
+    assert_ne!(clean, input);
+    let answered = answer(clean.as_bytes());
+    assert!(
+        answered.contains("rgopls: formatting with gofumpt is not built yet"),
+        "{answered}"
+    );
+}

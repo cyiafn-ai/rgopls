@@ -71,6 +71,9 @@ func furnish(ws string) {
 		"fold/bad.go":  foldedBroken,
 		"fold/f.txt":   foldedOnDisk,
 		"fold/dir.go/": "",
+		// A go.mod with a byte that is not UTF-8 before what Go's
+		// printer changes: Go's diff counts the byte as three.
+		"fold/testdata/go.mod": "module   example.com/t // \xff\n\ngo   1.27\n",
 	}
 	for name, text := range files {
 		path := filepath.Join(ws, filepath.FromSlash(name))

@@ -146,14 +146,22 @@ where
     if kind != Some(Kind::Go) {
         return Ok(Read::Other(kind));
     }
+    Ok(parse_go(server, uri, answer))
+}
+
+/// The answer `answer` makes of the Go file `uri`, with the text the
+/// editor has or else the one on disk: gopls's `ParseGo`. A file that
+/// cannot be read is [`Read::Unread`].
+pub fn parse_go<W, T, F>(server: &Server<W>, uri: &str, answer: F) -> Read<T>
+where
+    W: Write + Send,
+    F: FnOnce(&File<'_>) -> T,
+{
     if let Some(open) = server.session.overlay(uri) {
-        return Ok(Read::Go(answer(&File::with_lines(
-            open.text(),
-            open.lines(),
-        ))));
+        return Read::Go(answer(&File::with_lines(open.text(), open.lines())));
     }
-    Ok(match server.session.text(uri) {
+    match server.session.text(uri) {
         Ok(text) => Read::Go(answer(&File::parse(&text))),
         Err(error) => Read::Unread(error),
-    })
+    }
 }

@@ -14,7 +14,9 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   what the `go` command prints at white space as Go does, and
   `gotypes` knows which compilers and processors have sizes of types,
   which a load of packages asks the command for. `golist` lists
-  packages in place of `go list` where it answers as the command does. For tests only, `recorded`
+  packages in place of `go list` where it answers as the command does.
+  `gofmt` prints a Go file for formatting and `godiff` makes the edits
+  to the printed text as gopls's diff does. For tests only, `recorded`
   compares with what gopls answered, `goregexp` matches the patterns
   of gopls's own tests and `marker` runs gopls's marker tests, and
   `stopwatch` times the benchmark. A dependency from outside the workspace needs
@@ -98,7 +100,9 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   `record.sh selected > FILE` records 5,000 sessions in which an editor
   asks for selection ranges (`dump/selected.go`, with their seeds), for
   `RGOPLS_SESSIONS`, and `record.sh symbolled > FILE` 5,000 in which
-  it asks for document symbols (`dump/symbolled.go`).
+  it asks for document symbols (`dump/symbolled.go`), and `record.sh
+  formatted > FILE` 5,000 in which it asks for formatting
+  (`dump/formatted.go`).
   `record.sh symbols > FILE` records the document symbols gopls finds
   in 30,000 such files (`dump/symbols.go`), for
   `RGOPLS_SYMBOLS=FILE cargo test --release -p rgopls symbols_agree`.

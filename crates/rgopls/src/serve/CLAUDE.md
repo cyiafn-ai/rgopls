@@ -6,7 +6,8 @@ gopls's `internal/cmd/serve.go`, `internal/lsprpc`, and of
 views of its folders with the packages their loads list, up to where
 gopls checks the types of a package or asks for packages again,
 the diagnosis of those views after each change to the files, and the
-folding ranges, selection ranges and document symbols of a file.
+folding ranges, selection ranges, document symbols and formatting of
+a file.
 
 - `mod.rs` is `run`: it starts the thread that reads and the thread that
   answers, and returns the exit of the program. `refusal` says why a
@@ -51,8 +52,9 @@ folding ranges, selection ranges and document symbols of a file.
 - `lookup.rs` is the view that answers for a file: `view_of`,
   gopls's `SnapshotOf`, `file_of`, its `FileOf`, and `asked`, which
   a request about a file starts with; `kind_of`, gopls's
-  `Snapshot.FileKind`; and `read_go`, which reads the Go file of a
-  request for an answer.
+  `Snapshot.FileKind`; `read_go`, which reads the Go file of a
+  request for an answer, and `parse_go`, gopls's `ParseGo`, its last
+  step.
 - `folding.rs` holds `textDocument/foldingRange`: it finds the file
   and writes what `crate::golang::folding` folds in it.
 - `selection.rs` holds `textDocument/selectionRange`: it writes the
@@ -60,6 +62,9 @@ folding ranges, selection ranges and document symbols of a file.
   the next one out as its parent.
 - `symbols.rs` holds `textDocument/documentSymbol`: it writes what
   `crate::golang::symbols` finds as a tree or a flat list.
+- `format.rs` holds `textDocument/formatting`: the edits, by
+  `godiff`, from the text to what `gofmt` prints for a Go file and
+  what `gomodfile` prints for a `go.mod` or `go.work` file.
 - `orphans.rs` is the look for the package of an open file (`seek`,
   gopls's `MetadataForFile`) and `diagnose`, which finds the open
   files that have none: gopls's `OrphanedFileDiagnostics`.
@@ -691,6 +696,23 @@ of the file holds for every question gopls answers with `FileOf`.
   for 100 functions (best median of five runs of 200 changes, over a
   pipe, with a client that does not decode the answer, which costs
   about 6 ms in Python for 2,000 symbols).
+- Formatting (`textDocument/formatting`) answers the edits from the
+  text to its formatted form, `[]` when there are none, each a
+  `range` and a `newText`, in the order of the text. A Go file is
+  formatted by `gofmt::source`. A Go file with a syntax error is
+  formatted from the text as given, which fails with Go's text of
+  the error list, code 0, unless gofmt reads it as a list of
+  declarations, and then the edits are those from the text gopls
+  repaired (`golang::File::src`), as in gopls. A `go.mod` or
+  `go.work` file is parsed as gopls's `ParseMod` and `ParseWork`
+  do, under its path, and a parse error is the answer, code 0, with
+  Go's lines `<path>:<line>: <message>`. Any other kind is `null`.
+  Go's diff counts a byte that is not UTF-8 as three, so a later
+  edit is off, and one that ends past the text is gopls's error
+  `end: invalid offset <n> (want 0-<len>)`; only a file on disk can
+  have such a byte. With the setting `gofumpt` a Go file without
+  errors answers code 0, `rgopls: formatting with gofumpt is not
+  built yet`: gopls runs gofumpt, which is not ported.
 - An answer deeper than Go's encoder writes, a selection 9,997 nodes
   deep, is not sent at all, and gopls logs why with type 1 (see
   `crates/jsonrpc`). The request is never answered.
@@ -799,7 +821,8 @@ it is `diagnoseChangedViews` (`round.rs`).
 - Only what is listed above is built. A method that gopls has and this
   does not is answered with code 0 and `rgopls: the method "<Function>"
   is not built yet`. Of the questions about Go code only folding
-  ranges, selection ranges and document symbols are answered.
+  ranges, selection ranges, document symbols and formatting are
+  answered.
 - `initialize` reads the capabilities named above, the settings and
   the folders from its parameters and nothing else.
 - A view is built up to the graph of its packages. Where

@@ -292,6 +292,8 @@ version = "0.1.0"
 dependencies = [
  "buildconstraint",
  "gobuild",
+ "godiff",
+ "gofmt",
  "golist",
  "gomodfile",
  "gopath",
