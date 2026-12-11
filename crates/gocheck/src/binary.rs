@@ -2,7 +2,7 @@
 //! `expr.go`.
 
 use goconstant::{Kind, Misuse, Value, binary_op, imag, make_unknown, real, sign};
-use gosyntax::ast::{BinaryExpr, ExprId};
+use gosyntax::ast::{BinaryExpr, ExprId, Pos};
 use gosyntax::token::Token;
 use gotypes::{
     Info, TypeId, all_basic, has_nil, identical, is_basic, is_interface, is_type_param, is_typed,
@@ -93,11 +93,41 @@ pub fn match_types(check: &mut Checker<'_>, x: &mut Operand, y: &mut Operand) {
     }
 }
 
+/// An operator with two operands: Go's arguments of `binary`.
+#[derive(Clone, Copy, Debug)]
+pub struct Operation {
+    /// The expression, or none for the operator of an assignment
+    /// (`x += y`) or of `x++`.
+    pub e: Option<ExprId>,
+    /// The operator.
+    pub op: Token,
+    /// Where the operator is.
+    pub op_pos: Pos,
+    /// The first operand as written.
+    pub lhs: ExprId,
+    /// The second operand as written, or none for the `1` of `x++`.
+    pub rhs: Option<ExprId>,
+}
+
 /// Checks the operator `e` with two operands: Go's `binary`.
 pub fn binary(check: &mut Checker<'_>, x: &mut Operand, binary: BinaryExpr, e: ExprId) {
     let mut y = Operand::new();
     expr(check, x, binary.x);
     expr(check, &mut y, binary.y);
+    let operation = Operation {
+        e: Some(e),
+        op: binary.op,
+        op_pos: binary.op_pos,
+        lhs: binary.x,
+        rhs: Some(binary.y),
+    };
+    operate(check, x, &mut y, operation);
+}
+
+/// Applies the operation `operation` to the checked operands `x` and
+/// `y`: Go's `binary` after it has checked them. The result is in
+/// `x`.
+pub fn operate(check: &mut Checker<'_>, x: &mut Operand, y: &mut Operand, operation: Operation) {
     if !x.is_valid() {
         return;
     }
@@ -105,33 +135,27 @@ pub fn binary(check: &mut Checker<'_>, x: &mut Operand, binary: BinaryExpr, e: E
         x.invalidate();
         return;
     }
-    let op = binary.op;
+    let op = operation.op;
     if is_shift(op) {
-        shift(check, x, &mut y, (e, binary));
+        shift(check, x, y, operation);
         return;
     }
-    match_types(check, x, &mut y);
+    match_types(check, x, y);
     if !x.is_valid() {
         return;
     }
     if is_comparison(op) {
-        comparison(check, x, &y, op);
+        comparison(check, x, y, op);
         return;
     }
     if !identical(check.store, x.typ, y.typ) {
         if is_valid(check.store, x.typ) && is_valid(check.store, y.typ) {
-            let msg = format!(
-                "{INVALID_OP}{} (mismatched types {} and {})",
-                expr_text(check, Some(e)),
-                type_text(check, x.typ),
-                type_text(check, y.typ)
-            );
-            error(check, span(check, e), Code::MismatchedTypes, msg);
+            mismatched(check, x, y, operation);
         }
         x.invalidate();
         return;
     }
-    if !defined_on(check, binary_operands(op), x, op) || divides_by_zero(check, x, &y, op) {
+    if !defined_on(check, binary_operands(op), x, op) || divides_by_zero(check, x, y, op) {
         x.invalidate();
         return;
     }
@@ -147,8 +171,36 @@ pub fn binary(check: &mut Checker<'_>, x: &mut Operand, binary: BinaryExpr, e: E
     let whole = op == Token::Quo && is_basic(check.store, x.typ, Info::INTEGER);
     let op = if whole { Token::QuoAssign } else { op };
     x.val = binary_op(&x.val, op, &y.val).unwrap_or_else(|_| make_unknown());
-    x.expr = Some(e);
-    overflow(check, x, binary.op_pos);
+    x.expr = operation.e;
+    overflow(check, x, operation.op_pos);
+}
+
+/// The text of the assignment `operation`, such as `x += y`, which Go
+/// writes for an operation that is no expression.
+fn assign_text(check: &Checker<'_>, operation: Operation) -> String {
+    let rhs = operation
+        .rhs
+        .map_or_else(|| "1".to_owned(), |rhs| expr_text(check, Some(rhs)));
+    format!(
+        "{} {}= {rhs}",
+        expr_text(check, Some(operation.lhs)),
+        operation.op.as_str()
+    )
+}
+
+/// Reports that the operands `x` and `y` of `operation` have types
+/// that differ. An assignment writes its operator with the `=`.
+fn mismatched(check: &mut Checker<'_>, x: &Operand, y: &Operand, operation: Operation) {
+    let (at, text) = operation.e.map_or_else(
+        || (span_of(check, x), assign_text(check, operation)),
+        |e| (span(check, e), expr_text(check, Some(e))),
+    );
+    let msg = format!(
+        "{INVALID_OP}{text} (mismatched types {} and {})",
+        type_text(check, x.typ),
+        type_text(check, y.typ)
+    );
+    error(check, at, Code::MismatchedTypes, msg);
 }
 
 /// Whether `x op y` divides by a constant zero, with Go's error if

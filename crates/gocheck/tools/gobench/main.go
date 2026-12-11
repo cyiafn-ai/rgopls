@@ -286,6 +286,22 @@ func invoked(n int) string {
 	return src.String()
 }
 
+// bodied is a file of n functions whose bodies have straight-line
+// statements: they declare, assign, receive a map value with ", ok",
+// call the function before and return.
+func bodied(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		call := ""
+		if at > 0 {
+			call = fmt.Sprintf("\tk, e := B%d(y, s)\n\t_, _ = k, e\n", at-1)
+		}
+		fmt.Fprintf(&src, "func B%d(x int, s []string) (n int, err error) {\n\ty := x + 1\n\tvar z = len(s)\n\ty += z\n\ty++\n\ta, b := y, s\n\t_ = b\n\tm := map[string]int{}\n\tv, ok := m[\"k\"]\n\t_ = ok\n%s\tn = v + a\n\treturn n, nil\n}\n", at, call)
+	}
+	return src.String()
+}
+
 // called is a file of n declarations of eight kinds: a slice and a map
 // that make makes, the length and capacity of the slice, a constant of
 // lengths, the least of three values, a complex number, a pointer that
@@ -521,4 +537,5 @@ func main() {
 	timed("check/builtins", called(count))
 	timed("check/funcs", declared(count))
 	timed("check/calls", invoked(count))
+	timed("check/bodies", bodied(count))
 }

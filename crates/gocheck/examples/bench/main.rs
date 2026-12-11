@@ -346,6 +346,18 @@ fn invoked(at: usize) -> String {
     }
 }
 
+/// The function `at` of a file of bodies: a body of straight-line
+/// statements that declares, assigns, receives a map value with `,
+/// ok`, calls the function before it and returns.
+fn bodied(at: usize) -> String {
+    let call = at.checked_sub(1).map_or_else(String::new, |before| {
+        format!("\tk, e := B{before}(y, s)\n\t_, _ = k, e\n")
+    });
+    format!(
+        "func B{at}(x int, s []string) (n int, err error) {{\n\ty := x + 1\n\tvar z = len(s)\n\ty += z\n\ty++\n\ta, b := y, s\n\t_ = b\n\tm := map[string]int{{}}\n\tv, ok := m[\"k\"]\n\t_ = ok\n{call}\tn = v + a\n\treturn n, nil\n}}\n"
+    )
+}
+
 /// A file of `count` constants, each with an error of one of three
 /// kinds.
 fn wrong(count: usize) -> String {
@@ -460,5 +472,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     timed("check/asserts", vec![file((0..COUNT).map(asserted))])?;
     timed("check/builtins", vec![file((0..COUNT).map(called))])?;
     timed("check/funcs", vec![file((0..COUNT).map(declared))])?;
-    timed("check/calls", vec![file((0..COUNT).map(invoked))])
+    timed("check/calls", vec![file((0..COUNT).map(invoked))])?;
+    timed("check/bodies", vec![file((0..COUNT).map(bodied))])
 }

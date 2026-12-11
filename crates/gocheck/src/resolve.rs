@@ -8,7 +8,7 @@ use gosyntax::ast::{
     Decl as DeclKind, DeclId, ExprId, GenDecl, Id, Ident, Pos, Spec, TypeSpec, ValueSpec,
 };
 use gosyntax::token::Token;
-use gotypes::{ObjId, ObjKind, Object, VarKind, new_scope};
+use gotypes::{Name, ObjId, ObjKind, Object, VarKind, new_scope};
 
 use crate::checker::Checker;
 use crate::code::Code;
@@ -21,13 +21,13 @@ use crate::scope::declare;
 /// The spec that a constant takes its type and its values from: its
 /// own, or the last one above it that has any. Go's `last`.
 #[derive(Clone, Copy, Debug, Default)]
-struct Origin {
+pub struct Origin {
     /// The type.
-    typ: Option<ExprId>,
+    pub typ: Option<ExprId>,
     /// The values, as a spec holds them.
-    spec: ValueSpec,
+    pub spec: ValueSpec,
     /// Where the spec is, among the positions of all files.
-    pos: Pos,
+    pub pos: Pos,
 }
 
 /// Gives each file its scope and declares the objects of the
@@ -57,21 +57,31 @@ pub fn collect_objects(check: &mut Checker<'_>) {
     associate_methods(check);
 }
 
-/// Declares what the declaration `decl` declares: Go's `walkDecl`
-/// with the function that `collectObjects` gives it.
-fn walk_decl(check: &mut Checker<'_>, decl: DeclId) {
-    let decl = match decl.kind() {
-        DeclKind::Gen(decl) => decl,
-        DeclKind::Func(decl) => return declare_func(check, decl),
-        DeclKind::Bad(_) => return,
-    };
+/// A spec of a declaration as Go's `walkDecl` hands it on.
+#[derive(Clone, Copy, Debug)]
+pub enum Walked {
+    /// Constants, with the spec they take their type and values from
+    /// and what `Declares::Const` says of them.
+    Const(Id<ValueSpec>, Origin, Declares),
+    /// Variables.
+    Var(Id<ValueSpec>),
+    /// A type.
+    Type(Id<TypeSpec>),
+}
+
+/// Hands each spec of the declaration `decl` to `found`, once Go's
+/// `arityMatch` has checked its names and values: Go's `walkDecl`.
+pub fn walk_specs<F>(check: &mut Checker<'_>, decl: Id<GenDecl>, mut found: F)
+where
+    F: FnMut(&mut Checker<'_>, Walked),
+{
     let decl: GenDecl = check.tree().get(decl);
     let mut last: Option<Origin> = None;
     for (iota, &spec) in check.tree().list(decl.specs).iter().enumerate() {
         let id = match spec.kind() {
             Spec::Value(id) => id,
             Spec::Type(id) => {
-                declare_type(check, id);
+                found(check, Walked::Type(id));
                 continue;
             }
             Spec::Import(_) => continue,
@@ -79,7 +89,7 @@ fn walk_decl(check: &mut Checker<'_>, decl: DeclId) {
         let spec: ValueSpec = check.tree().get(id);
         if decl.tok == Token::Var {
             arity_match(check, id, None);
-            declare_vars(check, &spec);
+            found(check, Walked::Var(id));
             continue;
         }
         let own = spec.ty.is_some() || !spec.values.is_empty();
@@ -94,7 +104,26 @@ fn walk_decl(check: &mut Checker<'_>, decl: DeclId) {
         let origin = *last.get_or_insert_with(Origin::default);
         arity_match(check, id, Some(&origin));
         let iota = u32::try_from(iota).unwrap_or(u32::MAX);
-        declare_constants(check, &spec, &origin, Declares::Const { inherited, iota });
+        found(
+            check,
+            Walked::Const(id, origin, Declares::Const { inherited, iota }),
+        );
+    }
+}
+
+/// Declares what the declaration `decl` declares: Go's `walkDecl`
+/// with the function that `collectObjects` gives it.
+fn walk_decl(check: &mut Checker<'_>, decl: DeclId) {
+    match decl.kind() {
+        DeclKind::Gen(decl) => walk_specs(check, decl, |check, walked| match walked {
+            Walked::Const(spec, origin, what) => {
+                declare_constants(check, &check.tree().get(spec), &origin, what);
+            }
+            Walked::Var(spec) => declare_vars(check, &check.tree().get(spec)),
+            Walked::Type(spec) => declare_type(check, spec),
+        }),
+        DeclKind::Func(decl) => declare_func(check, decl),
+        DeclKind::Bad(_) => {}
     }
 }
 
@@ -200,16 +229,20 @@ pub fn new_object(
             let object = Object::new(ObjKind::Nil, pos, pkg, name);
             check.store.objects.push_const(object, make_unknown())
         }
-        Declares::Var(_) => {
-            let object = Object::var(VarKind::Package, pos, pkg, name);
-            check.store.objects.push(object)
-        }
+        Declares::Var(_) => new_var(check, VarKind::Package, pos, name),
         Declares::Type(_) => {
             let object = Object::new(ObjKind::TypeName, pos, pkg, name);
             check.store.objects.push(object)
         }
         Declares::Func(_) => check.store.objects.push(Object::func(pos, pkg, name)),
     }
+}
+
+/// A new variable of the kind `kind` at `pos`, named `name`, of this
+/// package: Go's `newVar`.
+pub fn new_var(check: &mut Checker<'_>, kind: VarKind, pos: Pos, name: Name) -> ObjId {
+    let object = Object::var(kind, pos, Some(check.pkg), name);
+    check.store.objects.push(object)
 }
 
 /// Declares the type of the spec `spec`, a definition or an alias.
@@ -256,7 +289,7 @@ fn declare_pkg_obj(
     }
     let obj = decl.obj;
     let at = push_decl(check, decl);
-    declare(check, check.scope, ident, obj, Pos::NONE);
+    declare(check, check.scope, Some(ident), obj, Pos::NONE);
     Some(at)
 }
 

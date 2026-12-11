@@ -7,10 +7,11 @@ use gotypes::{ObjId, Type, TypeId, comparable, deref, settle_type_set, type_set,
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::cycles::valid_type;
-use crate::funcs::{check_field_uniqueness, func_body, valid_recv};
+use crate::funcs::{check_field_uniqueness, valid_recv};
 use crate::operand::type_text;
 use crate::report::{error, soft_error, span};
-use crate::typesets::{overlap, settle};
+use crate::stmt::func_body;
+use crate::typesets::{overlap, resume, settle};
 use crate::union::check_terms;
 
 /// A check that waits until every declaration is checked.
@@ -111,10 +112,17 @@ pub fn later(check: &mut Checker<'_>, action: Delayed) {
     check.delayed.push(action);
 }
 
-/// Runs the checks that waited for the declarations: Go's
-/// `processDelayed`.
-pub fn process_delayed(check: &mut Checker<'_>) {
-    let mut next = 0;
+/// Runs the checks that were put off since there were `top` of
+/// them, and forgets them: Go's `processDelayed`. A statement runs
+/// what it put off when it ends, and the package what is left when
+/// every declaration is checked. What the checker was in the middle
+/// of is the same afterwards.
+pub fn process_delayed(check: &mut Checker<'_>, top: usize) {
+    if check.delayed.len() <= top {
+        return;
+    }
+    let outer = check.env.clone();
+    let mut next = top;
     loop {
         settle(check);
         let Some(&action) = check.delayed.get(next) else {
@@ -166,6 +174,8 @@ pub fn process_delayed(check: &mut Checker<'_>) {
             }
         }
     }
+    check.delayed.truncate(top);
+    resume(check, outer);
 }
 
 /// Reports an interface that only a constraint can be where it is

@@ -19,9 +19,13 @@ func plain(n ast.Node) bool {
 		return n.TypeParams == nil
 	case *ast.FuncDecl:
 		return n.Type.TypeParams == nil && !genericRecv(n.Recv)
-	case *ast.BlockStmt:
-		// Only the body of a function, and only an empty one.
-		return len(n.List) == 0
+	case *ast.BadStmt, *ast.EmptyStmt, *ast.ExprStmt, *ast.SendStmt, *ast.IncDecStmt, *ast.AssignStmt, *ast.GoStmt,
+		*ast.DeferStmt, *ast.ReturnStmt, *ast.BlockStmt:
+		// Statements that go straight on.
+	case *ast.DeclStmt:
+		// No declaration of a type in a body.
+		gen, _ := n.Decl.(*ast.GenDecl)
+		return gen == nil || gen.Tok != token.TYPE
 	case *ast.BadExpr, *ast.Ident, *ast.BasicLit, *ast.ParenExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.StarExpr, *ast.CallExpr:
 	case *ast.SelectorExpr:
 	case *ast.CompositeLit, *ast.KeyValueExpr:
@@ -121,7 +125,8 @@ func utf8Tag(lit *ast.BasicLit) bool {
 //
 // A package is built when its files have only constant, variable,
 // type and function declarations, functions without type parameters
-// and with no body or an empty one, their expressions and types are of the kinds of
+// whose bodies go straight on, without function literals, control flow
+// and declarations of types, their expressions and types are of the kinds of
 // plain, and no struct type that it reached has a tag that is no
 // UTF-8. The syntax is asked before go/types is (plainFiles).
 func built(c *checked) bool {

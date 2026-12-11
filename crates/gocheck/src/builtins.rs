@@ -75,7 +75,7 @@ fn checked(
         let msg = format!("{INVALID_OP}invalid use of ... with built-in {}", id.name());
         error(check, at(check, call.ellipsis), Code::InvalidDotDotDot, msg);
         for &arg in written {
-            use_expr(check, arg);
+            use_expr(check, arg, false);
         }
         return false;
     }
@@ -135,6 +135,10 @@ fn by_name(check: &mut Checker<'_>, x: &mut Operand, call: &mut Site<'_>) -> boo
         Builtin::Max | Builtin::Min => extreme(check, x, call),
         Builtin::New => new(check, x, call),
         Builtin::Panic => {
+            // A body with results that ends in this call ends.
+            if check.env.results.is_some() {
+                check.panics.insert((check.env.file, call.e));
+            }
             let any = check.store.universe.empty_interface;
             assignment(check, x, Some(any), "argument to panic");
             no_value(check, x, call, &[any])

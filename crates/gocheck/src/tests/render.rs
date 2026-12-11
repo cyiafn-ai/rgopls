@@ -2,7 +2,7 @@
 //! writes Go's.
 
 use goconstant::{Kind, Value};
-use gosyntax::ast::{Expr, ExprId, Node, Pos, Tree, children};
+use gosyntax::ast::{Expr, ExprId, Node, Pos, Stmt, Tree, children};
 use gosyntax::parser::{Mode, Parsed, parse_file};
 use gotypes::{ObjId, ObjKind, Qualifier, Scope, ScopeId, Selection, Store, VarKind};
 use gotypes::{expr_string, name, names, object_string, selection_string, type_string};
@@ -194,6 +194,11 @@ impl Writer<'_> {
     fn unnamed(&self, info: &FileInfo, node: Node) -> Option<String> {
         if let Node::Field(field) = node {
             return info.implicit(field).map(|obj| self.object(Some(obj)));
+        }
+        if let Node::Stmt(stmt) = node
+            && let Stmt::Block(block) = stmt.kind()
+        {
+            return info.block_scope(block).map(|scope| self.scope(Some(scope)));
         }
         let Node::Expr(x) = node else {
             return None;

@@ -41,13 +41,27 @@ const LITERALS: [(Token, Basic); 5] = [
     (Token::String, Basic::UntypedString),
 ];
 
+/// What an expression is as a statement: Go's `exprKind`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExprKind {
+    /// A conversion, which is no statement.
+    Conversion,
+    /// An expression whose value must be used.
+    Expression,
+    /// A call or a receive, which may stand alone, or an expression
+    /// whose error is reported already.
+    Statement,
+}
+
 /// Checks the expression `e` and records what it is: Go's
-/// `rawExpr`.
-pub fn raw_expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
+/// `rawExpr`. The answer says whether it may stand as a statement.
+pub fn raw_expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) -> ExprKind {
+    let mut what = ExprKind::Statement;
     nested(check, |checker| {
-        expr_internal(checker, x, e);
+        what = expr_internal(checker, x, e);
         record(checker, x);
     });
+    what
 }
 
 /// Records the type and the value of the operand `x` for its
@@ -78,16 +92,27 @@ fn record(check: &mut Checker<'_>, x: &Operand) {
 }
 
 /// Checks the expression `e` by its kind: Go's `exprInternal`.
-fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
+///
+/// Go ends an expression whose error it has reported as a statement,
+/// so that no one says it is not used, but a name, a selector and a
+/// type are expressions whatever they are.
+fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) -> ExprKind {
     x.invalidate();
     x.typ = Basic::Invalid.id();
+    let mut what = None;
     match kind(e) {
         Built::Bad => {}
-        Built::Ident(id) => ident(check, x, id, false),
+        Built::Ident(id) => {
+            ident(check, x, id, false);
+            what = Some(ExprKind::Expression);
+        }
         Built::BasicLit(lit) => basic_lit(check, x, lit),
-        Built::Paren(paren) => raw_expr(check, x, check.tree().get(paren).x),
-        Built::Call(call) => call_expr(check, x, check.tree().get(call), e),
-        Built::Selector(id) => selector(check, x, id, e, false),
+        Built::Paren(paren) => what = Some(raw_expr(check, x, check.tree().get(paren).x)),
+        Built::Call(call) => what = Some(call_expr(check, x, check.tree().get(call), e)),
+        Built::Selector(id) => {
+            selector(check, x, id, e, false);
+            what = Some(ExprKind::Expression);
+        }
         Built::Index(_) | Built::IndexList(_) => match Indexed::of(check.tree(), e) {
             Some(ix) => index_expr(check, x, ix),
             None => check.decline(Unchecked::Syntax),
@@ -99,7 +124,13 @@ fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
             composite_lit(check, x, (id, e), hint);
         }
         Built::Star(id) => star(check, x, check.tree().get(id)),
-        Built::Unary(id) => unary(check, x, check.tree().get(id), e),
+        Built::Unary(id) => {
+            let unary_expr = check.tree().get(id);
+            unary(check, x, unary_expr, e);
+            if x.is_valid() && unary_expr.op == Token::Arrow {
+                what = Some(ExprKind::Statement);
+            }
+        }
         Built::Binary(id) => binary(check, x, check.tree().get(id), e),
         Built::Array(_)
         | Built::Map(_)
@@ -109,6 +140,7 @@ fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
         | Built::Interface(_) => {
             x.mode = Mode::TypeExpr;
             x.typ = type_expr(check, e);
+            what = Some(ExprKind::Expression);
         }
         // The parser gives a key with a value only as an element of a
         // composite literal, which reads it itself.
@@ -118,6 +150,13 @@ fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
     }
     x.expr = Some(e);
     x.stand_in = None;
+    what.unwrap_or_else(|| {
+        if x.is_valid() {
+            ExprKind::Expression
+        } else {
+            ExprKind::Statement
+        }
+    })
 }
 
 /// Checks `*x`: a pointer type, or what a pointer points to.

@@ -56,6 +56,19 @@ pub fn add_decl_dep(check: &mut Checker<'_>, to: ObjId) {
     }
 }
 
+/// Notes that the variable `obj` of the kind `kind` is used, if it
+/// is one that must be: Go's `usedVars`. Only a local variable is
+/// asked whether it is used, so only one is noted.
+pub fn mark_used(check: &mut Checker<'_>, obj: ObjId, kind: ObjKind) {
+    if let ObjKind::Var {
+        kind: VarKind::Local,
+        ..
+    } = kind
+    {
+        check.used.insert(obj);
+    }
+}
+
 /// Checks the identifier `id` as an operand, or as a type with
 /// `want_type`: Go's `ident`. The operand comes in invalid and the
 /// caller gives it its expression.
@@ -93,6 +106,7 @@ pub fn ident(check: &mut Checker<'_>, x: &mut Operand, id: Id<Ident>, want_type:
     if want_type && kind != ObjKind::TypeName {
         let msg = format!("{name} ({}) is not a type", object_kind(kind));
         error(check, span(check, id), Code::NotAType, msg);
+        mark_used(check, obj, kind);
         return;
     }
     // A type of the package that is wanted as a type is asked also
@@ -134,6 +148,7 @@ fn operand_of(
             x.mode = Mode::Constant;
         }
         ObjKind::Var { .. } => {
+            mark_used(check, obj, kind);
             add_decl_dep(check, obj);
             if !is_valid(check.store, typ) {
                 return;
@@ -156,16 +171,39 @@ fn operand_of(
     x.typ = typ;
 }
 
-/// Checks the expression `e` only to note what it refers to:
-/// Go's `use1`.
-pub fn use_expr(check: &mut Checker<'_>, e: ExprId) {
+/// Checks the expression `e` only to note what it refers to, and
+/// answers whether it is valid: Go's `use1`. A name on the left of
+/// an assignment, `lhs`, is no use of its variable.
+pub fn use_expr(check: &mut Checker<'_>, e: ExprId, lhs: bool) -> bool {
     let mut x = Operand::new();
     let inner = unparen(check.tree(), e);
     if let Built::Ident(id) = kind(inner) {
-        if ident_text(check, id) != "_" {
-            expr_or_type(check, &mut x, inner);
+        let name = ident_text(check, id);
+        if name == "_" {
+            return true;
+        }
+        let unused = lhs.then(|| unused_local(check, name)).flatten();
+        expr_or_type(check, &mut x, inner);
+        if let Some(var) = unused {
+            check.used.remove(&var);
         }
     } else {
         raw_expr(check, &mut x, e);
     }
+    x.is_valid()
+}
+
+/// The local variable that `name` stands for, if it is not used so
+/// far: what Go keeps of `usedVars` to put it back after the left
+/// side of an assignment is checked.
+pub fn unused_local(check: &Checker<'_>, name: &str) -> Option<ObjId> {
+    let var = lookup(check, name)?;
+    let local = matches!(
+        check.store.objects.get(var)?.kind,
+        ObjKind::Var {
+            kind: VarKind::Local,
+            ..
+        }
+    );
+    (local && !check.used.contains(&var)).then_some(var)
 }

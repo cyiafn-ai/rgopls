@@ -9,7 +9,8 @@ use gotypes::{
     settle_declared, under,
 };
 
-use crate::assign::{init_const, init_var, init_vars, new_target};
+use crate::assign::{init_const, init_var, new_target};
+use crate::assignments::init_vars;
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::cycles::valid_cycle;
@@ -122,10 +123,10 @@ pub fn obj_decl(check: &mut Checker<'_>, at: usize) {
             const_decl(check, obj, typ, (init, inherited));
         }
         Declares::Var(_) => {
-            let group = Checker::group_of(what);
-            let owner = group.and_then(|group| check.groups.get(group)?.owner);
-            check.env.decl = owner.or(Some(at));
-            var_decl(check, obj, typ, (init, group));
+            let group = Checker::group_of(what).and_then(|group| check.groups.get(group));
+            check.env.decl = group.and_then(|group| group.owner).or(Some(at));
+            let lhs = group.map(|group| group.lhs.clone());
+            var_decl(check, obj, typ, init, lhs.as_deref());
         }
         Declares::Type(assign) => {
             check.env.decl = None;
@@ -178,13 +179,14 @@ fn type_decl(check: &mut Checker<'_>, obj: ObjId, rhs: ExprId, assign: Pos) {
 }
 
 /// Checks the variable `obj` with the type `typ` and the value
-/// `init`, both as written: Go's `varDecl`. A variable of the group
-/// `group` shares the value with the others of it.
-fn var_decl(
+/// `init`, both as written: Go's `varDecl`. The variables `lhs`, of
+/// which `obj` is one, share the value.
+pub fn var_decl(
     check: &mut Checker<'_>,
     obj: ObjId,
     typ: Option<ExprId>,
-    (init, group): (Option<ExprId>, Option<usize>),
+    init: Option<ExprId>,
+    lhs: Option<&[ObjId]>,
 ) {
     let declared = typ.map(|written| {
         let typ = var_type(check, written);
@@ -197,8 +199,7 @@ fn var_decl(
         }
         return;
     };
-    let lhs = group.and_then(|group| check.groups.get(group));
-    let Some(lhs) = lhs.map(|group| group.lhs.clone()) else {
+    let Some(lhs) = lhs.filter(|lhs| lhs.len() > 1) else {
         if let Some(typ) = declared {
             new_target(check, typ);
         }
@@ -208,11 +209,11 @@ fn var_decl(
         return;
     };
     if let Some(typ) = declared {
-        for &other in &lhs {
+        for &other in lhs {
             set_type(check, other, typ);
         }
     }
-    init_vars(check, &lhs, init);
+    init_vars(check, lhs, &[init], None);
 }
 
 /// Checks the constant `obj` with the type `typ` and the value
@@ -220,7 +221,7 @@ fn var_decl(
 ///
 /// The errors in a value that the constant inherits are reported
 /// at the constant.
-fn const_decl(
+pub fn const_decl(
     check: &mut Checker<'_>,
     obj: ObjId,
     typ: Option<ExprId>,

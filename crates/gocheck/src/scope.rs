@@ -20,14 +20,16 @@ pub fn redeclared(check: &mut Checker<'_>, at: Span, (obj, other): (ObjId, ObjId
 }
 
 /// Declares `obj` in `scope`, where it is seen from `scope_pos` on,
-/// and notes that `ident` declares it: Go's `declare`.
+/// and notes that `ident` declares it, if there is one: Go's
+/// `declare`. A short variable declaration notes its identifiers
+/// itself.
 ///
 /// An object whose name is taken stays out of the scope and no
 /// identifier declares it. The blank name is in no scope.
 pub fn declare(
     check: &mut Checker<'_>,
     scope: ScopeId,
-    ident: Id<Ident>,
+    ident: Option<Id<Ident>>,
     obj: ObjId,
     scope_pos: Pos,
 ) {
@@ -46,7 +48,9 @@ pub fn declare(
             object.scope_pos = scope_pos;
         }
     }
-    if let Some(info) = check.found() {
+    if let Some(ident) = ident
+        && let Some(info) = check.found()
+    {
         info.record_def(ident, Some(obj));
     }
 }

@@ -1,11 +1,11 @@
 //! The checker of one package: Go's `Checker`, its `checkFiles` and
 //! `initFiles`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use goconstant::Value;
-use gosyntax::ast::{Id, Ident, Node, Pos, Tree};
-use gotypes::{ObjId, PkgId, Qualifier, ScopeId, Sizes, Store, TypeId, new_package};
+use gosyntax::ast::{ExprId, Id, Ident, Node, Pos, Tree};
+use gotypes::{BuildMix, ObjId, PkgId, Qualifier, ScopeId, Sizes, Store, TypeId, new_package};
 
 use crate::built::{Unchecked, built};
 use crate::code::Code;
@@ -84,6 +84,9 @@ pub struct Env<'a> {
     /// channel since the argument of `len` or `cap` began: Go's
     /// `hasCallOrRecv`. Each declaration has its own.
     pub call_or_recv: bool,
+    /// The results of the function whose body is checked, if it has
+    /// any: what Go's `sig` is read for.
+    pub results: Option<TypeId>,
 }
 
 /// The state of one check: Go's `Checker`.
@@ -123,6 +126,11 @@ pub struct Checker<'a> {
     /// The methods whose receivers name a type, until every type of
     /// the package is declared.
     pub pending: Vec<Pending>,
+    /// The local variables that are used: Go's `usedVars`.
+    pub used: HashSet<ObjId, BuildMix>,
+    /// The calls of `panic` in bodies of functions with results: Go's
+    /// `isPanic`, which a body may end with, by file.
+    pub panics: HashSet<(usize, ExprId), BuildMix>,
     /// The methods of each defined type of the package, until the type
     /// is checked: Go's `methods`.
     pub methods: HashMap<ObjId, Vec<ObjId>>,
@@ -180,6 +188,8 @@ impl<'a> Checker<'a> {
             groups: Vec::new(),
             pending: Vec::new(),
             methods: HashMap::new(),
+            used: HashSet::default(),
+            panics: HashSet::default(),
             any_method: false,
             init_order: InitOrder::default(),
             env: Env {
@@ -191,6 +201,7 @@ impl<'a> Checker<'a> {
                 iota: None,
                 errpos: None,
                 call_or_recv: false,
+                results: None,
             },
             delayed: Vec::new(),
             faces: Vec::new(),
@@ -239,6 +250,7 @@ impl<'a> Checker<'a> {
             iota: None,
             errpos: None,
             call_or_recv: false,
+            results: None,
         };
         watch(self);
     }
@@ -442,7 +454,7 @@ pub fn check(
     collect_objects(&mut checker);
     direct_cycles(&mut checker);
     package_objects(&mut checker);
-    process_delayed(&mut checker);
+    process_delayed(&mut checker, 0);
     cleanup(&mut checker);
     init_order(&mut checker);
     checker.finish()

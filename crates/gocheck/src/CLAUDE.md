@@ -23,8 +23,14 @@ takes the `Checker`, because a type has one `impl` block here.
   `declarePkgObj`.
 - `funcs.rs` is the functions and methods of the package: their part
   of `collectObjects`, `resolveBaseTypeName`, `funcDecl`,
-  `collectMethods`, `checkFieldUniqueness`, `validRecv` and `funcBody`
-  for an empty body.
+  `collectMethods`, `checkFieldUniqueness` and `validRecv`.
+- `stmt.rs` is a body and its statements: Go's `funcBody`, `usage`,
+  `stmtList`, `stmt` for the statements that are built,
+  `suspendedCall` and `isTerminating`.
+- `assignments.rs` is assignments of several values and assignments
+  as statements: Go's `initVars`, `lhsVar`, `assignVar`,
+  `assignVars`, `shortVarDecl`, `assignError` and `returnError`.
+- `local.rs` is a declaration in a body: Go's `declStmt`.
 - `scope.rs` declares an object in a scope and reports a name that
   is declared twice: Go's `declare`.
 - `decl.rs` checks a declaration, also from the middle of another:
@@ -41,7 +47,7 @@ takes the `Checker`, because a type has one `impl` block here.
   `initOrder`, `findPath` and `reportCycle`.
 - `expr.rs` is `raw_expr`, `expr`, `expr_or_type`, literals and `*x`.
 - `ident.rs` is a name as an operand or as a type: Go's `ident`, and
-  `use`.
+  `use` and `use1`, which mark a local variable used.
 - `selector.rs` is a selector expression `x.f`: Go's `selector`, its
   use of `lookupError` and `recordSelection`.
 - `literals.rs` is a composite literal: Go's `compositeLit` with the
@@ -95,8 +101,8 @@ takes the `Checker`, because a type has one `impl` block here.
   and the overflow of an operation: Go's `const.go`.
 - `untyped.rs` gives untyped operands their types: Go's
   `updateExprType`, `implicitTypeAndValue` and `convertUntyped`.
-- `assign.rs` is Go's `assignableTo`, `assignment`, `initConst`,
-  `initVar` and `initVars`, and `new_target`, the question of Go's
+- `assign.rs` is Go's `assignableTo`, `assignment`, `initConst` and
+  `initVar`, and `new_target`, the question of Go's
   `newTarget`.
 - `operand.rs` is `Operand`, `Mode` and the text of an operand in a
   message: Go's `operandString`.
@@ -117,7 +123,8 @@ package in the store, the errors in Go's order and a `FileInfo` for
 each file, in the order of the files. A `FileInfo` answers `type_of`
 (Go's `Info.Types`), `def`, `use_of`, `scope`, `version`, `implicit`
 (the variable of a parameter without a name, Go's `Info.Implicits`),
-`func_scope` (the scope of a function type, Go's `Info.Scopes`) and
+`func_scope` (the scope of a function type, Go's `Info.Scopes`),
+`block_scope` (the scope of a block in a body, also `Info.Scopes`) and
 `selection` (what a selector expression selects, Go's
 `Info.Selections`).
 It reads
@@ -132,7 +139,8 @@ get a value, the file of the value and the value as written.
 
 `built` allows files whose declarations are `const`, `var` and `type`
 declarations without type parameters, and functions and methods
-without type parameters whose body is missing or empty, and whose
+without type parameters whose body is missing or has only the
+straight-line statements of "Statements", and whose
 expressions are names,
 literals, parentheses, operators with one or two operands, `*x`,
 selectors, composite literals, index and slice expressions, type
@@ -484,8 +492,7 @@ expression of it then has no receiver (`illegal cycle in method
 declaration`). The receiver is checked later (`valid_recv`): its base
 type, after one pointer and aliases, must be a defined type of this
 package, not made by cgo, without a pointer or an interface under it.
-A body is checked later too (`func_body`): a checked body is empty,
-so a function with results misses its return.
+A body is checked later too (`func_body`, see "Statements").
 
 A function is neither a value nor a definition on a cycle of
 declarations (`valid_cycle`), and keeps its signature when it is
@@ -640,6 +647,54 @@ Go facts that the code keeps:
   the record, also the untyped ones (`update_expr_type` with `last`).
 - `complex` of two untyped constants makes each a float when its
   imaginary part is zero, before it matches them.
+
+## Statements
+
+`func_body` runs as a delayed check (Go's `later`): the body sees the
+parameters and results in the scope of the signature, `Env::results`
+are the function's results and `Env::decl` its declaration, so a name of
+the package that the body uses is a reference of the function and the
+order of the values waits for it. `process_delayed` takes a start:
+each statement checks what it put off itself before the next one, as
+Go's `stmt` does with `processDelayed(top)`.
+
+A body is checked only when every statement is one of `Straight`
+(`built.rs`) but `Other`: an empty or bad statement, an expression,
+a send, `++` and `--`, an assignment of any kind, `go`, `defer`,
+`return`, a block, and a `const` or `var` declaration. A local type
+declaration is declined, and so is all control flow, which
+`isTerminating` would need. So a function with results misses its
+return unless its last statement is a `return`, a block that ends so,
+or a call of `panic`; the calls of `panic` in a function with results
+are noted in `Checker::panics` as Go's `isPanic` map, by file, since
+the ids of expressions are those of one file's tree. `Env` holds only
+the results of the function (`Env::results`), so that it stays cheap
+to copy.
+
+- An expression statement must be a call or a receive: `expr_internal`
+  answers Go's `exprKind`, and a call of a built-in that is not a
+  statement (Go's `predeclaredFuncs` kind) `is not used`.
+- `x op= y` and `x++` run Go's `binary` on operands already checked
+  (`operate` with an `Operation` without an expression); a mismatch
+  then reads `x += y`, and `++` has the constant 1 as its operand.
+- Assignments follow Go's `assignVars` and `initVars`: one call of
+  several results on the right is spread, `v, ok` of a map index, a
+  type assertion or a receive records the pair, and a count that does
+  not fit is `assignment mismatch` or, after `return`, `not enough
+  return values` or `too many return values`. A name on the left is
+  not a use of the variable (`use_expr` with `lhs`).
+- `:=` must declare at least one new name on the left (`no new
+  variables`); the others are assigned. The new ones are declared at
+  the end of the statement.
+- A local constant or variable is declared at the end of its spec, so
+  its value cannot refer to it, with `iota` and the error position of
+  Go's `declStmt`.
+- `Checker::used` is the set of local variables read. At the end of
+  the body `usage` reports, scope by scope in the order of the source,
+  each variable never read: `declared and not used: x`.
+- A `return` without values in a function with named results needs
+  each result in scope: a local of the same name is `result parameter
+  x not in scope at return` with `inner declaration of var x int`.
 
 ## Calls of functions
 
@@ -848,9 +903,6 @@ was a deliberate break that no recorded package noticed.
   operand afterwards, and that value is never nil.
 - `arityMatch`: `missing type or init expr`. The parser gives a
   variable without a value a type, a bad one if none is written.
-- `initVars`: a value for each variable, and a return statement.
-  Package variables with a value each are checked one by one
-  (`initVar`); bodies have no statements yet.
 - `validType`: the instances of generic types with their second
   list.
 - `structType` and `embeddedFieldIdent`: `embedded field type has no
@@ -871,11 +923,9 @@ was a deliberate break that no recorded package noticed.
   does not make.
 - `exprInternal` for a type assertion: `cannot use type assertion on
   type parameter value`. No type parameter is built.
-- `typeAssertion`: the words of a type switch, which needs
-  statements.
-- `builtin`: the functions of `unsafe`, `panic` recorded for
-  a function with results (`isPanic`), which needs function bodies,
-  the type sets of type parameters in every function, and
+- `typeAssertion`: the words of a type switch, which needs control
+  flow.
+- `builtin`: the functions of `unsafe`, the type sets of type parameters in every function, and
   `mismatched slice element types` of `sliceElem`. `make` reports `no
   specific type` only for a type parameter.
 - `isValidIndex`: the index that may be negative and the words for
@@ -972,6 +1022,6 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Local variables, type switches, function literals, type
-parameters, statements in bodies, imports, and with them the rest of Go's `Info`:
+Control flow, type switches, function literals, local types, type
+parameters, imports, and with them the rest of Go's `Info`:
 instances, and the implicits other than parameters and receivers.

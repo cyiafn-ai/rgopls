@@ -1,22 +1,18 @@
 //! Assigning a value to a type: Go's `assignableTo` of `operand.go`
-//! and `assignment`, `initConst`, `initVar` and `initVars` of
-//! `assignments.go`.
+//! and `assignment`, `initConst` and `initVar` of `assignments.go`.
 
-use gosyntax::ast::{ExprId, unparen};
 use gotypes::{
-    Basic, ChanDir, ObjId, Object, Store, Type, TypeId, VarKind, default_type, has_name, identical,
-    is_interface, is_typed, is_valid, resolve_under, unalias, under, unmet, unmet_cause,
+    Basic, ChanDir, ObjId, Store, Type, TypeId, default_type, has_name, identical, is_interface,
+    is_typed, is_valid, resolve_under, unalias, under, unmet, unmet_cause,
 };
 
-use crate::arguments::multi_expr;
 use crate::binary::is_plain_interface;
-use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::decl::{set_type, type_of};
 use crate::funcs::{Asker, declare_wanted};
-use crate::operand::{Operand, StandIn, expr_text, operand_text, type_text};
-use crate::report::{error, span, span_of};
+use crate::operand::{Operand, operand_text, type_text};
+use crate::report::{error, span_of};
 use crate::untyped::{implicit, take};
 
 /// Whether the underlying type `under` is a pointer to an
@@ -241,81 +237,4 @@ pub fn init_var(check: &mut Checker<'_>, lhs: ObjId, x: &mut Operand, context: &
     }
     set_type(check, lhs, typ);
     assignment(check, x, Some(typ), context);
-}
-
-/// A count with its unit, as Go's `measure` writes it.
-fn measure(count: usize, unit: &str) -> String {
-    let plural = if count == 1 { "" } else { "s" };
-    format!("{count} {unit}{plural}")
-}
-
-/// Checks the one value `rhs` that the variables `lhs`, two or more,
-/// share: Go's `initVars` for several variables and one value.
-///
-/// The value is a call with as many results, or a value that comes
-/// with a second one that says whether it is there, such as what a
-/// channel or a map gives, for two variables. Anything else is Go's
-/// `assignError`, and the variables that have no type then get the
-/// invalid one.
-pub fn init_vars(check: &mut Checker<'_>, lhs: &[ObjId], rhs: ExprId) {
-    let context = "multiple assignment";
-    let mut values = multi_expr(check, rhs, lhs.len() == 2);
-    if values.len() == lhs.len() {
-        for (&var, x) in lhs.iter().zip(&mut values) {
-            init_var(check, var, x, context);
-        }
-        if let [x, ok] = &*values
-            && ok
-                .stand_in
-                .is_some_and(|(stand_in, _)| stand_in == StandIn::OkValue)
-            && x.is_valid()
-            && ok.is_valid()
-        {
-            record_comma_ok(check, rhs, [x.typ, ok.typ]);
-        }
-        return;
-    }
-    if values.first().is_some_and(Operand::is_valid) {
-        let (names, got) = (
-            measure(lhs.len(), "variable"),
-            measure(values.len(), "value"),
-        );
-        let msg = if let Built::Call(call) = kind(unparen(check.tree(), rhs)) {
-            let fun = expr_text(check, Some(check.tree().get(call).fun));
-            format!("assignment mismatch: {names} but {fun} returns {got}")
-        } else {
-            format!("assignment mismatch: {names} but {got}")
-        };
-        error(check, span(check, rhs), Code::WrongAssignCount, msg);
-    }
-    for &var in lhs {
-        if type_of(check, var).is_none() {
-            set_type(check, var, Basic::Invalid.id());
-        }
-    }
-}
-
-/// Records that the expression `e`, and what it has in parentheses,
-/// gives a value of the first of `types` and one of the second that
-/// says whether the first is there: Go's `recordCommaOkTypes`.
-fn record_comma_ok(check: &mut Checker<'_>, mut e: ExprId, types: [TypeId; 2]) {
-    let pos = span(check, e).pos;
-    let empty = check.store.names.intern("");
-    let vars = types.map(|typ| {
-        let mut var = Object::var(VarKind::Local, pos, Some(check.pkg), empty);
-        var.typ = Some(typ);
-        check.store.objects.push(var)
-    });
-    let Some(tuple) = check.store.types.tuple(&vars) else {
-        return;
-    };
-    loop {
-        if let Some(info) = check.found() {
-            info.retype(e, tuple);
-        }
-        let Built::Paren(paren) = kind(e) else {
-            break;
-        };
-        e = check.tree().get(paren).x;
-    }
 }

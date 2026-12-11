@@ -3,7 +3,7 @@
 use goconstant::{Kind, make_unknown, unary_op};
 use gosyntax::ast::{ExprId, UnaryExpr, unparen};
 use gosyntax::token::Token;
-use gotypes::{ChanDir, Info, Type, all_basic, is_basic, under};
+use gotypes::{ChanDir, Info, Type, TypeId, all_basic, is_basic, under};
 
 use crate::built::{Built, kind};
 use crate::checker::Checker;
@@ -12,7 +12,7 @@ use crate::constant::overflow;
 use crate::cycles::is_complete;
 use crate::expr::{INVALID_OP, expr};
 use crate::operand::{Mode, Operand, operand_text, type_text};
-use crate::report::{error, span, span_of};
+use crate::report::{Span, error, span, span_of};
 
 /// What can be said to `~` where it is an operator.
 const TILDE: &str = "cannot use ~ outside of interface or type constraint";
@@ -117,31 +117,48 @@ fn address(check: &mut Checker<'_>, x: &mut Operand, literal: bool) {
     }
 }
 
-/// Receives from the channel `x`: the `<-` of Go's `unary` and its
-/// `chanElem`. The value comes with a second one that says whether
-/// the channel gave it.
+/// Receives from the channel `x`: the `<-` of Go's `unary`. The
+/// value comes with a second one that says whether the channel gave
+/// it.
 fn receive(check: &mut Checker<'_>, x: &mut Operand) {
+    let at = span_of(check, x);
+    match chan_elem(check, at, x, true) {
+        Some(elem) if is_complete(check, elem) => {
+            x.mode = Mode::CommaOk;
+            x.typ = elem;
+            check.env.call_or_recv = true;
+        }
+        Some(_) | None => x.invalidate(),
+    }
+}
+
+/// The type of the elements of the channel `x` that is received
+/// from, with `recv`, or sent to: Go's `chanElem`. Anything else is
+/// reported at `at`.
+pub fn chan_elem(check: &mut Checker<'_>, at: Span, x: &Operand, recv: bool) -> Option<TypeId> {
     let store = &*check.store;
     let chan = under(store, x.typ).map(|under| store.types.get(under));
-    let cause = match chan {
-        Some(Type::Chan(chan)) if chan.dir != ChanDir::SendOnly => {
-            if is_complete(check, chan.elem) {
-                x.mode = Mode::CommaOk;
-                x.typ = chan.elem;
-                check.env.call_or_recv = true;
-            } else {
-                x.invalidate();
-            }
-            return;
-        }
-        Some(Type::Chan(_)) => "send-only channel",
-        Some(_) | None => "non-channel",
+    let refused = if recv {
+        ChanDir::SendOnly
+    } else {
+        ChanDir::RecvOnly
+    };
+    let (cause, what) = match chan {
+        Some(Type::Chan(chan)) if chan.dir != refused => return Some(chan.elem),
+        Some(Type::Chan(_)) if recv => ("send-only channel", "receive from"),
+        Some(Type::Chan(_)) => ("receive-only channel", "send to"),
+        Some(_) | None => ("non-channel", if recv { "receive from" } else { "send to" }),
     };
     let msg = format!(
-        "{INVALID_OP}cannot receive from {cause} {} {}",
+        "{INVALID_OP}cannot {what} {cause} {} {}",
         type_text(check, x.typ),
         operand_text(check, x)
     );
-    error(check, span_of(check, x), Code::InvalidReceive, msg);
-    x.invalidate();
+    let code = if recv {
+        Code::InvalidReceive
+    } else {
+        Code::InvalidSend
+    };
+    error(check, at, code, msg);
+    None
 }

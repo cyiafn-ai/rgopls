@@ -9,10 +9,11 @@ use std::error::Error;
 use std::fmt;
 
 use gosyntax::ast::{
-    ArrayType, BasicLit, BinaryExpr, BlockStmt, CallExpr, ChanType, CompositeLit, Decl, Ellipsis,
-    Expr, ExprId, FieldList, FuncDecl, FuncType, GenDecl, Id, Ident, IndexExpr, IndexListExpr,
-    InterfaceType, KeyValueExpr, MapType, Node, ParenExpr, SelectorExpr, SliceExpr, Spec, StarExpr,
-    Stmt, StructType, Tree, TypeAssertExpr, TypeSpec, UnaryExpr, children,
+    ArrayType, AssignStmt, BasicLit, BinaryExpr, BlockStmt, CallExpr, ChanType, CompositeLit, Decl,
+    DeclStmt, DeferStmt, Ellipsis, Expr, ExprId, ExprStmt, FieldList, FuncDecl, FuncType, GenDecl,
+    GoStmt, Id, Ident, IncDecStmt, IndexExpr, IndexListExpr, InterfaceType, KeyValueExpr, MapType,
+    Node, ParenExpr, ReturnStmt, SelectorExpr, SendStmt, SliceExpr, Spec, StarExpr, Stmt, StmtId,
+    StructType, Tree, TypeAssertExpr, TypeSpec, UnaryExpr, children,
 };
 use gosyntax::token::Token;
 
@@ -23,7 +24,8 @@ use crate::signature::receiver_base;
 pub enum Unchecked {
     /// A file has syntax other than declarations of constants,
     /// variables and types, and of functions without type parameters
-    /// whose bodies are empty, whose expressions are names, literals,
+    /// whose bodies go straight on, without function literals, control
+    /// flow and declarations of types, whose expressions are names, literals,
     /// parentheses, operators, conversions, selectors, composite
     /// literals, index and slice expressions, type assertions and
     /// types, or an interface type whose methods Go sorts in an order
@@ -155,6 +157,82 @@ fn sortable(tree: &Tree, src: &[u8], written: Id<InterfaceType>) -> bool {
     names.windows(2).all(|pair| pair.first() != pair.last())
 }
 
+/// A statement by its kind, as far as the kind is checked: those
+/// that go straight on.
+#[derive(Clone, Copy, Debug)]
+pub enum Straight {
+    /// A bad or an empty statement, which says nothing.
+    Nothing,
+    /// A declaration.
+    Decl(Id<DeclStmt>),
+    /// An expression.
+    Expr(Id<ExprStmt>),
+    /// `ch <- v`.
+    Send(Id<SendStmt>),
+    /// `x++` or `x--`.
+    IncDec(Id<IncDecStmt>),
+    /// An assignment or a short variable declaration.
+    Assign(Id<AssignStmt>),
+    /// `go f()`.
+    Go(Id<GoStmt>),
+    /// `defer f()`.
+    Defer(Id<DeferStmt>),
+    /// `return`.
+    Return(Id<ReturnStmt>),
+    /// A block.
+    Block(Id<BlockStmt>),
+    /// A kind that is not checked yet: a label, a branch, control
+    /// flow.
+    Other,
+}
+
+/// The kind of the statement `s`.
+pub const fn straight(s: StmtId) -> Straight {
+    match s.kind() {
+        Stmt::Bad(_) | Stmt::Empty(_) => Straight::Nothing,
+        Stmt::Decl(id) => Straight::Decl(id),
+        Stmt::Expr(id) => Straight::Expr(id),
+        Stmt::Send(id) => Straight::Send(id),
+        Stmt::IncDec(id) => Straight::IncDec(id),
+        Stmt::Assign(id) => Straight::Assign(id),
+        Stmt::Go(id) => Straight::Go(id),
+        Stmt::Defer(id) => Straight::Defer(id),
+        Stmt::Return(id) => Straight::Return(id),
+        Stmt::Block(id) => Straight::Block(id),
+        Stmt::Labeled(_)
+        | Stmt::Branch(_)
+        | Stmt::If(_)
+        | Stmt::Case(_)
+        | Stmt::Switch(_)
+        | Stmt::TypeSwitch(_)
+        | Stmt::Comm(_)
+        | Stmt::Select(_)
+        | Stmt::For(_)
+        | Stmt::Range(_) => Straight::Other,
+    }
+}
+
+/// Whether the checker checks a statement of this kind: one that
+/// goes straight on, and no declaration of a type.
+fn stmt_built(tree: &Tree, s: StmtId) -> bool {
+    match straight(s) {
+        Straight::Decl(id) => match tree.get::<DeclStmt>(id).decl.kind() {
+            Decl::Gen(decl) => tree.get::<GenDecl>(decl).tok != Token::Type,
+            Decl::Bad(_) | Decl::Func(_) => true,
+        },
+        Straight::Other => false,
+        Straight::Nothing
+        | Straight::Expr(_)
+        | Straight::Send(_)
+        | Straight::IncDec(_)
+        | Straight::Assign(_)
+        | Straight::Go(_)
+        | Straight::Defer(_)
+        | Straight::Return(_)
+        | Straight::Block(_) => true,
+    }
+}
+
 /// Whether the checker checks a node of this kind.
 fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
     match node {
@@ -199,15 +277,7 @@ fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
                 !matches!(built, Built::Other)
             }
         }
-        // Only the body of a function declaration is a statement that
-        // is built, and only when it is empty.
-        Node::Stmt(stmt) => {
-            if let Stmt::Block(block) = stmt.kind() {
-                tree.get::<BlockStmt>(block).list.is_empty()
-            } else {
-                false
-            }
-        }
+        Node::Stmt(stmt) => stmt_built(tree, stmt),
     }
 }
 

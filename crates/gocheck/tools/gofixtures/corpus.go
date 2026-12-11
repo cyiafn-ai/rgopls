@@ -23,8 +23,23 @@ func plainVar(gen *ast.GenDecl) bool {
 	return ok
 }
 
+// plainFunc reports whether the declaration is of a function with a
+// body that the Rust checker checks.
+func plainFunc(decl ast.Decl) bool {
+	fn, ok := decl.(*ast.FuncDecl)
+	if !ok || fn.Body == nil {
+		return false
+	}
+	ok = true
+	ast.Inspect(fn, func(n ast.Node) bool {
+		ok = ok && (n == nil || plain(n))
+		return ok
+	})
+	return ok
+}
+
 // fromGo returns the constant declarations of Go's own source tree and
-// the variable and type declarations that the Rust checker checks,
+// the variable, type and function declarations that the Rust checker checks,
 // each as its text: real declarations for the random packages to hold. A
 // declaration of more than 400 bytes is left out, and one that the
 // parser found no end of.
@@ -46,10 +61,10 @@ func fromGo() []string {
 		}
 		for _, decl := range file.Decls {
 			gen, ok := decl.(*ast.GenDecl)
-			if !ok || gen.Tok != token.CONST && !plainVar(gen) {
+			if !ok && !plainFunc(decl) || ok && gen.Tok != token.CONST && !plainVar(gen) {
 				continue
 			}
-			start, end := fset.Position(gen.Pos()).Offset, fset.Position(gen.End()).Offset
+			start, end := fset.Position(decl.Pos()).Offset, fset.Position(decl.End()).Offset
 			if start < end && end-start <= 400 {
 				seen[string(source[start:end])] = true
 			}

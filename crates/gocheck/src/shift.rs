@@ -1,9 +1,10 @@
 //! Shifts: Go's `shift` of `expr.go`.
 
 use goconstant::{Kind, Value, make_unknown, sign, to_int, uint64_val};
-use gosyntax::ast::{BinaryExpr, ExprId};
+use gosyntax::token::Token;
 use gotypes::{Basic, Info, all_basic, is_basic, is_typed};
 
+use crate::binary::Operation;
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::constant::{overflow, representable};
@@ -84,12 +85,7 @@ fn shift_count(check: &mut Checker<'_>, y: &mut Operand) -> Option<Count> {
 /// A constant shifted by a count that is no constant has the type
 /// that its context gives it, as if the shift were not there, so
 /// its check waits for that type.
-pub fn shift(
-    check: &mut Checker<'_>,
-    x: &mut Operand,
-    y: &mut Operand,
-    (e, binary): (ExprId, BinaryExpr),
-) {
+pub fn shift(check: &mut Checker<'_>, x: &mut Operand, y: &mut Operand, operation: Operation) {
     let whole = x.is_const().then(|| to_int(&x.val));
     let untyped = !is_typed(check.store, x.typ);
     let integer = all_basic(check.store, x.typ, Info::INTEGER);
@@ -103,9 +99,9 @@ pub fn shift(
         return;
     };
     if let (Some(whole), Count::Constant(count)) = (whole, count) {
-        if constant_shift(check, x, y, (whole, count), binary) {
-            x.expr = Some(e);
-            overflow(check, x, binary.op_pos);
+        if constant_shift(check, x, y, (whole, count), operation.op) {
+            x.expr = operation.e;
+            overflow(check, x, operation.op_pos);
         }
         return;
     }
@@ -127,7 +123,7 @@ fn constant_shift(
     x: &mut Operand,
     y: &Operand,
     (whole, count): (Value, Value),
-    binary: BinaryExpr,
+    op: Token,
 ) -> bool {
     let integer = is_basic(check.store, x.typ, Info::INTEGER);
     let unknown = x.val.kind() == Kind::Unknown || y.val.kind() == Kind::Unknown;
@@ -149,6 +145,6 @@ fn constant_shift(
         x.typ = Basic::UntypedInt.id();
     }
     let by = usize::try_from(by).unwrap_or(usize::MAX);
-    x.val = goconstant::shift(&whole, binary.op, by).unwrap_or_else(|_| make_unknown());
+    x.val = goconstant::shift(&whole, op, by).unwrap_or_else(|_| make_unknown());
     true
 }

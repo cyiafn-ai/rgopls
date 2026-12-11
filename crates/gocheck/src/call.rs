@@ -3,7 +3,7 @@
 //! what is no function.
 
 use gosyntax::ast::{CallExpr, ExprId};
-use gotypes::{Basic, Signature, Type, TypeId, type_set, under};
+use gotypes::{Basic, Builtin, Signature, Type, TypeId, type_set, under};
 
 use crate::arguments::{Params, arguments, generic_expr_list};
 use crate::assign::new_target;
@@ -12,19 +12,21 @@ use crate::checker::Checker;
 use crate::code::Code;
 use crate::conversion::conversion;
 use crate::cycles::is_complete;
-use crate::expr::{INVALID_OP, expr, expr_or_type};
+use crate::expr::{ExprKind, INVALID_OP, expr, expr_or_type};
 use crate::ident::use_expr;
 use crate::operand::{Mode, Operand, operand_text, type_text};
 use crate::report::{error, span, span_of, within};
 
-/// Checks the call `call`: Go's `callExpr`.
-pub fn call_expr(check: &mut Checker<'_>, x: &mut Operand, call: CallExpr, e: ExprId) {
+/// Checks the call `call`: Go's `callExpr`. The answer says what
+/// the call is as a statement: a conversion, a call of a function,
+/// or what the built-in function is.
+pub fn call_expr(check: &mut Checker<'_>, x: &mut Operand, call: CallExpr, e: ExprId) -> ExprKind {
     expr_or_type(check, x, call.fun);
     let args = check.tree().list(call.args);
     match x.mode {
         Mode::Invalid => {
             for &arg in args {
-                use_expr(check, arg);
+                use_expr(check, arg, false);
             }
         }
         Mode::TypeExpr => {
@@ -35,14 +37,20 @@ pub fn call_expr(check: &mut Checker<'_>, x: &mut Operand, call: CallExpr, e: Ex
             if is_complete(check, target) {
                 convert(check, x, target, (call, e));
             }
+            return ExprKind::Conversion;
         }
         Mode::Builtin => {
-            if !x.id.is_some_and(|id| builtin(check, x, call, e, id)) {
+            let id = x.id;
+            if !id.is_some_and(|id| builtin(check, x, call, e, id)) {
                 x.invalidate();
             }
             if x.is_valid() && !x.is_const() {
                 check.env.call_or_recv = true;
             }
+            if id.is_some_and(Builtin::is_statement) {
+                return ExprKind::Statement;
+            }
+            return ExprKind::Expression;
         }
         Mode::NoValue
         | Mode::Constant
@@ -59,7 +67,7 @@ pub fn call_expr(check: &mut Checker<'_>, x: &mut Operand, call: CallExpr, e: Ex
             if let Some(Type::Signature(sig)) = under {
                 let sig = check.store.types.signature(sig);
                 func_call(check, x, (call, e), sig);
-                return;
+                return ExprKind::Statement;
             }
             let msg = format!(
                 "{INVALID_OP}cannot call {}: {} is not a function",
@@ -70,6 +78,7 @@ pub fn call_expr(check: &mut Checker<'_>, x: &mut Operand, call: CallExpr, e: Ex
             x.invalidate();
         }
     }
+    ExprKind::Statement
 }
 
 /// Checks the call `call`, which is `e`, of the function `x` of the
@@ -158,7 +167,7 @@ fn convert(
         }
         [.., last] => {
             for &arg in args {
-                use_expr(check, arg);
+                use_expr(check, arg, false);
             }
             (
                 span(check, *last),
