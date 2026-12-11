@@ -5,7 +5,7 @@
 
 use goconstant::{int64_val, sign, string_len};
 use gosyntax::ast::{ExprId, Pos, SliceExpr, Tree};
-use gotypes::{Basic, Info, Map, Type, TypeId, all_basic, is_typed, under};
+use gotypes::{Basic, Info, Map, Type, TypeId, all_basic, is_typed, resolve_under, under};
 
 use crate::assign::assignment;
 use crate::built::{Built, kind};
@@ -87,9 +87,9 @@ impl<'t> Indexed<'t> {
 
     /// Notes what each index refers to.
     fn use_all(self, check: &mut Checker<'_>) {
-        use_expr(check, self.first);
+        use_expr(check, self.first, false);
         for &e in self.rest {
-            use_expr(check, e);
+            use_expr(check, e, false);
         }
     }
 
@@ -120,6 +120,11 @@ pub fn index_expr(check: &mut Checker<'_>, x: &mut Operand, ix: Indexed<'_>) {
         x.invalidate();
         x.typ = var_type(check, ix.e);
         return;
+    }
+    if x.mode == Mode::Value {
+        // Go asks first whether the value is a generic function to
+        // instantiate, which reads the type under it.
+        resolve_under(check.store, x.typ);
     }
     if !is_complete(check, x.typ) {
         x.invalidate();
@@ -211,7 +216,7 @@ pub fn slice_expr(check: &mut Checker<'_>, x: &mut Operand, slice: SliceExpr, e:
     expr(check, x, slice.x);
     if !x.is_valid() {
         for index_at in indices.into_iter().flatten() {
-            use_expr(check, index_at);
+            use_expr(check, index_at, false);
         }
         return;
     }

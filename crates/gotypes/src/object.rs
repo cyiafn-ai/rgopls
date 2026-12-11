@@ -139,6 +139,23 @@ impl Builtin {
         }
     }
 
+    /// Whether a call of the function may stand as a statement: the
+    /// `kind` of Go's `predeclaredFuncs`.
+    #[must_use]
+    pub const fn is_statement(self) -> bool {
+        matches!(
+            self,
+            Self::Clear
+                | Self::Close
+                | Self::Copy
+                | Self::Delete
+                | Self::Panic
+                | Self::Print
+                | Self::Println
+                | Self::Recover
+        )
+    }
+
     /// The name of the function.
     #[must_use]
     pub const fn name(self) -> &'static str {

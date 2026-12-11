@@ -56,7 +56,7 @@ pub fn signature(
     let (results, _) = collect_params(check, VarKind::Result, written.results);
     let scope_pos = check.files.lift(check.env.file, tree.end(func));
     if let Some((Some(name), var)) = recv {
-        declare(check, scope, name, var, scope_pos);
+        declare(check, scope, Some(name), var, scope_pos);
     }
     declare_params(check, &params, scope_pos);
     declare_params(check, &results, scope_pos);
@@ -229,7 +229,7 @@ fn declare_params(check: &mut Checker<'_>, params: &[Param], scope_pos: Pos) {
     let scope = check.env.scope;
     for &(name, var) in params {
         if let Some(name) = name {
-            declare(check, scope, name, var, scope_pos);
+            declare(check, scope, Some(name), var, scope_pos);
         }
     }
 }

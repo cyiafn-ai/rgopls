@@ -14,7 +14,10 @@ structs, functions and interfaces), with selectors of fields and
 methods, composite literals, index and slice expressions, type
 assertions and calls of functions, methods and the built-in
 functions in their values, and functions and methods without type
-parameters whose body is missing or empty. It declines every other package, so that it
+parameters whose body is missing or has statements that go straight
+on: declarations of constants and variables, assignments, `:=`,
+`op=`, `++`, sends, expression statements, `go`, `defer`, blocks and
+`return`. It declines every other package, so that it
 never gives half an answer. Nothing calls it yet: the server needs
 function bodies first.
 
@@ -39,8 +42,9 @@ function bodies first.
   with composite literals, `indexed.go` those with index and slice
   expressions, `asserted.go` those with type assertions, `called.go`
   those with calls of built-in functions, `methods.go` those with
-  functions and methods and `invoked.go` those that call functions
-  and `append`, `random.go` makes
+  functions and methods, `invoked.go` those that call functions
+  and `append` and `stated.go` those with bodies of statements,
+  `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
   `selectors.go` their selectors and the declarations that selectors
@@ -49,7 +53,7 @@ function bodies first.
   their index and slice expressions and types with type arguments,
   `asserting.go` their type assertions, `calling.go` their calls of
   built-in functions, `declaring.go` their functions and methods,
-  and
+  `stating.go` the statements of their bodies, and
   `corpus.go` reads the constant
   declarations of Go's own source for them, and the variable and
   type declarations that are in the slice. It is its own Go module.
@@ -59,8 +63,8 @@ function bodies first.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 3,228 packages
-without needing Go: 1,014 packages written by hand, each at two Go
+The gate compares with Go's recorded answers for 3,278 packages
+without needing Go: 1,039 packages written by hand, each at two Go
 versions, in `src/tests/recorded.tsv`, and 1,200 random ones in
 `src/tests/random.tsv`. They are two files because a file that a
 test includes may not pass a million bytes. After a change, compare
@@ -108,7 +112,12 @@ no built-in function (`calling.go`). In a package that also declares
 functions, half of those calls call a function, a method value or
 expression or a value of a function type instead, with up to four
 arguments, and a file adds now and then some of a list of functions
-of every shape for them to find (`callingDecls`).
+of every shape for them to find (`callingDecls`). Half of the
+functions that a file declares have a body of up to five random
+statements that go straight on, blocks up to two deep, with names a
+body may declare or assign and values that make sense of them
+(`stating.go`), and a large run adds functions of the Go tree whose
+bodies are in the slice.
 A large run draws on the
 declarations of the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
@@ -123,6 +132,21 @@ shortest record that differs. `-run "check v= <words>"` prints Go's
 whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
+
+On 2026-12-11, with bodies of statements that go straight on in the
+slice, all 1,310,290 answers of the two commands above and of three
+more files of 300,000 (`-seed 3` to `5`) agreed. Go answered
+1,272,473 of the packages in full, and about 554,000 of those have a
+function with a body of statements. 33,961 are `unbuilt` on both
+sides, 3,121 are `endless`, 682 are `panic`, 31 are `silent` and 22
+are `overflow`. The second file found two mistakes: Go asks what is
+under the type of an indexed value before anything else, and panics
+where a declared type has no underlying type yet; and the calls of
+`panic` that end a body were first noted by their place in the tree
+alone, which another file has too. The break round then found that
+no package by hand had an assignment that fails in a body, an
+operator that overflows a constant through `++`, or a variable left
+unused by an assignment that fails.
 
 On 2026-12-11, with calls of functions and of `append` in the slice,
 1,310,139 of the 1,310,140 answers of the two commands above and of
@@ -377,6 +401,7 @@ nanoseconds for one check:
 | `check/builtins` | 795,570 | 7,292,144 | 9.2 |
 | `check/funcs` | 570,220 | 5,464,384 | 9.6 |
 | `check/calls` | 1,510,145 | 8,944,320 | 5.9 |
+| `check/bodies` | 4,570,538 | 43,545,325 | 9.5 |
 
 `check/asserts` was timed after the others, in five runs of its own
 on 2026-12-10, and `check/builtins` in three runs on 2026-12-11, as
@@ -390,14 +415,45 @@ variadic function with `...`. `check/funcs` is a file of 1,000
 declarations: 125 struct types,
 each with a method of a value and one of a pointer receiver, functions
 without a body, and variables that hold method values, method
-expressions and functions.
+expressions and functions. `check/bodies`, five runs on 2026-12-11,
+is a file of 1,000 functions with bodies of about twelve statements:
+`:=`, `var`, `+=`, `++`, a map value with `, ok`, a call of the
+function before and `return`. The checker answered it 9% faster once
+the sets of used variables, of calls of `panic` and of the names of
+a `:=` took the `Mix` hash of `gotypes` instead of the standard one.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
 nothing. What a change costs the old cases is counted in
 instructions (callgrind, a scratch crate for each side that runs one
-case, minus a run of no rounds), against the checker before calls of
-functions:
+case, minus a run of no rounds), against the checker before bodies of statements:
+
+| case | before | with statements | |
+| --- | ---: | ---: | ---: |
+| 20 rounds of `check/small` | 2,105,929 | 2,122,003 | +0.76% |
+| 20 rounds of `check/table` | 250,055,843 | 252,659,893 | +1.04% |
+| 20 rounds of `check/errors` | 192,487,923 | 194,937,268 | +1.27% |
+| 20 rounds of `check/forward` | 282,865,251 | 288,150,506 | +1.87% |
+| 20 rounds of `check/vars` | 188,466,681 | 191,216,574 | +1.46% |
+| 20 rounds of `check/types` | 114,390,744 | 116,313,251 | +1.68% |
+| 20 rounds of `check/shapes` | 219,582,366 | 221,395,085 | +0.83% |
+| 20 rounds of `check/faces` | 319,424,317 | 320,231,395 | +0.25% |
+| 20 rounds of `check/selects` | 245,754,043 | 248,206,160 | +1.00% |
+| 20 rounds of `check/literals` | 498,408,966 | 500,126,542 | +0.34% |
+| 20 rounds of `check/indexes` | 216,634,231 | 219,164,090 | +1.17% |
+| 20 rounds of `check/asserts` | 229,179,990 | 230,947,236 | +0.77% |
+| 20 rounds of `check/builtins` | 249,504,299 | 253,010,451 | +1.41% |
+| 20 rounds of `check/funcs` | 184,808,782 | 186,845,723 | +1.10% |
+| 20 rounds of `check/calls` | 283,098,563 | 285,119,624 | +0.71% |
+
+What every case pays is the kind of each expression that `raw_expr`
+gives back (Go's `exprKind`), the note of each local variable that a
+name reads, and `binary` in two parts, the second of which (`operate`)
+takes operands already checked, for `x op= y`. `check/forward`, a
+chain of constants each made with an operator, pays the most.
+
+With calls of functions the counts against the checker before them
+were:
 
 | case | before | with calls | |
 | --- | ---: | ---: | ---: |
@@ -855,6 +911,53 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Bodies of statements
+
+The change for bodies of statements was broken on its own lines
+alone, on 2026-12-11: 370 one-line breaks of `src/stmt.rs`,
+`src/assignments.rs`, `src/local.rs` and the changed lines of
+`src/expr.rs`, `src/call.rs`, `src/binary.rs`, `src/ident.rs`,
+`src/unary.rs`, `src/built.rs`, `src/builtins.rs`, `src/delayed.rs`,
+`src/decl.rs`, `src/resolve.rs`, `src/checker.rs` and
+`src/scope.rs`. 254 fail a test (one by never ending), 61 do not
+compile and 55 passed in the first round. Three packages by hand
+(`stated.go`: assignments that fail and what they leave unused, `++`
+and `--` of constants that overflow, arguments of calls that fail;
+the errors of a constant that inherits its value; control flow and
+local types) closed 18 of them. Of the 37 left, 300,000 recorded
+packages caught 4, which two more packages by hand hold now: what a
+declaration puts off is reported before what it declares twice, and
+a call of something invalid with no error before is a statement all
+the same. The 33 that pass:
+
+- 5 are an answer for what is always there: the object of a scope,
+  the scope of a child, the id of a built-in function.
+- 6 are the values of a spread or `, ok` assignment, whose first and
+  last are both valid or both not, and whose stand-ins say `, ok`
+  wherever two values are compared.
+- 4 change the kind of an invalid expression, or whether a send
+  reads its invalid channel: Go drops the follow-up error with
+  `invalid operand` after the first, and such an expression has one.
+- 3 are syntax the parser never makes: an assignment without a left
+  side, an unknown assignment operator, a declaration statement of a
+  function.
+- 3 are early ends that change nothing: `process_delayed` with
+  nothing to do, and the end after `no new variables`.
+- 2 are the kind of the type expression of a statement, which is
+  reported as no expression first.
+- 2 are the first or last result for whether results are named: all
+  are named or none.
+- 2 are the kind of variables that are never written out: those of
+  a `, ok` tuple and the stand-in for a name that fails in `:=`.
+- 2 leave out `new_target` in an assignment: no type is declared
+  after bodies are checked, and no generic function is built.
+- 1 is the sort of unused variables, which a scope gives in the
+  order of the source already.
+- 1 is the start value of the kind in `raw_expr`, always written.
+- 1 is a group of one in `var_decl`, which `init_vars` answers alike.
+- 1 is the arm of `stmt_built` for control flow: `stmt` declines it
+  too.
 
 ### Calls of functions
 

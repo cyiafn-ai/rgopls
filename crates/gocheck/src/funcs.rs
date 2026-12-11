@@ -1,11 +1,11 @@
 //! Functions and methods of the package scope: the part of Go's
 //! `collectObjects` that declares them, `resolveBaseTypeName`,
-//! `funcDecl`, `collectMethods`, `checkFieldUniqueness`, `validRecv`
-//! and, for a body that is empty, `funcBody`.
+//! `funcDecl`, `collectMethods`, `checkFieldUniqueness` and
+//! `validRecv`.
 
 use std::collections::HashMap;
 
-use gosyntax::ast::{BlockStmt, FieldList, FuncDecl, FuncType, Id, Ident, Pos, unparen};
+use gosyntax::ast::{FieldList, FuncDecl, FuncType, Id, Ident, Pos, unparen};
 use gotypes::{
     Basic, Lookup, Name, ObjId, ObjKind, Signature, Type, TypeId, add_method, deref, identical,
     is_valid, lookup_impl, type_set, unalias, under,
@@ -18,7 +18,7 @@ use crate::decl::{decl_of, obj_decl, set_type, type_of};
 use crate::declinfo::{Decl, Declares};
 use crate::delayed::{Delayed, later};
 use crate::operand::type_text;
-use crate::report::{Span, at, at_obj, error, report, soft_error, span};
+use crate::report::{Span, at_obj, error, report, soft_error, span};
 use crate::resolve::{ident_text, new_object, package_is_main, push_decl};
 use crate::scope::declare;
 use crate::signature::{receiver_base, signature};
@@ -86,7 +86,7 @@ pub fn declare_func(check: &mut Checker<'_>, id: Id<FuncDecl>) {
                 soft_error(check, at_obj(check, obj), Code::MissingInitBody, msg);
             }
         } else {
-            declare(check, check.scope, written.name, obj, Pos::NONE);
+            declare(check, check.scope, Some(written.name), obj, Pos::NONE);
         }
     } else {
         let tree = check.tree();
@@ -216,23 +216,6 @@ pub fn func_decl(check: &mut Checker<'_>, obj: ObjId, id: Id<FuncDecl>) {
     if let Some(body) = written.body {
         let file = check.env.file;
         later(check, Delayed::FuncBody { file, body, obj });
-    }
-}
-
-/// Checks the body `body` of the function `obj`: Go's `funcBody`. A
-/// body that is checked is empty, so a function with results misses a
-/// return.
-pub fn func_body(check: &mut Checker<'_>, body: Id<BlockStmt>, obj: ObjId) {
-    let typ = check.store.objects.get(obj).and_then(|object| object.typ);
-    let Some(Type::Signature(sig)) = typ.map(|typ| check.store.types.get(typ)) else {
-        return;
-    };
-    let results = check.store.types.signature(sig).results;
-    let some = results.is_some_and(|results| !check.store.types.vars(Some(results)).is_empty());
-    if some {
-        let rbrace = check.tree().get(body).rbrace;
-        let msg = "missing return".to_owned();
-        error(check, at(check, rbrace), Code::MissingReturn, msg);
     }
 }
 

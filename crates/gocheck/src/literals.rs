@@ -172,7 +172,7 @@ fn no_literal(
         } else {
             elt
         };
-        use_expr(check, value);
+        use_expr(check, value, false);
     }
     if !under.is_some_and(|under| is_valid(check.store, under)) {
         return true;

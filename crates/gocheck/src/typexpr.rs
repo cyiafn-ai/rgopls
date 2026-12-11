@@ -174,7 +174,7 @@ fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
 fn not_a_type(check: &mut Checker<'_>, e: ExprId) {
     let msg = format!("{} is not a type", expr_text(check, Some(e)));
     error(check, span(check, e), Code::NotAType, msg);
-    use_expr(check, e);
+    use_expr(check, e, false);
 }
 
 /// Checks the type `e`, a generic type with type arguments: Go's

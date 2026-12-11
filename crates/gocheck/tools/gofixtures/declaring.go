@@ -13,13 +13,17 @@ var (
 		"**T", "[]T", "undefined", "a", "any", "struct{}", "A", "B", "T, U", "", "x, y T", "_ T", "t T", "u *U", "v V"}
 	// funcParams are the parameters of a random function.
 	funcParams = []string{"", "", "int", "x int", "x, y T", "...int", "a int, b ...string", "_ int", "T", "x [2]T",
-		"f func()", "t T", "x undefined", "x, x int", "int, string", "p *U", "e error", "i interface{ m() }"}
+		"f func()", "t T", "x undefined", "x, x int", "int, string", "p *U", "e error", "i interface{ m() }",
+		"x int, p *int, s []int", "m map[int]string, ch chan int", "x, y int, ok bool", "rc <-chan int, sc chan<- int",
+		"s string, t T", "x float64, z complex128"}
 	// funcResults are the results of a random function.
-	funcResults = []string{"", "", "", "int", "(int)", "(r int)", "(T, error)", "()", "(x, y int)", "U", "*T", "(t T)"}
+	funcResults = []string{"", "", "", "int", "(int)", "(r int)", "(T, error)", "()", "(x, y int)", "U", "*T", "(t T)", "int",
+		"(r int, ok bool)", "string", "(int, string)"}
 )
 
 // funcDecl is a random declaration of a function or a method, with no
-// body or an empty one. Its signature has random types now and then.
+// body, an empty one or one of statements that go straight on. Its
+// signature has random types now and then.
 func (g *generator) funcDecl() string {
 	out := "func "
 	if !g.chance(3) {
@@ -42,8 +46,10 @@ func (g *generator) funcDecl() string {
 		return out
 	case 1:
 		return out + " {\n}"
+	case 2:
+		return out + " {}"
 	}
-	return out + " {}"
+	return out + " " + g.block(2)
 }
 
 // funcDecls are the random functions and methods of a file.

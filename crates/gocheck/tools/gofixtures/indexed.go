@@ -427,4 +427,7 @@ var indexedPackages = [][]string{
 	{"package p\n\nvar a = [][]int{}[0][:len(\"a\")]\n"},
 	{"package p\n\nvar a = []string{}[0].(string)\n"},
 	{"package p\n\ntype T[P any] []P\nvar a T[int]\n"},
+	// Go asks what is under the type of an indexed value before
+	// anything else, and panics where B has no underlying type yet.
+	{"package p\n\ntype T struct{ x [[0]B{}[0][0]]int }\ntype B T\n"},
 }

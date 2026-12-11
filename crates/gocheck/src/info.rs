@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use goconstant::Value;
-use gosyntax::ast::{ExprId, Field, FuncType, Id, Ident, SelectorExpr, Slots, Tree};
+use gosyntax::ast::{BlockStmt, ExprId, Field, FuncType, Id, Ident, SelectorExpr, Slots, Tree};
 use gotypes::{ObjId, ScopeId, Selection, TypeId};
 
 use crate::operand::Mode;
@@ -98,6 +98,9 @@ pub struct FileInfo {
     /// The scope of each function type. Empty until the first one is
     /// noted.
     func_scopes: Vec<Option<ScopeId>>,
+    /// The scope of each block that is a statement. Empty until the
+    /// first one is noted.
+    block_scopes: Vec<Option<ScopeId>>,
     /// What each selector expression selects. Empty until the first
     /// one is noted.
     selections: Vec<Option<Selection>>,
@@ -119,6 +122,7 @@ impl FileInfo {
             hidden: HashMap::new(),
             implicits: Vec::new(),
             func_scopes: Vec::new(),
+            block_scopes: Vec::new(),
             selections: Vec::new(),
         }
     }
@@ -192,6 +196,13 @@ impl FileInfo {
         self.func_scopes.get(func.index()).copied().flatten()
     }
 
+    /// The scope of the block `block`, a statement in a body, as
+    /// Go's `Info.Scopes` has it.
+    #[must_use]
+    pub fn block_scope(&self, block: Id<BlockStmt>) -> Option<ScopeId> {
+        self.block_scopes.get(block.index()).copied().flatten()
+    }
+
     /// What the selector expression `x` selects: an entry of Go's
     /// `Info.Selections`.
     #[must_use]
@@ -229,6 +240,18 @@ impl FileInfo {
             self.func_scopes.resize(tree.all::<FuncType>().len(), None);
         }
         if let Some(entry) = self.func_scopes.get_mut(func.index()) {
+            *entry = Some(scope);
+        }
+    }
+
+    /// Notes the scope of the block `block` of `tree`, as Go's
+    /// `recordScope`.
+    pub(crate) fn record_block_scope(&mut self, tree: &Tree, block: Id<BlockStmt>, scope: ScopeId) {
+        if self.block_scopes.is_empty() {
+            self.block_scopes
+                .resize(tree.all::<BlockStmt>().len(), None);
+        }
+        if let Some(entry) = self.block_scopes.get_mut(block.index()) {
             *entry = Some(scope);
         }
     }

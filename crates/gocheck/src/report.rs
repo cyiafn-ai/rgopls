@@ -1,6 +1,6 @@
 //! How the checker reports an error: Go's `errors.go`.
 
-use gosyntax::ast::{ExprId, Node, Pos};
+use gosyntax::ast::{Node, Pos};
 use gotypes::ObjId;
 
 use crate::checker::Checker;
@@ -82,8 +82,8 @@ pub fn at(check: &Checker<'_>, pos: Pos) -> Span {
     Span::at(check.files.lift(check.env.file, pos))
 }
 
-/// The place `pos` inside the expression `x`.
-pub fn within(check: &Checker<'_>, x: ExprId, pos: Pos) -> Span {
+/// The place `pos` inside the node `x`: Go's `inNode`.
+pub fn within<N: Into<Node>>(check: &Checker<'_>, x: N, pos: Pos) -> Span {
     Span {
         pos: check.files.lift(check.env.file, pos),
         ..span(check, x)
