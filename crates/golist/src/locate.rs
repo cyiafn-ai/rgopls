@@ -212,10 +212,14 @@ fn in_replacement<F: Files>(
 ) -> Step<Option<Found>> {
     let mut holders = session.mains.replacements.holders(path);
     holders.retain(|release| {
-        let selected = graph.map_or_else(
-            || session.modules.root_version(&release.path),
-            |graph| graph.selected(&release.path),
-        );
+        let selected = match graph {
+            Some(graph) => graph.selected(&release.path),
+            None => session
+                .mains
+                .vendor
+                .used()
+                .and_then(|vendored| vendored.selected(&release.path)),
+        };
         selected.is_none_or(|selected| {
             mod_compare(&release.path, selected, &release.version) == Ordering::Less
         })
@@ -253,8 +257,9 @@ fn in_replacement<F: Files>(
 
 /// The answer for the package `path` that no module of `graph` has,
 /// or `None` where the words of the error wait for the end of the
-/// walk. Where the `go` command builds from the vendor directory, the
-/// modules that the main module requires are the graph.
+/// walk. Where the `go` command builds from the vendor directory,
+/// `graph` is `None`: the modules that the main modules require and
+/// those of `vendor/modules.txt` are the graph.
 fn missing<F: Files>(
     session: &mut Session<'_, F>,
     path: &str,
@@ -390,16 +395,24 @@ fn vendored<F: Files>(
     let mut places: Vec<(Owner, String)> =
         standard.into_iter().map(|dir| (Owner::None, dir)).collect();
     let mut refused = None;
-    if let Some(found) = session.dir_in_main(0, path)? {
+    for place in 0..session.mains.modules.len() {
+        let Some(found) = session.dir_in_main(place, path)? else {
+            continue;
+        };
         if found.has_go {
-            places.push((Owner::Main(0), found.dir));
-        } else if session.tree.is_under_file(&found.dir)? {
+            places.push((Owner::Main(place), found.dir));
+        } else if refused.is_none() && session.tree.is_under_file(&found.dir)? {
             refused = Some(format!("open {}: not a directory", found.dir));
         }
     }
-    let dir = join(&join(&session.main()?.root, "vendor"), path);
+    let dir = join(&session.mains.vendor_dir()?, path);
     if session.has_go(&dir)? {
         let vendored = session.mains.vendor.used().ok_or(NeedsGo::Internal)?;
+        let command = if vendored.for_workspace() {
+            "work"
+        } else {
+            "mod"
+        };
         if vendored.takes(path) {
             let module = vendored.module_of(path).cloned();
             let owner = module.map_or(Owner::None, |module| {
@@ -413,8 +426,10 @@ fn vendored<F: Files>(
             warnings.push_str(path);
             warnings.push_str(
                 " which exists in the vendor directory but is missing from vendor/modules.txt. \
-                 To sync the vendor directory run go mod vendor.\n",
+                 To sync the vendor directory run go ",
             );
+            warnings.push_str(command);
+            warnings.push_str(" vendor.\n");
         }
     }
     if places.len() > 1 {

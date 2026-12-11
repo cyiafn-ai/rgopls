@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"go/version"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -82,6 +81,7 @@ var workFatal = []string{
 	"error loading go.work", "errors parsing go.work", "reading go.work", "listed in go.work file",
 	"appears multiple times in workspace", " requires go >= ", "malformed module path",
 	"conflicting replacements", "used for two different module paths", "malformed tool path",
+	"inconsistent vendoring",
 }
 
 // workFileOf returns the go.work file of the go command that runs in dir
@@ -138,8 +138,7 @@ func arguments(text, verb string) []string {
 
 // workDeclines returns why rgopls leaves the workspace of the file work
 // to the go command although the command may answer: a directive of
-// go.work that is not done, a vendor directory for a workspace beside
-// it and no module.
+// go.work that is not done and no module.
 func workDeclines(work string) []string {
 	data, err := os.ReadFile(work)
 	if err != nil {
@@ -151,15 +150,6 @@ func workDeclines(work string) []string {
 		reasons = append(reasons, "the directive replace in go.work")
 	}
 	dir := filepath.Dir(work)
-	line := goLine.FindStringSubmatch(text)
-	// The go command builds from the directory only where go.work names
-	// a Go version, and one from 1.14 on, and modules.txt says it is
-	// made for a workspace.
-	isOld := line == nil || version.Compare("go"+line[1], "go1.14") < 0
-	info, err := os.Stat(filepath.Join(dir, "vendor"))
-	if err == nil && info.IsDir() && !isOld && vendorIsForWorkspace(dir) {
-		reasons = append(reasons, vendors)
-	}
 	uses := arguments(text, "use")
 	if len(uses) == 0 {
 		reasons = append(reasons, "a go.work file that names no module")
@@ -218,8 +208,9 @@ func workAnswer(work, answer, stderr string, failed bool, saw seen, isSeed bool)
 		}
 		// rgopls leaves the input to the go command at a missing hash,
 		// which the go command of the recorder passes over before it
-		// stops.
-		saw.wroteSums = saw.wroteSums || stop == stops && saw.lacksSum
+		// stops, for whatever the file behind the hash or the graph
+		// then gives.
+		saw.wroteSums = saw.wroteSums || (stop == stops || stop == workStops) && saw.lacksSum
 		if !slices.Contains(reasons, stop) {
 			reasons = append([]string{stop}, reasons...)
 		}

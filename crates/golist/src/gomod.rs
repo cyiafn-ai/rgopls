@@ -97,6 +97,31 @@ impl Module {
             || pairs.any(|(one, next)| one.path == next.path)
     }
 
+    /// Whether the `go` command, which writes one line for a module
+    /// that `require` lines name twice, drops a `// indirect` comment
+    /// that the last of those lines has: the module is direct where
+    /// any line for it is. Only where it builds from the vendor
+    /// directory is that a change it stops over.
+    pub(crate) fn drops_indirect(&self) -> bool {
+        let is_direct = |path: &str| {
+            self.roots
+                .iter()
+                .any(|root| *root.release.path == *path && !root.indirect)
+        };
+        let is_last = |line: &Root| {
+            let same = self
+                .roots
+                .iter()
+                .filter(|root| root.release == line.release);
+            same.map(|root| root.place).max() == Some(line.place)
+        };
+        self.has_redundant_root()
+            && self
+                .roots
+                .iter()
+                .any(|root| root.indirect && is_last(root) && is_direct(&root.release.path))
+    }
+
     /// Whether the module is written for a Go whose modules name every
     /// module they build with: Go's pruning. Below a module for an
     /// older Go the `go` command reads every `go.mod` file.
@@ -247,6 +272,14 @@ pub fn roots(file: &File, data: &[u8]) -> Step<Requirements> {
         by_path.then_with(|| mod_compare(&one.path, &one.version, &other.version))
     });
     Ok(Requirements { roots, excludes })
+}
+
+/// Every module and version that a `require` line of `modules` names,
+/// excluded or not, as the `go` command checks them against
+/// `vendor/modules.txt`.
+pub fn written_requires(modules: &[Module]) -> Vec<Release> {
+    let roots = modules.iter().flat_map(|module| &module.roots);
+    roots.map(|root| root.release.clone()).collect()
 }
 
 /// Takes away the requirements that an `exclude` line of any of

@@ -30,10 +30,19 @@ var (
 // file, in a block or alone.
 var requireLine = regexp.MustCompile(`(?m)^\s*(?:require\s+)?([a-z][^\s()]*\.[^\s()]+)\s+(v[^\s/]+)\s*(?://.*)?$`)
 
-// hasVendor reports whether the main module of the input has a vendor
-// directory.
+// vendorDir is where the vendor directory of the input is: beside
+// go.work in a workspace, else in the main module.
+func vendorDir(in input) string {
+	if isWorkspace(in) {
+		return "vendor/"
+	}
+	return "m/vendor/"
+}
+
+// hasVendor reports whether the input has a vendor directory.
 func hasVendor(in input) bool {
-	return slices.ContainsFunc(in.files, func(f file) bool { return strings.HasPrefix(f.path, "m/vendor/") })
+	dir := vendorDir(in)
+	return slices.ContainsFunc(in.files, func(f file) bool { return strings.HasPrefix(f.path, dir) })
 }
 
 // vendoredPackages are the import paths of the directories of the
@@ -41,7 +50,7 @@ func hasVendor(in input) bool {
 func vendoredPackages(in input) []string {
 	var found []string
 	for _, f := range in.files {
-		if rest, ok := strings.CutPrefix(f.path, "m/vendor/"); ok && strings.HasSuffix(rest, ".go") {
+		if rest, ok := strings.CutPrefix(f.path, vendorDir(in)); ok && strings.HasSuffix(rest, ".go") {
 			if dir := path.Dir(rest); !slices.Contains(found, dir) {
 				found = append(found, dir)
 			}
@@ -71,7 +80,7 @@ func consistentModulesTxt(random *rand.Rand, goMod string, packages []string) st
 // editVendor edits the vendor directory of the main module: a line of
 // modules.txt, a package of it, or the whole file.
 func editVendor(random *rand.Rand, in *input, n names) {
-	const list = "m/vendor/modules.txt"
+	list := vendorDir(*in) + "modules.txt"
 	at := slices.IndexFunc(in.files, func(f file) bool { return f.path == list })
 	if at < 0 {
 		in.files = append(in.files, file{list, ""})
@@ -93,7 +102,7 @@ func editVendor(random *rand.Rand, in *input, n names) {
 	case 3:
 		text = insert(pick(random, vendorPackages) + "\n")
 	case 4:
-		name := path.Join("m/vendor", pick(random, vendorPackages), pick(random, []string{"a.go", "b.go", "a_test.go"}))
+		name := path.Join(vendorDir(*in), pick(random, vendorPackages), pick(random, []string{"a.go", "b.go", "a_test.go"}))
 		in.files = append(in.files, file{name, goSource(random, n)})
 	case 5:
 		text = strings.ReplaceAll(text, pick(random, versions[:3]), pick(random, versions[:3]))
@@ -101,13 +110,16 @@ func editVendor(random *rand.Rand, in *input, n names) {
 		in.files = slices.Delete(in.files, at, at+1)
 		return
 	default:
-		goMod := ""
+		goMods, head := "", ""
 		for _, f := range in.files {
-			if f.path == "m/go.mod" {
-				goMod = f.content
+			if path.Base(f.path) == "go.mod" && (f.path == "m/go.mod" || isWorkspace(*in)) && !strings.Contains(f.path, "@") {
+				goMods += f.content + "\n"
 			}
 		}
-		text = consistentModulesTxt(random, goMod, vendoredPackages(*in))
+		if isWorkspace(*in) {
+			head = "## workspace\n"
+		}
+		text = head + consistentModulesTxt(random, goMods, vendoredPackages(*in))
 	}
 	in.files[at].content = text
 }

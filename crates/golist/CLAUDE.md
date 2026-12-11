@@ -281,10 +281,9 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   that declares another module (`NeedsGo::DependencyGoMod`), see "The
   go.mod file of a dependency",
 - a `vendor` directory that the `go` command builds from, where that
-  is not a main module alone with a go line from 1.17 on: a module
-  whose go line says 1.14, 1.15 or 1.16, and a workspace whose
-  `vendor/modules.txt` says `## workspace`. See "Vendor directories"
-  for the rest,
+  is not a main module alone with a go line from 1.17 on or a
+  workspace: a module whose go line says 1.14, 1.15 or 1.16. See
+  "Vendor directories" for the rest,
 - where GOTOOLCHAIN lets the `go` command switch
   (`Toolchain::switches`), a `go` or `toolchain` line of the `go.work`
   or `go.mod` file it works with that names a newer Go, and a
@@ -501,7 +500,14 @@ directory, found in its source and by hand, and held by the seeds of
   comes too late to count.
 - In a workspace a module of the graph for a newer Go stops the `go`
   command as it loads the packages, before it looks for one version
-  that stands for two paths (`NeedsGo::Stops`).
+  that stands for two paths (`NeedsGo::Stops`), but only where the
+  walk found a package and so asks the graph again: a pattern that
+  matches nothing reads the graph without a word about it, and the
+  two paths are then the reason (`check_workspace` in `src/tidy.rs`).
+  A `go.mod` file of the graph without a hash hides what is behind
+  it, so that is left to the `go` command (`NeedsGo::Sums`); the
+  recorder takes that answer wherever the `go` command stops after a
+  missing hash (`lacksSum`).
 - A replaced module's `GoVersion` is the go line kept for its own
   version where another module is replaced by exactly that version,
   and else the replacement's: Go's `rawGoVersion` is keyed by module
@@ -767,7 +773,7 @@ with `...` over the modules of the build.
 `src/vendor.rs` is Go's `setDefaultBuildMod` for the directory beside
 `go.mod` or `go.work` (`Vendor`: absent, unused with Go's reason, or
 used), `readVendorList` (`Vendored`) and `checkVendorConsistency`
-with the root check of `initVendor` (`Vendored::check`). Go 1.27
+with the root check of `initVendor` (`Vendored::settle`). Go 1.27
 rules, from `modload/vendor.go`, `import.go`, `init.go`, `build.go`:
 
 - The directory is used where the go line says 1.14 or later and the
@@ -781,17 +787,35 @@ rules, from `modload/vendor.go`, `import.go`, `init.go`, `build.go`:
   for every version; a `# ` line with fewer than two words keeps the
   module before it, one that is no module line clears it. `## `
   lines join their notes: `explicit`, `go 1.x`; a `## go` newer than
-  the toolchain stops the `go` command. A package line is one word
+  the toolchain stops the `go` command (in a workspace, as any trouble
+  with the file does, `NeedsGo::WorkStops`). A package line is one word
   that is an import path. The modules with packages, each at its
   first highest version, are Go's `vendorList`.
 - Any of these stops the `go` command: a `require` line (excluded or
   not) that `modules.txt` does not mark explicit; a `replace` line
   whose `=>` differs from the file's, written as in `go.mod`; an
   explicit module that `go.mod` does not require; a module the file
-  replaces that no line replaces; a module with packages that is not
-  required at the highest version for its path.
-- The graph is the requirements: no module cache, no `go.sum`, no
-  spot check (`selection` in `src/tidy.rs`).
+  replaces that no line replaces; for a module alone, a module with
+  packages that is not required at the highest version for its path.
+  The lines are those of every main module, and a replacement is
+  written as Go shows it, relative to `go.work` in a workspace.
+- The graph is the requirements and the modules of the file, each at
+  its highest version (`Vendored::build_list`): no module cache, no
+  `go.sum`, no spot check (`selection` in `src/tidy.rs`). It is also
+  the build list where a directory is looked for in the modules
+  (`path_in_cache` in `src/roots.rs`), the versions of `in_replacement`
+  and of the check that one module is used for two paths.
+- A module alone whose `require` lines name one module twice, the last
+  with `// indirect` while another has none, stops the `go` command:
+  with `-mod=vendor` a wrong `// indirect` comment is a change to
+  `go.mod`, where with `-mod=readonly` it is not
+  (`Module::drops_indirect`, `Mains::needs_change`).
+- In a workspace the directory is beside `go.work`
+  (`Mains::vendor_dir`), the missing-import words say `Go version in
+  go.work is at least 1.14 and vendor directory exists.`, and a
+  package passed over asks to run `go work vendor`. An import is
+  looked for in every main module. No import is marked direct and no
+  graph is read after the walk.
 - An import is looked for in the standard library, the main module
   and `vendor/<path>` (no check for a nested `go.mod`), in that order,
   and two of them are `ambiguous import: found package P in multiple
@@ -817,8 +841,12 @@ rules, from `modload/vendor.go`, `import.go`, `init.go`, `build.go`:
 - Two packages passed over make two warnings whose order is a race
   of the `go` command: left to it (`NeedsGo::UnlistedTwice`).
 
-The recorder's `usesVendor` declines go 1.14 to 1.16 alone, and
-`workDeclines` a workspace whose `modules.txt` says `## workspace`. Proof: 30
+The recorder's `usesVendor` declines go 1.14 to 1.16 alone. Proof of
+the workspace slice: 47 seeds, 60,000 edited records equal (random
+seeds 1701 from `vendor.txt`, 1702 and 1704 from `work.txt`), 27 of 28
+breaks caught by the seeds; the 28th, a missing hash in front of a
+used-twice module (`NeedsGo::Sums`), only by recording 1704. Proof of
+the first slice: 30
 seeds, 110,000 edited records equal (random seeds 1601, 1602, 1606
 from `vendor.txt`, 1603, 1604, 1605, 1607, 1608), 20 of 21 breaks
 caught by the seeds; the 21st, a workspace whose module is used twice
@@ -1340,7 +1368,8 @@ server is a download, whatever it then printed. A run that wrote
 dependency for a newer Go (`workModuleStops`, `newerDependency`), the
 reason is `NeedsGo::Stops`, and a missing hash that it passed over
 before the stop counts too (`lacksSum`), because this crate leaves
-the input to the `go` command at the first missing hash. A hash file
+the input to the `go` command at the first missing hash. The same
+holds where it then stops over the workspace (`workFatal`). A hash file
 that is a directory has no rule. The `go` command answers some such
 inputs by an accident of its code, this crate declines them all, and
 a seed with `declined=` says so.

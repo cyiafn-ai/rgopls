@@ -15,7 +15,7 @@ use super::gomod::{FIRST_PRUNED_GO, Module};
 use super::modcache::Release;
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
-use super::replace::{Line, Replacement};
+use super::replace::{Line, Replacements, Target};
 use super::tree::Tree;
 use gover::{compare, mod_compare};
 
@@ -42,6 +42,7 @@ impl Vendor {
         match self {
             Self::Absent => None,
             Self::Unused(reason) => Some(("readonly", reason)),
+            Self::Used(vendored) if vendored.for_workspace => Some(("vendor", USED_IN_WORKSPACE)),
             Self::Used(_) => Some(("vendor", USED)),
         }
     }
@@ -54,10 +55,28 @@ impl Vendor {
             Self::Absent | Self::Unused(_) => None,
         }
     }
+
+    /// The directory once Go's check of it against the main modules
+    /// `mains` has passed, see [`Vendored::settle`].
+    pub fn settled(
+        mut self,
+        mains: &[Module],
+        requires: &[Release],
+        replacements: &Replacements,
+    ) -> Step<Self> {
+        if let Self::Used(vendored) = &mut self {
+            vendored.settle(mains, requires, replacements)?;
+        }
+        Ok(self)
+    }
 }
 
 /// Go's reason for building from the vendor directory of a module.
 const USED: &str = "Go version in go.mod is at least 1.14 and vendor directory exists.";
+
+/// Go's reason for building from the vendor directory of a workspace.
+const USED_IN_WORKSPACE: &str =
+    "Go version in go.work is at least 1.14 and vendor directory exists.";
 
 /// Whether the first line of `modules.txt`, whose bytes are `data`,
 /// marks the file as one for a workspace: Go's
@@ -77,8 +96,8 @@ fn is_for_workspace(data: &[u8]) -> bool {
 /// `root` holds the `go.mod` file of a main module that is alone, or
 /// without `alone` the `go.work` file, whose go line says `written`:
 /// Go's `setDefaultBuildMod`. `local` is the version of the toolchain.
-/// Building from the directory of a workspace or of a module older
-/// than Go 1.17 is left to the `go` command.
+/// Building from the directory of a module older than Go 1.17 is left
+/// to the `go` command.
 pub fn find<F: Files>(
     tree: &mut Tree<'_, F>,
     root: &str,
@@ -119,10 +138,19 @@ pub fn find<F: Files>(
         (false, false) => {
             unused("In workspace mode, but vendor directory is not for a workspace".into())
         }
-        (true, false) if compare(version, FIRST_PRUNED_GO) != Ordering::Less => Ok(Vendor::Used(
-            Box::new(Vendored::read(&data, version, local)?),
-        )),
-        (true | false, _) => Err(NeedsGo::Vendor),
+        (true, false) if compare(version, FIRST_PRUNED_GO) == Ordering::Less => {
+            Err(NeedsGo::Vendor)
+        }
+        (true, false) => Ok(Vendor::Used(Box::new(Vendored::read(
+            &data, version, local,
+        )?))),
+        // The `go` command stops over the file of a workspace in its
+        // words for a workspace.
+        (false, true) => {
+            let mut vendored = Vendored::read(&data, version, local).or(Err(NeedsGo::WorkStops))?;
+            vendored.for_workspace = true;
+            Ok(Vendor::Used(Box::new(vendored)))
+        }
     }
 }
 
@@ -159,11 +187,32 @@ pub struct Vendored {
     /// Whether the main module is for a Go that takes a package of the
     /// directory only where the file lists it.
     listed_only: bool,
+    /// Whether the directory is that of a workspace.
+    for_workspace: bool,
+    /// The version of each module that the build selects, once
+    /// [`Self::settle`] has checked the file: the highest that a main
+    /// module requires or the file has a package of.
+    selected: HashMap<Box<str>, Box<str>>,
 }
 
 /// Whether `version` is a semantic version, as Go's `semver.IsValid`.
 fn is_version(version: &str) -> bool {
     gosemver::is_valid(version)
+}
+
+/// Notes `release` in `selected` where it is higher than the version
+/// noted for its path, unless a main module of `mains` has the path:
+/// the build always takes that one.
+fn note_higher(selected: &mut HashMap<Box<str>, Box<str>>, release: &Release, mains: &[Module]) {
+    if mains.iter().any(|module| module.path == release.path) {
+        return;
+    }
+    let known = selected.get(&release.path);
+    let is_higher = known
+        .is_none_or(|known| mod_compare(&release.path, known, &release.version) == Ordering::Less);
+    if is_higher {
+        selected.insert(release.path.clone(), release.version.clone());
+    }
 }
 
 /// What a module line of `modules.txt` does to the lines after it.
@@ -307,55 +356,85 @@ impl Vendored {
         !self.listed_only || self.lists(path)
     }
 
-    /// Go's `checkVendorConsistency` for a main module that is alone and
-    /// for Go 1.14 or later, with the check of `initVendor` that every
-    /// module with a package is required at its version: any
-    /// difference from `go.mod` stops the `go` command.
-    pub fn check(&self, module: &Module, requires: &[Release]) -> Step<()> {
-        let is_main = |old: &Release| old.path == module.path && old.version.is_empty();
-        // Go's `Replacement`: the line for the version, else the one for
-        // every version, and never one for the main module itself.
-        let replaced_by = |old: &Release| {
-            let lines = || module.replaces.iter();
-            let exact = lines().find(|line| line.old == *old);
-            let any =
-                || lines().find(|line| line.old.path == old.path && line.old.version.is_empty());
-            exact.or_else(any).filter(|_| !is_main(old))
+    /// Whether the directory is that of a workspace.
+    pub const fn for_workspace(&self) -> bool {
+        self.for_workspace
+    }
+
+    /// The version of the module `path` that the build selects.
+    pub fn selected(&self, path: &str) -> Option<&str> {
+        self.selected.get(path).map(|version| &**version)
+    }
+
+    /// The modules that the build selects, each at its version, in the
+    /// order of their paths as Go's build list has them.
+    pub fn build_list(&self) -> Vec<Release> {
+        let mut list: Vec<Release> = self
+            .selected
+            .iter()
+            .map(|(path, version)| Release::new(path, version))
+            .collect();
+        list.sort_unstable_by(|one, other| one.path.cmp(&other.path));
+        list
+    }
+
+    /// Go's `checkVendorConsistency` for the main modules `mains`, whose
+    /// `go.mod` files require `requires`, as `replacements` replaces
+    /// modules, with the check of `initVendor` that a module that is
+    /// alone requires every module with a package at its version. Any
+    /// difference stops the `go` command. Then the modules that the
+    /// build selects are known: those the main modules require and
+    /// those with packages here, and no others.
+    pub fn settle(
+        &mut self,
+        mains: &[Module],
+        requires: &[Release],
+        replacements: &Replacements,
+    ) -> Step<()> {
+        let is_main = |old: &Release| {
+            old.version.is_empty() && mains.iter().any(|module| module.path == old.path)
         };
+        // Go's `Replacement`, which never replaces a main module itself.
+        let replaced_by = |old: &Release| replacements.of(old).filter(|_| !is_main(old));
         let replaces_alike = |line: &Line| {
             let marked = self
                 .meta
                 .get(&line.old)
                 .and_then(|meta| meta.replacement.as_ref());
-            if is_main(&line.old) {
-                return marked.is_none();
-            }
-            let written = match &line.new {
-                Replacement::Dir { written, .. } => Release::new(written, ""),
-                Replacement::Module(release) => release.clone(),
-            };
-            marked == Some(&written)
+            let target = replaced_by(&line.old).map(|target| match target {
+                Target::Dir { shown, .. } => Release::new(shown, ""),
+                Target::Module(release) => release.clone(),
+            });
+            marked == target.as_ref()
         };
+        let mut lines = mains.iter().flat_map(|module| &module.replaces);
         let consistent = requires.iter().all(|release| self.is_explicit(release))
-            && module.replaces.iter().all(replaces_alike)
+            && lines.all(replaces_alike)
             && self
                 .modules
                 .iter()
                 .all(|release| !self.is_explicit(release) || requires.contains(release))
             && self.replaced.iter().all(|old| replaced_by(old).is_some());
-        let rooted = self.modules.iter().all(|release| {
-            let roots = module
-                .roots
-                .iter()
-                .filter(|root| root.release.path == release.path);
-            let versions = roots.map(|root| &root.release.version);
-            let highest = versions.max_by(|one, other| mod_compare(&release.path, one, other));
-            highest.is_some_and(|version| *version == release.version)
-        });
-        if consistent && rooted {
-            Ok(())
-        } else {
-            Err(NeedsGo::Stops)
+        let roots = mains.iter().flat_map(|module| &module.roots);
+        let mut selected = HashMap::new();
+        for root in roots {
+            note_higher(&mut selected, &root.release, mains);
+        }
+        // A module that is alone requires every module with a package
+        // at that version.
+        let rooted = self.for_workspace
+            || self.modules.iter().all(|release| {
+                let version = selected.get(&release.path);
+                version.is_some_and(|version| **version == *release.version)
+            });
+        for release in &self.modules {
+            note_higher(&mut selected, release, mains);
+        }
+        self.selected = selected;
+        match (consistent && rooted, self.for_workspace) {
+            (true, _) => Ok(()),
+            (false, false) => Err(NeedsGo::Stops),
+            (false, true) => Err(NeedsGo::WorkStops),
         }
     }
 }

@@ -17,7 +17,7 @@ use super::files::Files;
 use super::godebug::{is_known_to, stops_over};
 use super::gomod::{
     DEFAULT_GO, FIRST_STRICT_GO, Module, Requirements, above, drop_excluded, ignores,
-    roots as required, select, tools, unhandled, unplaced,
+    roots as required, select, tools, unhandled, unplaced, written_requires,
 };
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
@@ -209,6 +209,7 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, file: &str)
         requires |= member.requires;
         modules.push(member.module);
     }
+    let written = written_requires(&modules);
     drop_excluded(&mut modules);
     // A `replace` line of `go.work` comes first: it settles what the
     // lines of two modules say of its module, however they differ.
@@ -222,6 +223,7 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, file: &str)
         return Err(NeedsGo::WorkDirective("godebug"));
     }
     let vendor = vendor::find(tree, dir, go, false, local)?;
+    let vendor = vendor.settled(&modules, &written, &replacements)?;
     if modules.is_empty() {
         return Err(NeedsGo::WorkWithoutModules);
     }

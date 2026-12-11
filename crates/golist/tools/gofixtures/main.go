@@ -463,7 +463,7 @@ func settled(in input, root, goroot, dir, workFile string, isOutside bool, stdou
 	if why := declaresOther(string(stdout)); why != "" {
 		return "needs go: " + why
 	}
-	if hasMain && strings.Count(listing, "go: ignoring package ") > 1 {
+	if !isOutside && strings.Count(listing, "go: ignoring package ") > 1 {
 		// The go command looks for packages in parallel, so the order of
 		// its warnings is a race.
 		return "needs go: " + unlistedTwice
