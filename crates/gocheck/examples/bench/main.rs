@@ -16,7 +16,7 @@ use stopwatch::{memory, report, weigh};
 
 mod funcs;
 
-use funcs::{bodied, closure, declared, flowing, invoked, localized};
+use funcs::{bodied, closure, declared, flowing, invoked, labelled, localized};
 
 /// How many constants the large cases declare.
 const COUNT: usize = 1000;
@@ -417,5 +417,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     timed("check/bodies", vec![file((0..COUNT).map(bodied))])?;
     timed("check/closures", vec![file((0..COUNT).map(closure))])?;
     timed("check/locals", vec![file((0..COUNT).map(localized))])?;
-    timed("check/flow", vec![file((0..COUNT).map(flowing))])
+    timed("check/flow", vec![file((0..COUNT).map(flowing))])?;
+    timed("check/labels", vec![file((0..COUNT).map(labelled))])
 }

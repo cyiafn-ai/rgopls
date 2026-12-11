@@ -16,13 +16,14 @@ use gotypes::{
 use crate::assign::assignment;
 use crate::assignments::{assign_var, assign_vars, init_vars, short_var_decl};
 use crate::binary::{Operation, operate};
-use crate::built::{Straight, Unchecked, straight};
+use crate::built::Unchecked;
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::delayed::process_delayed;
 use crate::expr::{ExprKind, INVALID_OP, expr, raw_expr};
 use crate::flow::{branch, for_stmt, if_stmt, switch_stmt};
 use crate::ident::lookup;
+use crate::labels::labels;
 use crate::local::decl_stmt;
 use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
 use crate::report::{at, at_obj, error, report, soft_error, span, span_of, within};
@@ -55,7 +56,10 @@ pub fn func_body(
         .filter(|&results| !check.store.types.vars(Some(results)).is_empty());
     let block: BlockStmt = check.tree().get(body);
     stmt_list(check, Ctxt::default(), block.list);
-    if check.env.results.is_some() && !is_terminating_list(check, block.list) {
+    if check.has_label {
+        labels(check, body);
+    }
+    if check.env.results.is_some() && !is_terminating_list(check, block.list, None) {
         let msg = "missing return".to_owned();
         error(check, at(check, block.rbrace), Code::MissingReturn, msg);
     }
@@ -176,26 +180,32 @@ pub fn stmt(check: &mut Checker<'_>, ctxt: Ctxt, s: StmtId) {
             .with(Ctxt::FINAL_SWITCH_CASE)
             .with(Ctxt::IN_TYPE_SWITCH),
     );
-    match straight(s) {
-        Straight::Nothing => {}
-        Straight::Decl(decl) => decl_stmt(check, tree.get(decl).decl),
-        Straight::Expr(id) => expr_stmt(check, tree.get(id).x),
-        Straight::Send(id) => send(check, id),
-        Straight::IncDec(id) => inc_dec(check, id),
-        Straight::Assign(id) => assign_stmt(check, id),
-        Straight::Go(id) => suspended_call(check, "go", tree.get(id).call),
-        Straight::Defer(id) => suspended_call(check, "defer", tree.get(id).call),
-        Straight::Return(id) => return_stmt(check, id),
-        Straight::Block(id) => {
+    match s.kind() {
+        Stmt::Bad(_) | Stmt::Empty(_) => {}
+        Stmt::Decl(decl) => decl_stmt(check, tree.get(decl).decl),
+        Stmt::Labeled(id) => {
+            check.has_label = true;
+            stmt(check, ctxt, tree.get(id).stmt);
+        }
+        Stmt::Expr(id) => expr_stmt(check, tree.get(id).x),
+        Stmt::Send(id) => send(check, id),
+        Stmt::IncDec(id) => inc_dec(check, id),
+        Stmt::Assign(id) => assign_stmt(check, id),
+        Stmt::Go(id) => suspended_call(check, "go", tree.get(id).call),
+        Stmt::Defer(id) => suspended_call(check, "defer", tree.get(id).call),
+        Stmt::Return(id) => return_stmt(check, id),
+        Stmt::Block(id) => {
             let outer = open_scope(check, s);
             stmt_list(check, inner, tree.get(id).list);
             check.env.scope = outer;
         }
-        Straight::If(id) => if_stmt(check, inner, id),
-        Straight::Switch(id) => switch_stmt(check, inner, id),
-        Straight::For(id) => for_stmt(check, inner, id),
-        Straight::Branch(id) => branch(check, ctxt, id),
-        Straight::Other => check.decline(Unchecked::Syntax),
+        Stmt::If(id) => if_stmt(check, inner, id),
+        Stmt::Switch(id) => switch_stmt(check, inner, id),
+        Stmt::For(id) => for_stmt(check, inner, id),
+        Stmt::Branch(id) => branch(check, ctxt, id),
+        Stmt::Case(_) | Stmt::TypeSwitch(_) | Stmt::Comm(_) | Stmt::Select(_) | Stmt::Range(_) => {
+            check.decline(Unchecked::Syntax);
+        }
     }
     process_delayed(check, top);
 }

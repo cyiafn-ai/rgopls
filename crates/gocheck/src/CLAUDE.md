@@ -32,7 +32,9 @@ takes the `Checker`, because a type has one `impl` block here.
   `multipleDefaults`, and `break`, `continue` and
   `fallthrough` against the context.
 - `terminating.rs` is Go's `isTerminating`, `isTerminatingSwitch`
-  and `hasBreak` without labels.
+  and `hasBreak`.
+- `labels.rs` is the labels of a body and the branches to them: Go's
+  `labels`, `blockBranches` and its `block`.
 - `assignments.rs` is assignments of several values and assignments
   as statements: Go's `initVars`, `lhsVar`, `assignVar`,
   `assignVars`, `shortVarDecl`, `assignError` and `returnError`.
@@ -131,7 +133,7 @@ each file, in the order of the files. A `FileInfo` answers `type_of`
 (Go's `Info.Types`), `def`, `use_of`, `scope`, `version`, `implicit`
 (the variable of a parameter without a name, Go's `Info.Implicits`),
 `func_scope` (the scope of a function type, Go's `Info.Scopes`),
-`block_scope` (the scope of a block in a body, also `Info.Scopes`) and
+`stmt_scope` (the scope of a statement in a body, also `Info.Scopes`) and
 `selection` (what a selector expression selects, Go's
 `Info.Selections`).
 It reads
@@ -157,8 +159,7 @@ and the types `[N]T`, `[]T`,
 types. A struct type with a tag that is no UTF-8 is declined while
 it is checked. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
-else (labels, `goto`, `range`, type switches, `select`, a type
-parameter) is
+else (`range`, type switches, `select`, a type parameter) is
 `Unchecked`, so no answer is ever half right. The
 recorder applies the same rule (`tools/gofixtures/built.go`), and a
 record is Go's whole answer or the word `unbuilt`.
@@ -672,13 +673,8 @@ order of the values waits for it. `process_delayed` takes a start:
 each statement checks what it put off itself before the next one, as
 Go's `stmt` does with `processDelayed(top)`.
 
-A body is checked only when every statement is one of `Straight`
-(`built.rs`) but `Other`: an empty or bad statement, an expression,
-a send, `++` and `--`, an assignment of any kind, `go`, `defer`,
-`return`, a block, a declaration of constants, variables or types,
-`if`, an expression `switch` and its clauses, `for` without `range`,
-and `break`, `continue` and `fallthrough` without a label. Labels,
-`goto`, `range`, type switches and `select` are declined. A function
+A body is checked only when it has no type switch, `select` or
+`range` (`stmt_built` in `built.rs`); `stmt` declines those too. A function
 with results misses its return unless `is_terminating` says its last
 statement ends it; the calls of `panic` in a function with results
 are noted in `Checker::panics` as Go's `isPanic` map, by file, since
@@ -735,6 +731,23 @@ walks them.
   in expression switch` with `previous case` at the first. The key
   is Go's: the value as `int64`, else `uint64`, else an exact
   `float64`, else its text.
+
+## Labels
+
+A label and a branch with a label are left to `labels` (Go's
+`labels`), which runs on the body after its statements when any body
+so far had one (`Checker::has_label`, Go's `hasLabel`, which is never
+reset). It declares each label of the body in a scope of its own,
+with no parent and the extent of the body, which `Info.Scopes` does
+not list, and walks the blocks as Go's `blockBranches` does: a
+`goto` whose label is not met yet waits for it, and a declaration of
+variables between the two is `jumps over variable declaration at line
+n` (the line after `//line` comments, `Files::line`). A `goto` still
+waiting at the end jumps into a block or names no label. `break L`
+must leave a switch or loop that `L` labels, `continue L` a loop.
+The labels that nothing uses are reported last, in the order of the
+source: Go's order is a map's, and the recorder sorts them so.
+`is_terminating` and `has_break` take the label of the statement.
 
 ## Function literals
 
@@ -1095,6 +1108,5 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Labels, `goto`, `range`, type switches, `select`, type parameters,
-imports, and with them the rest of Go's `Info`:
+`range`, type switches, `select`, type parameters, imports, and with them the rest of Go's `Info`:
 instances, and the implicits other than parameters and receivers.

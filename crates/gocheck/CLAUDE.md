@@ -17,8 +17,9 @@ functions in their values, and functions and methods without type
 parameters whose body is missing or has statements that go straight
 on: declarations of constants and variables, assignments, `:=`,
 `op=`, `++`, sends, expression statements, `go`, `defer`, blocks and
-`return`, function literals whose bodies are such statements, and
-declarations of local types. It declines every other package, so that it
+`return`, `if`, expression switches, `for` without `range`, labels,
+`goto`, `break`, `continue` and `fallthrough`, function literals
+whose bodies are such statements, and declarations of local types. It declines every other package, so that it
 never gives half an answer. Nothing calls it yet: the server needs
 function bodies first.
 
@@ -46,7 +47,8 @@ function bodies first.
   functions and methods, `invoked.go` those that call functions
   and `append`, `stated.go` those with bodies of statements and
   `closures.go` those with function literals, `locals.go` those with
-  local types, `flows.go` those with control flow, `random.go` makes
+  local types, `flows.go` those with control flow, `labeled.go` those
+  with labels, `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
   `selectors.go` their selectors and the declarations that selectors
@@ -124,7 +126,8 @@ bodies are in the slice. A statement now and then makes, calls, runs
 with `go` or `defer` a function literal up to two levels deep, and a
 file now and then declares a variable whose value is one
 (`funcLit`). A statement is now and then a declaration of one or two
-local types, the type declarations of a file.
+local types, the type declarations of a file, an `if`, a `switch`, a
+`for`, a branch with or without a label, or a statement with a label.
 A large run draws on the
 declarations of the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
@@ -141,6 +144,13 @@ shortest record that differs. `-run "check v= <words>"` prints Go's
 whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
+
+On 2026-12-11, with labels in the slice, all 1,310,850 answers of the
+two commands above and of three more files of 300,000 (`-seed 3` to
+`5`) agreed. Go answered 1,263,510 of the packages in full, and about
+a fifth of those have a label or a `goto`. 43,322 are `unbuilt` on
+both sides, 3,183 are `endless`, 753 are `panic`, 33 are `silent`
+and 49 are `overflow`. They found no mistake.
 
 On 2026-12-11, with control flow in the slice, all 1,310,670 answers
 of the two commands above and of three more files of 300,000 (`-seed
@@ -445,6 +455,7 @@ nanoseconds for one check:
 | `check/closures` | 2,692,670 | 16,733,552 | 6.2 |
 | `check/locals` | 4,710,547 | 31,099,222 | 6.6 |
 | `check/flow` | 4,378,476 | 43,684,722 | 10.0 |
+| `check/labels` | 5,321,031 | 55,064,479 | 10.3 |
 
 `check/asserts` was timed after the others, in five runs of its own
 on 2026-12-10, and `check/builtins` in three runs on 2026-12-11, as
@@ -474,11 +485,15 @@ pointer to itself, an alias of a slice of it, a defined type and an
 interface, and make values of them. `check/flow`, five runs on
 2026-12-11, is a file of 1,000 functions with a loop whose `if`
 continues or breaks, and a switch whose case falls through to the
-default.
+default. `check/labels`, five runs on 2026-12-11, is a file of 1,000
+functions with two loops, the inner one continuing or breaking the
+outer one by its label, and a `goto` forward.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
-nothing. What a change costs the old cases is counted in
+nothing. With labels the instructions of the 20 cases before were
+-0.04% to +0.12% of those of the checker before them (callgrind, 3
+rounds each): no old case has a label. What a change costs the old cases is counted in
 instructions (callgrind, a scratch crate for each side that runs one
 case, minus a run of no rounds), against the checker before control
 flow, in 3 rounds each:
@@ -1045,6 +1060,28 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Labels
+
+The change for labels was broken on its changed lines alone, on
+2026-12-11: 177 one-line breaks of `src/labels.rs`,
+`src/terminating.rs` and the changed lines of `src/stmt.rs`,
+`src/flow.rs`, `src/built.rs` and `src/checker.rs`. 124 failed a test
+(2 by never ending) and 39 did not compile. Of the 14 that passed,
+one fails on a package by hand now (a `break` with a label of its
+own in a loop). The 13 that pass, also on 300,000 recorded packages:
+
+- 6 are the type switch, `select` and `range` as the target of a
+  `break` or `continue` with a label, the walk into their bodies, and
+  `stmt` declining them: none is built.
+- 1 is the answer for a label that is not in the store: every label
+  of the scope is.
+- 2 are `has_break` of a clause told the implicit `break` counts: a
+  clause is reached only inside a switch, where it does not.
+- 3 are trees the parser never makes: a branch of another token, a
+  switch clause that is no case clause.
+- 1 is `labels` run for every body from the start: a body without a
+  label finds nothing.
 
 ### Control flow
 

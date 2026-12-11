@@ -3,7 +3,7 @@
 use gopath::{clean, dir, is_abs, join};
 use gosyntax::ast::Pos;
 use gosyntax::parser::Parsed;
-use gosyntax::scanner::adjusted;
+use gosyntax::scanner::{Adjusted, adjusted};
 use gounicode::lossy;
 
 /// One file of a package: its name, its text and what the parser made
@@ -87,18 +87,28 @@ impl<'a> Files<'a> {
         (offset <= size(self.get(file)?)).then_some((file, offset))
     }
 
+    /// The line of the position after the line directives, as the
+    /// `Line` of Go's `FileSet.Position`, and 0 for none.
+    pub fn line(&self, pos: Pos) -> u32 {
+        self.adjusted(pos).map_or(0, |(_, at)| at.line)
+    }
+
+    /// The file of the position and the place in it after the line
+    /// directives.
+    fn adjusted(&self, pos: Pos) -> Option<(&Source<'a>, Adjusted)> {
+        let (file, offset) = self.locate(pos)?;
+        let source = self.get(file)?;
+        let parsed = source.parsed;
+        Some((source, adjusted(&parsed.lines, &parsed.directives, offset)))
+    }
+
     /// The position as Go writes it in a message: the file, the line
     /// and the column after the line directives, as the `String` of
     /// Go's `FileSet.Position`.
     pub fn position(&self, pos: Pos) -> String {
-        let Some((file, offset)) = self.locate(pos) else {
+        let Some((source, at)) = self.adjusted(pos) else {
             return "-".to_owned();
         };
-        let Some(source) = self.get(file) else {
-            return "-".to_owned();
-        };
-        let parsed = source.parsed;
-        let at = adjusted(&parsed.lines, &parsed.directives, offset);
         let name = at.file.map_or_else(
             || source.name.to_owned(),
             |written| named(source.name, &lossy(written.text(source.src))),

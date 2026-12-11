@@ -344,6 +344,18 @@ func flowing(n int) string {
 	return src.String()
 }
 
+// labelled is a file of n functions of labels: two loops of which the
+// inner one continues or breaks the outer one by its label, and a
+// goto forward.
+func labelled(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		fmt.Fprintf(&src, "func G%d(s [][]int) int {\n\tn := 0\nRows:\n\tfor i := 0; i < len(s); i++ {\n\t\tfor j := 0; j < len(s[i]); j++ {\n\t\t\tswitch {\n\t\t\tcase s[i][j] < 0:\n\t\t\t\tcontinue Rows\n\t\t\tcase s[i][j] > 9:\n\t\t\t\tbreak Rows\n\t\t\t}\n\t\t\tn += s[i][j]\n\t\t}\n\t}\n\tif n > 100 {\n\t\tgoto Done\n\t}\n\tn *= 2\nDone:\n\treturn n\n}\n", at)
+	}
+	return src.String()
+}
+
 // called is a file of n declarations of eight kinds: a slice and a map
 // that make makes, the length and capacity of the slice, a constant of
 // lengths, the least of three values, a complex number, a pointer that
@@ -583,4 +595,5 @@ func main() {
 	timed("check/closures", closured(count))
 	timed("check/locals", localized(count))
 	timed("check/flow", flowing(count))
+	timed("check/labels", labelled(count))
 }

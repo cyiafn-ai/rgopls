@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/constant"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"reflect"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"unsafe"
 )
@@ -226,10 +228,22 @@ func terms(list reflect.Value) string {
 
 // errors lists what the checker reported, in the order it did. A byte
 // of a message that is no UTF-8 is written as U+FFFD, which is what a
-// message is in JSON.
+// message is in JSON. Go reports the labels of a body that nothing
+// uses in the order of a map, so a run of those in one body is
+// written in the order of their places.
 func (c *checked) errors() string {
 	var out []string
-	for _, e := range c.errs {
+	errs := slices.Clone(c.errs)
+	code := func(e types.Error) int64 { return reflect.ValueOf(e).FieldByName("go116code").Int() }
+	for at := 0; at < len(errs); {
+		end := at
+		for end < len(errs) && code(errs[end]) == unusedLabel && c.body(errs[end].Pos) == c.body(errs[at].Pos) {
+			end++
+		}
+		slices.SortStableFunc(errs[at:end], func(a, b types.Error) int { return cmp.Compare(a.Pos, b.Pos) })
+		at = max(end, at+1)
+	}
+	for _, e := range errs {
 		fields := reflect.ValueOf(e)
 		start := token.Pos(fields.FieldByName("go116start").Int())
 		end := token.Pos(fields.FieldByName("go116end").Int())
@@ -242,6 +256,25 @@ func (c *checked) errors() string {
 	}
 	return strings.Join(out, "\n")
 }
+
+// body is the innermost function, declared or literal, around pos:
+// the labels of one body are reported together.
+func (c *checked) body(pos token.Pos) ast.Node {
+	var found ast.Node
+	c.walk(func(n ast.Node) {
+		switch n.(type) {
+		case *ast.FuncDecl, *ast.FuncLit:
+			if n.Pos() <= pos && pos < n.End() {
+				found = n
+			}
+		}
+	})
+	return found
+}
+
+// unusedLabel is the code of Go's error for a label that nothing
+// uses.
+const unusedLabel = 122
 
 // walk shows every node of every file in source order.
 func (c *checked) walk(see func(ast.Node)) {

@@ -134,6 +134,9 @@ pub struct Checker<'a> {
     /// The calls of `panic` in bodies of functions with results: Go's
     /// `isPanic`, which a body may end with, by file.
     pub panics: HashSet<(usize, ExprId), BuildMix>,
+    /// Whether a body checked so far has a label or a branch to one:
+    /// Go's `hasLabel`, after which each body's labels are checked.
+    pub has_label: bool,
     /// The methods of each defined type of the package, until the type
     /// is checked: Go's `methods`.
     pub methods: HashMap<ObjId, Vec<ObjId>>,
@@ -193,6 +196,7 @@ impl<'a> Checker<'a> {
             methods: HashMap::new(),
             used: HashSet::default(),
             panics: HashSet::default(),
+            has_label: false,
             any_method: false,
             init_order: InitOrder::default(),
             env: Env {
