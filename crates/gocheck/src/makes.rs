@@ -7,7 +7,7 @@ use crate::assign::{assignable_to, assignment};
 use crate::builtins::{INVALID_ARG, Site, record_builtin, under_of_plain};
 use crate::checker::Checker;
 use crate::code::Code;
-use crate::expr::{INVALID_OP, Wanted, exclude, raw_expr};
+use crate::expr::{INVALID_OP, Wanted, exclude, expr_or_type};
 use crate::index::{Index, index};
 use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
 use crate::report::{error, span, span_of};
@@ -73,7 +73,7 @@ pub fn new(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
     let [arg] = call.written else {
         return false;
     };
-    raw_expr(check, x, *arg);
+    expr_or_type(check, x, *arg);
     exclude(check, x, Wanted::ValueOrType);
     match x.mode {
         Mode::Invalid => return false,

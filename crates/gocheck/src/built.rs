@@ -29,10 +29,6 @@ pub enum Unchecked {
     /// types, or an interface type whose methods Go sorts in an order
     /// of its own.
     Syntax,
-    /// A call names a built-in function.
-    BuiltinCall,
-    /// A call calls a value of a function type.
-    FuncCall,
     /// The store has no room for another object, type or scope.
     Full,
     /// Constants refer to one another 250,128 levels deep, or two
@@ -46,8 +42,6 @@ impl fmt::Display for Unchecked {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Syntax => "the package has syntax that the checker does not check yet",
-            Self::BuiltinCall => "the package calls a built-in function",
-            Self::FuncCall => "the package calls a function",
             Self::Full => "the store of types is full",
             Self::Deep => "the package is nested too deep",
         })

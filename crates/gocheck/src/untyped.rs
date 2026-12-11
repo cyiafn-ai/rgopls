@@ -2,7 +2,7 @@
 //! `implicitTypeAndValue` and `convertUntyped`.
 
 use goconstant::Value;
-use gosyntax::ast::{ExprId, Pos, Tree};
+use gosyntax::ast::{ExprId, Tree};
 use gotypes::{
     Basic, Info, Type, TypeId, TypeSet, all_basic, default_type, has_nil, is_basic, is_typed,
     is_valid, max_type, type_set, under,
@@ -104,7 +104,7 @@ pub fn update_expr_type(check: &mut Checker<'_>, x: ExprId, typ: TypeId, last: b
             typ: old_typ,
             val,
             id: None,
-            ok_of: Pos::NONE,
+            stand_in: None,
         };
         convert_untyped(check, &mut c, typ);
         if !c.is_valid() {

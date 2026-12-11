@@ -11,7 +11,7 @@ use crate::builtins::{INVALID_ARG, Site, record_builtin, under_of_plain};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::expr::INVALID_OP;
-use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
+use crate::operand::{Mode, Operand, expr_text, operand_text, type_text, written};
 use crate::report::{error, span, span_of};
 use crate::untyped::{convert_untyped, update_expr_type};
 use crate::version::Since;
@@ -188,7 +188,7 @@ fn fold(
             "{INVALID_ARG}mismatched types {} (previous argument) and {} (type of {})",
             type_text(check, x.typ),
             type_text(check, a.typ),
-            expr_text(check, a.expr)
+            written(check, a)
         );
         error(check, span_of(check, a), Code::MismatchedTypes, msg);
         return false;

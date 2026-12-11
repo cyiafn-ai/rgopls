@@ -1,12 +1,12 @@
-//! Calls: the part of Go's `callExpr` of `call.go` that is built, a
-//! conversion, a call of a built-in function and a call of what is
-//! no function. A call of a function and of `append` is declined.
+//! Calls: Go's `callExpr` of `call.go` while no function is generic:
+//! a conversion, a call of a built-in function, of a function and of
+//! what is no function.
 
 use gosyntax::ast::{CallExpr, ExprId};
-use gotypes::{Builtin, Type, TypeId, type_set, under};
+use gotypes::{Basic, Signature, Type, TypeId, type_set, under};
 
+use crate::arguments::{Params, arguments, generic_expr_list};
 use crate::assign::new_target;
-use crate::built::Unchecked;
 use crate::builtins::builtin;
 use crate::checker::Checker;
 use crate::code::Code;
@@ -36,17 +36,14 @@ pub fn call_expr(check: &mut Checker<'_>, x: &mut Operand, call: CallExpr, e: Ex
                 convert(check, x, target, (call, e));
             }
         }
-        Mode::Builtin => match x.id {
-            Some(id) if id != Builtin::Append => {
-                if !builtin(check, x, call, e, id) {
-                    x.invalidate();
-                }
-                if x.is_valid() && !x.is_const() {
-                    check.env.call_or_recv = true;
-                }
+        Mode::Builtin => {
+            if !x.id.is_some_and(|id| builtin(check, x, call, e, id)) {
+                x.invalidate();
             }
-            Some(_) | None => check.decline(Unchecked::BuiltinCall),
-        },
+            if x.is_valid() && !x.is_const() {
+                check.env.call_or_recv = true;
+            }
+        }
         Mode::NoValue
         | Mode::Constant
         | Mode::Variable
@@ -59,19 +56,60 @@ pub fn call_expr(check: &mut Checker<'_>, x: &mut Operand, call: CallExpr, e: Ex
             // Go asks for the core type, which is the type under
             // the operand's as long as no type parameter is built.
             let under = under(check.store, x.typ).map(|under| check.store.types.get(under));
-            if let Some(Type::Signature(_)) = under {
-                check.decline(Unchecked::FuncCall);
-            } else {
-                let msg = format!(
-                    "{INVALID_OP}cannot call {}: {} is not a function",
-                    operand_text(check, x),
-                    type_text(check, x.typ)
-                );
-                error(check, span_of(check, x), Code::InvalidCall, msg);
+            if let Some(Type::Signature(sig)) = under {
+                let sig = check.store.types.signature(sig);
+                func_call(check, x, (call, e), sig);
+                return;
             }
+            let msg = format!(
+                "{INVALID_OP}cannot call {}: {} is not a function",
+                operand_text(check, x),
+                type_text(check, x.typ)
+            );
+            error(check, span_of(check, x), Code::InvalidCall, msg);
             x.invalidate();
         }
     }
+}
+
+/// Checks the call `call`, which is `e`, of the function `x` of the
+/// type `sig`, and gives `x` what it returns: the end of Go's
+/// `callExpr`. Go gives a call of cgo a second value, the error, and
+/// cgo needs an import.
+fn func_call(
+    check: &mut Checker<'_>,
+    x: &mut Operand,
+    (call, e): (CallExpr, ExprId),
+    sig: Signature,
+) {
+    let mut args = generic_expr_list(check, check.tree().list(call.args));
+    arguments(check, (call, e), &Params::of(check, sig), &mut args);
+    let results = check.store.types.vars(sig.results);
+    let first = results.first().copied();
+    match (results.len(), first) {
+        (0, _) | (_, None) => {
+            x.mode = Mode::NoValue;
+        }
+        (1, Some(result)) => {
+            x.mode = Mode::Value;
+            let typ = check
+                .store
+                .objects
+                .get(result)
+                .and_then(|result| result.typ);
+            let typ = typ.unwrap_or_else(|| Basic::Invalid.id());
+            if !is_complete(check, typ) {
+                x.invalidate();
+                return;
+            }
+            x.typ = typ;
+        }
+        (_, Some(_)) => {
+            x.mode = Mode::Value;
+            x.typ = sig.results.unwrap_or_else(|| Basic::Invalid.id());
+        }
+    }
+    check.env.call_or_recv = true;
 }
 
 /// Checks the conversion `call` to the type `target`: the

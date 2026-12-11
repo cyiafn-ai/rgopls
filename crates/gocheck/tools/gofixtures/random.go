@@ -38,8 +38,8 @@ type generator struct {
 	// asserts says that it writes type assertions too: three
 	// packages of four that select do.
 	asserts bool
-	// calls says that it calls built-in functions too: two packages
-	// of three do.
+	// calls says that it calls built-in and, if it declares, other
+	// functions too: two packages of three do.
 	calls bool
 	// declares says that it declares functions and methods too: one
 	// package of two does.
@@ -147,6 +147,9 @@ func (g *generator) leaf(kind byte) string {
 		return pick(g, assertedUses)
 	}
 	if g.calls && g.chance(10) {
+		if g.declares && g.chance(2) {
+			return pick(g, funcUses)
+		}
 		return pick(g, calledUses)
 	}
 	if g.selects && g.chance(6) {
@@ -583,6 +586,13 @@ func (g *generator) file(name string) string {
 	}
 	if g.declares {
 		out += g.funcDecls()
+		if g.calls && g.chance(2) {
+			for _, decl := range callingDecls {
+				if g.chance(2) {
+					out += decl + "\n"
+				}
+			}
+		}
 	}
 	if g.chance(7) {
 		out = g.edit(out)

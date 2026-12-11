@@ -79,14 +79,18 @@ takes the `Checker`, because a type has one `impl` block here.
 - `unary.rs` and `binary.rs` are the operators, `comparison.rs` the
   comparisons and `shift.rs` the shifts.
 - `call.rs` is a call: a conversion, a call of a built-in function,
-  the error for what is no function, or the reason to decline.
-  `conversion.rs` is Go's `conversion` and `convertibleTo`.
+  of a function, or the error for what is no function: Go's
+  `callExpr`. `conversion.rs` is Go's `conversion` and
+  `convertibleTo`.
+- `arguments.rs` is a list of values and the arguments of a call:
+  Go's `multiExpr`, `exprList`, `genericExprList`, `arguments` and
+  `typesSummary`.
 - `builtins.rs` is a call of a built-in function: Go's `builtin` with
   the arguments and their count, `len`, `cap`, `clear`, `close`,
   `delete`, `panic`, `print`, `println` and `recover`, and
-  `recordBuiltinType`. `makes.rs` is `make`, `new` and `copy` with
-  Go's `sliceElem`, and `numbers.rs` `complex`, `real`, `imag`, `min`
-  and `max`.
+  `recordBuiltinType`. `makes.rs` is `make`, `new` and `copy`,
+  `appends.rs` is `append` with Go's `sliceElem`, and `numbers.rs`
+  `complex`, `real`, `imag`, `min` and `max`.
 - `constant.rs` is whether a constant fits a type, its rounded value
   and the overflow of an operation: Go's `const.go`.
 - `untyped.rs` gives untyped operands their types: Go's
@@ -135,10 +139,8 @@ selectors, composite literals, index and slice expressions, type
 assertions, calls,
 and the types `[N]T`, `[]T`,
 `map[K]V`, channels, struct types, function types and interface
-types. A call must convert or call a built-in function: a call of
-`append` or of a value of a function type is declined while it is
-checked, and so is a struct type with a tag that
-is no UTF-8. An interface type with more than 12 methods, two of
+types. A struct type with a tag that is no UTF-8 is declined while
+it is checked. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
 else (a function literal, a type parameter) is
 `Unchecked`, so no answer is ever half right. The
@@ -175,9 +177,9 @@ A variable is declared like a constant, with `Declares::Var` in its
 that the scope refused (`init`), and its owner, the first declaration
 of it. `Env::decl` is the owner while the value is checked, so what
 the value refers to is kept once, and `init_order` gives every
-variable of the group the same references. No function is built, so
-the one value of a group is always too few: `init_vars` checks it and
-reports Go's `assignment mismatch`.
+variable of the group the same references. The one value of a group
+is a call with as many results or a value with `, ok`; anything else
+is Go's `assignment mismatch` (`init_vars`).
 
 `init_order` is Go's algorithm with another queue. Go changes the
 place of a declaration in its heap when one it waits for is taken.
@@ -381,8 +383,10 @@ one; what a pointer points to must be complete too; and then
   type.
 
 Go also makes the type of an operand that ends invalid the invalid
-type. Nothing reads the type of an invalid operand here, so that is
-not written.
+type, and so does `selector`: the count of the arguments of a call
+writes the types of all of them, also of the invalid ones (`unknown
+type`). Every other kind of expression keeps the type that Go keeps
+when it ends invalid, for the same reason.
 
 ## Composite literals
 
@@ -604,12 +608,14 @@ What a call gives is recorded for the function as Go's
 `recordBuiltinType` does: a function type of the result and the
 default types of the arguments (`record_builtin`), also for each
 parenthesis around the name, and not for a call that is a constant.
-A call without a result is `Mode::NoValue` with the empty tuple as
-its type, which Go writes `()`.
+A call without a result is `Mode::NoValue` and keeps the type its
+operand had, which a later message may show (`have (func())`); it is
+recorded with the empty tuple, which Go writes `()`.
 
-- `append` is declined (`Unchecked::BuiltinCall`): its arguments are
-  Go's `arguments`, which come with calls of functions. The functions
-  of `unsafe` need an import.
+- `append` checks its arguments with Go's `arguments` against a
+  variadic function type of the slice, but for `append(b, s...)` of a
+  string into what can be a `[]byte`, whose arguments are not
+  assigned. The functions of `unsafe` need an import.
 - `assignment` takes no target (`None`) for `print`, `println` and an
   untyped argument of `new`: an untyped operand gets its default type
   and nil is `use of untyped nil in argument to ...`.
@@ -634,6 +640,38 @@ Go facts that the code keeps:
   the record, also the untyped ones (`update_expr_type` with `last`).
 - `complex` of two untyped constants makes each a float when its
   imaginary part is zero, before it matches them.
+
+## Calls of functions
+
+`call_expr` calls a function when the type under the operand is a
+function type: Go's `genericExprList` checks the arguments, Go's
+`arguments` matches them with the parameters, and the result is no
+value, the one result (which must be complete), or the tuple of
+results as a value. A call sets `Env::call_or_recv`.
+
+- A value of several results is refused where one value is read
+  (`single_value` in `expr`, Go's `singleValue`). Where a list of
+  values is read, Go's `multiExpr` spreads it: each value stands in
+  for the call by a name of its own, `1st function result` and on
+  (`StandIn::Result`), at the place of the call. `expr_internal`
+  forgets the stand-in of an operand that a built-in function gave
+  back, as Go writes the call's own expression into it.
+- The only argument of a call of a function spreads too, but each
+  value keeps the call itself as its expression: `cannot use g()
+  (value of type int) as string value`.
+- A variadic function called without `...` takes the elements of its
+  last parameter for each argument from the last but one on; with
+  `...` the last argument is the slice itself, and a spread call
+  before `...` is `cannot use ... with 2-valued g()`. Too many or too
+  few arguments are one error of three parts (`have`, `want`), the
+  types written by Go's `typesSummary`: an untyped number is
+  `number`, the invalid type `unknown type`.
+- Go reads an index expression among the arguments first as the
+  instance of a generic function, which it never is here, and then
+  again: its errors are reported twice.
+- The functions of `builtin` read their arguments with Go's
+  `exprList`, which spreads a call too, and count the values, not
+  the expressions.
 
 ## Deep nesting
 
@@ -801,14 +839,18 @@ was a deliberate break that no recorded package noticed.
 - `assignment`: the error for an operand that is no value, which
   `expr` refuses before, and the target without a type, which is the
   blank name of an assignment statement.
+- `callExpr`, `genericExprList` and `arguments`: type arguments,
+  their inference, generic functions as arguments and the instance
+  of the result; `multiExpr`'s `err value of (comma, err)
+  expression`, which a call of cgo gives, and cgo needs an import.
 - `initVar`: making the operand invalid after `use of untyped nil`.
   Only the two variables of a value received with `, ok` read the
   operand afterwards, and that value is never nil.
 - `arityMatch`: `missing type or init expr`. The parser gives a
   variable without a value a type, a bad one if none is written.
-- `initVars`: a value for each variable and a call with several
-  results. Package variables with a value each are checked one by one
-  (`initVar`).
+- `initVars`: a value for each variable, and a return statement.
+  Package variables with a value each are checked one by one
+  (`initVar`); bodies have no statements yet.
 - `validType`: the instances of generic types with their second
   list.
 - `structType` and `embeddedFieldIdent`: `embedded field type has no
@@ -831,7 +873,7 @@ was a deliberate break that no recorded package noticed.
   type parameter value`. No type parameter is built.
 - `typeAssertion`: the words of a type switch, which needs
   statements.
-- `builtin`: `append`, the functions of `unsafe`, `panic` recorded for
+- `builtin`: the functions of `unsafe`, `panic` recorded for
   a function with results (`isPanic`), which needs function bodies,
   the type sets of type parameters in every function, and
   `mismatched slice element types` of `sliceElem`. `make` reports `no
@@ -931,6 +973,5 @@ Go's whole tables, though not every kind occurs.
 ## Not here yet
 
 Local variables, type switches, function literals, type
-parameters, statements in bodies, calls of functions and of
-`append`, imports, and with them the rest of Go's `Info`:
+parameters, statements in bodies, imports, and with them the rest of Go's `Info`:
 instances, and the implicits other than parameters and receivers.

@@ -36,12 +36,49 @@ var (
 		"*new(int)", "new(T).x", "make([]T, 1)[0]", "len(T{})", "len(x.(string))", "imag(a) + real(b)"}
 )
 
+// funcCallees are the functions and function values that a random
+// call of a declaring package calls besides the built-in ones: the
+// names of random functions and of the functions of callingDecls,
+// method values and expressions, and what is no function.
+var funcCallees = []string{"f", "g", "h", "k", "v", "w", "m", "x", "y", "M", "a", "T", "t.M", "t.P", "T.M", "(*T).P",
+	"(&t).P", "i.m", "I.m", "fv", "(f)", "e.Error", "error.Error", "f()", "fv(1)", "T{}.M", "new(T).P"}
+
+// funcUses are calls of functions that make sense of what
+// callingDecls declare.
+var funcUses = []string{"f(1)", "f(f(2))", "g()", "h()", "h(1, 2)", "h([]int{1}...)", "h(g())", "k(1)", "k(1, \"a\", \"b\")",
+	"k(f(1), []string{}...)", "v()", "w(\"s\", nil)", "t.M(1)", "T.M(t, 2)", "t.P()", "(*T).P(&t, t)", "i.m(1)",
+	"I.m(i, 2)", "fv(1)", "fv(1, nil, v)", "e.Error()", "f(len(g()))", "append([]int{}, f(1))", "append([]byte{}, \"ab\"...)",
+	"append(h())", "len([2]int{f(1)})", "f", "t.M", "T.M"}
+
+// callingDecls are declarations that a file of a calling and declaring
+// package may add, so that its calls find functions of every shape.
+var callingDecls = []string{
+	"func f(x int) int",
+	"func g() (int, string)",
+	"func h(xs ...int) {}",
+	"func k(a int, b ...string) (int, error)",
+	"func v()",
+	"func w(s string, i interface{ m() }) []byte",
+	"type T struct{ n int }",
+	"func (T) M(x int) int",
+	"func (t *T) P(xs ...T) *T",
+	"type I interface{ m(int) (string, bool) }",
+	"var t T",
+	"var i I",
+	"var e error",
+	"var fv func(int, ...func()) (a, b int)",
+}
+
 // called is a call of a built-in function, mostly with as many
-// arguments as it wants, each made by arg.
+// arguments as it wants, each made by arg, or in a declaring package
+// one time in two a call of a function with up to four.
 func (g *generator) called(arg func() string) string {
 	name := pick(g, builtinNames)
+	if g.declares && g.chance(2) {
+		name = pick(g, funcCallees)
+	}
 	plain := strings.Trim(name, "()")
-	least, most := 1, 1
+	least, most := 0, 4
 	if arity, known := arities[plain]; known {
 		least, most = arity[0], arity[1]
 	}

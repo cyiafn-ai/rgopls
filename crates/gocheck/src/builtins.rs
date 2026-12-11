@@ -1,16 +1,18 @@
 //! Calls of built-in functions: Go's `builtin` of `builtins.go`, for
-//! the functions of the universe but `append`.
+//! the functions of the universe.
 
 use goconstant::{make_int64, make_unknown, string_len};
 use gosyntax::ast::{CallExpr, ExprId, Pos};
 use gotypes::{Basic, Builtin, ChanDir, Info, List, Object, Signature, Type, TypeId, VarKind};
 use gotypes::{Name, default_type, is_valid, under};
 
+use crate::appends::append;
+use crate::arguments::expr_list;
 use crate::assign::assignment;
 use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
-use crate::expr::{INVALID_OP, expr};
+use crate::expr::INVALID_OP;
 use crate::ident::use_expr;
 use crate::makes::{copy, make, new};
 use crate::numbers::{complex, extreme, part};
@@ -69,7 +71,7 @@ fn checked(
     (call, e, id): (CallExpr, ExprId, Builtin),
 ) -> bool {
     let written = check.tree().list(call.args);
-    if call.ellipsis.is_valid() {
+    if call.ellipsis.is_valid() && id != Builtin::Append {
         let msg = format!("{INVALID_OP}invalid use of ... with built-in {}", id.name());
         error(check, at(check, call.ellipsis), Code::InvalidDotDotDot, msg);
         for &arg in written {
@@ -79,24 +81,19 @@ fn checked(
     }
     let reads_own = matches!(id, Builtin::Make | Builtin::New);
     let mut args = Vec::new();
-    if !reads_own {
-        args = written
-            .iter()
-            .map(|&arg| {
-                let mut a = Operand::new();
-                expr(check, &mut a, arg);
-                a
-            })
-            .collect();
+    let found = if reads_own {
+        written.len()
+    } else {
+        args = expr_list(check, written);
         if !args.iter().all(Operand::is_valid) {
             return false;
         }
         if let Some(first) = args.first() {
             *x = first.clone();
         }
-    }
+        args.len()
+    };
     let (least, more) = id.arity();
-    let found = written.len();
     let few = if found < least {
         "not enough"
     } else if !more && found > least {
@@ -149,10 +146,9 @@ fn by_name(check: &mut Checker<'_>, x: &mut Operand, call: &mut Site<'_>) -> boo
             record_builtin(check, call.call.fun, Some(x.typ), &[]);
             true
         }
-        // `append` is declined before, and the functions of `unsafe`
-        // need an import.
-        Builtin::Append
-        | Builtin::Add
+        Builtin::Append => append(check, x, call),
+        // The functions of `unsafe` need an import.
+        Builtin::Add
         | Builtin::Alignof
         | Builtin::Offsetof
         | Builtin::Sizeof
@@ -170,7 +166,6 @@ fn no_value(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>, params: &
         return false;
     }
     x.mode = Mode::NoValue;
-    x.typ = check.store.types.push(Type::Tuple(List::EMPTY));
     record_builtin(check, call.call.fun, None, params);
     true
 }
@@ -320,6 +315,37 @@ pub fn record_builtin(
     result: Option<TypeId>,
     params: &[TypeId],
 ) {
+    record_made(
+        check,
+        fun,
+        Made {
+            result,
+            params,
+            variadic: false,
+        },
+    );
+}
+
+/// The function type of a call of a built-in function, as Go's
+/// `makeSig` makes it.
+#[derive(Clone, Copy)]
+pub struct Made<'p> {
+    /// The result, if there is one.
+    pub result: Option<TypeId>,
+    /// The parameters, whose default types are taken.
+    pub params: &'p [TypeId],
+    /// Whether the last parameter is `...T`.
+    pub variadic: bool,
+}
+
+/// [`record_builtin`] for any function type `made`, also a variadic
+/// one.
+pub fn record_made(check: &mut Checker<'_>, fun: ExprId, made: Made<'_>) {
+    let Made {
+        result,
+        params,
+        variadic,
+    } = made;
     let var = |check: &mut Checker<'_>, kind, typ| {
         let object = Object::var(kind, Pos::NONE, None, Name::EMPTY).of(Some(typ));
         check.store.objects.push(object)
@@ -339,7 +365,7 @@ pub fn record_builtin(
         tparams: List::EMPTY,
         rparams: List::EMPTY,
         scope: None,
-        variadic: false,
+        variadic,
     });
     let mut f = fun;
     loop {
