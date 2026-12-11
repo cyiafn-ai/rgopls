@@ -29,7 +29,7 @@ fn the_reason_is_the_one_of_the_syntax() {
     let syntax = [
         "type a interface{ m0(); m1(); m2(); m3(); m4(); m5(); m6(); m7(); m8(); m9(); m10(); m11(); m0() }",
         "type a[P any] int",
-        "var a = func() {}",
+        "var a = func() { if true {} }",
         "var a struct{ x int \"\\xff\" }",
     ];
     for body in syntax {
@@ -50,6 +50,7 @@ fn a_package_inside_the_slice_is_not_declined() {
         "var a [1]func(x.y)",
         "var s struct{ f int }\nvar a = s.f",
         "var a = []int{}",
+        "var a = func() {}",
         "var a struct{ x int \"\\u00e9\" }",
     ];
     for body in checked {

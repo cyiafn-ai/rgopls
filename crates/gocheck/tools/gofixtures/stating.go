@@ -47,7 +47,7 @@ func (g *generator) localList(most int) string {
 // stmt is a random statement of a body that goes straight on, with
 // blocks down to depth.
 func (g *generator) stmt(depth int) string {
-	switch g.random.IntN(16) {
+	switch g.random.IntN(19) {
 	case 0, 1, 2:
 		lhs := pick(g, locals)
 		for g.chance(3) {
@@ -91,6 +91,14 @@ func (g *generator) stmt(depth int) string {
 		return "panic(" + g.localValue() + ")"
 	case 14:
 		return g.localValue()
+	case 15, 16:
+		if depth > 0 {
+			return pick(g, []string{"f", "x", "q", "_"}) + " " + pick(g, []string{":=", "=", ":="}) + " " + g.funcLit(depth-1)
+		}
+	case 17:
+		if depth > 0 {
+			return pick(g, []string{"", "", "go ", "defer "}) + g.funcLit(depth-1) + "(" + g.localList(2) + ")"
+		}
 	}
 	return pick(g, []string{"x", "y", "z", "a"}) + " := " + g.localValue()
 }
@@ -102,4 +110,14 @@ func (g *generator) block(depth int) string {
 		out += "\t" + g.stmt(depth) + "\n"
 	}
 	return out + "}"
+}
+
+// funcLit is a random function literal whose body has blocks down to
+// depth.
+func (g *generator) funcLit(depth int) string {
+	out := "func(" + pick(g, funcParams) + ")"
+	if result := pick(g, funcResults); result != "" {
+		out += " " + result
+	}
+	return out + " " + g.block(depth)
 }

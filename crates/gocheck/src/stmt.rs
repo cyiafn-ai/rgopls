@@ -9,7 +9,7 @@ use gosyntax::ast::{
 };
 use gosyntax::token::Token;
 use gotypes::{
-    Basic, Info, Name, ObjId, ObjKind, Type, VarKind, all_basic, new_scope, object_string,
+    Basic, Info, Name, ObjId, ObjKind, Type, TypeId, VarKind, all_basic, new_scope, object_string,
 };
 
 use crate::assign::assignment;
@@ -18,7 +18,6 @@ use crate::binary::{Operation, operate};
 use crate::built::{Built, Straight, Unchecked, kind, straight};
 use crate::checker::Checker;
 use crate::code::Code;
-use crate::decl::decl_of;
 use crate::delayed::process_delayed;
 use crate::expr::{ExprKind, INVALID_OP, expr, raw_expr};
 use crate::ident::lookup;
@@ -27,19 +26,26 @@ use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
 use crate::report::{at, at_obj, error, report, soft_error, span, span_of, within};
 use crate::unary::chan_elem;
 
-/// Checks the body `body` of the function `obj`: Go's `funcBody`.
+/// Checks the body `body` of a function of the signature `sig`:
+/// Go's `funcBody`.
 ///
 /// The statements see the parameters and results, and a reference
-/// to the package scope counts for the function's declaration. A
-/// function with results must end in a statement that ends it, and
-/// every local variable must be used.
-pub fn func_body(check: &mut Checker<'_>, body: Id<BlockStmt>, obj: ObjId) {
-    let typ = check.store.objects.get(obj).and_then(|object| object.typ);
-    let Some(Type::Signature(at_sig)) = typ.map(|typ| check.store.types.get(typ)) else {
+/// to the package scope counts for the declaration `decl`. In a
+/// constant declaration `iota` stays what it is there. A function
+/// with results must end in a statement that ends it, and every
+/// local variable must be used.
+pub fn func_body(
+    check: &mut Checker<'_>,
+    body: Id<BlockStmt>,
+    sig: TypeId,
+    (decl, iota): (Option<usize>, Option<i64>),
+) {
+    let Type::Signature(at_sig) = check.store.types.get(sig) else {
         return;
     };
     let sig = check.store.types.signature(at_sig);
-    check.env.decl = decl_of(check, obj);
+    check.env.decl = decl;
+    check.env.iota = iota.map(make_int64);
     check.env.scope = sig.scope.unwrap_or(check.env.scope);
     check.env.results = sig
         .results

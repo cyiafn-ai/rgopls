@@ -302,6 +302,24 @@ func bodied(n int) string {
 	return src.String()
 }
 
+// closured is a file of n declarations of function literals: variables
+// whose values are literals, one calling the one before, and functions
+// whose bodies make literals that capture their variables and call
+// them.
+func closured(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		if at%2 == 0 {
+			fmt.Fprintf(&src, "var L%d = func(x int) int {\n\ty := x + 1\n\treturn y\n}\n", at)
+			fmt.Fprintf(&src, "var M%d = func() int { return L%d(1) }\n", at, max(at-2, 0))
+		} else {
+			fmt.Fprintf(&src, "func C%d(s []int) (n int) {\n\tadd := func(v int) { n += v }\n\tadd(len(s))\n\tget := func() int { return n }\n\treturn get()\n}\n", at)
+		}
+	}
+	return src.String()
+}
+
 // called is a file of n declarations of eight kinds: a slice and a map
 // that make makes, the length and capacity of the slice, a constant of
 // lengths, the least of three values, a complex number, a pointer that
@@ -538,4 +556,5 @@ func main() {
 	timed("check/funcs", declared(count))
 	timed("check/calls", invoked(count))
 	timed("check/bodies", bodied(count))
+	timed("check/closures", closured(count))
 }

@@ -94,14 +94,19 @@ pub enum Delayed {
     /// Whether a field of the struct under the defined type has the
     /// name of one of its methods.
     FieldUniqueness(TypeId),
-    /// The body `body` of the function `obj`, in `file`.
+    /// The body `body` of a function or a function literal, in
+    /// `file`: what Go's `funcBody` takes.
     FuncBody {
         /// The file of the body.
         file: usize,
         /// The body.
         body: Id<BlockStmt>,
-        /// The function.
-        obj: ObjId,
+        /// The signature of the function.
+        sig: TypeId,
+        /// The declaration that what the body refers to counts for.
+        decl: Option<usize>,
+        /// What `iota` is in the body, inside a constant declaration.
+        iota: Option<i64>,
     },
 }
 
@@ -129,53 +134,64 @@ pub fn process_delayed(check: &mut Checker<'_>, top: usize) {
             break;
         };
         next += 1;
-        match action {
-            Delayed::VarType { file, expr, typ } => {
-                check.enter(file);
-                check_var_type(check, expr, typ);
-            }
-            Delayed::ValidType(obj) => valid_type(check, obj),
-            Delayed::MapKey { file, expr, key } => {
-                check.enter(file);
-                if !comparable(check.store, key) {
-                    let msg = format!("invalid map key type {}", type_text(check, key));
-                    error(check, span(check, expr), Code::IncomparableMapKey, msg);
-                }
-            }
-            Delayed::Embedded { file, expr, typ } => {
-                check.enter(file);
-                check_embedded(check, expr, typ);
-            }
-            Delayed::TypeSet { file, interface } => {
-                check.enter(file);
-                settle_type_set(check.store, interface);
-            }
-            Delayed::Terms { file, expr, union } => {
-                check.enter(file);
-                check_terms(check, expr, union);
-            }
-            Delayed::Overlap {
-                file,
-                at,
-                methods,
-                other_at,
-            } => {
-                check.enter(file);
-                overlap(check, at, methods, other_at);
-            }
-            Delayed::ValidRecv { file, base, recv } => {
-                check.enter(file);
-                valid_recv(check, span(check, base), recv);
-            }
-            Delayed::FieldUniqueness(named) => check_field_uniqueness(check, named),
-            Delayed::FuncBody { file, body, obj } => {
-                check.enter(file);
-                func_body(check, body, obj);
-            }
-        }
+        run(check, action);
     }
     check.delayed.truncate(top);
     resume(check, outer);
+}
+
+/// Runs the check `action` that was put off.
+fn run(check: &mut Checker<'_>, action: Delayed) {
+    match action {
+        Delayed::VarType { file, expr, typ } => {
+            check.enter(file);
+            check_var_type(check, expr, typ);
+        }
+        Delayed::ValidType(obj) => valid_type(check, obj),
+        Delayed::MapKey { file, expr, key } => {
+            check.enter(file);
+            if !comparable(check.store, key) {
+                let msg = format!("invalid map key type {}", type_text(check, key));
+                error(check, span(check, expr), Code::IncomparableMapKey, msg);
+            }
+        }
+        Delayed::Embedded { file, expr, typ } => {
+            check.enter(file);
+            check_embedded(check, expr, typ);
+        }
+        Delayed::TypeSet { file, interface } => {
+            check.enter(file);
+            settle_type_set(check.store, interface);
+        }
+        Delayed::Terms { file, expr, union } => {
+            check.enter(file);
+            check_terms(check, expr, union);
+        }
+        Delayed::Overlap {
+            file,
+            at,
+            methods,
+            other_at,
+        } => {
+            check.enter(file);
+            overlap(check, at, methods, other_at);
+        }
+        Delayed::ValidRecv { file, base, recv } => {
+            check.enter(file);
+            valid_recv(check, span(check, base), recv);
+        }
+        Delayed::FieldUniqueness(named) => check_field_uniqueness(check, named),
+        Delayed::FuncBody {
+            file,
+            body,
+            sig,
+            decl,
+            iota,
+        } => {
+            check.enter(file);
+            func_body(check, body, sig, (decl, iota));
+        }
+    }
 }
 
 /// Reports an interface that only a constraint can be where it is

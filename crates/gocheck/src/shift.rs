@@ -1,6 +1,7 @@
 //! Shifts: Go's `shift` of `expr.go`.
 
 use goconstant::{Kind, Value, make_unknown, sign, to_int, uint64_val};
+use gosyntax::ast::Pos;
 use gosyntax::token::Token;
 use gotypes::{Basic, Info, all_basic, is_basic, is_typed};
 
@@ -100,8 +101,11 @@ pub fn shift(check: &mut Checker<'_>, x: &mut Operand, y: &mut Operand, operatio
     };
     if let (Some(whole), Count::Constant(count)) = (whole, count) {
         if constant_shift(check, x, y, (whole, count), operation.op) {
+            // Go reports at the operator of the expression, and
+            // `x op= y` has none.
             x.expr = operation.e;
-            overflow(check, x, operation.op_pos);
+            let op_pos = operation.e.map_or(Pos::NONE, |_| operation.op_pos);
+            overflow(check, x, op_pos);
         }
         return;
     }

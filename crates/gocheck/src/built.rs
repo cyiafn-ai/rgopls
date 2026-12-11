@@ -10,10 +10,10 @@ use std::fmt;
 
 use gosyntax::ast::{
     ArrayType, AssignStmt, BasicLit, BinaryExpr, BlockStmt, CallExpr, ChanType, CompositeLit, Decl,
-    DeclStmt, DeferStmt, Ellipsis, Expr, ExprId, ExprStmt, FieldList, FuncDecl, FuncType, GenDecl,
-    GoStmt, Id, Ident, IncDecStmt, IndexExpr, IndexListExpr, InterfaceType, KeyValueExpr, MapType,
-    Node, ParenExpr, ReturnStmt, SelectorExpr, SendStmt, SliceExpr, Spec, StarExpr, Stmt, StmtId,
-    StructType, Tree, TypeAssertExpr, TypeSpec, UnaryExpr, children,
+    DeclStmt, DeferStmt, Ellipsis, Expr, ExprId, ExprStmt, FieldList, FuncDecl, FuncLit, FuncType,
+    GenDecl, GoStmt, Id, Ident, IncDecStmt, IndexExpr, IndexListExpr, InterfaceType, KeyValueExpr,
+    MapType, Node, ParenExpr, ReturnStmt, SelectorExpr, SendStmt, SliceExpr, Spec, StarExpr, Stmt,
+    StmtId, StructType, Tree, TypeAssertExpr, TypeSpec, UnaryExpr, children,
 };
 use gosyntax::token::Token;
 
@@ -100,8 +100,8 @@ pub enum Built {
     /// `...`: the length of an array, or before the type of the
     /// last parameter.
     Ellipsis(Id<Ellipsis>),
-    /// A kind that is not checked yet.
-    Other,
+    /// `func(..) .. { .. }`.
+    FuncLit(Id<FuncLit>),
 }
 
 /// The kind of the expression `x`.
@@ -129,7 +129,7 @@ pub const fn kind(x: ExprId) -> Built {
         Expr::IndexList(id) => Built::IndexList(id),
         Expr::Slice(id) => Built::Slice(id),
         Expr::TypeAssert(id) => Built::TypeAssert(id),
-        Expr::FuncLit(_) => Built::Other,
+        Expr::FuncLit(id) => Built::FuncLit(id),
     }
 }
 
@@ -270,11 +270,10 @@ fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
         // The parser gives a function type that is an expression no
         // type parameters.
         Node::Expr(x) => {
-            let built = kind(x);
-            if let Built::Interface(written) = built {
+            if let Built::Interface(written) = kind(x) {
                 sortable(tree, src, written)
             } else {
-                !matches!(built, Built::Other)
+                true
             }
         }
         Node::Stmt(stmt) => stmt_built(tree, stmt),

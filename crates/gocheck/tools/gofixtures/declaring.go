@@ -58,6 +58,9 @@ func (g *generator) funcDecls() string {
 	for range g.random.IntN(5) {
 		out = append(out, g.funcDecl())
 	}
+	if g.chance(4) {
+		out = append(out, "var "+pick(g, []string{"f", "g", "x", "v", "fl"})+" = "+g.funcLit(1))
+	}
 	if len(out) == 0 {
 		return ""
 	}

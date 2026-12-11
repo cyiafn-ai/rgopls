@@ -494,6 +494,20 @@ func h() {
 	// A call of what is invalid with no error before is a statement
 	// all the same.
 	`func (w *1.5) Uint(x uint) { w.Uint64(uint64(x)) }`,
+	// A shift in x <<= y that overflows has no place: Go reports at
+	// the operator of an expression, and there is none.
+	`const b = 1074
+var v = 1
+func f() {
+	b <<= b
+	v <<= 1 << 100
+}`,
+	// Go checks a method that differs again before it writes it into
+	// the cause of an assertion: a cycle is reported twice.
+	`var iota error
+type T struct{ x int }
+func (T) Error(x [iota.(T)]T) {
+}`,
 	// Control flow and local types are not checked yet.
 	`func f() { if true {} }`,
 	`func f() { for {} }`,
@@ -502,8 +516,13 @@ func h() {
 
 // statedPackages are packages of several files with bodies. A call
 // of panic ends only the body it is in, though another file has a
-// call at the same place in its tree.
+// call at the same place in its tree. The last two are no bodies.
 var statedPackages = [][]string{
 	{"package p\n\nfunc f() int {\n\tpanic(1)\n}\n", "package p\n\nfunc g() int {\n\tprint(1)\n}\n"},
 	{"package p\n\nfunc f() int {\n\tprint(1)\n}\n", "package p\n\nfunc g() int {\n\tpanic(1)\n}\n"},
+	// The names T and B of a broken file are left holding each other:
+	// Go's isComplete walks the ring until its stack overflows.
+	// Checks put off in one file are run while another is checked.
+	{"package p\n\ntype T map[[]int]int\ntype U struct{ *E }\ntype E *int\ntype V *int\n", "package p\n\nvar x T\nvar y U\nfunc (V) m() {}\n"},
+	{"package p", "package _\ntype(=[\"\"func()\n\tT", "package p\n\ntype T B\ntype B(T\nvar g=B("},
 }

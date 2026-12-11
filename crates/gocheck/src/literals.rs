@@ -4,7 +4,8 @@
 
 use std::collections::HashSet;
 
-use gosyntax::ast::{CompositeLit, ExprId, Id};
+use goconstant::int64_val;
+use gosyntax::ast::{CompositeLit, ExprId, FuncLit, Id};
 use gotypes::{Array, Basic, Len, Type, TypeId, is_valid, under};
 
 use crate::assign::assignment;
@@ -12,14 +13,16 @@ use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::cycles::is_complete;
+use crate::delayed::{Delayed, later};
 use crate::expr::expr;
 use crate::ident::use_expr;
 use crate::index::{Index, index};
 use crate::maplit::map_lit;
 use crate::operand::{Mode, Operand, expr_text, type_text};
 use crate::report::{error, span};
+use crate::signature::signature;
 use crate::structlit::struct_lit;
-use crate::typexpr::{type_expr, var_type};
+use crate::typexpr::{recorded, type_expr, var_type};
 
 /// A composite literal and the expression that it is.
 pub type Written = (Id<CompositeLit>, ExprId);
@@ -266,4 +269,34 @@ fn indexed_elts(check: &mut Checker<'_>, elts: &[ExprId], elem: TypeId, length: 
         assignment(check, &mut x, Some(elem), "array or slice literal");
     }
     max
+}
+
+/// Checks the function literal `lit`, which is `e`: Go's `funcLit`.
+/// Its scope reaches over the whole literal. The body is checked
+/// later, before the scope around it changes, as part of the
+/// declaration that the literal is in.
+pub fn func_lit(check: &mut Checker<'_>, x: &mut Operand, (lit, e): (Id<FuncLit>, ExprId)) {
+    let tree = check.tree();
+    let written: FuncLit = tree.get(lit);
+    let place = |pos| check.files.lift(check.env.file, pos);
+    let extent = [place(tree.pos(e)), place(tree.end(e))];
+    let read = signature(check, written.ty, extent, None);
+    let sig = check.store.types.push_signature(read);
+    recorded(check, written.ty.into(), sig);
+    let iota = check
+        .env
+        .iota
+        .as_ref()
+        .and_then(|iota| int64_val(iota).ok())
+        .map(|(iota, _)| iota);
+    let action = Delayed::FuncBody {
+        file: check.env.file,
+        body: written.body,
+        sig,
+        decl: check.env.decl,
+        iota,
+    };
+    later(check, action);
+    x.mode = Mode::Value;
+    x.typ = sig;
 }

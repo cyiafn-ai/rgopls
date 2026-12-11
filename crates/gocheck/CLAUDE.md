@@ -17,7 +17,8 @@ functions in their values, and functions and methods without type
 parameters whose body is missing or has statements that go straight
 on: declarations of constants and variables, assignments, `:=`,
 `op=`, `++`, sends, expression statements, `go`, `defer`, blocks and
-`return`. It declines every other package, so that it
+`return`, and function literals whose bodies are such statements. It
+declines every other package, so that it
 never gives half an answer. Nothing calls it yet: the server needs
 function bodies first.
 
@@ -43,8 +44,8 @@ function bodies first.
   expressions, `asserted.go` those with type assertions, `called.go`
   those with calls of built-in functions, `methods.go` those with
   functions and methods, `invoked.go` those that call functions
-  and `append` and `stated.go` those with bodies of statements,
-  `random.go` makes
+  and `append`, `stated.go` those with bodies of statements and
+  `closures.go` those with function literals, `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
   `selectors.go` their selectors and the declarations that selectors
@@ -63,8 +64,8 @@ function bodies first.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 3,278 packages
-without needing Go: 1,039 packages written by hand, each at two Go
+The gate compares with Go's recorded answers for 3,292 packages
+without needing Go: 1,046 packages written by hand, each at two Go
 versions, in `src/tests/recorded.tsv`, and 1,200 random ones in
 `src/tests/random.tsv`. They are two files because a file that a
 test includes may not pass a million bytes. After a change, compare
@@ -117,7 +118,10 @@ functions that a file declares have a body of up to five random
 statements that go straight on, blocks up to two deep, with names a
 body may declare or assign and values that make sense of them
 (`stating.go`), and a large run adds functions of the Go tree whose
-bodies are in the slice.
+bodies are in the slice. A statement now and then makes, calls, runs
+with `go` or `defer` a function literal up to two levels deep, and a
+file now and then declares a variable whose value is one
+(`funcLit`).
 A large run draws on the
 declarations of the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
@@ -132,6 +136,23 @@ shortest record that differs. `-run "check v= <words>"` prints Go's
 whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
+
+On 2026-12-11, with function literals in the slice, 1,310,388 of the
+1,310,390 answers of the two commands above and of three more files
+of 300,000 (`-seed 3` to `5`) agreed. Go answered 1,274,166 of the
+packages in full, and about 430,000 of those write a function
+literal. 32,187 are `unbuilt` on both sides, 3,214 are `endless`, 764
+are `panic`, 33 are `silent` and 26 are `overflow`. The two left are
+packages of aliases and embedded structs in composite literals on
+which Go ran for minutes (`silent`) and the checker here declines as
+`overflow`, as main does. The files found three mistakes: the
+overflow of a constant shift in a statement was reported at the
+operator, where Go, with no expression of the operand, gives no
+place; Go checks a method that it found with the wrong signature
+again before it writes the cause, so a cycle through it is reported
+twice; and Go's `isComplete` walks a ring of names that a broken file
+leaves behind until its stack overflows, where the checker here
+stopped and went on.
 
 On 2026-12-11, with bodies of statements that go straight on in the
 slice, all 1,310,290 answers of the two commands above and of three
@@ -402,6 +423,7 @@ nanoseconds for one check:
 | `check/funcs` | 570,220 | 5,464,384 | 9.6 |
 | `check/calls` | 1,510,145 | 8,944,320 | 5.9 |
 | `check/bodies` | 4,570,538 | 43,545,325 | 9.5 |
+| `check/closures` | 2,692,670 | 16,733,552 | 6.2 |
 
 `check/asserts` was timed after the others, in five runs of its own
 on 2026-12-10, and `check/builtins` in three runs on 2026-12-11, as
@@ -421,12 +443,43 @@ is a file of 1,000 functions with bodies of about twelve statements:
 function before and `return`. The checker answered it 9% faster once
 the sets of used variables, of calls of `panic` and of the names of
 a `:=` took the `Mix` hash of `gotypes` instead of the standard one.
+`check/closures`, five runs on 2026-12-11, is a file of 1,500
+declarations: pairs of variables whose values are function literals,
+the second calling the first of the pair before, and functions whose
+body makes two literals that read and write the function's named
+result and calls them.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
 nothing. What a change costs the old cases is counted in
 instructions (callgrind, a scratch crate for each side that runs one
-case, minus a run of no rounds), against the checker before bodies of statements:
+case, minus a run of no rounds), against the checker before function literals, in 3 rounds each:
+
+| case | before | with function literals | |
+| --- | ---: | ---: | ---: |
+| `check/small` | 311,760 | 311,616 | -0.05% |
+| `check/table` | 37,908,797 | 37,868,288 | -0.11% |
+| `check/errors` | 29,204,569 | 29,170,552 | -0.12% |
+| `check/joined` | 83,744,302 | 83,594,295 | -0.18% |
+| `check/forward` | 43,382,015 | 43,315,966 | -0.15% |
+| `check/vars` | 28,721,683 | 28,707,396 | -0.05% |
+| `check/types` | 17,344,928 | 17,375,003 | +0.17% |
+| `check/shapes` | 33,210,447 | 33,352,733 | +0.43% |
+| `check/faces` | 48,008,255 | 48,284,189 | +0.57% |
+| `check/selects` | 37,151,295 | 37,375,028 | +0.60% |
+| `check/literals` | 75,016,566 | 75,041,220 | +0.03% |
+| `check/indexes` | 32,726,997 | 32,817,764 | +0.28% |
+| `check/asserts` | 34,666,315 | 34,734,000 | +0.20% |
+| `check/builtins` | 37,717,718 | 37,862,173 | +0.38% |
+| `check/funcs` | 27,942,445 | 28,166,711 | +0.80% |
+| `check/calls` | 42,794,712 | 42,672,072 | -0.29% |
+| `check/bodies` | 205,671,730 | 206,406,846 | +0.36% |
+
+No old case writes a function literal: what moves is the inlining
+around the put-off checks, whose match is a function of its own now.
+
+With bodies of statements the counts against the checker before them
+were:
 
 | case | before | with statements | |
 | --- | ---: | ---: | ---: |
@@ -911,6 +964,24 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Function literals
+
+The change for function literals was broken on its changed lines
+alone, on 2026-12-11: 39 one-line breaks of `src/built.rs`,
+`src/cycles.rs`, `src/delayed.rs`, `src/funcs.rs`, `src/literals.rs`,
+`src/shift.rs` and `src/stmt.rs`. 31 fail a test, 2 do not compile
+and 6 passed. A package by hand for the ring of names that Go walks
+until its stack overflows (`stated.go`) closed one, 300,000 recorded
+packages caught another (the file of a put-off type set), and a
+package by hand whose put-off checks are run after another file holds
+that. The 4 that pass:
+
+- 3 leave out entering the file of a put-off map key, embedded field
+  or receiver: the check put off before it in the same declaration
+  has entered that file already.
+- 1 says a type is complete after a ring of names: the package is
+  declined there, and nothing of its answer is read.
 
 ### Bodies of statements
 

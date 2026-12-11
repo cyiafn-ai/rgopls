@@ -358,6 +358,23 @@ fn bodied(at: usize) -> String {
     )
 }
 
+/// The declaration `at` of a file of function literals: a variable
+/// whose value is a literal that calls the one before, or a function
+/// whose body makes a literal that captures its variables and calls
+/// it.
+fn closure(at: usize) -> String {
+    let before = at.saturating_sub(2);
+    if at.is_multiple_of(2) {
+        format!(
+            "var L{at} = func(x int) int {{\n\ty := x + 1\n\treturn y\n}}\nvar M{at} = func() int {{ return L{before}(1) }}\n"
+        )
+    } else {
+        format!(
+            "func C{at}(s []int) (n int) {{\n\tadd := func(v int) {{ n += v }}\n\tadd(len(s))\n\tget := func() int {{ return n }}\n\treturn get()\n}}\n"
+        )
+    }
+}
+
 /// A file of `count` constants, each with an error of one of three
 /// kinds.
 fn wrong(count: usize) -> String {
@@ -473,5 +490,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     timed("check/builtins", vec![file((0..COUNT).map(called))])?;
     timed("check/funcs", vec![file((0..COUNT).map(declared))])?;
     timed("check/calls", vec![file((0..COUNT).map(invoked))])?;
-    timed("check/bodies", vec![file((0..COUNT).map(bodied))])
+    timed("check/bodies", vec![file((0..COUNT).map(bodied))])?;
+    timed("check/closures", vec![file((0..COUNT).map(closure))])
 }
