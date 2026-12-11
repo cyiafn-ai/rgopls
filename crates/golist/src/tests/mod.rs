@@ -237,7 +237,7 @@ fn listings_agree_with_go_on_the_seeds_without_modules() {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds_with_a_workspace() {
-    assert_eq!(compare_within(LIMIT, WORKSPACES, answer), Ok(158));
+    assert_eq!(compare_within(LIMIT, WORKSPACES, answer), Ok(175));
 }
 
 #[test]
@@ -277,7 +277,7 @@ fn listings_agree_with_go_on_the_seeds_for_go_mod_files_of_dependencies() {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds_with_a_vendor_directory() {
-    assert_eq!(compare_within(LIMIT, VENDORED, answer), Ok(47));
+    assert_eq!(compare_within(LIMIT, VENDORED, answer), Ok(54));
 }
 
 #[test]

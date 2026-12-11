@@ -1199,3 +1199,219 @@ package x
 # example.com/x v1.0.0
 ## explicit; go 1.20
 example.com/x
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+
+replace example.com/x => ./x
+-- /x/go.mod --
+module example.com/x
+
+go 1.20
+-- /x/x.go --
+package x
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /vendor/example.com/x/x.go --
+package x
+-- /vendor/modules.txt --
+## workspace
+# example.com/x v1.0.0
+## explicit; go 1.20
+example.com/x
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+
+replace example.com/x => ./x
+-- /x/go.mod --
+module example.com/x
+
+go 1.20
+-- /x/x.go --
+package x
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /vendor/example.com/x/x.go --
+package x
+-- /vendor/modules.txt --
+## workspace
+# example.com/x v1.0.0 => ./x
+## explicit; go 1.20
+example.com/x
+# example.com/x => ./x
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/z v1.0.0
+
+require example.com/x v1.0.0
+
+exclude example.com/x v1.0.0
+
+exclude example.com/z v1.0.0
+-- a.go --
+package a
+
+import (
+	_ "example.com/x"
+	_ "example.com/z"
+)
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+require example.com/x v1.1.0
+
+require example.com/z v1.0.0
+-- /b/b.go --
+package b
+-- /vendor/example.com/x/x.go --
+package x
+-- /vendor/example.com/z/z.go --
+package z
+-- /vendor/modules.txt --
+## workspace
+# example.com/x v1.0.0
+## explicit
+# example.com/x v1.1.0
+## explicit; go 1.20
+example.com/x
+# example.com/z v1.0.0
+## explicit; go 1.20
+example.com/z
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+use ./b
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /b/go.mod --
+module example.com/b
+
+go 1.27
+
+require example.com/x v1.1.0
+
+exclude example.com/x v1.0.0
+-- /b/b.go --
+package b
+-- /vendor/example.com/x/x.go --
+package x
+-- /vendor/modules.txt --
+## workspace
+# example.com/x v1.0.0
+## explicit
+# example.com/x v1.1.0
+## explicit; go 1.20
+example.com/x
+==== m ./...
+-- /go.work --
+go 1.27
+
+replace example.com/x => ./x
+-- /x/go.mod --
+module example.com/x
+
+go 1.20
+-- /x/x.go --
+package x
+-- go.mod --
+module example.com/m
+
+go 1.27
+
+require example.com/x v1.0.0
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /vendor/example.com/x/x.go --
+package x
+-- /vendor/modules.txt --
+## workspace
+# example.com/x v1.0.0
+## explicit; go 1.16
+example.com/x
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.21
+
+replace example.com/x => ../x
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- vendor/modules.txt --
+# example.com/x => ../x
+-- /x/go.mod --
+module example.com/x
+
+go 1.20
+-- /x/x.go --
+package x
+==== m ./...
+-- /go.work --
+go 1.27
+
+use ./m
+
+replace example.com/x => ./x
+-- /x/go.mod --
+module example.com/x
+
+go 1.20
+-- /x/x.go --
+package x
+-- go.mod --
+module example.com/m
+
+go 1.21
+-- a.go --
+package a
+
+import _ "example.com/x"
+-- /vendor/modules.txt --
+## workspace
+# example.com/x => ./x

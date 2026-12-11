@@ -13,6 +13,7 @@ use gopath::join;
 use super::files::Files;
 use super::gomod::{FIRST_PRUNED_GO, Module};
 use super::modcache::Release;
+use super::modgraph::sorted;
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
 use super::replace::{Line, Replacements, Target};
@@ -369,13 +370,7 @@ impl Vendored {
     /// The modules that the build selects, each at its version, in the
     /// order of their paths as Go's build list has them.
     pub fn build_list(&self) -> Vec<Release> {
-        let mut list: Vec<Release> = self
-            .selected
-            .iter()
-            .map(|(path, version)| Release::new(path, version))
-            .collect();
-        list.sort_unstable_by(|one, other| one.path.cmp(&other.path));
-        list
+        sorted(&self.selected)
     }
 
     /// Go's `checkVendorConsistency` for the main modules `mains`, whose
@@ -407,7 +402,8 @@ impl Vendored {
             });
             marked == target.as_ref()
         };
-        let mut lines = mains.iter().flat_map(|module| &module.replaces);
+        let of_mains = mains.iter().flat_map(|module| &module.replaces);
+        let mut lines = of_mains.chain(replacements.of_work());
         let consistent = requires.iter().all(|release| self.is_explicit(release))
             && lines.all(replaces_alike)
             && self

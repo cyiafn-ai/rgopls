@@ -297,10 +297,9 @@ impl Graph {
     }
 
     /// Every module with the version that the build takes: Go's
-    /// `BuildList` without the main modules, in no order.
-    pub(crate) fn build_list(&self) -> impl Iterator<Item = Release> {
-        let selected = self.selected.iter();
-        selected.map(|(path, version)| Release::new(path, version))
+    /// `BuildList` without the main modules.
+    pub(crate) fn build_list(&self) -> Vec<Release> {
+        sorted(&self.selected)
     }
 
     /// The version of the module `path` that the build takes: Go's
@@ -309,4 +308,16 @@ impl Graph {
     pub(crate) fn selected(&self, path: &str) -> Option<&str> {
         self.selected.get(path).map(|version| &**version)
     }
+}
+
+/// The modules of `selected` at their versions, by path: Go's
+/// `BuildList` after the main modules. Its walks take the first module
+/// that matches, so the order counts.
+pub fn sorted(selected: &HashMap<Box<str>, Box<str>>) -> Vec<Release> {
+    let mut list: Vec<Release> = selected
+        .iter()
+        .map(|(path, version)| Release::new(path, version))
+        .collect();
+    list.sort_unstable_by(|one, other| one.path.cmp(&other.path));
+    list
 }

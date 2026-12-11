@@ -9,6 +9,7 @@
 //! there is one.
 
 use std::cmp::Ordering;
+use std::collections::HashSet;
 
 use gomodfile::{Entry, File, WorkFile as Parsed};
 use gopath::{clean, is_abs, join};
@@ -16,14 +17,15 @@ use gopath::{clean, is_abs, join};
 use super::files::Files;
 use super::godebug::{is_known_to, stops_over};
 use super::gomod::{
-    DEFAULT_GO, FIRST_STRICT_GO, Module, Requirements, above, drop_excluded, ignores,
-    roots as required, select, tools, unhandled, unplaced, written_requires,
+    DEFAULT_GO, FIRST_STRICT_GO, Module, Requirements, above, ignores, roots as required, select,
+    tools, unhandled, unplaced,
 };
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
 use super::paths::{in_dir, parent};
-use super::replace::{Replacements, lines};
+use super::replace::{Line, Replacements, Written, lines};
 use super::request::{Request, WorkFile};
+use super::requires::{direct_paths, drop_excluded, ignored_excluded, written_requires};
 use super::tree::Tree;
 use super::vendor::{self, Vendor};
 use gover::{compare, is_toolchain};
@@ -44,6 +46,11 @@ pub struct Work {
     /// What the vendor directory beside the file is to the `go`
     /// command.
     pub vendor: Vendor,
+    /// What the `go` command warns of as it reads the modules.
+    pub warnings: String,
+    /// The paths that the modules require directly, see
+    /// [`direct_paths`].
+    pub direct: HashSet<Box<str>>,
 }
 
 /// The `go.work` file of a request, or `None` where the `go` command
@@ -106,12 +113,17 @@ fn member<F: Files>(
     let tools = tools(&file).ok_or(NeedsGo::WorkStops)?;
     // Two directories in the place of one module stop the `go`
     // command. Any other line that is not done here is left to it.
-    let (replaces, unread, undone) =
-        match lines(tree, &file, &data, root, request.toolchain.version) {
-            Ok(lines) if lines.clash => return Err(NeedsGo::WorkStops),
-            Ok(lines) => (lines.taken, lines.unread, None),
-            Err(reason) => (Vec::new(), None, Some(reason)),
-        };
+    let of_file = Written {
+        syntax: &file.syntax,
+        replaces: &file.replaces,
+        data: &data,
+        root,
+    };
+    let (replaces, unread, undone) = match lines(tree, &of_file, request.toolchain.version) {
+        Ok(lines) if lines.clash => return Err(NeedsGo::WorkStops),
+        Ok(lines) => (lines.taken, lines.unread, None),
+        Err(reason) => (Vec::new(), None, Some(reason)),
+    };
     // A requirement that is not written as the `go` command writes it
     // is left to it, as for a module that is alone.
     let (required, odd) = match required(&file, &data) {
@@ -158,16 +170,57 @@ fn roots(work: &Parsed, dir: &str) -> Step<Vec<String>> {
     work.uses.iter().map(root).collect()
 }
 
-/// The verb of the first directive of `work` that the loader does not
-/// handle. A directory that is not written as a clean path counts: the
-/// `go` command then has two names for one module.
-fn undone(work: &Parsed, roots: &[String]) -> Option<&'static str> {
-    [
-        ("replace", work.replaces.is_empty()),
-        ("use", roots.iter().all(|root| clean(root) == *root)),
-    ]
-    .into_iter()
-    .find_map(|(verb, is_fine)| (!is_fine).then_some(verb))
+/// What the `replace` lines of the `go.work` file `work`, whose bytes
+/// are `data` and whose directory is `dir`, and the lines of the main
+/// modules `modules` put in the place of modules, and the first
+/// directory of a line of `go.work` without a `go.mod` file to read,
+/// noted in `unread` where that has none. A line for every version of a main module is an error that the
+/// `go` command stops over.
+fn replacements<F: Files>(
+    tree: &mut Tree<'_, F>,
+    (work, data, dir): (&Parsed, &[u8], &str),
+    local: &str,
+    modules: &[Module],
+    unread: &mut Option<Box<str>>,
+) -> Step<Replacements> {
+    let written = Written {
+        syntax: &work.syntax,
+        replaces: &work.replaces,
+        data,
+        root: dir,
+    };
+    let lines = match lines(tree, &written, local) {
+        Err(NeedsGo::Directive(verb)) => return Err(NeedsGo::WorkDirective(verb)),
+        found => found?,
+    };
+    let is_main = |line: &Line| {
+        line.old.version.is_empty() && modules.iter().any(|module| module.path == line.old.path)
+    };
+    if lines.clash || lines.taken.iter().any(is_main) {
+        return Err(NeedsGo::WorkStops);
+    }
+    // A `replace` line of `go.work` comes first: it settles what the
+    // lines of two modules say of its module, however they differ.
+    // Lines of two modules that the `go` command cannot take together
+    // stop it as well.
+    *unread = unread.take().or(lines.unread);
+    Replacements::new(modules, Some(dir), &lines.taken)
+}
+
+/// The go line of `work` for a toolchain of the version `local`, which
+/// stops over a newer one and over a `godebug` line it does not know.
+fn go_line<'w>(work: &'w Parsed, local: &str) -> Step<Option<&'w str>> {
+    let go = work.go.map(|go| str::from_utf8(work.syntax.text(go.value)));
+    let go = go.transpose().or(Err(NeedsGo::WorkStops))?;
+    if go.is_some_and(|go| compare(go, local) == Ordering::Greater) {
+        return Err(NeedsGo::WorkStops);
+    }
+    let settings = work.godebugs.iter();
+    let settings = settings.map(|line| (work.syntax.text(line.key), work.syntax.text(line.value)));
+    if is_known_to(local) && stops_over(settings, local) {
+        return Err(NeedsGo::WorkStops);
+    }
+    Ok(go)
 }
 
 /// Reads the `go.work` file `file` and the `go.mod` file of every
@@ -179,17 +232,8 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, file: &str)
     let data = tree.read(file)?;
     select(&data, &request.toolchain)?;
     let work = Parsed::parse(file, &data).or(Err(NeedsGo::WorkStops))?;
-    let go = work.go.map(|go| str::from_utf8(work.syntax.text(go.value)));
-    let go = go.transpose().or(Err(NeedsGo::WorkStops))?;
     let local = request.toolchain.version;
-    if go.is_some_and(|go| compare(go, local) == Ordering::Greater) {
-        return Err(NeedsGo::WorkStops);
-    }
-    let settings = work.godebugs.iter();
-    let settings = settings.map(|line| (work.syntax.text(line.key), work.syntax.text(line.value)));
-    if is_known_to(local) && stops_over(settings, local) {
-        return Err(NeedsGo::WorkStops);
-    }
+    let go = go_line(&work, local)?;
     let dir = parent(file);
     let roots = roots(&work, dir)?;
     let mut modules: Vec<Module> = Vec::with_capacity(roots.len());
@@ -210,33 +254,43 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, file: &str)
         modules.push(member.module);
     }
     let written = written_requires(&modules);
+    let ignored = ignored_excluded(&modules);
+    let direct = direct_paths(&modules);
     drop_excluded(&mut modules);
-    // A `replace` line of `go.work` comes first: it settles what the
-    // lines of two modules say of its module, however they differ.
-    if let Some(verb) = undone(&work, &roots) {
-        return Err(NeedsGo::WorkDirective(verb));
+    // A directory that is not written as a clean path gives the `go`
+    // command two names for one module.
+    if roots.iter().any(|root| clean(root) != *root) {
+        return Err(NeedsGo::WorkDirective("use"));
     }
-    // Lines of two modules that the `go` command cannot take together
-    // stop it as well.
-    let replacements = Replacements::new(&modules, Some(dir))?;
     if !work.godebugs.is_empty() && !is_known_to(local) {
         return Err(NeedsGo::WorkDirective("godebug"));
     }
-    let vendor = vendor::find(tree, dir, go, false, local)?;
-    let vendor = vendor.settled(&modules, &written, &replacements)?;
+    // Without modules the `go` command makes up one for the command
+    // line, and reads neither the `replace` lines of `go.work` nor the
+    // vendor directory.
     if modules.is_empty() {
         return Err(NeedsGo::WorkWithoutModules);
     }
+    let replacements = replacements(tree, (&work, &data, dir), local, &modules, &mut unread)?;
+    let vendor = vendor::find(tree, dir, go, false, local)?;
+    let vendor = vendor.settled(&modules, &written, &replacements)?;
     // A replacement without a `go.mod` file to read counts where the
     // workspace has a graph of required modules.
     let unread = unread.filter(|_| requires).map(NeedsGo::Replacement);
     left.or(unread)
         .or_else(|| unplaced(&modules, &replacements))
         .map_or(Ok(()), Err)?;
+    let warnings = if vendor.used().is_some() {
+        ignored
+    } else {
+        String::new()
+    };
     Ok(Work {
         dir: dir.into(),
         modules,
         replacements,
         vendor,
+        warnings,
+        direct,
     })
 }

@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 use std::iter::once;
 
-use gomodfile::{Exclude, File, LineId, ModVersion};
+use gomodfile::{Exclude, File, FileSyntax, LineId, ModVersion};
 use gopath::join;
 
 use super::files::Files;
@@ -14,7 +14,7 @@ use super::modcache::{Release, has_place, is_full};
 use super::modpath::check_import_path;
 use super::needs::{NeedsGo, Step};
 use super::paths::{parent, relative};
-use super::replace::{Line, Replacements, lines};
+use super::replace::{Line, Replacements, Written, lines};
 use super::request::{Request, Toolchain};
 use super::tree::Tree;
 use super::vendor::{self, Vendor};
@@ -193,8 +193,8 @@ pub fn ignores(file: &File) -> Ignores {
 }
 
 /// A text of a `go.mod` file as a string.
-pub fn text(file: &File, text: gomodfile::Text) -> Step<&str> {
-    str::from_utf8(file.syntax.text(text)).or(Err(NeedsGo::ModulePath))
+pub fn text(syntax: &FileSyntax, text: gomodfile::Text) -> Step<&str> {
+    str::from_utf8(syntax.text(text)).or(Err(NeedsGo::ModulePath))
 }
 
 /// Whether the line `written` of a `go.mod` file spells `version` in
@@ -229,8 +229,8 @@ pub struct Requirements {
 /// that is not in full, and reads one of `gopkg.in` in a form from
 /// before modules another way.
 fn as_written(file: &File, data: &[u8], line: LineId, module: ModVersion) -> Step<Option<Release>> {
-    let path = text(file, module.path)?;
-    let version = text(file, module.version)?;
+    let path = text(&file.syntax, module.path)?;
+    let version = text(&file.syntax, module.version)?;
     let line = file.syntax.line(line);
     let written = line.and_then(|line| data.get(line.start.byte()..line.end.byte()));
     let is_old_form = path.starts_with("gopkg.in/") && version.contains("-gopkgin-");
@@ -257,7 +257,7 @@ pub fn roots(file: &File, data: &[u8]) -> Step<Requirements> {
     let mut roots = Vec::with_capacity(file.requires.len());
     for (place, require) in file.requires.iter().enumerate() {
         let Some(release) = as_written(file, data, require.syntax, require.module)? else {
-            let path = text(file, require.module.path)?;
+            let path = text(&file.syntax, require.module.path)?;
             return Err(NeedsGo::Requirement(path.into()));
         };
         roots.push(Root {
@@ -272,32 +272,6 @@ pub fn roots(file: &File, data: &[u8]) -> Step<Requirements> {
         by_path.then_with(|| mod_compare(&one.path, &one.version, &other.version))
     });
     Ok(Requirements { roots, excludes })
-}
-
-/// Every module and version that a `require` line of `modules` names,
-/// excluded or not, as the `go` command checks them against
-/// `vendor/modules.txt`.
-pub fn written_requires(modules: &[Module]) -> Vec<Release> {
-    let roots = modules.iter().flat_map(|module| &module.roots);
-    roots.map(|root| root.release.clone()).collect()
-}
-
-/// Takes away the requirements that an `exclude` line of any of
-/// `modules` names, and says whether there was one. The `go` command
-/// passes over such a requirement in every `go.mod` file that it reads,
-/// and the files of the main modules are among them.
-pub fn drop_excluded(modules: &mut [Module]) -> bool {
-    let excluded = modules.iter().flat_map(|module| &module.excludes);
-    let excluded: Vec<Release> = excluded.cloned().collect();
-    let mut is_dropped = false;
-    for module in modules {
-        let before = module.roots.len();
-        module
-            .roots
-            .retain(|root| !excluded.contains(&root.release));
-        is_dropped |= module.roots.len() < before;
-    }
-    is_dropped
 }
 
 /// Why the main modules `modules` are left to the `go` command over a
@@ -339,7 +313,7 @@ fn parse(request: &Request<'_>, name: &str, data: &[u8]) -> Step<File> {
     File::parse_main(shown, data).map_err(|errors| {
         let local = request.toolchain.version;
         let is_newer = |file: &File| {
-            let version = file.go.map(|go| text(file, go.value));
+            let version = file.go.map(|go| text(&file.syntax, go.value));
             version.is_some_and(|version| version.is_ok_and(|version| is_after(version, local)))
         };
         match File::parse_main_lax(shown, data) {
@@ -359,13 +333,15 @@ fn is_after(version: &str, local: &str) -> bool {
 /// nothing. A file for a Go newer than `local`, the one of the
 /// toolchain, is left to the `go` command.
 fn versions<'f>(file: &'f File, local: &str) -> Step<(&'f str, &'f str)> {
-    let go_version = file.go.map_or(Ok(DEFAULT_GO), |go| text(file, go.value))?;
+    let go_version = file
+        .go
+        .map_or(Ok(DEFAULT_GO), |go| text(&file.syntax, go.value))?;
     if is_after(go_version, local) {
         return Err(NeedsGo::NewerGo);
     }
     let toolchain = file
         .toolchain
-        .map_or(Ok(""), |entry| text(file, entry.value))?;
+        .map_or(Ok(""), |entry| text(&file.syntax, entry.value))?;
     Ok((go_version, toolchain))
 }
 
@@ -413,11 +389,17 @@ pub fn read<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>, root: &str)
     let written = file.go.is_some().then_some(go_version);
     let vendor = vendor::find(tree, root, written, true, local)?;
     let module = file.module.ok_or(NeedsGo::ModulePath)?;
-    let path = text(&file, module.value)?;
+    let path = text(&file.syntax, module.value)?;
     if is_toolchain(path) {
         return Err(NeedsGo::ModulePath);
     }
-    let replaces = lines(tree, &file, &data, root, local)?;
+    let written = Written {
+        syntax: &file.syntax,
+        replaces: &file.replaces,
+        data: &data,
+        root,
+    };
+    let replaces = lines(tree, &written, local)?;
     if let Some(dir) = replaces.unread.filter(|_| !file.requires.is_empty()) {
         return Err(NeedsGo::Replacement(dir));
     }

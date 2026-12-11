@@ -230,7 +230,18 @@ fn in_replacement<F: Files>(
             Err(trouble) => return Ok(Some(owed(session, trouble))),
         };
         let held = session.dir_in(path, &release.path, &root)?;
-        if held.is_some_and(|held| held.has_go) {
+        let provides = held.is_some_and(|held| held.has_go);
+        if provides && session.mains.vendor.used().is_some() {
+            // With -mod=vendor Go's `queryImport` adds the module to the
+            // requirements: a module that is alone wants `go.mod`
+            // changed, and a workspace makes the `go` command panic.
+            return Err(if session.mains.is_workspace() {
+                NeedsGo::WorkStops
+            } else {
+                NeedsGo::Stops
+            });
+        }
+        if provides {
             let module = &release.path;
             let version = &release.version;
             let at = if is_zero_pseudo(version) {

@@ -8,6 +8,13 @@ what is wrong with it, then do what `go list` does with the result.
 The request and its answer:
 
 - `lib.rs` names what the crate exports.
+- `requires.rs` is what the `go` command makes of the `require` and
+  `exclude` lines of all main modules: `written_requires`, the lines
+  it checks against `vendor/modules.txt`; `direct_paths`, the modules
+  required directly; `drop_excluded`, which takes from every main
+  module the requirements on a version that any of them excludes;
+  and `ignored_excluded`, the warning a vendored workspace gives for
+  each one that the module's own lines exclude.
 - `request.rs` is what a listing is asked for: `Request`,
   `Toolchain` (with `switches`, what GOTOOLCHAIN allows), `ModuleMode`,
   the setting of GO111MODULE, `WorkFile`,
@@ -55,7 +62,9 @@ The steps:
   with one module or with a workspace: Go's `modload.Init`. It also
   knows the module the command runs in (`at_cwd`), what the vendor
   directory is to the `go` command (`vendor`), and the import path of a directory among the
-  main modules (`dir_import_path`, Go's `DirImportPath`).
+  main modules (`dir_import_path`, Go's `DirImportPath`), and the
+  warnings of reading the main modules (`warnings`), which `Session`
+  takes as its first.
   `excludes` says whether an `exclude` line of any main module names
   a version, and `needs_change` that the file of a module that is
   alone required one, which the `go` command wants changed.
@@ -70,9 +79,7 @@ The steps:
   `exclude` lines (`Requirements`, which `roots` reads from the
   file: `as_written` takes the version of a `require` or `exclude`
   line only where it is written in full, as the version fixer of
-  the `go` command leaves it). `drop_excluded` takes from every
-  main module the requirements on a version that any of them
-  excludes. It reads the file as
+  the `go` command leaves it). It reads the file as
   the `go` command reads the one of a main module
   (`gomodfile::File::parse_main`, and for a file with errors a
   second time with `parse_main_lax`, to see whether it is for a
@@ -87,17 +94,18 @@ The steps:
 - `replace.rs` is the `replace` lines that put a directory or a
   version of the module cache in the place of a module: `Line`, one
   line as its file has it with its `Replacement`, `lines`,
-  Go's `toReplaceMap` for one file, and `Replacements`, the lines of
-  all main modules with Go's `Replacement` (`of`) and the modules that
+  Go's `toReplaceMap` for one `go.mod` or `go.work` file (`Written`),
+  and `Replacements`, the lines of all main modules and of `go.work`
+  with Go's `Replacement` (`of`) and the modules that
   could hold a missing import (`holders`, Go's `highestReplaced`).
   `Target` is what stands in a module's place; `fetch` and `summary`
   in `modules.rs` and `describe` in `modinfo.rs` read a version
   target as the module cache has it, Go's `resolveReplacement`.
   Every reason to leave such lines to the `go` command is found here.
 - `work.rs` reads a `go.work` file and the `go.mod` file of every
-  module it names, with what each requires and replaces: Go's
-  `FindGoWork`, `LoadWorkFile` and the half of `loadModFile` for a
-  workspace. It looks for what stops the `go` command first and for
+  module it names, with what each requires and replaces and what its
+  own `replace` lines replace: Go's `FindGoWork`, `LoadWorkFile` and
+  the half of `loadModFile` for a workspace. It looks for what stops the `go` command first and for
   what is not done here after that.
 - `gopathmode.rs` is the listing without modules: what the patterns
   name (Go's `ImportPathsQuiet`), what an import resolves to (the
@@ -154,7 +162,9 @@ The steps:
   reading that a workspace gets (`Reading::reload`). The first
   trouble of the graph is found in Go's order: the main modules
   sorted by path, and what a module of a workspace requires in the
-  order of its file (`Start::of`).
+  order of its file (`Start::of`). `build_list` and `sorted` give
+  the selected modules by path, as Go's `BuildList` has them: a walk
+  over them takes the first that matches, so the order counts.
 - `tidy.rs` is what comes after the first walk. For one main module
   it decides whether the `go` command would want `go.mod` changed,
   and stops there: Go's `updatePrunedRoots`, and the graph that
