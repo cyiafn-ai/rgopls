@@ -63,8 +63,8 @@ function bodies first.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 3,264 packages
-without needing Go: 1,032 packages written by hand, each at two Go
+The gate compares with Go's recorded answers for 3,278 packages
+without needing Go: 1,039 packages written by hand, each at two Go
 versions, in `src/tests/recorded.tsv`, and 1,200 random ones in
 `src/tests/random.tsv`. They are two files because a file that a
 test includes may not pass a million bytes. After a change, compare
