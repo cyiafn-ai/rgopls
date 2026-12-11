@@ -10,9 +10,10 @@ use gotypes::{
 };
 
 use crate::assign::{init_const, init_var, init_vars, new_target};
-use crate::checker::{Checker, Declares};
+use crate::checker::Checker;
 use crate::code::Code;
 use crate::cycles::valid_cycle;
+use crate::declinfo::Declares;
 use crate::delayed::{Delayed, later};
 use crate::expr::expr;
 use crate::operand::{Operand, type_text};

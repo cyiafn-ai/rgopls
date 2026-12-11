@@ -112,6 +112,33 @@ impl Builtin {
         Self::StringData,
     ];
 
+    /// How many arguments the function takes at least, and whether it
+    /// takes more: `nargs` and `variadic` of Go's `predeclaredFuncs`.
+    #[must_use]
+    pub const fn arity(self) -> (usize, bool) {
+        match self {
+            Self::Recover => (0, false),
+            Self::Print | Self::Println => (0, true),
+            Self::Append | Self::Make | Self::Max | Self::Min => (1, true),
+            Self::Complex | Self::Copy | Self::Delete | Self::Add | Self::Slice | Self::String => {
+                (2, false)
+            }
+            Self::Cap
+            | Self::Clear
+            | Self::Close
+            | Self::Imag
+            | Self::Len
+            | Self::New
+            | Self::Panic
+            | Self::Real
+            | Self::Alignof
+            | Self::Offsetof
+            | Self::Sizeof
+            | Self::SliceData
+            | Self::StringData => (1, false),
+        }
+    }
+
     /// The name of the function.
     #[must_use]
     pub const fn name(self) -> &'static str {

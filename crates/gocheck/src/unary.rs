@@ -128,6 +128,7 @@ fn receive(check: &mut Checker<'_>, x: &mut Operand) {
             if is_complete(check, chan.elem) {
                 x.mode = Mode::CommaOk;
                 x.typ = chan.elem;
+                check.env.call_or_recv = true;
             } else {
                 x.invalidate();
             }

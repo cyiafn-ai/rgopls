@@ -79,7 +79,7 @@ fn may_convert(check: &Checker<'_>, x: &Operand, y: &Operand) -> bool {
 
 /// Gives an untyped operand among `x` and `y` the type of the
 /// other where that may be: Go's `matchTypes`.
-fn match_types(check: &mut Checker<'_>, x: &mut Operand, y: &mut Operand) {
+pub fn match_types(check: &mut Checker<'_>, x: &mut Operand, y: &mut Operand) {
     if !may_convert(check, x, y) {
         return;
     }

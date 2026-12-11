@@ -4,9 +4,10 @@
 use gotypes::{Basic, ObjId, ObjKind, Type, TypeId, is_alias, resolve_alias, set_rhs, unalias};
 
 use crate::built::{Built, Unchecked, kind};
-use crate::checker::{Checker, Decl};
+use crate::checker::Checker;
 use crate::code::Code;
 use crate::decl::{decl_of, set_type, type_of};
+use crate::declinfo::Decl;
 use crate::deep::nested;
 use crate::report::{at_obj, error, report};
 use crate::resolve::ident_text;

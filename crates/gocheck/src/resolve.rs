@@ -10,8 +10,9 @@ use gosyntax::ast::{
 use gosyntax::token::Token;
 use gotypes::{ObjId, ObjKind, Object, VarKind, new_scope};
 
-use crate::checker::{Checker, Decl, Declares, Group};
+use crate::checker::Checker;
 use crate::code::Code;
+use crate::declinfo::{Decl, Declares, Group};
 use crate::operand::expr_text;
 use crate::report::{error, span};
 use crate::scope::declare;

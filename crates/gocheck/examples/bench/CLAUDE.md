@@ -13,7 +13,10 @@
   and interface types with variables whose values select their
   fields and methods, and 1,000 lines of struct types with
   variables whose values are struct, slice, map and array literals
-  inside each other. Its first line is the memory that the answer for 100,000 constants
+  inside each other, 1,000 lines of index and slice expressions,
+  1,000 lines of type assertions, and 1,000 lines of calls of
+  built-in functions (`make`, `len`, `cap`, `min`, `complex`, `new`,
+  `copy`, `real`, `imag`). Its first line is the memory that the answer for 100,000 constants
   holds. `../../tools/gobench/main.go` is the same program for Go's
   `go/types`.
 

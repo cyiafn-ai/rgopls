@@ -10,8 +10,9 @@ use std::collections::BinaryHeap;
 use gosyntax::ast::ExprId;
 use gotypes::ObjId;
 
-use crate::checker::{Checker, Decl};
+use crate::checker::Checker;
 use crate::code::Code;
+use crate::declinfo::Decl;
 use crate::report::{at_obj, error, report};
 
 /// One step of the order: the variables that get the value `rhs` of

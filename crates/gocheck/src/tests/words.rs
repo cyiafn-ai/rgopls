@@ -44,7 +44,7 @@ fn the_reasons_are_the_ones_of_the_syntax_and_of_the_call() {
     for body in syntax {
         assert_eq!(declined(body), Some(Unchecked::Syntax), "{body}");
     }
-    let builtin = declined("const a = len(\"x\")");
+    let builtin = declined("var a = append([]int{}, 1)");
     assert_eq!(builtin, Some(Unchecked::BuiltinCall));
     let func = declined("var f func()\nvar a = f()");
     assert_eq!(func, Some(Unchecked::FuncCall));

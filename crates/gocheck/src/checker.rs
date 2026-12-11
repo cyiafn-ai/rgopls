@@ -1,16 +1,15 @@
 //! The checker of one package: Go's `Checker`, its `checkFiles` and
 //! `initFiles`.
 
-use std::num::NonZeroU32;
-
 use goconstant::Value;
-use gosyntax::ast::{ExprId, Id, Ident, Node, Pos, Tree};
+use gosyntax::ast::{Id, Ident, Node, Pos, Tree};
 use gotypes::{ObjId, PkgId, Qualifier, ScopeId, Sizes, Store, TypeId, new_package};
 
 use crate::built::{Unchecked, built};
 use crate::code::Code;
 use crate::cycles::direct_cycles;
 use crate::decl::{cleanup, package_objects};
+use crate::declinfo::{Decl, Declares, Group};
 use crate::delayed::{Delayed, process_delayed};
 use crate::info::FileInfo;
 use crate::initorder::{InitOrder, init_order};
@@ -59,73 +58,6 @@ pub struct Checked {
     pub stuck: bool,
 }
 
-/// What a declaration declares, with what only that kind has.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Declares {
-    /// A constant.
-    Const {
-        /// Whether it inherits its type and its value from the
-        /// constant above it.
-        inherited: bool,
-        /// The place of its spec in its declaration: what `iota` is
-        /// in its value.
-        iota: u32,
-    },
-    /// A variable, and the group it is in if it shares one value with
-    /// the other variables of its spec: the place of the group among
-    /// the groups, counted from one.
-    Var(Option<NonZeroU32>),
-    /// A type. The place of the `=` is valid for an alias.
-    Type(Pos),
-}
-
-/// The variables of a spec that has one value for several names: what
-/// the declarations of the names share in Go's one `declInfo`.
-#[derive(Debug)]
-pub struct Group {
-    /// The variables, also those that the package scope did not take.
-    pub lhs: Vec<ObjId>,
-    /// The declaration that keeps what the value refers to: the first
-    /// of the group. None of them when the scope took no variable.
-    pub owner: Option<usize>,
-    /// Whether the order of the values has the value of the group.
-    pub emitted: bool,
-}
-
-/// The declaration of an object of the package scope: Go's `declInfo`.
-#[derive(Debug)]
-pub struct Decl {
-    /// The object.
-    pub obj: ObjId,
-    /// The file that declares it.
-    pub file: usize,
-    /// The type as written, if any.
-    pub typ: Option<ExprId>,
-    /// The value as written. A constant may inherit it.
-    pub init: Option<ExprId>,
-    /// Whether it is a constant or a variable.
-    pub what: Declares,
-    /// Whether the check of the object began. While it has no type
-    /// yet, it is on Go's path of the objects that are being checked.
-    pub on_path: bool,
-    /// The declarations that the value refers to, each as its number.
-    /// One may be listed more than once. The variables of a group
-    /// keep them in the declaration of the first.
-    pub deps: Vec<u32>,
-}
-
-impl Decl {
-    /// Whether the declaration is of a constant.
-    pub const fn is_const(&self) -> bool {
-        matches!(self.what, Declares::Const { .. })
-    }
-
-    /// Whether the declaration is of a type.
-    pub const fn is_type(&self) -> bool {
-        matches!(self.what, Declares::Type(_))
-    }
-}
-
 /// What the checker is in the middle of: Go's `environment`.
 #[derive(Clone, Debug)]
 pub struct Env<'a> {
@@ -145,6 +77,10 @@ pub struct Env<'a> {
     /// Where every error is reported while the value that a constant
     /// inherits is checked: at the constant.
     pub errpos: Option<Pos>,
+    /// Whether an expression called a function or received from a
+    /// channel since the argument of `len` or `cap` began: Go's
+    /// `hasCallOrRecv`. Each declaration has its own.
+    pub call_or_recv: bool,
 }
 
 /// The state of one check: Go's `Checker`.
@@ -240,6 +176,7 @@ impl<'a> Checker<'a> {
                 decl: None,
                 iota: None,
                 errpos: None,
+                call_or_recv: false,
             },
             delayed: Vec::new(),
             faces: Vec::new(),
@@ -287,6 +224,7 @@ impl<'a> Checker<'a> {
             decl: None,
             iota: None,
             errpos: None,
+            call_or_recv: false,
         };
         watch(self);
     }

@@ -1,0 +1,354 @@
+//! Calls of built-in functions: Go's `builtin` of `builtins.go`, for
+//! the functions of the universe but `append`.
+
+use goconstant::{make_int64, make_unknown, string_len};
+use gosyntax::ast::{CallExpr, ExprId, Pos};
+use gotypes::{Basic, Builtin, ChanDir, Info, List, Object, Signature, Type, TypeId, VarKind};
+use gotypes::{Name, default_type, is_valid, under};
+
+use crate::assign::assignment;
+use crate::built::{Built, kind};
+use crate::checker::Checker;
+use crate::code::Code;
+use crate::expr::{INVALID_OP, expr};
+use crate::ident::use_expr;
+use crate::makes::{copy, make, new};
+use crate::numbers::{complex, extreme, part};
+use crate::operand::{Mode, Operand, expr_text, operand_text};
+use crate::report::{at, error, span, span_of, within};
+use crate::version::Since;
+
+/// What every message about an argument that cannot be starts with.
+pub const INVALID_ARG: &str = "invalid argument: ";
+
+/// A call of the built-in function `id`, which is `e`, and its
+/// arguments after they are checked: none for `make` and `new`,
+/// which read their own.
+pub struct Site<'c> {
+    /// The call as written.
+    pub call: CallExpr,
+    /// The whole call.
+    pub e: ExprId,
+    /// The function.
+    pub id: Builtin,
+    /// The arguments as written.
+    pub written: &'c [ExprId],
+    /// The checked arguments.
+    pub args: Vec<Operand>,
+}
+
+/// Checks the call `call`, which is `e`, of the built-in function
+/// `id`: Go's `builtin`. The result is in `x` where it is true.
+///
+/// The argument of `len` and `cap` is a constant only if it calls
+/// nothing and receives from no channel, so that is asked afresh for
+/// it and the question of the expression around it is kept.
+pub fn builtin(
+    check: &mut Checker<'_>,
+    x: &mut Operand,
+    call: CallExpr,
+    e: ExprId,
+    id: Builtin,
+) -> bool {
+    let counts = matches!(id, Builtin::Len | Builtin::Cap);
+    let outer = check.env.call_or_recv;
+    if counts {
+        check.env.call_or_recv = false;
+    }
+    let valid = checked(check, x, (call, e, id));
+    if counts {
+        check.env.call_or_recv = outer;
+    }
+    valid
+}
+
+/// [`builtin`] once the question of calls is set.
+fn checked(
+    check: &mut Checker<'_>,
+    x: &mut Operand,
+    (call, e, id): (CallExpr, ExprId, Builtin),
+) -> bool {
+    let written = check.tree().list(call.args);
+    if call.ellipsis.is_valid() {
+        let msg = format!("{INVALID_OP}invalid use of ... with built-in {}", id.name());
+        error(check, at(check, call.ellipsis), Code::InvalidDotDotDot, msg);
+        for &arg in written {
+            use_expr(check, arg);
+        }
+        return false;
+    }
+    let reads_own = matches!(id, Builtin::Make | Builtin::New);
+    let mut args = Vec::new();
+    if !reads_own {
+        args = written
+            .iter()
+            .map(|&arg| {
+                let mut a = Operand::new();
+                expr(check, &mut a, arg);
+                a
+            })
+            .collect();
+        if !args.iter().all(Operand::is_valid) {
+            return false;
+        }
+        if let Some(first) = args.first() {
+            *x = first.clone();
+        }
+    }
+    let (least, more) = id.arity();
+    let found = written.len();
+    let few = if found < least {
+        "not enough"
+    } else if !more && found > least {
+        "too many"
+    } else {
+        let mut call = Site {
+            call,
+            e,
+            id,
+            written,
+            args,
+        };
+        return by_name(check, x, &mut call);
+    };
+    let msg = format!(
+        "{INVALID_OP}{few} arguments for {} (expected {least}, found {found})",
+        expr_text(check, Some(e))
+    );
+    error(
+        check,
+        within(check, e, call.rparen),
+        Code::WrongArgCount,
+        msg,
+    );
+    false
+}
+
+/// The part of [`builtin`] that each function has for itself.
+fn by_name(check: &mut Checker<'_>, x: &mut Operand, call: &mut Site<'_>) -> bool {
+    match call.id {
+        Builtin::Len | Builtin::Cap => length(check, x, call),
+        Builtin::Clear => clear(check, x, call),
+        Builtin::Close => close(check, x, call),
+        Builtin::Complex => complex(check, x, call),
+        Builtin::Copy => copy(check, x, call),
+        Builtin::Delete => delete(check, x, call),
+        Builtin::Imag | Builtin::Real => part(check, x, call),
+        Builtin::Make => make(check, x, call),
+        Builtin::Max | Builtin::Min => extreme(check, x, call),
+        Builtin::New => new(check, x, call),
+        Builtin::Panic => {
+            let any = check.store.universe.empty_interface;
+            assignment(check, x, Some(any), "argument to panic");
+            no_value(check, x, call, &[any])
+        }
+        Builtin::Print | Builtin::Println => print(check, x, call),
+        Builtin::Recover => {
+            x.mode = Mode::Value;
+            x.typ = check.store.universe.empty_interface;
+            record_builtin(check, call.call.fun, Some(x.typ), &[]);
+            true
+        }
+        // `append` is declined before, and the functions of `unsafe`
+        // need an import.
+        Builtin::Append
+        | Builtin::Add
+        | Builtin::Alignof
+        | Builtin::Offsetof
+        | Builtin::Sizeof
+        | Builtin::Slice
+        | Builtin::SliceData
+        | Builtin::String
+        | Builtin::StringData => false,
+    }
+}
+
+/// Ends a call of a function without a result whose arguments have
+/// the types `params`, unless `x` is invalid.
+fn no_value(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>, params: &[TypeId]) -> bool {
+    if !x.is_valid() {
+        return false;
+    }
+    x.mode = Mode::NoValue;
+    x.typ = check.store.types.push(Type::Tuple(List::EMPTY));
+    record_builtin(check, call.call.fun, None, params);
+    true
+}
+
+/// The type under `typ`, read through a pointer to an array: Go's
+/// `arrayPtrDeref` of the type under it.
+fn under_of(check: &Checker<'_>, typ: TypeId) -> Option<Type> {
+    let store = &*check.store;
+    let node = store.types.get(under(store, typ)?);
+    if let Type::Pointer(base) = node
+        && let Some(array @ Type::Array(_)) = under(store, base).map(|base| store.types.get(base))
+    {
+        return Some(array);
+    }
+    Some(node)
+}
+
+/// `len(x)` and `cap(x)`.
+fn length(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
+    let is_len = call.id == Builtin::Len;
+    let mut val = make_unknown();
+    let mode = match under_of(check, x.typ) {
+        Some(Type::Basic(basic)) if is_len && basic.info().any(Info::STRING) => {
+            if x.is_const() {
+                val = string_len(&x.val).map_or_else(
+                    |_| make_unknown(),
+                    |len| i64::try_from(len).map_or_else(|_| make_unknown(), make_int64),
+                );
+                Mode::Constant
+            } else {
+                Mode::Value
+            }
+        }
+        Some(Type::Array(array)) if !check.env.call_or_recv => {
+            let len = array.len.get();
+            val = if len >= 0 {
+                make_int64(len)
+            } else {
+                make_unknown()
+            };
+            Mode::Constant
+        }
+        Some(Type::Array(_) | Type::Slice(_) | Type::Chan(_)) => Mode::Value,
+        Some(Type::Map(_)) if is_len => Mode::Value,
+        Some(_) | None => {
+            let store = &*check.store;
+            if under(store, x.typ).is_some_and(|under| is_valid(store, under)) {
+                let code = if is_len {
+                    Code::InvalidLen
+                } else {
+                    Code::InvalidCap
+                };
+                let msg = format!(
+                    "{INVALID_ARG}{} for built-in {}",
+                    operand_text(check, x),
+                    call.id.name()
+                );
+                error(check, span_of(check, x), code, msg);
+            }
+            return false;
+        }
+    };
+    if mode != Mode::Constant {
+        record_builtin(check, call.call.fun, Some(Basic::Int.id()), &[x.typ]);
+    }
+    x.mode = mode;
+    x.typ = Basic::Int.id();
+    x.val = val;
+    true
+}
+
+/// `clear(x)`.
+fn clear(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
+    check.verify_version(span(check, call.call.fun), Since::Go1_21, "clear");
+    if !matches!(
+        under_of_plain(check, x.typ),
+        Some(Type::Map(_) | Type::Slice(_))
+    ) {
+        let msg = format!(
+            "{INVALID_ARG}cannot clear {}: argument must be (or constrained by) map or slice",
+            operand_text(check, x)
+        );
+        error(check, span_of(check, x), Code::InvalidClear, msg);
+        return false;
+    }
+    let typ = x.typ;
+    no_value(check, x, call, &[typ])
+}
+
+/// `close(x)`.
+fn close(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
+    let why = match under_of_plain(check, x.typ) {
+        Some(Type::Chan(chan)) if chan.dir == ChanDir::RecvOnly => "receive-only channel",
+        Some(Type::Chan(_)) => {
+            let typ = x.typ;
+            return no_value(check, x, call, &[typ]);
+        }
+        Some(_) | None => "non-channel",
+    };
+    let msg = format!("{INVALID_OP}cannot close {why} {}", operand_text(check, x));
+    error(check, span_of(check, x), Code::InvalidClose, msg);
+    false
+}
+
+/// The type under `typ`.
+pub fn under_of_plain(check: &Checker<'_>, typ: TypeId) -> Option<Type> {
+    under(check.store, typ).map(|under| check.store.types.get(under))
+}
+
+/// `delete(m, key)`.
+fn delete(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
+    let Some(Type::Map(map)) = under_of_plain(check, x.typ) else {
+        let msg = format!("{INVALID_ARG}{} is not a map", operand_text(check, x));
+        error(check, span_of(check, x), Code::InvalidDelete, msg);
+        return false;
+    };
+    let typ = x.typ;
+    let Some(key) = call.args.get(1) else {
+        return false;
+    };
+    *x = key.clone();
+    assignment(check, x, Some(map.key), "argument to delete");
+    no_value(check, x, call, &[typ, map.key])
+}
+
+/// `print(..)` and `println(..)`.
+fn print(check: &mut Checker<'_>, x: &mut Operand, call: &mut Site<'_>) -> bool {
+    let context = format!("argument to built-in {}", call.id.name());
+    let mut params = Vec::with_capacity(call.args.len());
+    for a in &mut call.args {
+        assignment(check, a, None, &context);
+        if !a.is_valid() {
+            return false;
+        }
+        params.push(a.typ);
+    }
+    no_value(check, x, call, &params)
+}
+
+/// Records the function type of the built-in function `fun` of a call
+/// as Go's `makeSig` makes it: the result `result` and the default
+/// types of `params`. The parentheses around `fun` get it too: Go's
+/// `recordBuiltinType`.
+pub fn record_builtin(
+    check: &mut Checker<'_>,
+    fun: ExprId,
+    result: Option<TypeId>,
+    params: &[TypeId],
+) {
+    let var = |check: &mut Checker<'_>, kind, typ| {
+        let object = Object::var(kind, Pos::NONE, None, Name::EMPTY).of(Some(typ));
+        check.store.objects.push(object)
+    };
+    let mut vars = Vec::with_capacity(params.len());
+    for &param in params {
+        let typ = default_type(check.store, param);
+        vars.push(var(check, VarKind::Param, typ));
+    }
+    let params = check.store.types.tuple(&vars);
+    let results = result.map(|result| var(check, VarKind::Result, result));
+    let results = results.and_then(|result| check.store.types.tuple(&[result]));
+    let signature = check.store.types.push_signature(Signature {
+        recv: None,
+        params,
+        results,
+        tparams: List::EMPTY,
+        rparams: List::EMPTY,
+        scope: None,
+        variadic: false,
+    });
+    let mut f = fun;
+    loop {
+        if let Some(info) = check.found() {
+            info.record(f, Mode::Builtin, signature, None);
+        }
+        let Built::Paren(paren) = kind(f) else {
+            return;
+        };
+        f = check.tree().get(paren).x;
+    }
+}

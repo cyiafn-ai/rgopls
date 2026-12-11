@@ -23,15 +23,26 @@ use crate::untyped::convert_untyped;
 /// What every message about an argument that cannot be starts with.
 const INVALID_ARG: &str = "invalid argument: ";
 
-/// What an index is.
+/// What an index is, with its type where it is valid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Index {
     /// No index, after an error.
     Invalid,
     /// An integer that is known only when the program runs.
-    Variable,
+    Variable(TypeId),
     /// A constant that is not negative.
-    Constant(i64),
+    Constant(TypeId, i64),
+}
+
+impl Index {
+    /// The type of the index, and the invalid type after an error:
+    /// the type that Go's `index` returns.
+    pub const fn typ(self) -> TypeId {
+        match self {
+            Self::Invalid => Basic::Invalid.id(),
+            Self::Variable(typ) | Self::Constant(typ, _) => typ,
+        }
+    }
 }
 
 /// An index expression `x[i]`, or `x[i, j, ..]` with several: Go's
@@ -143,7 +154,7 @@ fn map_index(check: &mut Checker<'_>, x: &mut Operand, map: Map, ix: Indexed<'_>
     let index = ix.single(check);
     let mut key = Operand::new();
     expr(check, &mut key, index);
-    assignment(check, &mut key, map.key, "map index");
+    assignment(check, &mut key, Some(map.key), "map index");
     // The type of the element is known, whatever the key.
     x.mode = Mode::MapIndex;
     x.typ = map.elem;
@@ -221,8 +232,8 @@ pub fn slice_expr(check: &mut Checker<'_>, x: &mut Operand, slice: SliceExpr, e:
     let max = if length >= 0 { length + 1 } else { -1 };
     let at = std::array::from_fn(|place| match indices.get(place).copied().flatten() {
         Some(index_at) => match index(check, index_at, max) {
-            Index::Constant(at) => at,
-            Index::Invalid | Index::Variable => -1,
+            Index::Constant(_, at) => at,
+            Index::Invalid | Index::Variable(_) => -1,
         },
         None if place == 0 => 0,
         None => length,
@@ -326,7 +337,7 @@ pub fn index(check: &mut Checker<'_>, e: ExprId, max: i64) -> Index {
         return Index::Invalid;
     }
     if !x.is_const() {
-        return Index::Variable;
+        return Index::Variable(x.typ);
     }
     // A constant index that passed is an integer of 64 bits, or
     // unknown.
@@ -338,7 +349,7 @@ pub fn index(check: &mut Checker<'_>, e: ExprId, max: i64) -> Index {
         error(check, span_of(check, &x), Code::InvalidIndex, msg);
         return Index::Invalid;
     }
-    Index::Constant(at)
+    Index::Constant(x.typ, at)
 }
 
 /// Whether the operand `x` can be an index, with Go's error if not:

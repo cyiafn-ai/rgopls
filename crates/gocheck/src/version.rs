@@ -30,6 +30,10 @@ pub enum Since {
     Go1_18,
     /// The conversion of a slice to an array.
     Go1_20,
+    /// `clear`, `min` and `max`.
+    Go1_21,
+    /// `new` of a value.
+    Go1_26,
     /// A key of a struct literal that names a promoted field.
     Go1_27,
 }
@@ -37,18 +41,20 @@ pub enum Since {
 impl Since {
     /// Every version that is asked for, in the order of the bits of
     /// [`Lang`].
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 9] = [
         Self::Go1_9,
         Self::Go1_13,
         Self::Go1_14,
         Self::Go1_17,
         Self::Go1_18,
         Self::Go1_20,
+        Self::Go1_21,
+        Self::Go1_26,
         Self::Go1_27,
     ];
 
     /// The version as Go writes it, and its bit in a [`Lang`].
-    const fn row(self) -> (&'static str, u8) {
+    const fn row(self) -> (&'static str, u16) {
         match self {
             Self::Go1_9 => ("go1.9", 1),
             Self::Go1_13 => ("go1.13", 2),
@@ -56,6 +62,8 @@ impl Since {
             Self::Go1_17 => ("go1.17", 4),
             Self::Go1_18 => ("go1.18", 8),
             Self::Go1_20 => ("go1.20", 16),
+            Self::Go1_21 => ("go1.21", 128),
+            Self::Go1_26 => ("go1.26", 256),
             Self::Go1_27 => ("go1.27", 64),
         }
     }
@@ -66,7 +74,7 @@ impl Since {
     }
 
     /// The bit of the version in a [`Lang`].
-    const fn bit(self) -> u8 {
+    const fn bit(self) -> u16 {
         self.row().1
     }
 }
@@ -75,7 +83,7 @@ impl Since {
 /// [`Since`], worked out once so that a check costs no comparison of
 /// versions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Lang(u8);
+pub struct Lang(u16);
 
 impl Lang {
     /// What the Go version `version` allows, as Go's `allowVersion`

@@ -240,14 +240,14 @@ fn indexed_elts(check: &mut Checker<'_>, elts: &[ExprId], elem: TypeId, length: 
         let (value, valid) = if let Built::KeyValue(pair) = kind(elt) {
             let pair = check.tree().get(pair);
             let found = index(check, pair.key, length);
-            if let Index::Constant(found) = found {
+            if let Index::Constant(_, found) = found {
                 at = found;
-            } else if found == Index::Variable {
+            } else if let Index::Variable(_) = found {
                 let key = expr_text(check, Some(pair.key));
                 let msg = format!("index {key} must be integer constant");
                 error(check, span(check, elt), Code::InvalidLitIndex, msg);
             }
-            (pair.value, matches!(found, Index::Constant(_)))
+            (pair.value, matches!(found, Index::Constant(..)))
         } else if length >= 0 && at >= length {
             let msg = format!("index {at} is out of bounds (>= {length})");
             error(check, span(check, elt), Code::OversizeArrayLit, msg);
@@ -263,7 +263,7 @@ fn indexed_elts(check: &mut Checker<'_>, elts: &[ExprId], elem: TypeId, length: 
         max = max.max(at);
         let mut x = Operand::new();
         element(check, &mut x, value, elem);
-        assignment(check, &mut x, elem, "array or slice literal");
+        assignment(check, &mut x, Some(elem), "array or slice literal");
     }
     max
 }

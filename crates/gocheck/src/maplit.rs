@@ -75,7 +75,7 @@ pub fn map_lit(check: &mut Checker<'_>, x: &mut Operand, elts: &[ExprId], map: M
         };
         let pair = check.tree().get(pair);
         element(check, x, pair.key, map.key);
-        assignment(check, x, map.key, CONTEXT);
+        assignment(check, x, Some(map.key), CONTEXT);
         if !x.is_valid() {
             continue;
         }
@@ -85,7 +85,7 @@ pub fn map_lit(check: &mut Checker<'_>, x: &mut Operand, elts: &[ExprId], map: M
             continue;
         }
         element(check, x, pair.value, map.elem);
-        assignment(check, x, map.elem, CONTEXT);
+        assignment(check, x, Some(map.elem), CONTEXT);
     }
 }
 
