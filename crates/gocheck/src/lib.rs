@@ -34,6 +34,7 @@ mod index;
 mod info;
 mod initorder;
 mod interfaces;
+mod labels;
 mod literals;
 mod local;
 mod makes;

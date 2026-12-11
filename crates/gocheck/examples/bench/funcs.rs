@@ -98,3 +98,12 @@ pub fn flowing(at: usize) -> String {
         "func F{at}(x int, s []int) int {{\n\tn := 0\n\tfor i := 0; i < len(s); i++ {{\n\t\tif s[i] < 0 {{\n\t\t\tcontinue\n\t\t}} else if s[i] > x {{\n\t\t\tbreak\n\t\t}}\n\t\tn += s[i]\n\t}}\n\tswitch n % 3 {{\n\tcase 0:\n\t\treturn n\n\tcase 1, 2:\n\t\tn++\n\t\tfallthrough\n\tdefault:\n\t\treturn n * 2\n\t}}\n}}\n"
     )
 }
+
+/// The function `at` of a file of labels: two loops of which the inner
+/// one continues or breaks the outer one by its label, and a `goto`
+/// forward.
+pub fn labelled(at: usize) -> String {
+    format!(
+        "func G{at}(s [][]int) int {{\n\tn := 0\nRows:\n\tfor i := 0; i < len(s); i++ {{\n\t\tfor j := 0; j < len(s[i]); j++ {{\n\t\t\tswitch {{\n\t\t\tcase s[i][j] < 0:\n\t\t\t\tcontinue Rows\n\t\t\tcase s[i][j] > 9:\n\t\t\t\tbreak Rows\n\t\t\t}}\n\t\t\tn += s[i][j]\n\t\t}}\n\t}}\n\tif n > 100 {{\n\t\tgoto Done\n\t}}\n\tn *= 2\nDone:\n\treturn n\n}}\n"
+    )
+}

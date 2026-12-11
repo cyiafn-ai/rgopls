@@ -22,9 +22,7 @@ func plain(n ast.Node) bool {
 	case *ast.BadStmt, *ast.EmptyStmt, *ast.ExprStmt, *ast.SendStmt, *ast.IncDecStmt, *ast.AssignStmt, *ast.GoStmt,
 		*ast.DeferStmt, *ast.ReturnStmt, *ast.BlockStmt, *ast.DeclStmt:
 		// Statements that go straight on.
-	case *ast.IfStmt, *ast.SwitchStmt, *ast.CaseClause, *ast.ForStmt:
-	case *ast.BranchStmt:
-		return n.Label == nil && n.Tok != token.GOTO
+	case *ast.IfStmt, *ast.SwitchStmt, *ast.CaseClause, *ast.ForStmt, *ast.BranchStmt, *ast.LabeledStmt:
 	case *ast.BadExpr, *ast.Ident, *ast.BasicLit, *ast.ParenExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.StarExpr, *ast.CallExpr:
 	case *ast.SelectorExpr:
 	case *ast.CompositeLit, *ast.KeyValueExpr, *ast.FuncLit:

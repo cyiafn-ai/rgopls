@@ -47,7 +47,7 @@ func (g *generator) localList(most int) string {
 // stmt is a random statement of a body that goes straight on, with
 // blocks down to depth, or a declaration of local types.
 func (g *generator) stmt(depth int) string {
-	switch g.random.IntN(28) {
+	switch g.random.IntN(31) {
 	case 0, 1, 2:
 		lhs := pick(g, locals)
 		for g.chance(3) {
@@ -117,7 +117,11 @@ func (g *generator) stmt(depth int) string {
 			return g.forStmt(depth - 1)
 		}
 	case 26, 27:
-		return pick(g, []string{"break", "continue", "fallthrough"})
+		return pick(g, []string{"break", "continue", "fallthrough", "break L", "continue L", "goto L", "goto M", "break M"})
+	case 28, 29, 30:
+		if depth > 0 {
+			return pick(g, []string{"L", "M", "L", "_"}) + ":" + pick(g, []string{" ", "\n\t"}) + g.stmt(depth-1)
+		}
 	}
 	return pick(g, []string{"x", "y", "z", "a"}) + " := " + g.localValue()
 }

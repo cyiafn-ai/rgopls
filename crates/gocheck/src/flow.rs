@@ -97,11 +97,17 @@ pub fn for_stmt(check: &mut Checker<'_>, inner: Ctxt, id: Id<ForStmt>) {
 }
 
 /// Checks `break`, `continue` or `fallthrough` without a label where
-/// the context `ctxt` allows it.
+/// the context `ctxt` allows it. A branch with a label waits for
+/// `labels`.
 pub fn branch(check: &mut Checker<'_>, ctxt: Ctxt, id: Id<BranchStmt>) {
     let s: BranchStmt = check.tree().get(id);
+    if s.label.is_some() {
+        // `labels` checks it once the body is done.
+        check.has_label = true;
+        return;
+    }
     // The parser makes a branch statement only of the four branch
-    // tokens, and `goto` is declined before the check starts.
+    // tokens, and only `goto` has always a label.
     let (code, msg) = if s.tok == Token::Break {
         if ctxt.has(Ctxt::BREAK_OK) {
             return;
