@@ -96,7 +96,7 @@ fn slice_to_array(check: &Checker<'_>, elem: TypeId, tu: TypeId) -> Option<Resul
 ///
 /// Go's rules for `unsafe.Pointer` are left out: no package that is
 /// built can name it.
-fn convertible_to(check: &Checker<'_>, x: &Operand, target: TypeId) -> Result<(), String> {
+fn convertible_to(check: &mut Checker<'_>, x: &Operand, target: TypeId) -> Result<(), String> {
     let cause = match assignable_to(check, x, target, true) {
         Ok(()) => return Ok(()),
         Err(refusal) => refusal.cause,

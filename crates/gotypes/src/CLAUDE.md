@@ -84,7 +84,9 @@
 - `lookup.rs` is the lookup of a field or method by name: `Lookup`,
   `lookup_field_or_method`, `lookup_any_case` (Go's lookup with
   `foldCase`, which a checker asks to say what a selector may have
-  meant) and, for the crate, `Wanted`, `find` and `member`. Go's
+  meant), `lookup_impl` (Go's `lookupFieldOrMethodImpl`, which finds
+  the methods of a defined pointer type, as `missingMethod` asks) and,
+  for the crate, `Wanted`, `find` and `member`. Go's
   `lookup.go` without its second half.
 - `missing.rs` is `missing_method`, the method of an interface that a
   type does not have, and `Why`: the second half of Go's `lookup.go`.
@@ -397,7 +399,10 @@ The walk goes into a defined type once. It keeps three of them without
 memory of its own, as Go does, and the rest in a `Vec`. Two types that
 are embedded at one depth and identical are one type that is marked
 `multiples`, and anything found in it is a collision: Go's
-`consolidateMultiples`.
+`consolidateMultiples`. They are compared only when the walk goes down
+to them, as in Go: a lookup that finds its name one depth above never
+compares them, and comparing two interfaces computes their type sets,
+which can report an error in a checker.
 
 A walk that goes into each defined type once still has no end in
 structs without a name that embed each other by the names of aliases

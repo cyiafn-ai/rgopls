@@ -24,6 +24,7 @@ mod declinfo;
 mod deep;
 mod delayed;
 mod expr;
+mod funcs;
 mod ident;
 mod index;
 mod info;

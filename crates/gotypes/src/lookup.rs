@@ -232,7 +232,7 @@ fn look_at_field(
     } else if matches!(level, Level::Nothing)
         && let Some(typ) = embedded_type(store, field)
     {
-        walk.embed(store, at, index, typ);
+        walk.embed(at, index, typ);
     }
 }
 
@@ -362,6 +362,22 @@ pub fn lookup_field_or_method(
     let (pkg, name) = wanted;
     let wanted = Wanted::new(store, pkg, name, false);
     member(&mut Compare::new(store), typ, addressable, &wanted)
+}
+
+/// The field or method `name` of `typ` as Go's `lookupFieldOrMethodImpl`.
+///
+/// Package `pkg` looks, in any letter case with `fold`. Unlike
+/// [`lookup_field_or_method`], a method of a defined pointer type is
+/// found: Go's `missingMethod` asks so.
+#[must_use]
+pub fn lookup_impl(
+    store: &Store,
+    typ: TypeId,
+    (pkg, name): (Option<PkgId>, &str),
+    fold: bool,
+) -> Lookup {
+    let wanted = Wanted::new(store, pkg, name, fold);
+    find(&mut Compare::new(store), typ, false, &wanted)
 }
 
 /// The field or method of `typ` named `name` in any letter case.

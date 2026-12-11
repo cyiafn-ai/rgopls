@@ -156,11 +156,15 @@ fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
         | Built::Composite(_)
         | Built::Slice(_)
         | Built::TypeAssert(_) => not_a_type(check, e),
-        // The parser puts a key with a value only in a composite
-        // literal, and dots only where they are read.
-        Built::KeyValue(_) | Built::Ellipsis(_) | Built::Other => {
-            check.decline(Unchecked::Syntax);
+        // Dots are read where they are valid. The parser puts them
+        // in a receiver too.
+        Built::Ellipsis(_) => {
+            let msg = "invalid use of ...".to_owned();
+            error(check, span(check, e), Code::InvalidSyntaxTree, msg);
         }
+        // The parser puts a key with a value only in a composite
+        // literal.
+        Built::KeyValue(_) | Built::Other => check.decline(Unchecked::Syntax),
     }
     Basic::Invalid.id()
 }

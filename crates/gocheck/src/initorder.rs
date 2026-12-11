@@ -121,7 +121,12 @@ fn waiting(check: &Checker<'_>, at: u32, wait: u32) -> Waiting {
 /// The declarations and what each depends on: Go's dependency graph.
 struct Graph {
     /// For each declaration, the ones its value refers to, sorted.
-    succ: Vec<Vec<u32>>,
+    deps: Vec<Vec<u32>>,
+    /// For each declaration that is no function, how many that are no
+    /// functions it refers to, directly or through functions: Go's
+    /// graph with the functions taken out, of which only the counts are
+    /// read.
+    waits: Vec<u32>,
     /// For each declaration, the ones whose values refer to it.
     pred: Vec<Vec<u32>>,
 }
@@ -129,7 +134,7 @@ struct Graph {
 impl Graph {
     /// The declarations that `from` refers to.
     fn after(&self, from: usize) -> &[u32] {
-        self.succ.get(from).map_or(&[], Vec::as_slice)
+        self.deps.get(from).map_or(&[], Vec::as_slice)
     }
 
     /// A way from `from` to `to` along the references, as the
@@ -138,7 +143,7 @@ impl Graph {
     /// The search goes as deep as the longest chain of references, so
     /// it keeps its own stack of the references still to follow.
     fn find_path(&self, from: usize, to: usize) -> Option<Vec<usize>> {
-        let mut seen = vec![false; self.succ.len()];
+        let mut seen = vec![false; self.deps.len()];
         let mut trail: Vec<(usize, usize)> = vec![(from, 0)];
         while let Some(top) = trail.last_mut() {
             let (at, next) = *top;
@@ -175,27 +180,66 @@ fn keeper(check: &Checker<'_>, at: usize) -> usize {
 /// The graph of the declarations. The variables of a group all refer
 /// to what their one value refers to.
 fn graph(check: &mut Checker<'_>) -> Graph {
-    let mut pred = vec![Vec::new(); check.decls.len()];
-    let mut succ: Vec<Vec<u32>> = Vec::with_capacity(check.decls.len());
+    let mut deps: Vec<Vec<u32>> = Vec::with_capacity(check.decls.len());
     for from in 0..check.decls.len() {
         let keeper = keeper(check, from);
-        let deps = if keeper == from {
+        let refs = if keeper == from {
             let found = check.decls.get_mut(from).map(|decl| &mut decl.deps);
-            let mut deps = found.map_or_else(Vec::new, std::mem::take);
-            deps.sort_unstable();
-            deps.dedup();
-            deps
+            let mut refs = found.map_or_else(Vec::new, std::mem::take);
+            refs.sort_unstable();
+            refs.dedup();
+            refs
         } else {
-            succ.get(keeper).cloned().unwrap_or_default()
+            deps.get(keeper).cloned().unwrap_or_default()
         };
-        for &to in &deps {
+        deps.push(refs);
+    }
+    let is_func = |at: u32| check.decls.get(place(at)).is_some_and(Decl::is_func);
+    let mut pred = vec![Vec::new(); deps.len()];
+    let mut waits = Vec::with_capacity(deps.len());
+    let mut found = Vec::new();
+    for (from, refs) in deps.iter().enumerate() {
+        let succ: &[u32] = if is_func(number(from)) {
+            &[]
+        } else if refs.iter().any(|&to| is_func(to)) {
+            through_funcs(&deps, &is_func, refs, &mut found);
+            &found
+        } else {
+            refs
+        };
+        for &to in succ {
             if let Some(pred) = pred.get_mut(place(to)) {
                 pred.push(number(from));
             }
         }
-        succ.push(deps);
+        waits.push(number(succ.len()));
     }
-    Graph { succ, pred }
+    Graph { deps, waits, pred }
+}
+
+/// Puts in `found` the declarations that are no functions that `refs`
+/// refer to, directly or through functions, each once and sorted: the
+/// edges that Go's `dependencyGraph` leaves when it takes the functions
+/// out.
+fn through_funcs(
+    deps: &[Vec<u32>],
+    is_func: &impl Fn(u32) -> bool,
+    refs: &[u32],
+    found: &mut Vec<u32>,
+) {
+    found.clear();
+    let mut seen = Vec::new();
+    let mut todo: Vec<u32> = refs.to_vec();
+    while let Some(to) = todo.pop() {
+        if !is_func(to) {
+            found.push(to);
+        } else if !seen.contains(&to) {
+            seen.push(to);
+            todo.extend(deps.get(place(to)).map_or(&[][..], Vec::as_slice));
+        }
+    }
+    found.sort_unstable();
+    found.dedup();
 }
 
 /// Finds the order of the values of the variables and reports the
@@ -214,11 +258,12 @@ pub fn init_order(check: &mut Checker<'_>) {
         }
         return;
     }
-    let graph = graph(check);
-    let mut waits: Vec<u32> = graph.succ.iter().map(|deps| number(deps.len())).collect();
+    let mut graph = graph(check);
+    let mut waits = std::mem::take(&mut graph.waits);
     let mut queue: BinaryHeap<Waiting> = waits
         .iter()
         .enumerate()
+        .filter(|&(at, _)| !check.decls.get(at).is_some_and(Decl::is_func))
         .map(|(at, &wait)| waiting(check, number(at), wait))
         .collect();
     let mut taken = vec![false; waits.len()];

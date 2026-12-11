@@ -106,17 +106,24 @@ fn cycle_from(check: &Checker<'_>, at: usize) -> Vec<ObjId> {
 /// is allowed, and reports one that is not: Go's `validCycle`.
 ///
 /// A cycle of constants and variables alone is reported with the
-/// order of the values. A cycle of types needs a type definition, or
-/// the aliases would never end.
+/// order of the values. A cycle of types, and functions, needs a type
+/// definition, or the aliases would never end. A function counts as
+/// neither.
 pub fn valid_cycle(check: &mut Checker<'_>, at: usize) -> bool {
     let cycle = cycle_from(check, at);
     let (mut values, mut defined) = (0, 0);
     for &obj in &cycle {
-        let object = check.store.objects.get(obj);
-        if object.is_some_and(|object| object.kind == ObjKind::TypeName) {
-            defined += usize::from(!is_alias(check.store, obj));
-        } else {
-            values += 1;
+        match check.store.objects.get(obj).map(|object| object.kind) {
+            Some(ObjKind::TypeName) => defined += usize::from(!is_alias(check.store, obj)),
+            Some(ObjKind::Const(_) | ObjKind::Var { .. }) => values += 1,
+            Some(
+                ObjKind::Func { .. }
+                | ObjKind::PkgName { .. }
+                | ObjKind::Label { .. }
+                | ObjKind::Builtin(_)
+                | ObjKind::Nil,
+            )
+            | None => {}
         }
     }
     if values == cycle.len() || (values == 0 && defined > 0) {
@@ -151,9 +158,8 @@ fn named<'c>(check: &'c Checker<'_>, obj: ObjId) -> &'c str {
 /// at `start`: Go's `cycleError`. An alias that the report starts with
 /// stands for the invalid type from then on.
 ///
-/// One declaration alone is a type: a constant or a variable that
-/// refers to itself is left to the order of the values, so Go's words
-/// for one are not written.
+/// One declaration alone is a type or a function: a constant or a
+/// variable that refers to itself is left to the order of the values.
 fn cycle_error(check: &mut Checker<'_>, cycle: &[ObjId], start: usize) {
     let Some(&first) = cycle.get(start) else {
         return;
@@ -168,7 +174,11 @@ fn cycle_error(check: &mut Checker<'_>, cycle: &[ObjId], start: usize) {
     }
     let name = named(check, first);
     if cycle.len() == 1 {
-        let msg = format!("invalid recursive type: {name} refers to itself");
+        let msg = if is_type {
+            format!("invalid recursive type: {name} refers to itself")
+        } else {
+            format!("invalid cycle in declaration: {name} refers to itself")
+        };
         error(check, at_obj(check, first), Code::InvalidDeclCycle, msg);
         return;
     }

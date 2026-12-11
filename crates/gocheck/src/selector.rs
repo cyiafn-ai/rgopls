@@ -12,7 +12,9 @@ use gotypes::{
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::cycles::is_complete;
+use crate::decl::{decl_of, obj_decl};
 use crate::expr::expr_or_type;
+use crate::ident::add_decl_dep;
 use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
 use crate::report::{error, span};
 use crate::resolve::ident_text;
@@ -76,7 +78,7 @@ pub fn selector(
     let kind = check.store.objects.get(found.obj).map(|object| object.kind);
     match kind {
         Some(ObjKind::Var { .. }) => field(check, x, (id_of(e), written), found),
-        Some(ObjKind::Func { .. }) => method(check, x, id_of(e), found),
+        Some(ObjKind::Func { .. }) => method(check, x, (id_of(e), e), found),
         // A lookup finds a field or a method.
         Some(
             ObjKind::Const(_)
@@ -98,30 +100,34 @@ fn look_up(check: &mut Checker<'_>, x: &Operand, name: Id<Ident>) -> Option<Foun
     let sel = ident_text(check, name);
     let wanted = (Some(check.pkg), sel);
     let found = lookup_field_or_method(check.store, x.typ, x.mode == Mode::Variable, wanted);
-    let ambiguous = match found {
-        Lookup::Found {
+    if let Lookup::Found {
+        obj,
+        index,
+        indirect,
+    } = found
+    {
+        return Some(Found {
             obj,
             index,
             indirect,
-        } => {
-            return Some(Found {
-                obj,
-                index,
-                indirect,
-            });
-        }
-        Lookup::Ambiguous(_) => true,
-        // No method has a pointer for its receiver yet.
-        Lookup::NeedsPointer | Lookup::Missing => false,
-    };
+        });
+    }
     let under = under(check.store, x.typ);
     if !under.is_some_and(|under| is_valid(check.store, under)) {
         return None;
     }
     let from = expr_text(check, x.expr);
-    let (code, msg) = if ambiguous {
+    let (code, msg) = if let Lookup::Ambiguous(_) = found {
         let msg = format!("ambiguous selector {from}.{sel}");
         (Code::AmbiguousSelector, msg)
+    } else if found == Lookup::NeedsPointer {
+        let typ = type_text(check, x.typ);
+        let msg = if x.mode == Mode::TypeExpr {
+            format!("invalid method expression {typ}.{sel} (needs pointer receiver (*{typ}).{sel})")
+        } else {
+            format!("cannot call pointer method {sel} on {typ}")
+        };
+        (Code::InvalidMethodExpr, msg)
     } else {
         let why = why_missing(check, x, sel);
         let msg = format!("{from}.{sel} undefined ({why})");
@@ -259,7 +265,19 @@ fn field(
 /// Makes `x` the method that was found: of a type a function that
 /// takes the receiver first, of a value the function without its
 /// receiver.
-fn method(check: &mut Checker<'_>, x: &mut Operand, id: Option<Id<SelectorExpr>>, found: Found) {
+///
+/// A declared method is checked first. One that is being checked has
+/// the empty signature, without a receiver, as in Go.
+fn method(
+    check: &mut Checker<'_>,
+    x: &mut Operand,
+    (id, e): (Option<Id<SelectorExpr>>, ExprId),
+    found: Found,
+) {
+    if let Some(decl) = decl_of(check, found.obj) {
+        obj_decl(check, decl);
+    }
+    add_decl_dep(check, found.obj);
     let typ = check.store.objects.get(found.obj).and_then(|obj| obj.typ);
     let signature = typ.map(|typ| check.store.types.get(typ));
     let Some(Type::Signature(at)) = signature else {
@@ -269,8 +287,9 @@ fn method(check: &mut Checker<'_>, x: &mut Operand, id: Option<Id<SelectorExpr>>
     let recv = x.typ;
     let typ = if x.mode == Mode::TypeExpr {
         record(check, id, SelectionKind::MethodExpr, (recv, found));
-        // A method of an interface has its receiver once it is made.
         let Some(typ) = method_expr(check, signature, recv) else {
+            let msg = "illegal cycle in method declaration".to_owned();
+            error(check, span(check, e), Code::InvalidDeclCycle, msg);
             return x.invalidate();
         };
         typ
@@ -286,21 +305,21 @@ fn method(check: &mut Checker<'_>, x: &mut Operand, id: Option<Id<SelectorExpr>>
 }
 
 /// The type of a method expression: the function type `signature`
-/// of the method with a first parameter of the type `recv`. The
-/// parameter is named `_` if the next one has a name, so that a
-/// message shows names for all or for none. No receiver has a name
-/// of its own while only interfaces have methods.
+/// of the method with a first parameter of the type `recv`. If the
+/// next parameter has a name, the first has the receiver's, or `_`,
+/// so that a message shows names for all or for none. None for a
+/// method without a receiver, which is still being checked.
 fn method_expr(check: &mut Checker<'_>, signature: Signature, recv: TypeId) -> Option<TypeId> {
     let store = &mut *check.store;
     let old = store.objects.get(signature.recv?)?;
-    let (pos, pkg) = (old.pos, old.pkg);
+    let (pos, pkg, own) = (old.pos, old.pkg, old.name);
     let mut params = vec![signature.recv?];
     params.extend_from_slice(store.types.vars(signature.params));
     let first = params.get(1).map(|&param| name(store, param));
-    let named = if first.is_some_and(|first| !first.is_empty()) {
-        Name::BLANK
-    } else {
-        Name::EMPTY
+    let named = match first {
+        Some(first) if !first.is_empty() && own != Name::EMPTY => own,
+        Some(first) if !first.is_empty() => Name::BLANK,
+        Some(_) | None => Name::EMPTY,
     };
     let param = Object::var(VarKind::Param, pos, pkg, named).of(Some(recv));
     let param = store.objects.push(param);

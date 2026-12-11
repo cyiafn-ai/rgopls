@@ -58,7 +58,7 @@ fn incomparable_cause(check: &Checker<'_>, typ: TypeId) -> String {
 
 /// Whether `x op y` is a comparison that Go allows.
 fn comparable_operands(
-    check: &Checker<'_>,
+    check: &mut Checker<'_>,
     x: &Operand,
     y: &Operand,
     op: Token,

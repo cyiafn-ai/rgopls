@@ -13,6 +13,7 @@ use gotypes::{ObjId, ObjKind, Object, VarKind, new_scope};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::declinfo::{Decl, Declares, Group};
+use crate::funcs::{associate_methods, declare_func};
 use crate::operand::expr_text;
 use crate::report::{error, span};
 use crate::scope::declare;
@@ -53,15 +54,16 @@ pub fn collect_objects(check: &mut Checker<'_>) {
             walk_decl(check, decl);
         }
     }
+    associate_methods(check);
 }
 
 /// Declares what the declaration `decl` declares: Go's `walkDecl`
-/// with the function that `collectObjects` gives it. Every general
-/// declaration of a package that is checked declares constants or
-/// variables.
+/// with the function that `collectObjects` gives it.
 fn walk_decl(check: &mut Checker<'_>, decl: DeclId) {
-    let DeclKind::Gen(decl) = decl.kind() else {
-        return;
+    let decl = match decl.kind() {
+        DeclKind::Gen(decl) => decl,
+        DeclKind::Func(decl) => return declare_func(check, decl),
+        DeclKind::Bad(_) => return,
     };
     let decl: GenDecl = check.tree().get(decl);
     let mut last: Option<Origin> = None;
@@ -183,7 +185,11 @@ fn arity_match(check: &mut Checker<'_>, spec: Id<ValueSpec>, origin: Option<&Ori
 
 /// A new object for the identifier `ident`, which is `name`: a
 /// constant, a variable or a type name, as `what` says.
-fn new_object(check: &mut Checker<'_>, (ident, name): (Id<Ident>, &str), what: Declares) -> ObjId {
+pub fn new_object(
+    check: &mut Checker<'_>,
+    (ident, name): (Id<Ident>, &str),
+    what: Declares,
+) -> ObjId {
     let name = check.store.names.intern(name);
     let pos = check
         .files
@@ -202,6 +208,7 @@ fn new_object(check: &mut Checker<'_>, (ident, name): (Id<Ident>, &str), what: D
             let object = Object::new(ObjKind::TypeName, pos, pkg, name);
             check.store.objects.push(object)
         }
+        Declares::Func(_) => check.store.objects.push(Object::func(pos, pkg, name)),
     }
 }
 
@@ -247,18 +254,26 @@ fn declare_pkg_obj(
         error(check, span(check, ident), code, msg.to_owned());
         return None;
     }
-    let (obj, at) = (decl.obj, check.decls.len());
-    let order = u32::try_from(at + 1).unwrap_or(u32::MAX);
-    if let Some(object) = check.store.objects.get_mut(obj) {
-        object.order = order;
-    }
-    check.decls.push(decl);
+    let obj = decl.obj;
+    let at = push_decl(check, decl);
     declare(check, check.scope, ident, obj, Pos::NONE);
     Some(at)
 }
 
+/// Adds the declaration `decl` and answers its number, which is one
+/// less than the order its object gets: Go's `objMap` and `setOrder`.
+pub fn push_decl(check: &mut Checker<'_>, decl: Decl) -> usize {
+    let at = check.decls.len();
+    let order = u32::try_from(at + 1).unwrap_or(u32::MAX);
+    if let Some(object) = check.store.objects.get_mut(decl.obj) {
+        object.order = order;
+    }
+    check.decls.push(decl);
+    at
+}
+
 /// Whether the package is `main`, where only a function can be `main`.
-fn package_is_main(check: &Checker<'_>) -> bool {
+pub fn package_is_main(check: &Checker<'_>) -> bool {
     let package = check.store.packages.get(check.pkg);
     package.is_some_and(|package| check.store.names.get(package.name) == "main")
 }

@@ -1,0 +1,59 @@
+package main
+
+import "strings"
+
+var (
+	// funcNames are the names of random functions and methods: some
+	// are the names of fields and variables of the other files, and
+	// some have rules of their own.
+	funcNames = []string{"f", "g", "h", "m", "n", "m", "n", "x", "y", "X", "M", "init", "main", "_", "a", "T", "Error"}
+	// receivers are what a random method is declared on, mostly the
+	// types of a selecting file, and what may not have methods.
+	receivers = []string{"T", "*T", "U", "*U", "V", "*V", "T", "U", "(T)", "(*U)", "*(V)", "int", "error", "*error",
+		"**T", "[]T", "undefined", "a", "any", "struct{}", "A", "B", "T, U", "", "x, y T", "_ T", "t T", "u *U", "v V"}
+	// funcParams are the parameters of a random function.
+	funcParams = []string{"", "", "int", "x int", "x, y T", "...int", "a int, b ...string", "_ int", "T", "x [2]T",
+		"f func()", "t T", "x undefined", "x, x int", "int, string", "p *U", "e error", "i interface{ m() }"}
+	// funcResults are the results of a random function.
+	funcResults = []string{"", "", "", "int", "(int)", "(r int)", "(T, error)", "()", "(x, y int)", "U", "*T", "(t T)"}
+)
+
+// funcDecl is a random declaration of a function or a method, with no
+// body or an empty one. Its signature has random types now and then.
+func (g *generator) funcDecl() string {
+	out := "func "
+	if !g.chance(3) {
+		out += "(" + pick(g, receivers) + ") "
+	}
+	out += pick(g, funcNames) + "("
+	if g.chance(6) {
+		out += "x " + g.typ(1)
+	} else {
+		out += pick(g, funcParams)
+	}
+	out += ")"
+	if g.chance(8) {
+		out += " " + g.typ(1)
+	} else if result := pick(g, funcResults); result != "" {
+		out += " " + result
+	}
+	switch g.random.IntN(6) {
+	case 0:
+		return out
+	case 1:
+		return out + " {\n}"
+	}
+	return out + " {}"
+}
+
+// funcDecls are the random functions and methods of a file.
+func (g *generator) funcDecls() string {
+	var out []string
+	for range g.random.IntN(5) {
+		out = append(out, g.funcDecl())
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return strings.Join(out, "\n") + "\n"
+}

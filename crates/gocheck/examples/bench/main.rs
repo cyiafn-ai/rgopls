@@ -295,6 +295,29 @@ fn called(at: usize) -> String {
     }
 }
 
+/// The declaration `at` of a table of functions and methods, which is
+/// one of eight kinds: a struct type, a method of it by value and one
+/// by pointer, a function without a body, a variable of the struct,
+/// and three variables whose values are a method value, a method
+/// expression and the function.
+fn declared(at: usize) -> String {
+    let before = |back: usize| at - back;
+    match at % 8 {
+        0 => format!("type T{at} struct{{ x int; s []string }}\n"),
+        1 => format!("func (t T{}) M{at}(a int, b ...string) {{}}\n", before(1)),
+        2 => format!("func (t *T{}) P{at}(m map[string]int) {{}}\n", before(2)),
+        3 => format!("func F{at}(x, y int, t T{}) (int, error)\n", before(3)),
+        4 => format!("var v{at} T{}\n", before(4)),
+        5 => format!("var m{at} = v{}.M{}\n", before(1), before(4)),
+        6 => format!("var e{at} = (*T{}).P{}\n", before(6), before(4)),
+        _ => format!(
+            "var f{at} func(int, int, T{}) (int, error) = F{}\n",
+            before(7),
+            before(4)
+        ),
+    }
+}
+
 /// A file of `count` constants, each with an error of one of three
 /// kinds.
 fn wrong(count: usize) -> String {
@@ -407,5 +430,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     timed("check/literals", vec![file((0..COUNT).map(composed))])?;
     timed("check/indexes", vec![file((0..COUNT).map(indexed))])?;
     timed("check/asserts", vec![file((0..COUNT).map(asserted))])?;
-    timed("check/builtins", vec![file((0..COUNT).map(called))])
+    timed("check/builtins", vec![file((0..COUNT).map(called))])?;
+    timed("check/funcs", vec![file((0..COUNT).map(declared))])
 }

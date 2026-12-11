@@ -8,6 +8,7 @@ use crate::checker::Checker;
 use crate::code::Code;
 use crate::cycles::is_complete;
 use crate::expr::{INVALID_OP, expr};
+use crate::funcs::{Asker, declare_wanted};
 use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
 use crate::report::{error, span, span_of};
 use crate::typexpr::var_type;
@@ -52,6 +53,7 @@ pub fn type_assert(
 /// the type `typ`, if it cannot: Go's `typeAssertion` outside a type
 /// switch.
 fn impossible(check: &mut Checker<'_>, x: &Operand, typ: TypeId, e: ExprId) {
+    declare_wanted(check, (typ, x.typ), Asker::Assertion);
     let store = &*check.store;
     let Some(lacking) = assertion_lacks(store, x.typ, typ) else {
         return;
