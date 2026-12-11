@@ -12,7 +12,8 @@
   `sessions.tsv`, `settings.tsv`, `progress.tsv`, `documents.tsv`,
   `folders.tsv`, `goenv.tsv`, `loads.tsv`, `kept.tsv`, `files.tsv`,
   `asked.tsv`, `taken.tsv`, `retuned.tsv`, `landed.tsv`,
-  `reloaded.tsv`, `folded.tsv`, `selected.tsv` and `symbolled.tsv`,
+  `reloaded.tsv`, `folded.tsv`, `selected.tsv`, `symbolled.tsv` and
+  `formatted.tsv`,
   eight sessions at a time.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
@@ -107,7 +108,12 @@
   without a view, as a tree, as a flat list and for an editor that
   says neither, of files of every kind and files that cannot be read,
   templates by the setting, broken files, files opened in other
-  languages, and open files after changes. All twenty-two are written by
+  languages, and open files after changes. `formatted.tsv` is for
+  `textDocument/formatting`: without a view, Go files clean, messy,
+  broken and without a package clause, a `go.mod` on disk with a byte
+  that is not UTF-8, `go.mod` and `go.work` files open and broken,
+  files of other kinds and that cannot be read, and gofumpt on a
+  broken file. All twenty-three are written by
   `../../../tools/gofixtures/record.sh seeds`, never by hand. They are
   separate files because a test may include at most a megabyte, so a
   new subject gets a group in the recorder's `seedGroups` and a file

@@ -1,0 +1,15 @@
+{"jsonrpc":"2.0","id":1,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/f.go"},"options":{"tabSize":4,"insertSpaces":false}}}
+{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"workspaceFolders":[{"uri":"file:///tmp/verify-rgopls/fold","name":"fold"}],"initializationOptions":{"diagnosticsDelay":"1h"},"capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/f.go"},"options":{"tabSize":4,"insertSpaces":false}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/m.go","languageId":"go","version":1,"text":"package fold\n\nimport (\n\t\"os\"\n\t\"fmt\"\n)\n\nfunc  F( x int )  {\n  fmt.Println(os.Args, \"é😀\", x)\n}\n"}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/m.go"},"options":{"tabSize":4,"insertSpaces":false}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/b.go","languageId":"go","version":1,"text":"package fold\n\nfunc f() {\n\tif x\n}\n"}}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/b.go"},"options":{"tabSize":4,"insertSpaces":false}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/go.mod","languageId":"go.mod","version":1,"text":"module   example.com/fold\n\ngo 1.27\n"}}}
+{"jsonrpc":"2.0","id":6,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/go.mod"},"options":{"tabSize":4,"insertSpaces":false}}}
+{"jsonrpc":"2.0","id":7,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/none.go"},"options":{"tabSize":4,"insertSpaces":false}}}
+{"jsonrpc":"2.0","id":8,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/f.txt"},"options":{"tabSize":4,"insertSpaces":false}}}
+{"jsonrpc":"2.0","id":9,"method":"shutdown"}
+{"jsonrpc":"2.0","id":10,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/fold/f.go"},"options":{"tabSize":4,"insertSpaces":false}}}
+{"jsonrpc":"2.0","method":"exit","params":{}}

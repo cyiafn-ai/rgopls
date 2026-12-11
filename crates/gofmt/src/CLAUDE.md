@@ -5,6 +5,9 @@
 - `format.rs` is `source`, Go's `format.Source`: a whole file with its
   imports sorted, or a list of declarations or of statements, which is
   parsed inside a made-up file and cut out of what the printer gives.
+  Its syntax error is Go's text for the error list: the first error at
+  its place after `//line` directives, then how many more there are.
+  gopls answers that text to a formatting request on a broken file.
 - `imports.rs` is `Sorted`, what Go's `ast.SortImports` changes in a
   file.
 - `printer/` is Go's `go/printer`.

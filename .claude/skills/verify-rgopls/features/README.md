@@ -75,6 +75,10 @@ files beside the code.
   `textDocument/documentSymbol` as a tree and as a flat list, for open
   files and files on disk, broken files, files of other kinds and files
   that cannot be read, and the same sessions played to gopls.
+- [Formatting](./formatting.md): `textDocument/formatting` for Go,
+  `go.mod` and `go.work` files, open and on disk, broken files, files
+  of other kinds and files that cannot be read, and the same session
+  played to gopls.
 - [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
   on a tree with one planted violation per check.
 - [Full gate](./full-gate.md): `cargo xtask check`, the hooks-installed rule,

@@ -25,7 +25,7 @@ use crate::views::{Source as _, ViewType};
 const SYNTAX: &str = "syntax";
 
 /// The path of the file `uri` names. A view only has URIs of files.
-fn path(uri: &str) -> String {
+pub fn path(uri: &str) -> String {
     protocol::path_of(uri).unwrap_or_default().into_owned()
 }
 

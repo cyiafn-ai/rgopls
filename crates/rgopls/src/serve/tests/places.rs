@@ -11,45 +11,55 @@ pub(super) const PLACE: &str = "$DIR";
 /// directory `bin` with the `go` command of a session that has one.
 pub(super) const ABOVE: &str = "$HOME";
 
+/// A file of the directory: its name and its text, which need not be
+/// UTF-8.
+type Furnished = (&'static str, &'static [u8]);
+
 /// The files of the directory, each with its text. A name that ends in
 /// a slash is a directory.
-const FILES: [(&str, &str); 36] = [
-    ("b.txt", "one\ntwo\n"),
-    ("sub/", ""),
-    ("mod/go.mod", "module example.com/mod\n\ngo 1.27\n"),
-    ("mod/a.go", "package mod\n"),
-    ("work/go.work", "go 1.27\n\nuse ./m\n"),
-    ("work/m/go.mod", "module example.com/m\n\ngo 1.27\n"),
-    ("work/m/m.go", "package m\n"),
-    ("bad/go.mod", "module example.com/bad\n\nrequire (\n"),
-    ("nomod/go.mod", "go 1.27\n"),
-    ("two/go.mod", "module example.com/two\n"),
-    ("two/in/go.mod", "module example.com/two/in\n"),
-    ("two/in/go.sum", "example.com/x v1.0.0 h1:x\n"),
-    ("wbad/go.work", "use (\n"),
-    ("wmiss/go.work", "go 1.27\n\nuse (\n\t./gone\n\t./m\n)\n"),
-    ("wmiss/m/go.mod", "module example.com/wm\n"),
-    ("wout/in/go.mod", "module example.com/wout\n"),
-    ("wout/in/a/a.go", "package a\n"),
-    ("wout/go.work", "use ./in\n"),
-    ("w2/go.work", "use (\n\t./a\n\t./b\n)\n"),
-    ("w2/a/go.mod", "module example.com/w2a\n"),
-    ("w2/b/go.mod", "go 1.27\n"),
-    ("src/g/g.go", "package g\n"),
-    ("dirmod/go.mod/", ""),
-    ("wtwo/go.work", "use (\n\t./one\n\t./two\n)\n"),
-    ("wdir/go.work", "use (\n\t./d\n\t./p\n)\n"),
-    ("wdir/d/go.mod/", ""),
-    ("wdir/p/go.mod", "module example.com/p\n\nrequire (\n"),
-    ("wfile/go.work", "use ./f\n"),
-    ("wfile/f", "x\n"),
-    ("wempty/go.work", "go 1.27\n"),
-    ("wout/other/go.mod", "module example.com/other\n"),
-    ("fold/go.mod", "module example.com/fold\n\ngo 1.27\n"),
-    ("fold/f.go", FOLDS),
-    ("fold/bad.go", "package fold\n\nfunc H() {\n"),
-    ("fold/f.txt", FOLDS),
-    ("fold/dir.go/", ""),
+const FILES: [Furnished; 37] = [
+    ("b.txt", b"one\ntwo\n"),
+    ("sub/", b""),
+    ("mod/go.mod", b"module example.com/mod\n\ngo 1.27\n"),
+    ("mod/a.go", b"package mod\n"),
+    ("work/go.work", b"go 1.27\n\nuse ./m\n"),
+    ("work/m/go.mod", b"module example.com/m\n\ngo 1.27\n"),
+    ("work/m/m.go", b"package m\n"),
+    ("bad/go.mod", b"module example.com/bad\n\nrequire (\n"),
+    ("nomod/go.mod", b"go 1.27\n"),
+    ("two/go.mod", b"module example.com/two\n"),
+    ("two/in/go.mod", b"module example.com/two/in\n"),
+    ("two/in/go.sum", b"example.com/x v1.0.0 h1:x\n"),
+    ("wbad/go.work", b"use (\n"),
+    ("wmiss/go.work", b"go 1.27\n\nuse (\n\t./gone\n\t./m\n)\n"),
+    ("wmiss/m/go.mod", b"module example.com/wm\n"),
+    ("wout/in/go.mod", b"module example.com/wout\n"),
+    ("wout/in/a/a.go", b"package a\n"),
+    ("wout/go.work", b"use ./in\n"),
+    ("w2/go.work", b"use (\n\t./a\n\t./b\n)\n"),
+    ("w2/a/go.mod", b"module example.com/w2a\n"),
+    ("w2/b/go.mod", b"go 1.27\n"),
+    ("src/g/g.go", b"package g\n"),
+    ("dirmod/go.mod/", b""),
+    ("wtwo/go.work", b"use (\n\t./one\n\t./two\n)\n"),
+    ("wdir/go.work", b"use (\n\t./d\n\t./p\n)\n"),
+    ("wdir/d/go.mod/", b""),
+    ("wdir/p/go.mod", b"module example.com/p\n\nrequire (\n"),
+    ("wfile/go.work", b"use ./f\n"),
+    ("wfile/f", b"x\n"),
+    ("wempty/go.work", b"go 1.27\n"),
+    ("wout/other/go.mod", b"module example.com/other\n"),
+    ("fold/go.mod", b"module example.com/fold\n\ngo 1.27\n"),
+    ("fold/f.go", FOLDS.as_bytes()),
+    ("fold/bad.go", b"package fold\n\nfunc H() {\n"),
+    ("fold/f.txt", FOLDS.as_bytes()),
+    ("fold/dir.go/", b""),
+    // A go.mod with a byte that is not UTF-8 before what Go's printer
+    // changes: Go's diff counts the byte as three.
+    (
+        "fold/testdata/go.mod",
+        b"module   example.com/t // \xff\n\ngo   1.27\n",
+    ),
 ];
 
 /// A Go file with a comment and brackets on several lines.

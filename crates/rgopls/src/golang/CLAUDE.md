@@ -7,7 +7,8 @@ the editor can do, and asks here.
 
 - `mod.rs` names the parts.
 - `file.rs` is `File`, a Go file as an answer reads it, gopls's
-  `parsego.File`: the text gopls ends with, the tree after its repair,
+  `parsego.File`: the text as given, the text gopls ends with, the
+  tree after its repair,
   the errors of the first parse, and the places of the text as an
   editor names them.
 - `mend/` is gopls's repair of a file with syntax errors, which
