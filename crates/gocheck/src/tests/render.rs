@@ -416,9 +416,7 @@ pub(super) fn answer(version: &str, texts: Vec<Vec<u8>>) -> Result<[String; 8], 
     }
     let checked = checked.map_err(|why| match why {
         Unchecked::Deep => "overflow".to_owned(),
-        Unchecked::Syntax | Unchecked::BuiltinCall | Unchecked::FuncCall | Unchecked::Full => {
-            "unbuilt".to_owned()
-        }
+        Unchecked::Syntax | Unchecked::Full => "unbuilt".to_owned(),
     })?;
     if checked.stuck {
         return Err("panic".to_owned());

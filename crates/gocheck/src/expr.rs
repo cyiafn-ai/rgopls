@@ -4,7 +4,7 @@
 use goconstant::{Kind, make_from_literal};
 use gosyntax::ast::{BasicLit, ExprId, Id, StarExpr};
 use gosyntax::token::Token;
-use gotypes::{Basic, Type, is_typed, under};
+use gotypes::{Basic, List, Type, is_typed, under};
 use gounicode::lossy;
 
 use crate::assert::type_assert;
@@ -60,10 +60,17 @@ fn record(check: &mut Checker<'_>, x: &Operand) {
     };
     non_generic(check, x.typ);
     let val = x.is_const().then(|| x.val.clone());
-    let typed = is_typed(check.store, x.typ);
+    // Go records no value as the empty tuple, which it writes `()`,
+    // and keeps the type the operand had.
+    let typ = if x.mode == Mode::NoValue {
+        check.store.types.push(Type::Tuple(List::EMPTY))
+    } else {
+        x.typ
+    };
+    let typed = is_typed(check.store, typ);
     if let Some(info) = check.found() {
         if typed {
-            info.record(e, x.mode, x.typ, val);
+            info.record(e, x.mode, typ, val);
         } else {
             info.remember(e, x.mode, x.typ, val);
         }
@@ -110,6 +117,7 @@ fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
         }
     }
     x.expr = Some(e);
+    x.stand_in = None;
 }
 
 /// Checks `*x`: a pointer type, or what a pointer points to.
@@ -153,6 +161,7 @@ pub enum Wanted {
 pub fn expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
     raw_expr(check, x, e);
     exclude(check, x, Wanted::Value);
+    single_value(check, x);
 }
 
 /// Checks the expression `e`, which may be a type: Go's
@@ -160,6 +169,20 @@ pub fn expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
 pub fn expr_or_type(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
     raw_expr(check, x, e);
     exclude(check, x, Wanted::Any);
+    single_value(check, x);
+}
+
+/// Reports the operand `x` if it is the several values of a call,
+/// and makes it invalid: Go's `singleValue`.
+fn single_value(check: &mut Checker<'_>, x: &mut Operand) {
+    if x.mode == Mode::Value && matches!(check.store.types.get(x.typ), Type::Tuple(_)) {
+        let msg = format!(
+            "multiple-value {} in single-value context",
+            operand_text(check, x)
+        );
+        error(check, span_of(check, x), Code::TooManyValues, msg);
+        x.invalidate();
+    }
 }
 
 /// Reports the operand `x` if it is what is not `wanted`, and makes

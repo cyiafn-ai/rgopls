@@ -12,9 +12,9 @@ constant, variable and type declarations (types without type
 parameters, made of names, pointers, arrays, slices, maps, channels,
 structs, functions and interfaces), with selectors of fields and
 methods, composite literals, index and slice expressions, type
-assertions and calls of the built-in functions but `append` in their
-values, and functions and methods without type parameters whose body
-is missing or empty. It declines every other package, so that it
+assertions and calls of functions, methods and the built-in
+functions in their values, and functions and methods without type
+parameters whose body is missing or empty. It declines every other package, so that it
 never gives half an answer. Nothing calls it yet: the server needs
 function bodies first.
 
@@ -38,8 +38,9 @@ function bodies first.
   types, `selected.go` those with selectors, `composed.go` those
   with composite literals, `indexed.go` those with index and slice
   expressions, `asserted.go` those with type assertions, `called.go`
-  those with calls of built-in functions and `methods.go` those with
-  functions and methods, `random.go` makes
+  those with calls of built-in functions, `methods.go` those with
+  functions and methods and `invoked.go` those that call functions
+  and `append`, `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
   `selectors.go` their selectors and the declarations that selectors
@@ -58,8 +59,8 @@ function bodies first.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 3,092 packages
-without needing Go: 946 packages written by hand, each at two Go
+The gate compares with Go's recorded answers for 3,228 packages
+without needing Go: 1,014 packages written by hand, each at two Go
 versions, in `src/tests/recorded.tsv`, and 1,200 random ones in
 `src/tests/random.tsv`. They are two files because a file that a
 test includes may not pass a million bytes. After a change, compare
@@ -103,7 +104,11 @@ functions: one leaf in ten is a call that makes sense of what a
 package may declare, one expression in ten and one variable in four
 of a typed file call a built-in function, mostly with as many
 arguments as it wants, some of them types, `...` or names that are
-no built-in function (`calling.go`).
+no built-in function (`calling.go`). In a package that also declares
+functions, half of those calls call a function, a method value or
+expression or a value of a function type instead, with up to four
+arguments, and a file adds now and then some of a list of functions
+of every shape for them to find (`callingDecls`).
 A large run draws on the
 declarations of the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
@@ -118,6 +123,22 @@ shortest record that differs. `-run "check v= <words>"` prints Go's
 whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
+
+On 2026-12-11, with calls of functions and of `append` in the slice,
+1,310,139 of the 1,310,140 answers of the two commands above and of
+three more files of 300,000 (`-seed 3` to `5`) agreed. Go answered
+1,273,147 of the packages in full, and about 625,000 of those call a
+name that may be a function, a method or `append`. 33,043 are
+`unbuilt` on both sides, 3,127 are `endless`, 770 are `panic`, 31 are
+`silent` and 22 are `overflow`. The one left is a package of aliases
+and embedded structs in composite literals on which Go ran for
+minutes without an answer (`silent`) and the checker here declines
+as `overflow`, as main does. The first file found two mistakes, each
+in what the count error of a call writes of an invalid argument: Go's
+`selector` makes the type of an operand that fails the invalid type,
+and the element of a variadic parameter is written as a type, not as
+a summary. The second found that an index expression of a type keeps
+the type that it is read as.
 
 On 2026-12-11, with function and method declarations in the slice,
 1,312,881 of the 1,312,882 answers of the two commands above and of
@@ -287,9 +308,8 @@ through parentheses (`namesRing` in `built.go`), because Go may never
 end there, and writes `endless`. It catches a panic of the checker
 and writes `panic`, and `panic`, `or` and `unbuilt` on three lines
 for a package that also has what the Rust checker declines when it
-reaches it (`mayDecline` in `built.go`: a call of something named
-`append` or of what may be a value of a function type, a struct tag
-that is no UTF-8): nobody knows whether Go would
+reaches it (`mayDecline` in `built.go`: a struct tag that is no
+UTF-8): nobody knows whether Go would
 have reached that place.
 
 Two bugs it cannot catch inside one process: Go's stack overflows,
@@ -356,10 +376,18 @@ nanoseconds for one check:
 | `check/asserts` | 762,954 | 5,300,194 | 6.9 |
 | `check/builtins` | 795,570 | 7,292,144 | 9.2 |
 | `check/funcs` | 570,220 | 5,464,384 | 9.6 |
+| `check/calls` | 1,510,145 | 8,944,320 | 5.9 |
 
 `check/asserts` was timed after the others, in five runs of its own
 on 2026-12-10, and `check/builtins` in three runs on 2026-12-11, as
-was `check/funcs`, a file of 1,000 declarations: 125 struct types,
+was `check/funcs`, and `check/calls` in three runs on a busier
+machine on 2026-12-11 (`check/builtins` took 1.27 ms there), a file of
+1,000 declarations of eight kinds: a variadic function of two results,
+a function of two results, a struct type, a method of it, two pairs of
+variables that share the results of a call, a variable that calls a
+method with `append` in an argument, and a pair that calls the
+variadic function with `...`. `check/funcs` is a file of 1,000
+declarations: 125 struct types,
 each with a method of a value and one of a pointer receiver, functions
 without a body, and variables that hold method values, method
 expressions and functions.
@@ -368,8 +396,36 @@ The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
 nothing. What a change costs the old cases is counted in
 instructions (callgrind, a scratch crate for each side that runs one
-case, minus a run of no rounds), against the checker before function
-and method declarations:
+case, minus a run of no rounds), against the checker before calls of
+functions:
+
+| case | before | with calls | |
+| --- | ---: | ---: | ---: |
+| 20 rounds of `check/small` | 2,102,809 | 2,105,943 | +0.15% |
+| 20 rounds of `check/table` | 248,621,423 | 250,055,857 | +0.58% |
+| 20 rounds of `check/errors` | 191,460,669 | 192,467,943 | +0.53% |
+| 20 rounds of `check/forward` | 281,264,376 | 282,865,362 | +0.57% |
+| 20 rounds of `check/vars` | 186,824,277 | 188,466,657 | +0.88% |
+| 20 rounds of `check/types` | 114,030,864 | 114,390,758 | +0.32% |
+| 20 rounds of `check/shapes` | 218,969,612 | 219,582,366 | +0.28% |
+| 20 rounds of `check/faces` | 319,039,317 | 319,424,331 | +0.12% |
+| 20 rounds of `check/selects` | 244,881,571 | 245,754,057 | +0.36% |
+| 20 rounds of `check/literals` | 494,205,814 | 498,407,592 | +0.85% |
+| 20 rounds of `check/indexes` | 214,351,279 | 216,634,245 | +1.07% |
+| 20 rounds of `check/asserts` | 228,001,638 | 229,177,524 | +0.52% |
+| 20 rounds of `check/builtins` | 244,480,052 | 249,504,267 | +2.06% |
+| 20 rounds of `check/funcs` | 184,433,738 | 184,807,308 | +0.20% |
+
+What every case pays is Go's `singleValue`, a look at the type of
+every value that `expr` checks, and the stand-in of every operand
+forgotten in `expr_internal`. The built-in calls pay more: their
+arguments go through Go's `exprList` and `multiExpr` now, which ask
+whether a value is a tuple, and `builtin` is no longer inlined into
+`call_expr`. The place of a stand-in was first computed for every
+argument (+3.0%); it is computed now only when one is made.
+
+With function and method declarations the counts against the checker
+before had been:
 
 | case | before | with functions | |
 | --- | ---: | ---: | ---: |
@@ -799,6 +855,31 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Calls of functions
+
+The change for calls of functions and of `append` was broken on its
+own lines alone, on 2026-12-11: 187 one-line breaks of
+`src/arguments.rs`, `src/appends.rs` and the changed lines of
+`src/call.rs`, `src/builtins.rs`, `src/expr.rs`, `src/assign.rs`,
+`src/operand.rs`, `src/selector.rs`, `src/index.rs` and
+`src/makes.rs`. 140 fail a test, 30 do not compile and 17 passed in
+the first round. They were closed with two packages by hand
+(`invoked.go`: the call as the expression of each value of the only
+argument, the names of the third and later results, a selector that
+fails as an argument) and by taking out what nothing could show: the
+flag of `multi_expr` that says a value came with its `, ok` (the
+stand-in says it), one parameter less counted for too few arguments,
+and the error value of a call of cgo. The 5 that pass:
+
+- 1 is `byte` and `uint8` for the element of `[]byte` in `append`:
+  the two are identical.
+- 1 is the cause asked for in the special case of `append`: speed
+  alone.
+- 1 is the early end of `arguments` without arguments: speed alone.
+- 2 are an answer for what cannot be missing: the first value of
+  `multi_expr`, of which there is always one, and the id of a
+  built-in function.
 
 ### Function and method declarations
 

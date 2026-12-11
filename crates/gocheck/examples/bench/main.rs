@@ -318,6 +318,34 @@ fn declared(at: usize) -> String {
     }
 }
 
+/// The declaration `at` of a table of calls, which is one of eight
+/// kinds: a variadic function of two results, a function of two
+/// results, a struct type, a method of it, two pairs of variables
+/// that share the results of a call, a variable that calls a method
+/// with `append` in an argument, and a pair that calls the variadic
+/// function with `...`.
+fn invoked(at: usize) -> String {
+    let before = |back: usize| at - back;
+    match at % 8 {
+        0 => format!("func F{at}(x int, s ...string) (int, error)\n"),
+        1 => format!("func G{at}() (int, string)\n"),
+        2 => format!("type T{at} struct{{ n int }}\n"),
+        3 => format!("func (t T{}) M{at}(x int, y float64) int\n", before(1)),
+        4 => format!("var a{at}, e{at} = F{}(1, \"a\", \"b\")\n", before(4)),
+        5 => format!("var b{at}, c{at} = G{}()\n", before(4)),
+        6 => format!(
+            "var d{at} = T{}{{}}.M{}(len(append([]int{{}}, 1, 2)), 2.5)\n",
+            before(4),
+            before(3)
+        ),
+        _ => format!(
+            "var g{at}, h{at} = F{}(b{}, []string{{\"x\"}}...)\n",
+            before(7),
+            before(2)
+        ),
+    }
+}
+
 /// A file of `count` constants, each with an error of one of three
 /// kinds.
 fn wrong(count: usize) -> String {
@@ -431,5 +459,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     timed("check/indexes", vec![file((0..COUNT).map(indexed))])?;
     timed("check/asserts", vec![file((0..COUNT).map(asserted))])?;
     timed("check/builtins", vec![file((0..COUNT).map(called))])?;
-    timed("check/funcs", vec![file((0..COUNT).map(declared))])
+    timed("check/funcs", vec![file((0..COUNT).map(declared))])?;
+    timed("check/calls", vec![file((0..COUNT).map(invoked))])
 }

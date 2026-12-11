@@ -116,9 +116,9 @@ pub fn index_expr(check: &mut Checker<'_>, x: &mut Operand, ix: Indexed<'_>) {
     }
     if x.mode == Mode::TypeExpr {
         // Go reads the whole expression again as a type, which is
-        // never valid while no generic type is built.
+        // never valid while no generic type is built, and keeps it.
         x.invalidate();
-        var_type(check, ix.e);
+        x.typ = var_type(check, ix.e);
         return;
     }
     if !is_complete(check, x.typ) {

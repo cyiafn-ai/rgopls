@@ -255,6 +255,37 @@ func declared(n int) string {
 	return src.String()
 }
 
+// invoked is a file of n declarations of eight kinds: a variadic
+// function of two results, a function of two results, a struct type, a
+// method of it, two pairs of variables that share the results of a
+// call, a variable that calls a method with append in an argument, and
+// a pair that calls the variadic function with "...".
+func invoked(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		switch at % 8 {
+		case 0:
+			fmt.Fprintf(&src, "func F%d(x int, s ...string) (int, error)\n", at)
+		case 1:
+			fmt.Fprintf(&src, "func G%d() (int, string)\n", at)
+		case 2:
+			fmt.Fprintf(&src, "type T%d struct{ n int }\n", at)
+		case 3:
+			fmt.Fprintf(&src, "func (t T%d) M%d(x int, y float64) int\n", at-1, at)
+		case 4:
+			fmt.Fprintf(&src, "var a%d, e%d = F%d(1, \"a\", \"b\")\n", at, at, at-4)
+		case 5:
+			fmt.Fprintf(&src, "var b%d, c%d = G%d()\n", at, at, at-4)
+		case 6:
+			fmt.Fprintf(&src, "var d%d = T%d{}.M%d(len(append([]int{}, 1, 2)), 2.5)\n", at, at-4, at-3)
+		default:
+			fmt.Fprintf(&src, "var g%d, h%d = F%d(b%d, []string{\"x\"}...)\n", at, at, at-7, at-2)
+		}
+	}
+	return src.String()
+}
+
 // called is a file of n declarations of eight kinds: a slice and a map
 // that make makes, the length and capacity of the slice, a constant of
 // lengths, the least of three values, a complex number, a pointer that
@@ -489,4 +520,5 @@ func main() {
 	timed("check/asserts", asserted(count))
 	timed("check/builtins", called(count))
 	timed("check/funcs", declared(count))
+	timed("check/calls", invoked(count))
 }

@@ -8,14 +8,14 @@ use gotypes::{
     is_interface, is_typed, is_valid, resolve_under, unalias, under, unmet, unmet_cause,
 };
 
+use crate::arguments::multi_expr;
 use crate::binary::is_plain_interface;
 use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::decl::{set_type, type_of};
-use crate::expr::expr;
 use crate::funcs::{Asker, declare_wanted};
-use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
+use crate::operand::{Operand, StandIn, expr_text, operand_text, type_text};
 use crate::report::{error, span, span_of};
 use crate::untyped::{implicit, take};
 
@@ -249,33 +249,37 @@ fn measure(count: usize, unit: &str) -> String {
     format!("{count} {unit}{plural}")
 }
 
-/// Checks the one value `rhs` that the variables `lhs` share: Go's
-/// `initVars` for several variables and one value.
+/// Checks the one value `rhs` that the variables `lhs`, two or more,
+/// share: Go's `initVars` for several variables and one value.
 ///
-/// Two variables can share a value that comes with a second one that
-/// says whether it is there, such as what a channel or a map gives: the second
-/// variable then starts as that. Only a call can have more values
-/// and no function is built, so any other value is too few: Go's
-/// `assignError`. The variables that have no type then get the
+/// The value is a call with as many results, or a value that comes
+/// with a second one that says whether it is there, such as what a
+/// channel or a map gives, for two variables. Anything else is Go's
+/// `assignError`, and the variables that have no type then get the
 /// invalid one.
 pub fn init_vars(check: &mut Checker<'_>, lhs: &[ObjId], rhs: ExprId) {
-    let mut x = Operand::new();
-    expr(check, &mut x, rhs);
-    if let (&[first, second], Mode::CommaOk | Mode::MapIndex) = (lhs, x.mode) {
-        let context = "multiple assignment";
-        init_var(check, first, &mut x, context);
-        let mut ok = Operand::new();
-        ok.mode = Mode::Value;
-        ok.typ = Basic::UntypedBool.id();
-        ok.ok_of = span(check, rhs).pos;
-        init_var(check, second, &mut ok, context);
-        if x.is_valid() && ok.is_valid() {
+    let context = "multiple assignment";
+    let mut values = multi_expr(check, rhs, lhs.len() == 2);
+    if values.len() == lhs.len() {
+        for (&var, x) in lhs.iter().zip(&mut values) {
+            init_var(check, var, x, context);
+        }
+        if let [x, ok] = &*values
+            && ok
+                .stand_in
+                .is_some_and(|(stand_in, _)| stand_in == StandIn::OkValue)
+            && x.is_valid()
+            && ok.is_valid()
+        {
             record_comma_ok(check, rhs, [x.typ, ok.typ]);
         }
         return;
     }
-    if x.is_valid() {
-        let (names, got) = (measure(lhs.len(), "variable"), measure(1, "value"));
+    if values.first().is_some_and(Operand::is_valid) {
+        let (names, got) = (
+            measure(lhs.len(), "variable"),
+            measure(values.len(), "value"),
+        );
         let msg = if let Built::Call(call) = kind(unparen(check.tree(), rhs)) {
             let fun = expr_text(check, Some(check.tree().get(call).fun));
             format!("assignment mismatch: {names} but {fun} returns {got}")

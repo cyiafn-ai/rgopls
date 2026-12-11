@@ -95,11 +95,39 @@ pub struct Operand {
     pub val: Value,
     /// Which built-in function it is.
     pub id: Option<Builtin>,
-    /// The place of the expression whose second value this operand
-    /// is, the one that says whether the first is there. Go gives
-    /// such an operand a name of its own instead of an expression.
-    /// No place for every other operand.
-    pub ok_of: Pos,
+    /// The name that Go gives an operand that stands for one of the
+    /// values of an expression, instead of an expression, and the
+    /// place of that expression. None for every other operand.
+    pub stand_in: Option<(StandIn, Pos)>,
+}
+
+/// An operand that stands for one of the values of an expression with
+/// more than one: Go's `multiExpr` gives it a name of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StandIn {
+    /// The second value of a map index, a receive or an assertion,
+    /// which says whether the first is there.
+    OkValue,
+    /// The value with this number, from 1, of a call.
+    Result(usize),
+}
+
+impl StandIn {
+    /// The name, as Go's `nth` writes the number of a result.
+    pub fn text(self) -> String {
+        match self {
+            Self::OkValue => OK_VALUE.to_owned(),
+            Self::Result(n) => {
+                let ext = match n {
+                    1 => "st",
+                    2 => "nd",
+                    3 => "rd",
+                    _ => "th",
+                };
+                format!("{n}{ext} function result")
+            }
+        }
+    }
 }
 
 impl Operand {
@@ -111,7 +139,7 @@ impl Operand {
             typ: Basic::Invalid.id(),
             val: make_unknown(),
             id: None,
-            ok_of: Pos::NONE,
+            stand_in: None,
         }
     }
 
@@ -139,7 +167,7 @@ impl Operand {
 
 /// The name that Go gives the second value of an expression that
 /// says whether the first is there.
-pub const OK_VALUE: &str = "ok value of (comma, ok) expression";
+const OK_VALUE: &str = "ok value of (comma, ok) expression";
 
 /// What Go calls a type by the kind of its underlying type, and
 /// nothing for a basic type: Go's `compositeKind`.
@@ -176,6 +204,15 @@ pub fn kind_of(check: &Checker<'_>, typ: TypeId) -> &'static str {
     under(check.store, typ).map_or("", |under| composite_kind(check.store.types.get(under)))
 }
 
+/// The expression of the operand `x` as written, or the name that
+/// stands in for it: what Go prints of `x.expr`.
+pub fn written(check: &Checker<'_>, x: &Operand) -> String {
+    match (x.expr, x.stand_in) {
+        (None, Some((stand_in, _))) => stand_in.text(),
+        (expr, _) => expr_text(check, expr),
+    }
+}
+
 /// What a message says of the operand `x`: Go's `operandString`.
 ///
 /// The expression comes first and the rest follows in parentheses:
@@ -187,7 +224,7 @@ pub fn operand_text(check: &Checker<'_>, x: &Operand) -> String {
     }
     let expr = match (x.expr, x.mode) {
         (Some(_), _) => expr_text(check, x.expr),
-        (None, _) if x.ok_of.is_valid() => OK_VALUE.to_owned(),
+        (None, _) if let Some((stand_in, _)) = x.stand_in => stand_in.text(),
         (None, Mode::Builtin) => x.id.map_or("", Builtin::name).to_owned(),
         (None, Mode::TypeExpr) => type_text(check, x.typ),
         (None, Mode::Constant) => x.val.to_string(),

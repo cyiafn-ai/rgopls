@@ -7,20 +7,11 @@ use crate::{Unchecked, deep::DEEPEST};
 
 #[test]
 fn each_reason_not_to_check_says_what_it_is() {
-    let said = [
-        Unchecked::Syntax,
-        Unchecked::BuiltinCall,
-        Unchecked::FuncCall,
-        Unchecked::Full,
-        Unchecked::Deep,
-    ]
-    .map(|why| why.to_string());
+    let said = [Unchecked::Syntax, Unchecked::Full, Unchecked::Deep].map(|why| why.to_string());
     assert_eq!(
         said,
         [
             "the package has syntax that the checker does not check yet",
-            "the package calls a built-in function",
-            "the package calls a function",
             "the store of types is full",
             "the package is nested too deep",
         ]
@@ -34,7 +25,7 @@ fn declined(body: &str) -> Option<Unchecked> {
 }
 
 #[test]
-fn the_reasons_are_the_ones_of_the_syntax_and_of_the_call() {
+fn the_reason_is_the_one_of_the_syntax() {
     let syntax = [
         "type a interface{ m0(); m1(); m2(); m3(); m4(); m5(); m6(); m7(); m8(); m9(); m10(); m11(); m0() }",
         "type a[P any] int",
@@ -44,10 +35,6 @@ fn the_reasons_are_the_ones_of_the_syntax_and_of_the_call() {
     for body in syntax {
         assert_eq!(declined(body), Some(Unchecked::Syntax), "{body}");
     }
-    let builtin = declined("var a = append([]int{}, 1)");
-    assert_eq!(builtin, Some(Unchecked::BuiltinCall));
-    let func = declined("var f func()\nvar a = f()");
-    assert_eq!(func, Some(Unchecked::FuncCall));
 }
 
 #[test]
@@ -58,6 +45,8 @@ fn a_package_inside_the_slice_is_not_declined() {
         "type a int",
         "var a [1]map[int]chan int",
         "var f func(x int) struct{ y int }",
+        "var a = append([]int{}, 1)",
+        "var f func() int\nvar a = f()",
         "var a [1]func(x.y)",
         "var s struct{ f int }\nvar a = s.f",
         "var a = []int{}",

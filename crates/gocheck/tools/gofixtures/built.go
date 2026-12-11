@@ -3,7 +3,6 @@ package main
 import (
 	"go/ast"
 	"go/token"
-	"go/types"
 	"slices"
 	"strconv"
 	"unicode/utf8"
@@ -92,66 +91,21 @@ func plainFiles(files []*ast.File) bool {
 const panicked = "panic"
 
 // mayDecline reports whether the files have what the Rust checker
-// declines once it reaches it: a call of `append`, a call of what may
-// be a value of a function type (a function among them), or a struct
-// tag that is no UTF-8.
+// declines once it reaches it: a struct tag that is no UTF-8.
 // If go/types panics on such a package, nobody knows whether it would
 // have reached that place, so the Rust checker may also decline the
 // package: the record has both answers.
 func mayDecline(files []*ast.File) bool {
-	vars := map[string]bool{}
-	for _, file := range files {
-		for _, decl := range file.Decls {
-			if fun, _ := decl.(*ast.FuncDecl); fun != nil {
-				vars[fun.Name.Name] = true
-			}
-			if gen, _ := decl.(*ast.GenDecl); gen != nil && gen.Tok == token.VAR {
-				for _, spec := range gen.Specs {
-					if spec, _ := spec.(*ast.ValueSpec); spec != nil {
-						for _, name := range spec.Names {
-							vars[name.Name] = true
-						}
-					}
-				}
-			}
-		}
-	}
 	found := false
 	for _, file := range files {
 		ast.Inspect(file, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.CallExpr:
-				if id, _ := ast.Unparen(n.Fun).(*ast.Ident); id != nil {
-					found = found || id.Name == "append"
-				}
-				found = found || mayBeValue(n.Fun, vars)
-			case *ast.Field:
-				found = found || n.Tag != nil && !utf8Tag(n.Tag)
+			if field, _ := n.(*ast.Field); field != nil {
+				found = found || field.Tag != nil && !utf8Tag(field.Tag)
 			}
 			return !found
 		})
 	}
 	return found
-}
-
-// mayBeValue reports whether the expression may be a value of a
-// function type, as far as its syntax says: a variable of the package,
-// what a pointer points to, what a call gives or what a channel
-// sends, or what is selected, indexed or asserted of anything.
-func mayBeValue(x ast.Expr, vars map[string]bool) bool {
-	switch x := x.(type) {
-	case *ast.Ident:
-		return vars[x.Name]
-	case *ast.ParenExpr:
-		return mayBeValue(x.X, vars)
-	case *ast.StarExpr:
-		return mayBeValue(x.X, vars)
-	case *ast.CallExpr, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr, *ast.TypeAssertExpr:
-		return true
-	case *ast.UnaryExpr:
-		return x.Op == token.ARROW
-	}
-	return false
 }
 
 // utf8Tag reports whether the tag of a field is UTF-8 once it is
@@ -168,10 +122,8 @@ func utf8Tag(lit *ast.BasicLit) bool {
 // A package is built when its files have only constant, variable,
 // type and function declarations, functions without type parameters
 // and with no body or an empty one, their expressions and types are of the kinds of
-// plain, no call that the checker reached calls `append` or a value
-// of a function type, and no struct type that it
-// reached has a tag that is no UTF-8. The syntax is asked before
-// go/types is (plainFiles).
+// plain, and no struct type that it reached has a tag that is no
+// UTF-8. The syntax is asked before go/types is (plainFiles).
 func built(c *checked) bool {
 	ok := true
 	c.walk(func(n ast.Node) {
@@ -179,18 +131,6 @@ func built(c *checked) bool {
 			if _, reached := c.info.Types[written]; reached {
 				for _, field := range written.Fields.List {
 					ok = ok && (field.Tag == nil || utf8Tag(field.Tag))
-				}
-			}
-		}
-		if call, _ := n.(*ast.CallExpr); call != nil {
-			if id, _ := ast.Unparen(call.Fun).(*ast.Ident); id != nil {
-				if called, _ := c.info.Uses[id].(*types.Builtin); called != nil && called.Name() == "append" {
-					ok = false
-				}
-			}
-			if fun, found := c.info.Types[call.Fun]; found && fun.IsValue() {
-				if _, called := fun.Type.Underlying().(*types.Signature); called {
-					ok = false
 				}
 			}
 		}

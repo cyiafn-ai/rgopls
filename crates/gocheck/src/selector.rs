@@ -31,17 +31,28 @@ struct Found {
 
 /// Checks the selector expression `id`, which is `e`: Go's
 /// `selector`. The operand comes in invalid and stays so after an
-/// error, and the caller gives it its expression. With `want_type`
-/// a type is wanted, which no selector is while no package is
-/// imported.
-///
-/// Go also makes the type of an operand that ends invalid the
-/// invalid type. Nothing reads the type of an invalid operand.
+/// error, with the invalid type, which the count of the arguments of
+/// a call may show (`unknown type`). The caller gives it its
+/// expression. With `want_type` a type is wanted, which no selector
+/// is while no package is imported.
 pub fn selector(
     check: &mut Checker<'_>,
     x: &mut Operand,
     id: Id<SelectorExpr>,
     e: ExprId,
+    want_type: bool,
+) {
+    select(check, x, (id, e), want_type);
+    if !x.is_valid() {
+        x.typ = Basic::Invalid.id();
+    }
+}
+
+/// [`selector`] but for the type of an invalid operand.
+fn select(
+    check: &mut Checker<'_>,
+    x: &mut Operand,
+    (id, e): (Id<SelectorExpr>, ExprId),
     want_type: bool,
 ) {
     let written: SelectorExpr = check.tree().get(id);
