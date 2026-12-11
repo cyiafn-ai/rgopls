@@ -234,7 +234,7 @@ pub fn is_complete(check: &mut Checker<'_>, typ: TypeId) -> bool {
 fn is_declared(check: &mut Checker<'_>, mut typ: TypeId) -> bool {
     for _ in 0..=check.decls.len() {
         let Some((obj, rhs)) = declaration(check, typ) else {
-            break;
+            return true;
         };
         let decl = decl_of(check, obj);
         if let Some(at) = decl.filter(|&at| check.decls.get(at).is_some_and(|decl| decl.on_path)) {
@@ -243,11 +243,13 @@ fn is_declared(check: &mut Checker<'_>, mut typ: TypeId) -> bool {
             return false;
         }
         let Some(rhs) = rhs else {
-            break;
+            return true;
         };
         typ = rhs;
     }
-    true
+    // A name met twice: Go walks the ring until its stack overflows.
+    check.decline(Unchecked::Deep);
+    false
 }
 
 /// Reports the type that the object `obj` declares if a value of it

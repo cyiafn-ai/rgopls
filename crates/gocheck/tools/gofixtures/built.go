@@ -28,7 +28,7 @@ func plain(n ast.Node) bool {
 		return gen == nil || gen.Tok != token.TYPE
 	case *ast.BadExpr, *ast.Ident, *ast.BasicLit, *ast.ParenExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.StarExpr, *ast.CallExpr:
 	case *ast.SelectorExpr:
-	case *ast.CompositeLit, *ast.KeyValueExpr:
+	case *ast.CompositeLit, *ast.KeyValueExpr, *ast.FuncLit:
 	case *ast.IndexExpr, *ast.IndexListExpr, *ast.SliceExpr, *ast.TypeAssertExpr:
 	case *ast.ArrayType, *ast.MapType, *ast.ChanType, *ast.Ellipsis:
 	case *ast.StructType, *ast.FieldList, *ast.Field, *ast.FuncType:

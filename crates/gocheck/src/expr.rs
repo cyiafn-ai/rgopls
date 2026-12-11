@@ -18,7 +18,7 @@ use crate::cycles::is_complete;
 use crate::deep::nested;
 use crate::ident::ident;
 use crate::index::{Indexed, index_expr, slice_expr};
-use crate::literals::composite_lit;
+use crate::literals::{composite_lit, func_lit};
 use crate::operand::{Mode, Operand, operand_text};
 use crate::report::{error, span, span_of};
 use crate::selector::selector;
@@ -123,6 +123,7 @@ fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) -> ExprKin
             let hint = check.hint.take();
             composite_lit(check, x, (id, e), hint);
         }
+        Built::FuncLit(id) => func_lit(check, x, (id, e)),
         Built::Star(id) => star(check, x, check.tree().get(id)),
         Built::Unary(id) => {
             let unary_expr = check.tree().get(id);
@@ -144,7 +145,7 @@ fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) -> ExprKin
         }
         // The parser gives a key with a value only as an element of a
         // composite literal, which reads it itself.
-        Built::KeyValue(_) | Built::Ellipsis(_) | Built::Other => {
+        Built::KeyValue(_) | Built::Ellipsis(_) => {
             check.decline(Unchecked::Syntax);
         }
     }

@@ -7,8 +7,8 @@ use std::collections::HashMap;
 
 use gosyntax::ast::{FieldList, FuncDecl, FuncType, Id, Ident, Pos, unparen};
 use gotypes::{
-    Basic, Lookup, Name, ObjId, ObjKind, Signature, Type, TypeId, add_method, deref, identical,
-    is_valid, lookup_impl, type_set, unalias, under,
+    Basic, Lookup, Name, ObjId, ObjKind, Signature, Store, Type, TypeId, add_method, deref,
+    identical, is_valid, lookup_impl, type_set, unalias, under,
 };
 
 use crate::built::{Built, kind};
@@ -214,8 +214,14 @@ pub fn func_decl(check: &mut Checker<'_>, obj: ObjId, id: Id<FuncDecl>) {
         *signature = read;
     }
     if let Some(body) = written.body {
-        let file = check.env.file;
-        later(check, Delayed::FuncBody { file, body, obj });
+        let action = Delayed::FuncBody {
+            file: check.env.file,
+            body,
+            sig: placeholder,
+            decl: decl_of(check, obj),
+            iota: None,
+        };
+        later(check, action);
     }
 }
 
@@ -380,7 +386,8 @@ pub enum Asker {
 /// Checks the methods of `v` that Go's `missingMethod` checks while it
 /// asks whether `v` has the methods of the interface `iface`, in its
 /// order: each method found until one is missing or differs, and the
-/// one of the name in other letters if the caller wants the cause. The
+/// one of the name in other letters if the caller wants the cause,
+/// and the one that differs again for the cause. The
 /// lookup of `gotypes` cannot check a declaration, so the checker
 /// does it before it asks. For `implements`, Go's `implements` has
 /// answered before it looks for methods when either type is invalid,
@@ -393,30 +400,9 @@ pub fn declare_wanted(check: &mut Checker<'_>, (v, iface): (TypeId, TypeId), ask
     if !check.any_method {
         return;
     }
-    let store = &*check.store;
-    let (Some(vu), Some(tu)) = (under(store, v), under(store, iface)) else {
+    let Some(wanted) = wanted_methods(check.store, (v, iface), implements) else {
         return;
     };
-    if implements {
-        if !is_valid(store, vu) || !is_valid(store, tu) {
-            return;
-        }
-        if let Type::Pointer(base) = store.types.get(vu)
-            && !under(store, base).is_some_and(|base| is_valid(store, base))
-        {
-            return;
-        }
-    }
-    if matches!(store.types.get(vu), Type::Interface(_)) {
-        return;
-    }
-    let Some(set) = type_set(store, tu) else {
-        return;
-    };
-    if implements && (set.is_all() || set.is_empty()) {
-        return;
-    }
-    let wanted: Vec<ObjId> = set.methods.iter().map(|method| method.obj).collect();
     for method in wanted {
         let Some(object) = check.store.objects.get(method) else {
             return;
@@ -442,6 +428,11 @@ pub fn declare_wanted(check: &mut Checker<'_>, (v, iface): (TypeId, TypeId), ask
             .zip(want)
             .is_some_and(|(have, want)| identical(check.store, have, want))
         {
+            // Go checks the declaration again before it writes the
+            // method into the cause: a second report of a cycle.
+            if cause {
+                declare_method(check, obj);
+            }
             return;
         }
     }
@@ -458,4 +449,32 @@ fn declare_method(check: &mut Checker<'_>, obj: ObjId) -> bool {
         obj_decl(check, decl);
     }
     true
+}
+
+/// The methods of the interface `iface` that `declare_wanted` walks
+/// for `v`, or none where Go answers before it looks for methods.
+fn wanted_methods(
+    store: &Store,
+    (v, iface): (TypeId, TypeId),
+    implements: bool,
+) -> Option<Vec<ObjId>> {
+    let (vu, tu) = (under(store, v)?, under(store, iface)?);
+    if implements {
+        if !is_valid(store, vu) || !is_valid(store, tu) {
+            return None;
+        }
+        if let Type::Pointer(base) = store.types.get(vu)
+            && !under(store, base).is_some_and(|base| is_valid(store, base))
+        {
+            return None;
+        }
+    }
+    if matches!(store.types.get(vu), Type::Interface(_)) {
+        return None;
+    }
+    let set = type_set(store, tu)?;
+    if implements && (set.is_all() || set.is_empty()) {
+        return None;
+    }
+    Some(set.methods.iter().map(|method| method.obj).collect())
 }

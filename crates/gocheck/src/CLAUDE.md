@@ -53,7 +53,7 @@ takes the `Checker`, because a type has one `impl` block here.
 - `literals.rs` is a composite literal: Go's `compositeLit` with the
   type of the literal, the elements of an array or slice literal
   (`indexedElts`) and `element`, an element that may be a literal
-  without a type of its own.
+  without a type of its own; and a function literal, Go's `funcLit`.
 - `structlit.rs` is the elements of a struct literal, by position or
   by the names of fields: the struct case of `compositeLit`, Go's
   `fieldPath` and its `trie` (`Visited`).
@@ -143,14 +143,14 @@ without type parameters whose body is missing or has only the
 straight-line statements of "Statements", and whose
 expressions are names,
 literals, parentheses, operators with one or two operands, `*x`,
-selectors, composite literals, index and slice expressions, type
-assertions, calls,
+selectors, composite literals, function literals, index and slice
+expressions, type assertions, calls,
 and the types `[N]T`, `[]T`,
 `map[K]V`, channels, struct types, function types and interface
 types. A struct type with a tag that is no UTF-8 is declined while
 it is checked. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
-else (a function literal, a type parameter) is
+else (a local type, a type parameter) is
 `Unchecked`, so no answer is ever half right. The
 recorder applies the same rule (`tools/gofixtures/built.go`), and a
 record is Go's whole answer or the word `unbuilt`.
@@ -219,7 +219,10 @@ Four checks find a type that is inside itself in a way Go refuses:
   definition among them.
 - `is_complete` is asked before the type under an operand is read
   (`*x`, `<-x`, a conversion to it), and reports the cycle when the
-  type is still being declared.
+  type is still being declared. Names that a broken file leaves
+  holding each other, none on the path, Go walks until its stack
+  overflows: the walk stops after more steps than there are
+  declarations and declines the package as `Deep`.
 - `valid_type` runs with the delayed checks and reports a type whose
   value would hold a value of itself (`type T [2]T`, `type T struct {
   a T }`). It looks into arrays, the fields of structs and the types
@@ -518,7 +521,10 @@ assignment. The lookup of `gotypes` cannot check a declaration, so
 order: each method found (Go's `lookupFieldOrMethodImpl`, which also
 finds the methods of a defined pointer type and gives no method of a
 pointer receiver to a value) until one is missing or of another type,
-and the one in other letters where a cause is wanted. Assignments,
+and the one in other letters where a cause is wanted. A method found
+with the wrong signature is declared once more where a cause is
+wanted, as Go's `objDecl` runs again on it: a cycle through it is
+reported twice. Assignments,
 comparisons, conversions and assertions call it before they ask; for
 the first three `implements` has answered already where either type
 is invalid or a type set is empty.
@@ -695,6 +701,20 @@ to copy.
 - A `return` without values in a function with named results needs
   each result in scope: a local of the same name is `result parameter
   x not in scope at return` with `inner declaration of var x int`.
+
+## Function literals
+
+`func_lit` (Go's `funcLit`) checks the signature with the whole
+literal as the extent of its scope, records it, and puts the body
+off as `Delayed::FuncBody`, the same check as a declared function's.
+The put-off body keeps the declaration it is in and the value of
+`iota` there, as Go's closure keeps `check.environment`: a literal in
+a constant's value can read `iota`, and what its body refers to is a
+reference of the declaration, so the order of the values waits for
+it. A statement runs what it put off when it ends, so a literal in a
+body is checked before the next statement; one at package level when
+the declaration it is in is done. `Built::FuncLit` is the node, and a
+literal is no type and has no untyped value.
 
 ## Calls of functions
 
@@ -961,6 +981,10 @@ Go's whole tables, though not every kind occurs.
 
 ## Go facts that the code keeps
 
+- The overflow of a constant shift is reported at the operator of the
+  shift only where the operation has an expression: for `x <<= y`
+  Go's `shift` asks `opPos` of an operand without one and gets no
+  place.
 - `representableConst` rounds the value into the operand before it
   finds that the value is out of range, so the error of
   `int(3.4e38)`-like conversions shows the rounded number
@@ -1022,6 +1046,5 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Control flow, type switches, function literals, local types, type
-parameters, imports, and with them the rest of Go's `Info`:
+Control flow, type switches, local types, type parameters, imports, and with them the rest of Go's `Info`:
 instances, and the implicits other than parameters and receivers.

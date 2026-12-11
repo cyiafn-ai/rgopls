@@ -43,7 +43,7 @@ pub fn type_expr(check: &mut Checker<'_>, e: ExprId) -> TypeId {
 
 /// Records `typ` as the type that the expression `e` is.
 #[inline]
-fn recorded(check: &mut Checker<'_>, e: ExprId, typ: TypeId) -> TypeId {
+pub fn recorded(check: &mut Checker<'_>, e: ExprId, typ: TypeId) -> TypeId {
     non_generic(check, typ);
     if let Some(info) = check.found() {
         info.record(e, Mode::TypeExpr, typ, None);
@@ -154,6 +154,7 @@ fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
         | Built::Binary(_)
         | Built::Call(_)
         | Built::Composite(_)
+        | Built::FuncLit(_)
         | Built::Slice(_)
         | Built::TypeAssert(_) => not_a_type(check, e),
         // Dots are read where they are valid. The parser puts them
@@ -164,7 +165,7 @@ fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
         }
         // The parser puts a key with a value only in a composite
         // literal.
-        Built::KeyValue(_) | Built::Other => check.decline(Unchecked::Syntax),
+        Built::KeyValue(_) => check.decline(Unchecked::Syntax),
     }
     Basic::Invalid.id()
 }

@@ -32,13 +32,13 @@ fn typed_along(tree: &Tree, x: ExprId, constant: bool) -> Option<[Option<ExprId>
         | Built::Chan(_)
         | Built::Struct(_)
         | Built::Func(_)
+        | Built::FuncLit(_)
         | Built::Interface(_)
         | Built::Ellipsis(_)
         | Built::Index(_)
         | Built::IndexList(_)
         | Built::Slice(_)
-        | Built::TypeAssert(_)
-        | Built::Other => return None,
+        | Built::TypeAssert(_) => return None,
         Built::Paren(paren) => [Some(tree.get(paren).x), None],
         Built::Unary(unary) if !constant => [Some(tree.get(unary).x), None],
         Built::Binary(binary) if !constant => {
