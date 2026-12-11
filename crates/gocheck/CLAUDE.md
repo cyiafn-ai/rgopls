@@ -13,9 +13,10 @@ parameters, made of names, pointers, arrays, slices, maps, channels,
 structs, functions and interfaces), with selectors of fields and
 methods, composite literals, index and slice expressions, type
 assertions and calls of the built-in functions but `append` in their
-values, and declines every
-other package, so that it never gives half an answer. Nothing calls it yet: the server
-needs functions first.
+values, and functions and methods without type parameters whose body
+is missing or empty. It declines every other package, so that it
+never gives half an answer. Nothing calls it yet: the server needs
+function bodies first.
 
 - `Cargo.toml` inherits everything from the workspace. `gotypes` is
   the types, `goconstant` the values, `gosyntax` the tree,
@@ -36,8 +37,9 @@ needs functions first.
   struct and function types, `faced.go` those with interface
   types, `selected.go` those with selectors, `composed.go` those
   with composite literals, `indexed.go` those with index and slice
-  expressions, `asserted.go` those with type assertions and `called.go`
-  those with calls of built-in functions, `random.go` makes
+  expressions, `asserted.go` those with type assertions, `called.go`
+  those with calls of built-in functions and `methods.go` those with
+  functions and methods, `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
   `selectors.go` their selectors and the declarations that selectors
@@ -45,7 +47,8 @@ needs functions first.
   the declarations whose types those literals are of, `indexing.go`
   their index and slice expressions and types with type arguments,
   `asserting.go` their type assertions, `calling.go` their calls of
-  built-in functions, and
+  built-in functions, `declaring.go` their functions and methods,
+  and
   `corpus.go` reads the constant
   declarations of Go's own source for them, and the variable and
   type declarations that are in the slice. It is its own Go module.
@@ -115,6 +118,28 @@ shortest record that differs. `-run "check v= <words>"` prints Go's
 whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
+
+On 2026-12-11, with function and method declarations in the slice,
+1,312,881 of the 1,312,882 answers of the two commands above and of
+three more files of 300,000 (`-seed 3` to `5`) agreed. Go answered
+1,255,232 of the packages in full, and 517,385 of those declare a
+function. 53,750 are `unbuilt` on both sides, 3,090 are `endless`,
+747 are `panic`, 132 of them with `unbuilt` as a second answer, 37
+are `silent` and 26 are `overflow`. The one left is Go's assertion
+that a defined type has a right-hand side, met where a composite
+literal in the length of an array in the type's own declaration is
+assigned to it through aliases that hold each other: Go panics, and
+the checker here goes on to `valid_type`, which goes down without end
+through the aliases and declines the package as `overflow`. Main
+answers the same. The files found eight mistakes, each a package by
+hand now (`methods.go`): `...` in a receiver, the methods of a type
+that a direct cycle made invalid, a receiver with type arguments,
+the type of a type name that a cycle made invalid after it was read,
+methods that `missingMethod` declares, the type sets it computes only
+where `implements` has not answered, methods of a defined pointer
+type that its lookup finds, and two types embedded at one depth that
+were compared before the walk went down to them (a mistake of
+`gotypes` that main has too).
 
 On 2026-12-11, with calls of built-in functions in the slice, all
 1,309,420 answers of the two commands above and of three more files
@@ -330,16 +355,47 @@ nanoseconds for one check:
 | `check/indexes` | 758,947 | 6,381,962 | 8.4 |
 | `check/asserts` | 762,954 | 5,300,194 | 6.9 |
 | `check/builtins` | 795,570 | 7,292,144 | 9.2 |
+| `check/funcs` | 570,220 | 5,464,384 | 9.6 |
 
 `check/asserts` was timed after the others, in five runs of its own
-on 2026-12-10, and `check/builtins` in three runs on 2026-12-11.
+on 2026-12-10, and `check/builtins` in three runs on 2026-12-11, as
+was `check/funcs`, a file of 1,000 declarations: 125 struct types,
+each with a method of a value and one of a pointer receiver, functions
+without a body, and variables that hold method values, method
+expressions and functions.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
 nothing. What a change costs the old cases is counted in
 instructions (callgrind, a scratch crate for each side that runs one
-case, minus a run of no rounds), against the checker before calls of
-built-in functions:
+case, minus a run of no rounds), against the checker before function
+and method declarations:
+
+| case | before | with functions | |
+| --- | ---: | ---: | ---: |
+| 20 rounds of `check/small` | 2,098,651 | 2,102,823 | +0.20% |
+| 20 rounds of `check/table` | 246,884,151 | 248,621,437 | +0.70% |
+| 20 rounds of `check/errors` | 191,052,271 | 191,460,683 | +0.21% |
+| 20 rounds of `check/forward` | 278,472,383 | 281,263,242 | +1.00% |
+| 20 rounds of `check/vars` | 184,836,764 | 186,829,257 | +1.08% |
+| 20 rounds of `check/types` | 113,209,246 | 114,030,878 | +0.73% |
+| 20 rounds of `check/shapes` | 216,001,568 | 218,969,626 | +1.37% |
+| 20 rounds of `check/faces` | 312,842,614 | 319,054,331 | +1.99% |
+| 20 rounds of `check/selects` | 242,869,284 | 244,904,057 | +0.84% |
+| 20 rounds of `check/literals` | 493,693,846 | 494,191,043 | +0.10% |
+| 20 rounds of `check/indexes` | 212,305,658 | 214,341,265 | +0.96% |
+| 20 rounds of `check/asserts` | 223,977,947 | 228,051,624 | +1.82% |
+| 20 rounds of `check/builtins` | 242,229,112 | 244,485,048 | +0.93% |
+
+No old case declares a function. A type declaration asks whether a
+method waits for it only when one does, and the order of
+initialization keeps for each declaration only how many it waits for,
+not a second list; with both, the cost was up to 10% (`check/forward`)
+before. What is left is the signature, which now has a place for a
+receiver, and `assignable_to`, which may check declarations now, as
+the inlining moves.
+
+With built-in calls the counts against the checker before had been:
 
 | case | before | with built-in calls | |
 | --- | ---: | ---: | ---: |
@@ -743,6 +799,57 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Function and method declarations
+
+The change for function and method declarations was broken on its
+own lines alone, on 2026-12-11: 260 one-line breaks of `src/funcs.rs`
+and the changed lines of `src/signature.rs`, `src/initorder.rs`,
+`src/selector.rs`, `src/decl.rs`, `src/assign.rs`, `src/built.rs`,
+`src/delayed.rs`, `src/ident.rs`, `src/assert.rs`, `src/resolve.rs`,
+`src/cycles.rs`, `src/checker.rs`, `src/declinfo.rs` and
+`src/typexpr.rs`. 164 fail a test (5 by never ending), 65 do not
+compile and 31 pass. The first round had 55 that passed. They were
+closed with packages by hand (`methods.go`): two receivers, a method
+found by a selector before its declaration is checked (through an
+alias to a pointer too), a method declared twice, the names cgo
+makes, each way an assignment, a comparison, an assertion and a
+conversion declare methods while they ask for them, `iota` in the
+signature of a function that a constant refers to, and what a
+signature refers to in the order of initialization. 10 more breaks
+of `Walk::consolidate` and `lookup_impl` of `gotypes`, run against
+the tests of both crates, left 3 that pass after one more package
+(a pointer method that a value lacks). The 35 then left were run
+against 300,000 recorded packages, which caught 4: a third method of
+one name, `uintptr` under a receiver's type, and a value of
+`comparable` converted to a struct that is not strictly comparable
+(packages by hand now). The 31 that pass:
+
+- 8 are the references of functions in the order of initialization
+  (`add_decl_dep` for a function or a method, `deps` and `succ`,
+  sorting and filtering them): a function refers to nothing until
+  bodies are checked.
+- 6 are a test whose other side cannot be: a field without a place,
+  a type name, an object, a file or a declaration that cannot be
+  found.
+- 3 are the skip of a field named `_` in `check_field_uniqueness`: no
+  method of that name is joined to a type.
+- 3 are the `...` of a parameter that is not the last: the parser
+  never leaves one in the tree.
+- 2 are `unsafe.Pointer` and file names that begin with `_cgo_`: no
+  package imports `unsafe` yet, and the recorder names its files
+  `a.go`, `b.go` and on.
+- 2 are the file entered for a receiver and for a body: the check of
+  the type of the receiver or result, put off just before, entered it.
+- 2 are `any_method`, which only saves time, 1 the start of the
+  function's scope (the position of `func` either way), 1 a statement
+  that is not a block (none is built), 1 `dedup` of references, 1 a method
+  without a type after it is declared, and 1 a base whose underlying
+  type is unknown.
+- Of `gotypes`: the search for the same type before an identical one
+  (Go's map is read in no order), and the `truncate` of the types left
+  at the end, which are then found twice and collide as the one marked
+  `multiples` would.
 
 ### Built-in calls
 

@@ -27,12 +27,11 @@ const fn object_kind(kind: ObjKind) -> &'static str {
             VarKind::Result => "result variable",
             VarKind::Field => "struct field",
         },
+        // A method is in no scope, so a name finds a function.
+        ObjKind::Func { .. } => "function",
         ObjKind::Builtin(_) => "built-in function",
         ObjKind::Nil => "untyped nil",
-        ObjKind::PkgName { .. }
-        | ObjKind::TypeName
-        | ObjKind::Func { .. }
-        | ObjKind::Label { .. } => "",
+        ObjKind::PkgName { .. } | ObjKind::TypeName | ObjKind::Label { .. } => "",
     }
 }
 
@@ -45,7 +44,7 @@ pub fn lookup(check: &Checker<'_>, name: &str) -> Option<ObjId> {
 
 /// Notes that the value being declared refers to the object
 /// `to` of the package scope: Go's `addDeclDep`.
-fn add_decl_dep(check: &mut Checker<'_>, to: ObjId) {
+pub fn add_decl_dep(check: &mut Checker<'_>, to: ObjId) {
     let (Some(from), Some(to)) = (check.env.decl, decl_of(check, to)) else {
         return;
     };
@@ -146,9 +145,13 @@ fn operand_of(
             x.id = Some(id);
             x.mode = Mode::Builtin;
         }
+        ObjKind::Func { .. } => {
+            add_decl_dep(check, obj);
+            x.mode = Mode::Value;
+        }
         ObjKind::Nil => x.mode = Mode::Value,
         // No declaration that is built makes one of these.
-        ObjKind::PkgName { .. } | ObjKind::Func { .. } | ObjKind::Label { .. } => return,
+        ObjKind::PkgName { .. } | ObjKind::Label { .. } => return,
     }
     x.typ = typ;
 }

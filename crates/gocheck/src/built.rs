@@ -9,18 +9,21 @@ use std::error::Error;
 use std::fmt;
 
 use gosyntax::ast::{
-    ArrayType, BasicLit, BinaryExpr, CallExpr, ChanType, CompositeLit, Decl, Ellipsis, Expr,
-    ExprId, FieldList, FuncType, GenDecl, Id, Ident, IndexExpr, IndexListExpr, InterfaceType,
-    KeyValueExpr, MapType, Node, ParenExpr, SelectorExpr, SliceExpr, Spec, StarExpr, StructType,
-    Tree, TypeAssertExpr, TypeSpec, UnaryExpr, children,
+    ArrayType, BasicLit, BinaryExpr, BlockStmt, CallExpr, ChanType, CompositeLit, Decl, Ellipsis,
+    Expr, ExprId, FieldList, FuncDecl, FuncType, GenDecl, Id, Ident, IndexExpr, IndexListExpr,
+    InterfaceType, KeyValueExpr, MapType, Node, ParenExpr, SelectorExpr, SliceExpr, Spec, StarExpr,
+    Stmt, StructType, Tree, TypeAssertExpr, TypeSpec, UnaryExpr, children,
 };
 use gosyntax::token::Token;
+
+use crate::signature::receiver_base;
 
 /// Why a package is not checked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unchecked {
     /// A file has syntax other than declarations of constants,
-    /// variables and types whose expressions are names, literals,
+    /// variables and types, and of functions without type parameters
+    /// whose bodies are empty, whose expressions are names, literals,
     /// parentheses, operators, conversions, selectors, composite
     /// literals, index and slice expressions, type assertions and
     /// types, or an interface type whose methods Go sorts in an order
@@ -179,7 +182,18 @@ fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
                 let tok = tree.get::<GenDecl>(decl).tok;
                 matches!(tok, Token::Const | Token::Var | Token::Type)
             }
-            Decl::Func(_) => false,
+            // A receiver with type arguments declares type parameters.
+            Decl::Func(decl) => {
+                let decl: FuncDecl = tree.get(decl);
+                let recv = decl
+                    .recv
+                    .map(|list| tree.list(tree.get::<FieldList>(list).list));
+                let generic = recv.and_then(<[_]>::first).is_some_and(|field| {
+                    let base = receiver_base(tree, field.ty).0;
+                    matches!(kind(base), Built::Index(_) | Built::IndexList(_))
+                });
+                tree.get::<FuncType>(decl.ty).type_params.is_none() && !generic
+            }
         },
         // The parser gives a function type that is an expression no
         // type parameters.
@@ -191,7 +205,15 @@ fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
                 !matches!(built, Built::Other)
             }
         }
-        Node::Stmt(_) => false,
+        // Only the body of a function declaration is a statement that
+        // is built, and only when it is empty.
+        Node::Stmt(stmt) => {
+            if let Stmt::Block(block) = stmt.kind() {
+                tree.get::<BlockStmt>(block).list.is_empty()
+            } else {
+                false
+            }
+        }
     }
 }
 

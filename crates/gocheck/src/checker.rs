@@ -1,6 +1,8 @@
 //! The checker of one package: Go's `Checker`, its `checkFiles` and
 //! `initFiles`.
 
+use std::collections::HashMap;
+
 use goconstant::Value;
 use gosyntax::ast::{Id, Ident, Node, Pos, Tree};
 use gotypes::{ObjId, PkgId, Qualifier, ScopeId, Sizes, Store, TypeId, new_package};
@@ -11,6 +13,7 @@ use crate::cycles::direct_cycles;
 use crate::decl::{cleanup, package_objects};
 use crate::declinfo::{Decl, Declares, Group};
 use crate::delayed::{Delayed, process_delayed};
+use crate::funcs::Pending;
 use crate::info::FileInfo;
 use crate::initorder::{InitOrder, init_order};
 use crate::report::{Error, Span, at, error, span};
@@ -117,6 +120,14 @@ pub struct Checker<'a> {
     pub declared: Vec<TypeId>,
     /// The groups of variables that share a value.
     pub groups: Vec<Group>,
+    /// The methods whose receivers name a type, until every type of
+    /// the package is declared.
+    pub pending: Vec<Pending>,
+    /// The methods of each defined type of the package, until the type
+    /// is checked: Go's `methods`.
+    pub methods: HashMap<ObjId, Vec<ObjId>>,
+    /// Whether the package declares a method that a lookup can find.
+    pub any_method: bool,
     /// The order of the values of the variables.
     pub init_order: InitOrder,
     /// What the checker is in the middle of.
@@ -167,6 +178,9 @@ impl<'a> Checker<'a> {
             path: Vec::new(),
             declared: Vec::new(),
             groups: Vec::new(),
+            pending: Vec::new(),
+            methods: HashMap::new(),
+            any_method: false,
             init_order: InitOrder::default(),
             env: Env {
                 file: 0,

@@ -149,7 +149,7 @@ fn gather(cx: &mut Compare<'_>, walk: &mut Walk, at: usize, table: &mut Table) {
             for (index, &field) in (0..).zip(fields) {
                 table.field(store, field);
                 if let Some(typ) = embedded_type(store, field) {
-                    walk.embed(store, at, index, typ);
+                    walk.embed(at, index, typ);
                 }
             }
         }

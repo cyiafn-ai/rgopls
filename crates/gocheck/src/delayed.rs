@@ -1,12 +1,13 @@
 //! The checks that wait until every declaration is checked: what Go
 //! passes to `later`, and `processDelayed`.
 
-use gosyntax::ast::{ExprId, Pos};
+use gosyntax::ast::{BlockStmt, ExprId, Id, Pos};
 use gotypes::{ObjId, Type, TypeId, comparable, deref, settle_type_set, type_set, under};
 
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::cycles::valid_type;
+use crate::funcs::{check_field_uniqueness, func_body, valid_recv};
 use crate::operand::type_text;
 use crate::report::{error, soft_error, span};
 use crate::typesets::{overlap, settle};
@@ -79,6 +80,28 @@ pub enum Delayed {
         /// Where the type set had that one from.
         other_at: Pos,
     },
+    /// Whether the receiver `recv` of a method, whose base type is
+    /// written as `base` in `file`, may have methods.
+    ValidRecv {
+        /// The file of `base`.
+        file: usize,
+        /// The base type as written.
+        base: ExprId,
+        /// The receiver.
+        recv: ObjId,
+    },
+    /// Whether a field of the struct under the defined type has the
+    /// name of one of its methods.
+    FieldUniqueness(TypeId),
+    /// The body `body` of the function `obj`, in `file`.
+    FuncBody {
+        /// The file of the body.
+        file: usize,
+        /// The body.
+        body: Id<BlockStmt>,
+        /// The function.
+        obj: ObjId,
+    },
 }
 
 /// Puts `action` off until every declaration is checked: Go's
@@ -131,6 +154,15 @@ pub fn process_delayed(check: &mut Checker<'_>) {
             } => {
                 check.enter(file);
                 overlap(check, at, methods, other_at);
+            }
+            Delayed::ValidRecv { file, base, recv } => {
+                check.enter(file);
+                valid_recv(check, span(check, base), recv);
+            }
+            Delayed::FieldUniqueness(named) => check_field_uniqueness(check, named),
+            Delayed::FuncBody { file, body, obj } => {
+                check.enter(file);
+                func_body(check, body, obj);
             }
         }
     }

@@ -82,6 +82,22 @@ impl Seen {
     }
 }
 
+/// The place among `earlier` of the type `typ`, or else of one that is
+/// identical to it, as Go's `lookupType`. Two fields without a type are
+/// one too.
+fn same_as(store: &Store, earlier: &[Deeper], typ: Option<TypeId>) -> Option<usize> {
+    let same = earlier
+        .iter()
+        .position(|earlier| earlier.embedded.typ == typ);
+    same.or_else(|| {
+        let typ = typ?;
+        earlier.iter().position(|earlier| {
+            let earlier = earlier.embedded.typ;
+            earlier.is_some_and(|earlier| identical(store, earlier, typ))
+        })
+    })
+}
+
 /// A walk through a type and what it embeds, one depth at a time.
 ///
 /// A type has a place: 0 for the type the walk starts from, and the
@@ -150,38 +166,44 @@ impl Walk {
     }
 
     /// Puts the type of the embedded field `field` of the type at
-    /// `from` on the next depth, behind a pointer or not. A type that is
-    /// there already is marked as embedded more than once instead.
-    pub fn embed(&mut self, store: &Store, from: usize, field: u32, typ: Pointee) {
+    /// `from` on the next depth, behind a pointer or not.
+    pub fn embed(&mut self, from: usize, field: u32, typ: Pointee) {
         let (typ, pointer) = typ;
         let parent = self.get(from);
-        let (indirect, multiples) = (parent.indirect || pointer, parent.multiples);
-        let next = self.level.end.saturating_sub(1);
-        // Two fields without a type are one too, as for Go.
-        let same = |earlier: &Deeper| {
-            let both = earlier.embedded.typ.zip(typ);
-            earlier.embedded.typ == typ
-                || both.is_some_and(|(earlier, typ)| identical(store, earlier, typ))
-        };
-        let earlier = self
-            .deeper
-            .iter_mut()
-            .skip(next)
-            .find(|earlier| same(earlier));
-        if let Some(earlier) = earlier {
-            earlier.embedded.multiples = true;
-            return;
-        }
         let embedded = Embedded {
             typ,
-            indirect,
-            multiples,
+            indirect: parent.indirect || pointer,
+            multiples: parent.multiples,
         };
         self.deeper.push(Deeper {
             embedded,
             from,
             field,
         });
+    }
+
+    /// Keeps one of the types of the next depth that are identical, and
+    /// marks it as embedded more than once, as Go's
+    /// `consolidateMultiples`. Go does it only when it goes down a
+    /// depth, so a lookup that ends first never compares them: two
+    /// interfaces are compared by their type sets, and computing one may
+    /// report an error.
+    fn consolidate(&mut self, store: &Store) {
+        let start = self.level.end.saturating_sub(1).min(self.deeper.len());
+        let mut kept = start;
+        for at in start..self.deeper.len() {
+            let typ = self.deeper.get(at).and_then(|deeper| deeper.embedded.typ);
+            let earlier = self.deeper.get(start..kept).unwrap_or_default();
+            let Some(same) = same_as(store, earlier, typ) else {
+                self.deeper.swap(kept, at);
+                kept += 1;
+                continue;
+            };
+            if let Some(earlier) = self.deeper.get_mut(start + same) {
+                earlier.embedded.multiples = true;
+            }
+        }
+        self.deeper.truncate(kept);
     }
 
     /// Goes one depth down and says whether there is a type.
@@ -195,6 +217,7 @@ impl Walk {
     /// as deep as there are types is in such a ring: it ends here, and
     /// the types are noted as stuck.
     pub fn descend(&mut self, store: &Store) -> bool {
+        self.consolidate(store);
         self.level = self.level.end..self.deeper.len() + 1;
         self.depth += 1;
         if self.depth > store.types.len().saturating_mul(2).saturating_add(2) {

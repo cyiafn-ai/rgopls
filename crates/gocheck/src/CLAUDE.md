@@ -21,6 +21,10 @@ takes the `Checker`, because a type has one `impl` block here.
 - `resolve.rs` declares the constants, the variables and the types
   of the package scope: Go's `collectObjects`, `arityMatch` and
   `declarePkgObj`.
+- `funcs.rs` is the functions and methods of the package: their part
+  of `collectObjects`, `resolveBaseTypeName`, `funcDecl`,
+  `collectMethods`, `checkFieldUniqueness`, `validRecv` and `funcBody`
+  for an empty body.
 - `scope.rs` declares an object in a scope and reports a name that
   is declared twice: Go's `declare`.
 - `decl.rs` checks a declaration, also from the middle of another:
@@ -63,7 +67,7 @@ takes the `Checker`, because a type has one `impl` block here.
 - `structs.rs` is a struct type as written: Go's `structType`,
   `embeddedFieldIdent`, `declareInSet` and `tag`.
 - `signature.rs` is a function type as written: Go's `funcType`,
-  `collectParams` and `declareParams`.
+  `collectRecv`, `collectParams` and `declareParams`.
 - `interfaces.rs` is an interface type as written: Go's
   `interfaceType`.
 - `union.rs` is an element of an interface that is a type or a union
@@ -123,7 +127,9 @@ get a value, the file of the value and the value as written.
 ## What is checked so far
 
 `built` allows files whose declarations are `const`, `var` and `type`
-declarations without type parameters and whose expressions are names,
+declarations without type parameters, and functions and methods
+without type parameters whose body is missing or empty, and whose
+expressions are names,
 literals, parentheses, operators with one or two operands, `*x`,
 selectors, composite literals, index and slice expressions, type
 assertions, calls,
@@ -289,7 +295,12 @@ where Go panics or never ends: `gotypes` notes a question that Go's
 checker has no answer for, also a walk through embedded fields that
 is twice as deep as the store has types (`Walk::descend`), and
 `update_expr_type` notes Go's assertion. On every recorded package
-`stuck` is true exactly where Go panicked or was silent. Where
+but one `stuck` is true exactly where Go panicked or was silent. The
+one is Go's assertion that a defined type being declared has a
+right-hand side, asked through aliases that hold each other in a
+composite literal of the length of its array; the checker here walks
+the aliases without end afterwards and declines the package as too
+deep. Where
 Go's stack overflows, `valid_type` goes down as Go does, through
 `nested`, and the package is declined with `Unchecked::Deep`.
 
@@ -352,8 +363,8 @@ one; what a pointer points to must be complete too; and then
   method of a type (a method expression) a new function type whose
   first parameter is the receiver: at the place and of the package
   of the method's receiver, with the type that was written, and
-  named `_` if the next parameter has a name. Only interfaces have
-  methods so far.
+  named like the receiver, or `_`, if the next parameter has a name
+  ("Functions and methods").
 - A name that is not found is reported with what the type has under
   the name in other letters (`lookup_any_case`): always for a field
   or method of this package, and for the `Error` of the universe
@@ -439,6 +450,67 @@ Go facts that the code keeps:
 - The elements of a literal of a type without literals stay
   untyped in the record: nothing gives them a type.
 
+
+## Functions and methods
+
+A function or a method is a `Decl` with `Declares::Func`, numbered
+like the others, so `decl_of` finds a method too. `declare_func`
+follows Go's `collectObjects`: a receiver list without a field is
+`method has no receiver` and the function a plain one; `init` and
+`main` of package `main` must have no parameters and no results
+(soft errors); `init` is in no scope but has the package scope as
+its parent, and must have a body; a method is in no scope. A method
+whose receiver names its base type by an identifier, and whose name
+is not `_`, waits in `Checker::pending` until every file is read.
+Then `associate_methods` follows the name through aliases as written,
+with at most one pointer, to a defined type (Go's
+`resolveBaseTypeName`), notes whether the receiver is a pointer, and
+lists the method for that type in `Checker::methods`.
+
+`obj_decl` of a type then calls `collect_methods` after `type_decl`:
+a second method of one name is `already declared at` the first, the
+others are added to the defined type, and a delayed check reports a
+field of the struct under it that has a method's name.
+
+`func_decl` gives the function the empty signature first, reads the
+signature with the scope of the whole declaration, and writes it into
+that same signature, as Go fills its `sig` in place: a use of the
+function while its signature is read sees `func()`, and a method
+expression of it then has no receiver (`illegal cycle in method
+declaration`). The receiver is checked later (`valid_recv`): its base
+type, after one pointer and aliases, must be a defined type of this
+package, not made by cgo, without a pointer or an interface under it.
+A body is checked later too (`func_body`): a checked body is empty,
+so a function with results misses its return.
+
+A function is neither a value nor a definition on a cycle of
+declarations (`valid_cycle`), and keeps its signature when it is
+reached again. A cycle of one function is `invalid cycle in
+declaration: f refers to itself`. In the order of the values the
+functions are taken out as Go's `dependencyGraph` does: a variable
+waits for what it reaches through functions, and `find_path` still
+walks through them to report a cycle.
+
+A name of a function is a value and a reference of the declaration
+around it. A selector that finds a declared method checks it first,
+and is a reference too. A method with a pointer receiver that the
+operand cannot reach is `cannot call pointer method` or, of a type,
+`invalid method expression`. The first parameter of a method
+expression has the receiver's name, or `_`, if the next one has a
+name.
+
+Go's `missingMethod` checks the declarations of the methods it finds
+while it asks whether a type has the methods of an interface, so an
+error in a method's signature can be reported in the middle of an
+assignment. The lookup of `gotypes` cannot check a declaration, so
+`declare_wanted` walks the methods of the interface first, in Go's
+order: each method found (Go's `lookupFieldOrMethodImpl`, which also
+finds the methods of a defined pointer type and gives no method of a
+pointer receiver to a value) until one is missing or of another type,
+and the one in other letters where a cause is wanted. Assignments,
+comparisons, conversions and assertions call it before they ask; for
+the first three `implements` has answered already where either type
+is invalid or a type set is empty.
 
 ## Index and slice expressions
 
@@ -743,13 +815,7 @@ was a deliberate break that no recorded package noticed.
   name`. The parser gives an embedded field an identifier, a
   selector, either with type arguments, or a pointer to one of them,
   and the blank name where none is written. Such a tree is declined.
-- `selector`: the branch for the name of an imported package, the
-  words `cannot call pointer method` and `invalid method
-  expression`, which need a method with a pointer for its receiver,
-  and the name of the receiver for the first parameter of a method
-  expression, which no method of an interface has. `look_up` still
-  tells the lookup whether the operand is a variable, though no
-  answer depends on it yet.
+- `selector`: the branch for the name of an imported package.
 - `lookupError`: the words for a name that another package does not
   export. The only method of another package is the `Error` of the
   universe.
@@ -789,10 +855,10 @@ was a deliberate break that no recorded package noticed.
   both named and anonymous parameters`. The parser puts a bad
   expression where `...` is misplaced and gives every parameter of a
   mixed list a name. Such a tree is declined.
-- `funcType`: receivers and type parameters.
-- `cycleError`: `invalid cycle in declaration: a refers to itself`,
+- `funcType`: type parameters, and receivers with them.
+- `cycleError`: `invalid cycle in declaration: a refers to itself`
   for one constant or variable alone. `validCycle` leaves those to
-  the order of the values.
+  the order of the values; only a function reaches it.
 - `objDecl`: the test that a constant or a variable reached again
   has no type. `ident` asks only for one without a type.
 - `typeDecl`: type parameters, and the rule that a type parameter
@@ -864,7 +930,7 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Local variables, type switches, function literals,
-type parameters, functions and statements, calls of functions and of
+Local variables, type switches, function literals, type
+parameters, statements in bodies, calls of functions and of
 `append`, imports, and with them the rest of Go's `Info`:
-instances, and the implicits other than parameters.
+instances, and the implicits other than parameters and receivers.

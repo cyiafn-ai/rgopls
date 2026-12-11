@@ -225,6 +225,36 @@ func composed(n int) string {
 	return src.String()
 }
 
+// declared is a file of n declarations of eight kinds: a struct type,
+// a method of it by value and one by pointer, a function without a
+// body, a variable of the struct, and three variables whose values are
+// a method value, a method expression and the function.
+func declared(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		switch at % 8 {
+		case 0:
+			fmt.Fprintf(&src, "type T%d struct{ x int; s []string }\n", at)
+		case 1:
+			fmt.Fprintf(&src, "func (t T%d) M%d(a int, b ...string) {}\n", at-1, at)
+		case 2:
+			fmt.Fprintf(&src, "func (t *T%d) P%d(m map[string]int) {}\n", at-2, at)
+		case 3:
+			fmt.Fprintf(&src, "func F%d(x, y int, t T%d) (int, error)\n", at, at-3)
+		case 4:
+			fmt.Fprintf(&src, "var v%d T%d\n", at, at-4)
+		case 5:
+			fmt.Fprintf(&src, "var m%d = v%d.M%d\n", at, at-1, at-4)
+		case 6:
+			fmt.Fprintf(&src, "var e%d = (*T%d).P%d\n", at, at-6, at-4)
+		default:
+			fmt.Fprintf(&src, "var f%d func(int, int, T%d) (int, error) = F%d\n", at, at-7, at-4)
+		}
+	}
+	return src.String()
+}
+
 // called is a file of n declarations of eight kinds: a slice and a map
 // that make makes, the length and capacity of the slice, a constant of
 // lengths, the least of three values, a complex number, a pointer that
@@ -458,4 +488,5 @@ func main() {
 	timed("check/indexes", indexed(count))
 	timed("check/asserts", asserted(count))
 	timed("check/builtins", called(count))
+	timed("check/funcs", declared(count))
 }

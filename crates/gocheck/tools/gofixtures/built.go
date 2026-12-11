@@ -18,6 +18,11 @@ func plain(n ast.Node) bool {
 		return n.Tok == token.CONST || n.Tok == token.VAR || n.Tok == token.TYPE
 	case *ast.TypeSpec:
 		return n.TypeParams == nil
+	case *ast.FuncDecl:
+		return n.Type.TypeParams == nil && !genericRecv(n.Recv)
+	case *ast.BlockStmt:
+		// Only the body of a function, and only an empty one.
+		return len(n.List) == 0
 	case *ast.BadExpr, *ast.Ident, *ast.BasicLit, *ast.ParenExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.StarExpr, *ast.CallExpr:
 	case *ast.SelectorExpr:
 	case *ast.CompositeLit, *ast.KeyValueExpr:
@@ -30,6 +35,23 @@ func plain(n ast.Node) bool {
 		return false
 	}
 	return true
+}
+
+// genericRecv reports whether a receiver has type arguments, which
+// declare type parameters.
+func genericRecv(recv *ast.FieldList) bool {
+	if recv == nil || len(recv.List) == 0 {
+		return false
+	}
+	base := ast.Unparen(recv.List[0].Type)
+	if star, _ := base.(*ast.StarExpr); star != nil {
+		base = ast.Unparen(star.X)
+	}
+	switch base.(type) {
+	case *ast.IndexExpr, *ast.IndexListExpr:
+		return true
+	}
+	return false
 }
 
 // sortable reports whether the methods of an interface type stay in
@@ -71,7 +93,8 @@ const panicked = "panic"
 
 // mayDecline reports whether the files have what the Rust checker
 // declines once it reaches it: a call of `append`, a call of what may
-// be a value of a function type, or a struct tag that is no UTF-8.
+// be a value of a function type (a function among them), or a struct
+// tag that is no UTF-8.
 // If go/types panics on such a package, nobody knows whether it would
 // have reached that place, so the Rust checker may also decline the
 // package: the record has both answers.
@@ -79,6 +102,9 @@ func mayDecline(files []*ast.File) bool {
 	vars := map[string]bool{}
 	for _, file := range files {
 		for _, decl := range file.Decls {
+			if fun, _ := decl.(*ast.FuncDecl); fun != nil {
+				vars[fun.Name.Name] = true
+			}
 			if gen, _ := decl.(*ast.GenDecl); gen != nil && gen.Tok == token.VAR {
 				for _, spec := range gen.Specs {
 					if spec, _ := spec.(*ast.ValueSpec); spec != nil {
@@ -139,8 +165,9 @@ func utf8Tag(lit *ast.BasicLit) bool {
 // is the same as `built` in the crate's `src/built.rs`, and the
 // records hold both sides to it.
 //
-// A package is built when its files have only constant, variable and
-// type declarations, their expressions and types are of the kinds of
+// A package is built when its files have only constant, variable,
+// type and function declarations, functions without type parameters
+// and with no body or an empty one, their expressions and types are of the kinds of
 // plain, no call that the checker reached calls `append` or a value
 // of a function type, and no struct type that it
 // reached has a tag that is no UTF-8. The syntax is asked before

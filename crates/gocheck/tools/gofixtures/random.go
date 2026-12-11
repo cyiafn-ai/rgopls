@@ -41,6 +41,9 @@ type generator struct {
 	// calls says that it calls built-in functions too: two packages
 	// of three do.
 	calls bool
+	// declares says that it declares functions and methods too: one
+	// package of two does.
+	declares bool
 	// later are the types that a composing file declares after the
 	// one that is being written.
 	later []string
@@ -578,6 +581,9 @@ func (g *generator) file(name string) string {
 	for range more {
 		out += g.decl() + "\n"
 	}
+	if g.declares {
+		out += g.funcDecls()
+	}
 	if g.chance(7) {
 		out = g.edit(out)
 	}
@@ -634,6 +640,7 @@ func (g *generator) pkg() (string, []string) {
 	g.indexes = g.selects && !g.chance(4)
 	g.asserts = g.selects && !g.chance(4)
 	g.calls = !g.chance(3)
+	g.declares = g.chance(2)
 	name := "p"
 	if g.chance(15) {
 		name = pick(g, []string{"main", "_", "q", "init"})

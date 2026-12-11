@@ -4,7 +4,7 @@
 
 use gosyntax::ast::{ExprId, unparen};
 use gotypes::{
-    Basic, ChanDir, ObjId, Object, Type, TypeId, VarKind, default_type, has_name, identical,
+    Basic, ChanDir, ObjId, Object, Store, Type, TypeId, VarKind, default_type, has_name, identical,
     is_interface, is_typed, is_valid, resolve_under, unalias, under, unmet, unmet_cause,
 };
 
@@ -14,6 +14,7 @@ use crate::checker::Checker;
 use crate::code::Code;
 use crate::decl::{set_type, type_of};
 use crate::expr::expr;
+use crate::funcs::{Asker, declare_wanted};
 use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
 use crate::report::{error, span, span_of};
 use crate::untyped::{implicit, take};
@@ -52,7 +53,7 @@ impl Unassignable {
 /// error stays the only one. A refusal has a cause only with
 /// `explain`.
 pub fn assignable_to(
-    check: &Checker<'_>,
+    check: &mut Checker<'_>,
     x: &Operand,
     target: TypeId,
     explain: bool,
@@ -75,8 +76,10 @@ pub fn assignable_to(
     if identical(store, vu, tu) && unnamed {
         return Ok(());
     }
-    let interface = |typ| matches!(store.types.get(typ), Type::Interface(_));
-    if interface(tu) || is_interface_ptr(check, tu) {
+    let interface = |store: &Store, typ| matches!(store.types.get(typ), Type::Interface(_));
+    if interface(store, tu) || is_interface_ptr(check, tu) {
+        declare_wanted(check, (v, t), Asker::Implements { cause: explain });
+        let store = &*check.store;
         let Some(lacking) = unmet(store, v, t, false) else {
             return Ok(());
         };
@@ -88,9 +91,13 @@ pub fn assignable_to(
             cause: cause.unwrap_or_default(),
         });
     }
-    if interface(vu) && unmet(store, t, v, false).is_none() {
-        return Err(Unassignable::because("need type assertion".to_owned()));
+    if interface(store, vu) {
+        declare_wanted(check, (t, v), Asker::Implements { cause: false });
+        if unmet(check.store, t, v, false).is_none() {
+            return Err(Unassignable::because("need type assertion".to_owned()));
+        }
     }
+    let store = &*check.store;
     // A channel that sends and receives can become one that does
     // less, unless both types have names.
     if let (Type::Chan(from), Type::Chan(to)) = (store.types.get(vu), store.types.get(tu))

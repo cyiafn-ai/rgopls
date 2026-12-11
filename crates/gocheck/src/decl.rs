@@ -13,9 +13,10 @@ use crate::assign::{init_const, init_var, init_vars, new_target};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::cycles::valid_cycle;
-use crate::declinfo::Declares;
+use crate::declinfo::{Decl, Declares};
 use crate::delayed::{Delayed, later};
 use crate::expr::expr;
+use crate::funcs::{collect_methods, func_decl};
 use crate::operand::{Operand, type_text};
 use crate::report::{at, error, span};
 use crate::typesets::{resume, settle};
@@ -29,6 +30,15 @@ use crate::version::Since;
 /// so because an alias must know what it stands for before a value
 /// asks.
 pub fn package_objects(check: &mut Checker<'_>) {
+    // A type that `direct_cycles` made invalid is never checked, but
+    // its methods are still compared with each other.
+    for at in 0..check.type_decls.len() {
+        let decl = check.type_decls.get(at).map(|&decl| decl_at(check, decl));
+        let obj = decl.flatten().map(|decl| decl.obj);
+        if let Some(obj) = obj.filter(|&obj| type_of(check, obj).is_some()) {
+            collect_methods(check, obj);
+        }
+    }
     for alias in [false, true] {
         for at in 0..check.type_decls.len() {
             let Some(&decl) = check.type_decls.get(at) else {
@@ -44,6 +54,11 @@ pub fn package_objects(check: &mut Checker<'_>) {
     for decl in 0..check.decls.len() {
         obj_decl(check, decl);
     }
+}
+
+/// The declaration numbered `at`.
+fn decl_at<'c>(check: &'c Checker<'_>, at: u32) -> Option<&'c Decl> {
+    check.decls.get(usize::try_from(at).ok()?)
 }
 
 /// The number of the declaration of `obj`, if the package scope
@@ -85,8 +100,10 @@ pub fn obj_decl(check: &mut Checker<'_>, at: usize) {
     if grey {
         // A constant or a variable is asked only while it has no type
         // (`ident`), so it has none here, which is Go's other reason.
-        let value = !decl.is_type();
-        if !valid_cycle(check, at) || value {
+        // A function keeps the empty signature it has while it is
+        // checked, whatever the cycle is.
+        let (value, func) = (!decl.is_type(), decl.is_func());
+        if (!valid_cycle(check, at) || value) && !func {
             set_type(check, obj, Basic::Invalid.id());
         }
         return;
@@ -114,7 +131,12 @@ pub fn obj_decl(check: &mut Checker<'_>, at: usize) {
             check.env.decl = None;
             if let Some(rhs) = typ {
                 type_decl(check, obj, rhs, assign);
+                collect_methods(check, obj);
             }
+        }
+        Declares::Func(id) => {
+            check.env.decl = None;
+            func_decl(check, obj, id);
         }
     }
     resume(check, outer);
