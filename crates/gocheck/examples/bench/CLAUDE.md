@@ -1,8 +1,8 @@
 # crates/gocheck/examples/bench
 
 - `funcs.rs` makes the files of the cases of functions: functions
-  and methods, calls, bodies of statements, function literals and
-  local types.
+  and methods, calls, bodies of statements, function literals,
+  local types and control flow.
 - `main.rs` times the check of packages of constant, variable and
   type declarations after the parser: a block of ten constants, a table of
   1,000 constants of eight kinds that refer to earlier ones, 1,000

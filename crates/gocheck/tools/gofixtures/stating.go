@@ -47,7 +47,7 @@ func (g *generator) localList(most int) string {
 // stmt is a random statement of a body that goes straight on, with
 // blocks down to depth, or a declaration of local types.
 func (g *generator) stmt(depth int) string {
-	switch g.random.IntN(21) {
+	switch g.random.IntN(28) {
 	case 0, 1, 2:
 		lhs := pick(g, locals)
 		for g.chance(3) {
@@ -104,8 +104,78 @@ func (g *generator) stmt(depth int) string {
 			return "type (\n\t" + g.typeSpec() + "\n\t" + g.typeSpec() + "\n)"
 		}
 		return "type " + g.typeSpec()
+	case 20, 21:
+		if depth > 0 {
+			return g.ifStmt(depth - 1)
+		}
+	case 22, 23:
+		if depth > 0 {
+			return g.switchStmt(depth - 1)
+		}
+	case 24, 25:
+		if depth > 0 {
+			return g.forStmt(depth - 1)
+		}
+	case 26, 27:
+		return pick(g, []string{"break", "continue", "fallthrough"})
 	}
 	return pick(g, []string{"x", "y", "z", "a"}) + " := " + g.localValue()
+}
+
+// condition is a random condition, now and then no boolean.
+func (g *generator) condition() string {
+	return pick(g, []string{"x == y", "ok", "true", "x < 1", "b", "!ok", "x", "nil", "1", "c"})
+}
+
+// header is a random simple statement before a condition, or none.
+func (g *generator) header() string {
+	return pick(g, []string{"", "", "", "x := 1; ", "x, ok := 1, true; ", "x++; ", "f(); ", "ok = x == 1; "})
+}
+
+// ifStmt is a random if statement with blocks down to depth.
+func (g *generator) ifStmt(depth int) string {
+	out := "if " + g.header() + g.condition() + " " + g.block(depth)
+	switch g.random.IntN(3) {
+	case 0:
+		out += " else " + g.block(depth)
+	case 1:
+		out += " else " + g.ifStmt(depth)
+	}
+	return out
+}
+
+// switchStmt is a random expression switch with clauses down to
+// depth.
+func (g *generator) switchStmt(depth int) string {
+	out := "switch " + g.header()
+	if g.chance(2) {
+		out += pick(g, []string{"x", "y", "1", "c", "s", "x + 1", "f", "any(x)", "m", "nil", "\"s\"", "1.5"}) + " "
+	}
+	out += "{\n"
+	for range g.random.IntN(5) {
+		if g.chance(5) {
+			out += "\tdefault:\n"
+		} else {
+			out += "\tcase " + g.localList(3) + ":\n"
+		}
+		for range g.random.IntN(3) {
+			out += "\t\t" + g.stmt(depth) + "\n"
+		}
+	}
+	return out + "}"
+}
+
+// forStmt is a random for statement without range with a body down
+// to depth.
+func (g *generator) forStmt(depth int) string {
+	switch g.random.IntN(4) {
+	case 0:
+		return "for " + g.block(depth)
+	case 1:
+		return "for " + g.condition() + " " + g.block(depth)
+	}
+	post := pick(g, []string{"", "i++", "i += 2", "x = 1", "f()", "i := 1", "i--"})
+	return "for " + pick(g, []string{"", "i := 0", "i, j := 0, 1", "x = 1"}) + "; " + pick(g, []string{"", "i < 3", "ok", "1"}) + "; " + post + " " + g.block(depth)
 }
 
 // block is a random block of statements.

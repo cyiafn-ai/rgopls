@@ -27,6 +27,7 @@ mod declinfo;
 mod deep;
 mod delayed;
 mod expr;
+mod flow;
 mod funcs;
 mod ident;
 mod index;
@@ -49,6 +50,7 @@ mod source;
 mod stmt;
 mod structlit;
 mod structs;
+mod terminating;
 #[cfg(test)]
 mod tests;
 mod typesets;

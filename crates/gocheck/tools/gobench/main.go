@@ -332,6 +332,18 @@ func localized(n int) string {
 	return src.String()
 }
 
+// flowing is a file of n functions of control flow: a loop with a
+// condition that continues or breaks, and a switch whose case falls
+// through to the default.
+func flowing(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		fmt.Fprintf(&src, "func F%d(x int, s []int) int {\n\tn := 0\n\tfor i := 0; i < len(s); i++ {\n\t\tif s[i] < 0 {\n\t\t\tcontinue\n\t\t} else if s[i] > x {\n\t\t\tbreak\n\t\t}\n\t\tn += s[i]\n\t}\n\tswitch n %% 3 {\n\tcase 0:\n\t\treturn n\n\tcase 1, 2:\n\t\tn++\n\t\tfallthrough\n\tdefault:\n\t\treturn n * 2\n\t}\n}\n", at)
+	}
+	return src.String()
+}
+
 // called is a file of n declarations of eight kinds: a slice and a map
 // that make makes, the length and capacity of the slice, a constant of
 // lengths, the least of three values, a complex number, a pointer that
@@ -570,4 +582,5 @@ func main() {
 	timed("check/bodies", bodied(count))
 	timed("check/closures", closured(count))
 	timed("check/locals", localized(count))
+	timed("check/flow", flowing(count))
 }

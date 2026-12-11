@@ -1,29 +1,32 @@
 //! Statements in the body of a function: Go's `funcBody`, `usage`,
-//! `stmtList`, `stmt` for the statements that are built,
-//! `suspendedCall` and `isTerminating` of `return.go`.
+//! `stmtList`, `stmt` for the statements that go straight on and
+//! `suspendedCall`. `flow.rs` has those of control flow.
 
 use goconstant::make_int64;
 use gosyntax::ast::{
     AssignStmt, BlockStmt, CallExpr, ExprId, Id, IncDecStmt, List, ReturnStmt, SendStmt, Stmt,
-    StmtId, unparen,
+    StmtId,
 };
 use gosyntax::token::Token;
 use gotypes::{
-    Basic, Info, Name, ObjId, ObjKind, Type, TypeId, VarKind, all_basic, new_scope, object_string,
+    Basic, Info, Name, ObjId, ObjKind, ScopeId, Type, TypeId, VarKind, all_basic, new_scope,
+    object_string,
 };
 
 use crate::assign::assignment;
 use crate::assignments::{assign_var, assign_vars, init_vars, short_var_decl};
 use crate::binary::{Operation, operate};
-use crate::built::{Built, Straight, Unchecked, kind, straight};
+use crate::built::{Straight, Unchecked, straight};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::delayed::process_delayed;
 use crate::expr::{ExprKind, INVALID_OP, expr, raw_expr};
+use crate::flow::{branch, for_stmt, if_stmt, switch_stmt};
 use crate::ident::lookup;
 use crate::local::decl_stmt;
 use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
 use crate::report::{at, at_obj, error, report, soft_error, span, span_of, within};
+use crate::terminating::is_terminating_list;
 use crate::unary::chan_elem;
 
 /// Checks the body `body` of a function of the signature `sig`:
@@ -51,7 +54,7 @@ pub fn func_body(
         .results
         .filter(|&results| !check.store.types.vars(Some(results)).is_empty());
     let block: BlockStmt = check.tree().get(body);
-    stmt_list(check, block.list);
+    stmt_list(check, Ctxt::default(), block.list);
     if check.env.results.is_some() && !is_terminating_list(check, block.list) {
         let msg = "missing return".to_owned();
         error(check, at(check, block.rbrace), Code::MissingReturn, msg);
@@ -64,7 +67,7 @@ pub fn func_body(
 /// Reports the local variables of `scope` and of the blocks inside
 /// it that nothing uses, each scope in the order of the source: Go's
 /// `usage`. The scope of a function inside is its own body's.
-fn usage(check: &mut Checker<'_>, scope: gotypes::ScopeId) {
+fn usage(check: &mut Checker<'_>, scope: ScopeId) {
     let mut unused: Vec<ObjId> = check
         .store
         .scopes
@@ -101,17 +104,78 @@ fn usage(check: &mut Checker<'_>, scope: gotypes::ScopeId) {
     }
 }
 
-/// Checks the statements `list`: Go's `stmtList`.
-fn stmt_list(check: &mut Checker<'_>, list: List<StmtId>) {
-    for &s in check.tree().list(list) {
-        stmt(check, s);
+/// Where a statement is, as far as `break`, `continue` and
+/// `fallthrough` care: Go's `stmtContext`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ctxt(u8);
+
+impl Ctxt {
+    /// `break` is allowed.
+    pub const BREAK_OK: Self = Self(1);
+    /// `continue` is allowed.
+    pub const CONTINUE_OK: Self = Self(1 << 1);
+    /// `fallthrough` is allowed.
+    pub const FALLTHROUGH_OK: Self = Self(1 << 2);
+    /// The statement is in the last clause of a switch.
+    pub const FINAL_SWITCH_CASE: Self = Self(1 << 3);
+    /// The statement is in a type switch.
+    pub const IN_TYPE_SWITCH: Self = Self(1 << 4);
+
+    /// Whether every bit of `bits` is set.
+    pub const fn has(self, bits: Self) -> bool {
+        self.0 & bits.0 == bits.0
+    }
+
+    /// The context with the bits `bits` set too.
+    pub const fn with(self, bits: Self) -> Self {
+        Self(self.0 | bits.0)
+    }
+
+    /// The context without the bits `bits`.
+    pub const fn without(self, bits: Self) -> Self {
+        Self(self.0 & !bits.0)
     }
 }
 
-/// Checks the statement `s`, and then what it put off: Go's `stmt`.
-fn stmt(check: &mut Checker<'_>, s: StmtId) {
+/// Checks the statements `list`: Go's `stmtList`. Empty statements at
+/// the end are left out, so that a `fallthrough` before them is
+/// still the last statement.
+pub fn stmt_list(check: &mut Checker<'_>, ctxt: Ctxt, list: List<StmtId>) {
+    let list = check.tree().list(list);
+    let end = list
+        .iter()
+        .rposition(|s| !matches!(s.kind(), Stmt::Empty(_)))
+        .map_or(0, |last| last + 1);
+    let may_fall = ctxt.has(Ctxt::FALLTHROUGH_OK);
+    let inner = ctxt.without(Ctxt::FALLTHROUGH_OK);
+    for (at, &s) in list.iter().take(end).enumerate() {
+        let inner = if may_fall && at + 1 == end {
+            inner.with(Ctxt::FALLTHROUGH_OK)
+        } else {
+            inner
+        };
+        stmt(check, inner, s);
+    }
+}
+
+/// Checks the statement `s`, if there is one, where nothing allows
+/// `break`: Go's `simpleStmt`.
+pub fn simple_stmt(check: &mut Checker<'_>, s: Option<StmtId>) {
+    if let Some(s) = s {
+        stmt(check, Ctxt::default(), s);
+    }
+}
+
+/// Checks the statement `s` in the context `ctxt`, and then what it
+/// put off: Go's `stmt`.
+pub fn stmt(check: &mut Checker<'_>, ctxt: Ctxt, s: StmtId) {
     let top = check.delayed.len();
     let tree = check.tree();
+    let inner = ctxt.without(
+        Ctxt::FALLTHROUGH_OK
+            .with(Ctxt::FINAL_SWITCH_CASE)
+            .with(Ctxt::IN_TYPE_SWITCH),
+    );
     match straight(s) {
         Straight::Nothing => {}
         Straight::Decl(decl) => decl_stmt(check, tree.get(decl).decl),
@@ -122,25 +186,34 @@ fn stmt(check: &mut Checker<'_>, s: StmtId) {
         Straight::Go(id) => suspended_call(check, "go", tree.get(id).call),
         Straight::Defer(id) => suspended_call(check, "defer", tree.get(id).call),
         Straight::Return(id) => return_stmt(check, id),
-        Straight::Block(id) => block(check, id),
+        Straight::Block(id) => {
+            let outer = open_scope(check, s);
+            stmt_list(check, inner, tree.get(id).list);
+            check.env.scope = outer;
+        }
+        Straight::If(id) => if_stmt(check, inner, id),
+        Straight::Switch(id) => switch_stmt(check, inner, id),
+        Straight::For(id) => for_stmt(check, inner, id),
+        Straight::Branch(id) => branch(check, ctxt, id),
         Straight::Other => check.decline(Unchecked::Syntax),
     }
     process_delayed(check, top);
 }
 
-/// Checks the block `id` in a scope of its own: Go's `openScope`.
-fn block(check: &mut Checker<'_>, id: Id<BlockStmt>) {
+/// Opens the scope of the statement `s`, from its start to its end,
+/// and answers the scope it is in: Go's `openScope`. The caller
+/// returns to that scope when the statement ends.
+pub fn open_scope(check: &mut Checker<'_>, s: StmtId) -> ScopeId {
     let tree = check.tree();
     let outer = check.env.scope;
     let lift = |pos| check.files.lift(check.env.file, pos);
-    let extent = [lift(tree.pos(id)), lift(tree.end(id))];
+    let extent = [lift(tree.pos(s)), lift(tree.end(s))];
     let scope = new_scope(check.store, Some(outer), extent);
     if let Some(info) = check.found() {
-        info.record_block_scope(tree, id, scope);
+        info.record_stmt_scope(s, scope);
     }
     check.env.scope = scope;
-    stmt_list(check, tree.get(id).list);
-    check.env.scope = outer;
+    outer
 }
 
 /// Checks an expression that stands as a statement: only a call or a
@@ -343,39 +416,5 @@ fn return_stmt(check: &mut Checker<'_>, id: Id<ReturnStmt>) {
             ),
         ];
         report(check, Code::OutOfScopeResult, false, &parts);
-    }
-}
-
-/// Whether the statements `list` end the function: the last one that
-/// is not empty does. Go's `isTerminatingList`.
-fn is_terminating_list(check: &Checker<'_>, list: List<StmtId>) -> bool {
-    let list = check.tree().list(list);
-    let ending = list
-        .iter()
-        .rev()
-        .find(|s| !matches!(s.kind(), Stmt::Empty(_)));
-    ending.is_some_and(|&s| is_terminating(check, s))
-}
-
-/// Whether the statement `s` ends the function: a return statement,
-/// a call of `panic` and a block that ends in one. Go's
-/// `isTerminating` for the statements that are built.
-fn is_terminating(check: &Checker<'_>, s: StmtId) -> bool {
-    let tree = check.tree();
-    match straight(s) {
-        Straight::Return(_) => true,
-        Straight::Expr(id) => {
-            let x = unparen(tree, tree.get(id).x);
-            matches!(kind(x), Built::Call(_)) && check.panics.contains(&(check.env.file, x))
-        }
-        Straight::Block(id) => is_terminating_list(check, tree.get(id).list),
-        Straight::Nothing
-        | Straight::Decl(_)
-        | Straight::Send(_)
-        | Straight::IncDec(_)
-        | Straight::Assign(_)
-        | Straight::Go(_)
-        | Straight::Defer(_)
-        | Straight::Other => false,
     }
 }
