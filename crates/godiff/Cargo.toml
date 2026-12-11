@@ -1,0 +1,18 @@
+[package]
+name = "godiff"
+description = "gopls's diff of two texts: the edits of internal/diff, byte for byte."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gosort = { path = "../gosort" }
+gounicode = { path = "../gounicode" }
+
+[dev-dependencies]
+hexcode = { path = "../hexcode" }
+recorded = { path = "../recorded" }
+
+[lints]
+workspace = true

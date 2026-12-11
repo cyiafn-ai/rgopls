@@ -91,11 +91,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "godiff"
+version = "0.1.0"
+dependencies = [
+ "gosort",
+ "gounicode",
+ "hexcode",
+ "recorded",
+]
+
+[[package]]
 name = "gofmt"
 version = "0.1.0"
 dependencies = [
  "buildconstraint",
  "doccomment",
+ "gopath",
  "gosort",
  "gosyntax",
  "gounicode",

@@ -3,8 +3,8 @@
 use std::fmt;
 
 use gosyntax::parser::{Mode as ParseMode, Parsed, parse_file};
-use gosyntax::scanner::Error as SyntaxError;
-use gounicode::trim_space;
+use gosyntax::scanner::adjusted_error;
+use gounicode::{lossy, trim_space};
 
 use crate::Config;
 use crate::imports::Sorted;
@@ -13,11 +13,11 @@ use crate::printer::{Source, TooDeep, print, print_file};
 /// Why a source is not formatted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FormatError {
-    /// The source has these syntax errors, as Go's parser reports them.
-    /// For a part of a file their places are in the text that Go
-    /// parses: the part after `package p;`, or in `package p; func _() {`
-    /// and `}`.
-    Syntax(Vec<SyntaxError>),
+    /// The source has syntax errors: Go's text of the list of them, as
+    /// `scanner.ErrorList.Error` writes it. For a part of a file their
+    /// places are in the text that Go parses: the part after `package
+    /// p;`, or in `package p; func _() {` and `}`.
+    Syntax(String),
     /// The source nests deeper than can be printed here. Go has no such
     /// error: its stacks grow.
     TooDeep,
@@ -26,10 +26,7 @@ pub enum FormatError {
 impl fmt::Display for FormatError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Syntax(errors) => {
-                let first = errors.first().map_or("", |error| error.message.as_str());
-                write!(f, "{first} (of {} syntax errors)", errors.len())
-            }
+            Self::Syntax(text) => f.write_str(text),
             Self::TooDeep => TooDeep.fmt(f),
         }
     }
@@ -79,7 +76,7 @@ pub fn source(src: &[u8]) -> Result<Vec<u8>, FormatError> {
         return Ok(print(Config::GOFMT, source, sorted.as_ref())?);
     }
     if !first_says(&whole, "expected 'package'") {
-        return Err(FormatError::Syntax(whole.errors));
+        return Err(syntax(src, &whole));
     }
     let text = [PACKAGE, src].concat();
     let decls = parse_file(&text, ParseMode::PARSE_COMMENTS);
@@ -87,14 +84,48 @@ pub fn source(src: &[u8]) -> Result<Vec<u8>, FormatError> {
         return Ok(part(src, &text, &decls, Part::Decls)?);
     }
     if !first_says(&decls, "expected declaration") {
-        return Err(FormatError::Syntax(decls.errors));
+        return Err(syntax(&text, &decls));
     }
     let text = [FUNC, src, b"\n\n}"].concat();
     let stmts = parse_file(&text, ParseMode::PARSE_COMMENTS);
     if stmts.errors.is_empty() {
         return Ok(part(src, &text, &stmts, Part::Stmts)?);
     }
-    Err(FormatError::Syntax(stmts.errors))
+    Err(syntax(&text, &stmts))
+}
+
+/// The error of `parsed`, the parse of `text` under no file name, with
+/// Go's text for it: the first error, at its place after `//line`
+/// directives, and how many follow.
+fn syntax(text: &[u8], parsed: &Parsed) -> FormatError {
+    let Some((first, more)) = parsed.errors.split_first() else {
+        return FormatError::Syntax("no errors".to_owned());
+    };
+    let at = adjusted_error(text, &parsed.lines, &parsed.directives, first);
+    // A directive's file name is cleaned, and joined to the directory
+    // of a file without a name, which leaves it as it is.
+    let mut place = at
+        .file
+        .map_or_else(String::new, |name| gopath::clean(&lossy(name.text(text))));
+    if at.line > 0 {
+        if !place.is_empty() {
+            place.push(':');
+        }
+        place = if at.column == 0 {
+            format!("{place}{}", at.line)
+        } else {
+            format!("{place}{}:{}", at.line, at.column)
+        };
+    }
+    let mut shown = if place.is_empty() {
+        first.message.clone()
+    } else {
+        format!("{place}: {}", first.message)
+    };
+    if !more.is_empty() {
+        shown = format!("{shown} (and {} more errors)", more.len());
+    }
+    FormatError::Syntax(shown)
 }
 
 /// Whether the error that Go's `scanner.ErrorList.Error` shows, the

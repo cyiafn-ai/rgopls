@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 buildconstraint = { path = "../buildconstraint" }
 doccomment = { path = "../doccomment" }
+gopath = { path = "../gopath" }
 gosort = { path = "../gosort" }
 gosyntax = { path = "../gosyntax" }
 gounicode = { path = "../gounicode" }
