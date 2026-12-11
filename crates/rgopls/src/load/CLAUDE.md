@@ -39,8 +39,9 @@ It runs the `go` command (`goListDriver`, `getSizesForArgs`,
 - `overlay.rs` is `Overlaid`: the unsaved texts of a load, written to
   a directory of their own with the file that tells the `go` command
   of them, and removed when the load is over.
-- `tests.rs` runs loads against shell scripts that stand in for the
-  `go` command, and reads made-up runs of `go list`. It is for Unix.
+- `tests/` runs loads against shell scripts that stand in for the
+  `go` command and beside a made-up GOROOT, and reads made-up runs of
+  `go list`.
 - `replay.rs` gives the loads of `listed.tsv` to `list`, each against
   the shell script of its record, and compares with what go/packages
   made of them. With `RGOPLS_LISTED=FILE` it does the same for the
@@ -164,7 +165,15 @@ the view's, its `GOVERSION` is not Go 1.27, `GOFLAGS` is set,
 `GOOS` is `windows`, `GO111MODULE` is not one of the four values Go
 knows, or `GOWORK` names a relative path.
 
-- A load with build flags or unsaved texts goes to the command.
+- A load with build flags goes to the command, and so does one with an
+  unsaved text that is not of a Go file, that is in GOROOT or the
+  module cache, whose path is not absolute and clean, or whose
+  directory is not on disk. Other texts are read as Go's `fsys` reads
+  an overlay: a text stands in for the file or adds it to the
+  directory, and a directory with one is fresh, so `golist` reads it
+  as `go/build` does and not through the index. The texts are still
+  written for the load, because the commands that are told of with
+  `verboseOutput` name the file of the overlay.
 - `golist` declines whatever it cannot answer as the command would
   (`golist::NeedsGo`), and the load then runs the command.
 - A package outside `GOROOT` with files that `cgo` makes goes to the

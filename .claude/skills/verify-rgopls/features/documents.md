@@ -56,8 +56,8 @@ gopls does when the command then fails to list the packages.
   diagnosed as by gopls. Where gopls would check the types of a
   package of the folder's own module, rgopls logs a message of type 1
   `rgopls: checking the types of packages is not built yet`.
-- With a real Go 1.27 on `PATH` and no build flags, no `GOFLAGS` and
-  no unsaved texts, rgopls lists most loads itself and asks the `go`
+- With a real Go 1.27 on `PATH`, no build flags, no `GOFLAGS` and
+  unsaved texts only of Go files of the folder, rgopls lists most loads itself and asks the `go`
   command only the two questions of its first load (`go env -json` and
   the tool tags). The editor sees the same messages as with the `go`
   command, sooner. With `verboseOutput` the test program's file is
@@ -469,7 +469,7 @@ folders views and then lists no packages.
   1.27, so rgopls always asks it to list packages. Listing without the
   `go` command shows only with a real Go 1.27; its proof is the
   comparison on real folders in the pull request that added it, and
-  `crates/rgopls/src/load/tests.rs` against a made-up `GOROOT`.
+  `crates/rgopls/src/load/tests/native.rs` against a made-up `GOROOT`.
 - gopls with a real `go` command reads the packages it lists, which
   rgopls does not do yet, so the `same` drives give both servers an
   empty directory as `PATH`, or a fake `go` that fails at some point.

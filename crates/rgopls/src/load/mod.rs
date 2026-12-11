@@ -120,7 +120,7 @@ fn shown(arg: &str) -> String {
 struct Load<'a> {
     request: &'a Request<'a>,
     /// What answers in place of the `go` command: only where the load
-    /// has no build flags and no unsaved texts.
+    /// has no build flags.
     native: Option<&'a Native>,
     /// Whether `golist` listed packages for the load, which it does
     /// only where the `go` command reads the module without fault: then
@@ -273,7 +273,7 @@ impl Load<'_> {
         let goproxy = more.map(|&(_, value)| value);
         let native = self
             .native
-            .and_then(|native| native.list(self.request.dir, words, goproxy));
+            .and_then(|native| native.list(self.request.dir, words, self.request.unsaved, goproxy));
         let out = match native {
             Some(out) => {
                 self.answered.store(true, Ordering::Relaxed);
@@ -412,9 +412,7 @@ pub fn list(request: &Request<'_>) -> Result<Loaded, String> {
     let texts = Overlaid::write(request.host, request.unsaved)?;
     let load = Load {
         request,
-        native: request
-            .native
-            .filter(|_| request.build_flags.is_empty() && request.unsaved.is_empty()),
+        native: request.native.filter(|_| request.build_flags.is_empty()),
         answered: AtomicBool::new(false),
         overlay: texts.as_ref().map(Overlaid::flag),
         roots: OnceLock::new(),

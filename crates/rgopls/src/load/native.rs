@@ -2,8 +2,15 @@
 //! answers as the command does.
 
 use gobuild::Context;
-use golist::{Compiled, Disk, ModuleMode, Proxy, Request as Listed, TESTMAIN, Toolchain, WorkFile};
+use std::io;
+
+use golist::{
+    Compiled, Disk, Entry, Files, Folder, Kind, ModuleMode, Proxy, Request as Listed, TESTMAIN,
+    Toolchain, WorkFile,
+};
 use lsptypes::{Stream, TypeId};
+
+use super::Unsaved;
 
 use crate::gocommand::{Invocation, Surroundings};
 use crate::views::GoEnv;
@@ -146,6 +153,64 @@ fn told(out: &[u8]) -> Option<Vec<String>> {
     ASKED.iter().map(|name| value(name)).collect()
 }
 
+/// The disk as the `go` command sees it with `-overlay`: Go's `fsys`
+/// for texts of Go files whose directories are on disk. A directory
+/// with such a text is fresh, because the file that the command reads
+/// in its place was written for the load.
+struct Overlay<'a> {
+    /// The disk.
+    disk: Disk,
+    /// The texts, in the order of their paths.
+    unsaved: &'a [Unsaved<'a>],
+}
+
+impl Overlay<'_> {
+    /// The text that stands in for the file `path`. Of two texts for one
+    /// path the last counts, as for Go's reading of the JSON.
+    fn text(&self, path: &str) -> Option<&[u8]> {
+        let found = self.unsaved.iter().rev().find(|(at, _)| *at == path);
+        found.map(|&(_, text)| text)
+    }
+}
+
+impl Files for Overlay<'_> {
+    fn read_dir(&self, dir: &str) -> io::Result<Folder> {
+        let mut folder = self.disk.read_dir(dir)?;
+        for &(path, _) in self.unsaved {
+            let Some((parent, name)) = path.rsplit_once('/') else {
+                continue;
+            };
+            if parent != dir && !(parent.is_empty() && dir == "/") {
+                continue;
+            }
+            folder.fresh = true;
+            // A file on disk of that name, a link too, gives way.
+            let entries = &mut folder.entries;
+            let at = match entries.binary_search_by(|entry| (*entry.name).cmp(name)) {
+                Ok(at) => {
+                    entries.remove(at);
+                    at
+                }
+                Err(at) => at,
+            };
+            let kind = Kind::File;
+            entries.insert(
+                at,
+                Entry {
+                    name: name.into(),
+                    kind,
+                },
+            );
+        }
+        Ok(folder)
+    }
+
+    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
+        self.text(path)
+            .map_or_else(|| self.disk.read(path), |text| Ok(text.to_vec()))
+    }
+}
+
 impl Native {
     /// What the `go` command of the view whose folder has the Go
     /// environment `env` builds with, when it runs in `dir` with the
@@ -232,12 +297,44 @@ impl Native {
         &self.context.goarch
     }
 
-    /// What `go list` prints for `patterns` in `dir`, where `golist`
-    /// answers as the command does, with GOPROXY `goproxy` where a
-    /// load sets it. A package outside GOROOT with files that the
-    /// `cgo` tool makes is left to the command, which may refuse one.
+    /// Whether `golist` reads the texts `unsaved` as the command does:
+    /// each stands in for a Go file outside GOROOT and the module cache,
+    /// at an absolute, clean path in a directory that is on disk.
+    fn reads(&self, unsaved: &[Unsaved<'_>]) -> bool {
+        let inside = |path: &str, root: &str| {
+            path.strip_prefix(root)
+                .is_some_and(|rest| rest.starts_with('/'))
+        };
+        unsaved.iter().all(|&(path, _)| {
+            let parent = path.rsplit_once('/').map_or("", |(parent, _)| parent);
+            std::path::Path::new(path)
+                .extension()
+                .is_some_and(|extension| extension == "go")
+                && gopath::is_abs(path)
+                && gopath::clean(path) == path
+                && !inside(path, &self.goroot)
+                && !inside(path, &self.module_cache)
+                && std::fs::metadata(if parent.is_empty() { "/" } else { parent })
+                    .is_ok_and(|facts| facts.is_dir())
+        })
+    }
+
+    /// What `go list` prints for `patterns` in `dir` with the unsaved
+    /// texts `unsaved`, where `golist` answers as the command does, with
+    /// GOPROXY `goproxy` where a load sets it. A package outside GOROOT
+    /// with files that the `cgo` tool makes is left to the command,
+    /// which may refuse one.
     #[must_use]
-    pub fn list(&self, dir: &str, patterns: &[&str], goproxy: Option<&str>) -> Option<Vec<u8>> {
+    pub fn list(
+        &self,
+        dir: &str,
+        patterns: &[&str],
+        unsaved: &[Unsaved<'_>],
+        goproxy: Option<&str>,
+    ) -> Option<Vec<u8>> {
+        if !self.reads(unsaved) {
+            return None;
+        }
         let gopath: Vec<&str> = self.gopath.iter().map(String::as_str).collect();
         let reach = goproxy.map_or_else(
             || self.reach.clone(),
@@ -267,7 +364,11 @@ impl Native {
             patterns,
             tests: true,
         };
-        let listing = golist::list(&Disk::new(), &request).ok()?;
+        let files = Overlay {
+            disk: Disk::new(),
+            unsaved,
+        };
+        let listing = golist::list(&files, &request).ok()?;
         let goroot = gopath::join(&self.goroot, "src");
         let in_goroot = |dir: &str| {
             dir.strip_prefix(&*goroot)
