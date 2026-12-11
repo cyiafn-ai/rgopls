@@ -117,14 +117,11 @@ func formattedSession(rng *rand.Rand) []step {
 	options := `"diagnosticsDelay":"` + pick(rng, fileDelays) + `"`
 	steps := viewed([]string{world.folder}, options, `"capabilities":{}`)
 	steps[0] = tool(s)
-	// Only a workspace view takes a go.work that opens; elsewhere it
-	// would bring a view of its own, which rgopls does not make yet.
-	// Likewise a go.mod that opens where the disk has none.
+	// A go.work that opens with another text, or a go.mod that opens
+	// where the disk has none, changes the views gopls makes, which
+	// rgopls does not do yet; the seeds format open go.work files.
 	names := world.files
-	switch world.folder {
-	case "work":
-		names = append(names, "work/go.work")
-	case "fold", "mod":
+	if world.folder == "fold" || world.folder == "mod" {
 		names = append(names, world.folder+"/go.mod")
 	}
 	disk := []string{"fold/f.go", "fold/bad.go", "fold/testdata/go.mod", "fold/go.mod", "fold/go.work", "work/go.mod", "sub/go.mod", "fold/none.go", "mod/go.mod", "work/go.work", "fold/f.txt"}
