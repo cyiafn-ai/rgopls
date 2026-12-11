@@ -213,15 +213,12 @@ pub const fn straight(s: StmtId) -> Straight {
 }
 
 /// Whether the checker checks a statement of this kind: one that
-/// goes straight on, and no declaration of a type.
-fn stmt_built(tree: &Tree, s: StmtId) -> bool {
+/// goes straight on.
+const fn stmt_built(s: StmtId) -> bool {
     match straight(s) {
-        Straight::Decl(id) => match tree.get::<DeclStmt>(id).decl.kind() {
-            Decl::Gen(decl) => tree.get::<GenDecl>(decl).tok != Token::Type,
-            Decl::Bad(_) | Decl::Func(_) => true,
-        },
         Straight::Other => false,
         Straight::Nothing
+        | Straight::Decl(_)
         | Straight::Expr(_)
         | Straight::Send(_)
         | Straight::IncDec(_)
@@ -276,7 +273,7 @@ fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
                 true
             }
         }
-        Node::Stmt(stmt) => stmt_built(tree, stmt),
+        Node::Stmt(stmt) => stmt_built(stmt),
     }
 }
 

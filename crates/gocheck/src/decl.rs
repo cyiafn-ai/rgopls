@@ -147,7 +147,7 @@ pub fn obj_decl(check: &mut Checker<'_>, at: usize) {
 /// Puts the declaration `at` on the path of the declarations that are
 /// being checked, or takes it off as the last one: Go's `push` and
 /// `pop`.
-fn on_path(check: &mut Checker<'_>, at: usize, on: bool) {
+pub fn on_path(check: &mut Checker<'_>, at: usize, on: bool) {
     if let Some(decl) = check.decls.get_mut(at) {
         decl.on_path = on;
     }
@@ -165,7 +165,7 @@ fn on_path(check: &mut Checker<'_>, at: usize, on: bool) {
 /// The name has its type before the right-hand side is read, so that
 /// the type can be inside itself. That it is not inside itself in a
 /// way no value could be is checked when all declarations are done.
-fn type_decl(check: &mut Checker<'_>, obj: ObjId, rhs: ExprId, assign: Pos) {
+pub fn type_decl(check: &mut Checker<'_>, obj: ObjId, rhs: ExprId, assign: Pos) {
     later(check, Delayed::ValidType(obj));
     let typ = if assign.is_valid() {
         check.verify_version(at(check, assign), Since::Go1_9, "type alias");

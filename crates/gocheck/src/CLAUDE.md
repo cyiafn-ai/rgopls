@@ -30,7 +30,8 @@ takes the `Checker`, because a type has one `impl` block here.
 - `assignments.rs` is assignments of several values and assignments
   as statements: Go's `initVars`, `lhsVar`, `assignVar`,
   `assignVars`, `shortVarDecl`, `assignError` and `returnError`.
-- `local.rs` is a declaration in a body: Go's `declStmt`.
+- `local.rs` is a declaration in a body: Go's `declStmt`, constants,
+  variables and types.
 - `scope.rs` declares an object in a scope and reports a name that
   is declared twice: Go's `declare`.
 - `decl.rs` checks a declaration, also from the middle of another:
@@ -150,7 +151,7 @@ and the types `[N]T`, `[]T`,
 types. A struct type with a tag that is no UTF-8 is declined while
 it is checked. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
-else (a local type, a type parameter) is
+else (control flow, a type parameter) is
 `Unchecked`, so no answer is ever half right. The
 recorder applies the same rule (`tools/gofixtures/built.go`), and a
 record is Go's whole answer or the word `unbuilt`.
@@ -667,9 +668,9 @@ Go's `stmt` does with `processDelayed(top)`.
 A body is checked only when every statement is one of `Straight`
 (`built.rs`) but `Other`: an empty or bad statement, an expression,
 a send, `++` and `--`, an assignment of any kind, `go`, `defer`,
-`return`, a block, and a `const` or `var` declaration. A local type
-declaration is declined, and so is all control flow, which
-`isTerminating` would need. So a function with results misses its
+`return`, a block, and a declaration of constants, variables or
+types. All control flow is declined, which `isTerminating` would
+need. So a function with results misses its
 return unless its last statement is a `return`, a block that ends so,
 or a call of `panic`; the calls of `panic` in a function with results
 are noted in `Checker::panics` as Go's `isPanic` map, by file, since
@@ -715,6 +716,21 @@ it. A statement runs what it put off when it ends, so a literal in a
 body is checked before the next statement; one at package level when
 the declaration it is in is done. `Built::FuncLit` is the node, and a
 literal is no type and has no untyped value.
+
+## Local types
+
+`local_type` is the type case of Go's `declStmt`. The name is declared
+from its own place on, so the type can refer to itself, and a later
+name of the block is still undefined there. Go makes the name grey
+with `push` while `typeDecl` runs; here the type gets a declaration of
+its own after those of the package scope (`Checker::decls`), so that
+it can be on the path and the cycles through it are found and
+reported as those of the package. A value of the package that the
+type refers to is a reference of the function, as `env.decl` stays.
+So a local type waits for nothing, and the order of the values passes
+it by, though a function that uses it refers to it, where Go's
+`objMap` has no entry for it. Its methods cannot be declared, so
+`collect_methods` is not asked.
 
 ## Calls of functions
 
@@ -1046,5 +1062,5 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Control flow, type switches, local types, type parameters, imports, and with them the rest of Go's `Info`:
+Control flow, type switches, type parameters, imports, and with them the rest of Go's `Info`:
 instances, and the implicits other than parameters and receivers.

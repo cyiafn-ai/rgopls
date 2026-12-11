@@ -20,12 +20,8 @@ func plain(n ast.Node) bool {
 	case *ast.FuncDecl:
 		return n.Type.TypeParams == nil && !genericRecv(n.Recv)
 	case *ast.BadStmt, *ast.EmptyStmt, *ast.ExprStmt, *ast.SendStmt, *ast.IncDecStmt, *ast.AssignStmt, *ast.GoStmt,
-		*ast.DeferStmt, *ast.ReturnStmt, *ast.BlockStmt:
+		*ast.DeferStmt, *ast.ReturnStmt, *ast.BlockStmt, *ast.DeclStmt:
 		// Statements that go straight on.
-	case *ast.DeclStmt:
-		// No declaration of a type in a body.
-		gen, _ := n.Decl.(*ast.GenDecl)
-		return gen == nil || gen.Tok != token.TYPE
 	case *ast.BadExpr, *ast.Ident, *ast.BasicLit, *ast.ParenExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.StarExpr, *ast.CallExpr:
 	case *ast.SelectorExpr:
 	case *ast.CompositeLit, *ast.KeyValueExpr, *ast.FuncLit:

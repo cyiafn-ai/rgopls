@@ -508,7 +508,7 @@ func f() {
 type T struct{ x int }
 func (T) Error(x [iota.(T)]T) {
 }`,
-	// Control flow and local types are not checked yet.
+	// Control flow is not checked yet; a local type is.
 	`func f() { if true {} }`,
 	`func f() { for {} }`,
 	`func f() { type T int }`,

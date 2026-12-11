@@ -320,6 +320,18 @@ func closured(n int) string {
 	return src.String()
 }
 
+// localized is a file of n functions that declare local types: a
+// struct type that holds a pointer to itself, an alias of a slice of
+// it, a defined type and an interface, with values of each.
+func localized(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		fmt.Fprintf(&src, "func D%d(x int) int {\n\ttype N struct {\n\t\tnext *N\n\t\tv    int\n\t}\n\ttype L = []N\n\ttype V int\n\ttype I interface{ m() V }\n\tvar i I\n\t_ = i\n\tl := L{{v: x}, {next: nil}}\n\tv := V(len(l))\n\treturn int(v) + l[0].v\n}\n", at)
+	}
+	return src.String()
+}
+
 // called is a file of n declarations of eight kinds: a slice and a map
 // that make makes, the length and capacity of the slice, a constant of
 // lengths, the least of three values, a complex number, a pointer that
@@ -557,4 +569,5 @@ func main() {
 	timed("check/calls", invoked(count))
 	timed("check/bodies", bodied(count))
 	timed("check/closures", closured(count))
+	timed("check/locals", localized(count))
 }

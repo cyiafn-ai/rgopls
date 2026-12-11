@@ -7,8 +7,9 @@ use super::render::answer;
 /// hand.
 const RECORDED: &[u8] = include_bytes!("recorded.tsv");
 
-/// Go's answers for the random packages of the gate.
-const RANDOM: &[u8] = include_bytes!("random.tsv");
+/// Go's answers for the random packages of the gate, in two halves,
+/// since a file the gate includes may not pass a million bytes.
+const RANDOM: [&[u8]; 2] = [include_bytes!("random.tsv"), include_bytes!("random2.tsv")];
 
 /// The answer for the record `input`: the word `check`, the Go version
 /// and one word for each file, as the recorder shortens it.
@@ -34,7 +35,10 @@ fn the_recorded_packages_agree() {
 
 #[test]
 fn the_random_packages_agree() {
-    let count = recorded::compare_among(RANDOM, observed).unwrap();
+    let mut count = 0;
+    for half in RANDOM {
+        count += recorded::compare_among(half, observed).unwrap();
+    }
     assert_eq!(count, 1200);
 }
 

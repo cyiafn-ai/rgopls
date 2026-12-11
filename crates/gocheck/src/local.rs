@@ -1,16 +1,15 @@
 //! Declarations in the body of a function: Go's `declStmt`.
 
 use goconstant::make_int64;
-use gosyntax::ast::{Decl as DeclKind, DeclId, Id, ValueSpec};
+use gosyntax::ast::{Decl as DeclKind, DeclId, Id, TypeSpec, ValueSpec};
 use gotypes::{ObjId, VarKind};
 
-use crate::built::Unchecked;
 use crate::checker::Checker;
-use crate::decl::{const_decl, var_decl};
-use crate::declinfo::Declares;
+use crate::decl::{const_decl, on_path, type_decl, var_decl};
+use crate::declinfo::{Decl, Declares};
 use crate::delayed::process_delayed;
 use crate::report::span;
-use crate::resolve::{Origin, Walked, ident_text, new_object, new_var, walk_specs};
+use crate::resolve::{Origin, Walked, ident_text, new_object, new_var, push_decl, walk_specs};
 use crate::scope::declare;
 
 /// Checks the declaration `decl` in a body and declares what it
@@ -24,8 +23,33 @@ pub fn decl_stmt(check: &mut Checker<'_>, decl: DeclId) {
     walk_specs(check, decl, |check, walked| match walked {
         Walked::Const(spec, origin, what) => local_consts(check, spec, &origin, what),
         Walked::Var(spec) => local_vars(check, spec),
-        Walked::Type(_) => check.decline(Unchecked::Syntax),
+        Walked::Type(spec) => local_type(check, spec),
     });
+}
+
+/// Declares the type of the spec `id` in the block, seen from its
+/// name on, and checks it with the type on the path of the
+/// declarations being checked, as Go's `push` makes it grey.
+fn local_type(check: &mut Checker<'_>, id: Id<TypeSpec>) {
+    let spec: TypeSpec = check.tree().get(id);
+    let name = ident_text(check, spec.name);
+    let what = Declares::Type(spec.assign);
+    let obj = new_object(check, (spec.name, name), what);
+    let pos = span(check, spec.name).pos;
+    declare(check, check.env.scope, Some(spec.name), obj, pos);
+    let decl = Decl {
+        obj,
+        file: check.env.file,
+        typ: Some(spec.ty),
+        init: None,
+        what,
+        on_path: false,
+        deps: Vec::new(),
+    };
+    let at = push_decl(check, decl);
+    on_path(check, at, true);
+    type_decl(check, obj, spec.ty, spec.assign);
+    on_path(check, at, false);
 }
 
 /// Checks and declares the constants of `spec`, which take their
