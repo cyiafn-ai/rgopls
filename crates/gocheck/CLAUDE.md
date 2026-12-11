@@ -1011,8 +1011,8 @@ checker cannot make such a receiver yet.
 
 The change for local types was broken on its changed lines alone, on
 2026-12-11: 13 one-line breaks of `src/local.rs`, `src/ident.rs`,
-`src/checker.rs` and `src/built.rs`. 5 fail a test, 3 by never
-ending, 2 do not compile and 3 passed. Two of those were a guard
+`src/checker.rs` and `src/built.rs`. 8 fail a test, 3 of them by
+never ending, 2 do not compile and 3 passed. Two of those were a guard
 that kept a function from referring to a local type, as Go's
 `objMap` does: a local type waits for nothing, so the order of the
 values passes it by either way, and the guard is gone. The one that
