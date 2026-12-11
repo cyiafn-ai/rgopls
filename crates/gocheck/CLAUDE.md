@@ -46,7 +46,7 @@ function bodies first.
   functions and methods, `invoked.go` those that call functions
   and `append`, `stated.go` those with bodies of statements and
   `closures.go` those with function literals, `locals.go` those with
-  local types, `random.go` makes
+  local types, `flows.go` those with control flow, `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
   `selectors.go` their selectors and the declarations that selectors
@@ -141,6 +141,13 @@ shortest record that differs. `-run "check v= <words>"` prints Go's
 whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
+
+On 2026-12-11, with control flow in the slice, all 1,310,670 answers
+of the two commands above and of three more files of 300,000 (`-seed
+3` to `5`) agreed. Go answered 1,261,927 of the packages in full, and
+about 417,000 of those have an `if`, a `switch` or a `for`. 44,844
+are `unbuilt` on both sides, 3,072 are `endless`, 742 are `panic`,
+34 are `silent` and 51 are `overflow`. They found no mistake.
 
 On 2026-12-11, with local types in the slice, all 1,310,500 answers
 of the two commands above and of three more files of 300,000 (`-seed
@@ -437,6 +444,7 @@ nanoseconds for one check:
 | `check/bodies` | 4,570,538 | 43,545,325 | 9.5 |
 | `check/closures` | 2,692,670 | 16,733,552 | 6.2 |
 | `check/locals` | 4,710,547 | 31,099,222 | 6.6 |
+| `check/flow` | 4,378,476 | 43,684,722 | 10.0 |
 
 `check/asserts` was timed after the others, in five runs of its own
 on 2026-12-10, and `check/builtins` in three runs on 2026-12-11, as
@@ -463,13 +471,44 @@ body makes two literals that read and write the function's named
 result and calls them. `check/locals`, five runs on 2026-12-11, is a
 file of 1,000 functions that each declare a struct type with a
 pointer to itself, an alias of a slice of it, a defined type and an
-interface, and make values of them.
+interface, and make values of them. `check/flow`, five runs on
+2026-12-11, is a file of 1,000 functions with a loop whose `if`
+continues or breaks, and a switch whose case falls through to the
+default.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
 nothing. What a change costs the old cases is counted in
 instructions (callgrind, a scratch crate for each side that runs one
-case, minus a run of no rounds), against the checker before local types, in 3 rounds each:
+case, minus a run of no rounds), against the checker before control
+flow, in 3 rounds each:
+
+| case | before | with control flow | |
+| --- | ---: | ---: | ---: |
+| `check/small` | 311,606 | 311,646 | +0.01% |
+| `check/table` | 37,900,909 | 37,867,172 | -0.09% |
+| `check/errors` | 29,165,538 | 29,160,556 | -0.02% |
+| `check/joined` | 83,564,285 | 83,504,308 | -0.07% |
+| `check/forward` | 43,357,938 | 43,261,943 | -0.22% |
+| `check/vars` | 28,748,642 | 28,712,655 | -0.13% |
+| `check/types` | 17,366,266 | 17,368,502 | +0.01% |
+| `check/shapes` | 33,398,647 | 33,369,071 | -0.09% |
+| `check/faces` | 48,334,306 | 48,305,105 | -0.06% |
+| `check/selects` | 37,416,529 | 37,375,328 | -0.11% |
+| `check/literals` | 75,031,278 | 75,034,581 | +0.00% |
+| `check/indexes` | 32,856,274 | 32,818,448 | -0.12% |
+| `check/asserts` | 34,772,138 | 34,734,687 | -0.11% |
+| `check/builtins` | 37,904,133 | 37,857,271 | -0.12% |
+| `check/funcs` | 28,193,343 | 28,179,379 | -0.05% |
+| `check/calls` | 42,700,891 | 42,677,473 | -0.05% |
+| `check/bodies` | 206,311,163 | 206,817,804 | +0.25% |
+| `check/closures` | 96,176,240 | 96,521,100 | +0.36% |
+| `check/locals` | 186,792,772 | 187,278,482 | +0.26% |
+
+The cases with bodies pay for the scopes kept by statement in a map
+(`FileInfo::stmt_scope`) in place of blocks alone.
+
+With local types the counts against the checker before them were:
 
 | case | before | with local types | |
 | --- | ---: | ---: | ---: |
@@ -1006,6 +1045,29 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Control flow
+
+The change for control flow was broken on its changed lines alone,
+on 2026-12-11: 220 one-line breaks of `src/flow.rs`,
+`src/terminating.rs`, `src/stmt.rs`, `src/comparison.rs`,
+`src/built.rs` and `src/info.rs`. 140 failed a test and 51 did not
+compile. Of the 29 that passed, 16 fail on packages by hand added to
+`flows.go` (a negative and a large duplicate case, a case that does
+not compare, a non-comparable switch value with cases, breaks in a
+clause or an else, a fallthrough nested in the last clause, a
+labelled break and a `goto`, which are declined). The 13 that pass,
+also on 300,000 recorded packages:
+
+- 5 drop the error for a tree the parser never makes: an else that is
+  no `if` or block, a clause that is no case clause.
+- 3 change the type switch bits, which nothing sets yet.
+- 2 give the missing tag another constant value, which no answer
+  shows: only the case values are compared and recorded.
+- 2 keep a duplicate case among the seen ones: the earlier one is
+  found first all the same.
+- 1 answers `true` for a comparison of two constants that cannot be
+  compared, which the comparison reports before.
 
 ### Local types
 

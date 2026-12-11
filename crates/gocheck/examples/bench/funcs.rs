@@ -89,3 +89,12 @@ pub fn localized(at: usize) -> String {
         "func D{at}(x int) int {{\n\ttype N struct {{\n\t\tnext *N\n\t\tv    int\n\t}}\n\ttype L = []N\n\ttype V int\n\ttype I interface{{ m() V }}\n\tvar i I\n\t_ = i\n\tl := L{{{{v: x}}, {{next: nil}}}}\n\tv := V(len(l))\n\treturn int(v) + l[0].v\n}}\n"
     )
 }
+
+/// The function `at` of a file of control flow: a loop with a
+/// condition that continues or breaks, and a switch whose case falls
+/// through to the default.
+pub fn flowing(at: usize) -> String {
+    format!(
+        "func F{at}(x int, s []int) int {{\n\tn := 0\n\tfor i := 0; i < len(s); i++ {{\n\t\tif s[i] < 0 {{\n\t\t\tcontinue\n\t\t}} else if s[i] > x {{\n\t\t\tbreak\n\t\t}}\n\t\tn += s[i]\n\t}}\n\tswitch n % 3 {{\n\tcase 0:\n\t\treturn n\n\tcase 1, 2:\n\t\tn++\n\t\tfallthrough\n\tdefault:\n\t\treturn n * 2\n\t}}\n}}\n"
+    )
+}

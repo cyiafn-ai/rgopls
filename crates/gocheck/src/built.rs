@@ -9,11 +9,12 @@ use std::error::Error;
 use std::fmt;
 
 use gosyntax::ast::{
-    ArrayType, AssignStmt, BasicLit, BinaryExpr, BlockStmt, CallExpr, ChanType, CompositeLit, Decl,
-    DeclStmt, DeferStmt, Ellipsis, Expr, ExprId, ExprStmt, FieldList, FuncDecl, FuncLit, FuncType,
-    GenDecl, GoStmt, Id, Ident, IncDecStmt, IndexExpr, IndexListExpr, InterfaceType, KeyValueExpr,
-    MapType, Node, ParenExpr, ReturnStmt, SelectorExpr, SendStmt, SliceExpr, Spec, StarExpr, Stmt,
-    StmtId, StructType, Tree, TypeAssertExpr, TypeSpec, UnaryExpr, children,
+    ArrayType, AssignStmt, BasicLit, BinaryExpr, BlockStmt, BranchStmt, CallExpr, ChanType,
+    CompositeLit, Decl, DeclStmt, DeferStmt, Ellipsis, Expr, ExprId, ExprStmt, FieldList, ForStmt,
+    FuncDecl, FuncLit, FuncType, GenDecl, GoStmt, Id, Ident, IfStmt, IncDecStmt, IndexExpr,
+    IndexListExpr, InterfaceType, KeyValueExpr, MapType, Node, ParenExpr, ReturnStmt, SelectorExpr,
+    SendStmt, SliceExpr, Spec, StarExpr, Stmt, StmtId, StructType, SwitchStmt, Tree,
+    TypeAssertExpr, TypeSpec, UnaryExpr, children,
 };
 use gosyntax::token::Token;
 
@@ -24,8 +25,8 @@ use crate::signature::receiver_base;
 pub enum Unchecked {
     /// A file has syntax other than declarations of constants,
     /// variables and types, and of functions without type parameters
-    /// whose bodies go straight on, without function literals, control
-    /// flow and declarations of types, whose expressions are names, literals,
+    /// whose bodies have no labels, `goto`, type switches, `select`
+    /// or `range`, whose expressions are names, literals, function literals,
     /// parentheses, operators, conversions, selectors, composite
     /// literals, index and slice expressions, type assertions and
     /// types, or an interface type whose methods Go sorts in an order
@@ -157,8 +158,7 @@ fn sortable(tree: &Tree, src: &[u8], written: Id<InterfaceType>) -> bool {
     names.windows(2).all(|pair| pair.first() != pair.last())
 }
 
-/// A statement by its kind, as far as the kind is checked: those
-/// that go straight on.
+/// A statement by its kind, as far as the kind is checked.
 #[derive(Clone, Copy, Debug)]
 pub enum Straight {
     /// A bad or an empty statement, which says nothing.
@@ -181,8 +181,17 @@ pub enum Straight {
     Return(Id<ReturnStmt>),
     /// A block.
     Block(Id<BlockStmt>),
-    /// A kind that is not checked yet: a label, a branch, control
-    /// flow.
+    /// `if`.
+    If(Id<IfStmt>),
+    /// An expression switch.
+    Switch(Id<SwitchStmt>),
+    /// `for` without `range`.
+    For(Id<ForStmt>),
+    /// `break`, `continue`, `goto` or `fallthrough`.
+    Branch(Id<BranchStmt>),
+    /// A kind that is not checked yet: a label, a type switch,
+    /// `select`, `range`, or a clause, which only its statement
+    /// checks.
     Other,
 }
 
@@ -199,25 +208,36 @@ pub const fn straight(s: StmtId) -> Straight {
         Stmt::Defer(id) => Straight::Defer(id),
         Stmt::Return(id) => Straight::Return(id),
         Stmt::Block(id) => Straight::Block(id),
+        Stmt::If(id) => Straight::If(id),
+        Stmt::Switch(id) => Straight::Switch(id),
+        Stmt::For(id) => Straight::For(id),
+        Stmt::Branch(id) => Straight::Branch(id),
         Stmt::Labeled(_)
-        | Stmt::Branch(_)
-        | Stmt::If(_)
         | Stmt::Case(_)
-        | Stmt::Switch(_)
         | Stmt::TypeSwitch(_)
         | Stmt::Comm(_)
         | Stmt::Select(_)
-        | Stmt::For(_)
         | Stmt::Range(_) => Straight::Other,
     }
 }
 
-/// Whether the checker checks a statement of this kind: one that
-/// goes straight on.
-const fn stmt_built(s: StmtId) -> bool {
+/// Whether the checker checks a statement of this kind: no label,
+/// no `goto`, no type switch, `select` or `range`. A `case` clause is
+/// one of an expression switch then.
+fn stmt_built(tree: &Tree, s: StmtId) -> bool {
+    if let Stmt::Case(_) = s.kind() {
+        return true;
+    }
     match straight(s) {
         Straight::Other => false,
+        Straight::Branch(id) => {
+            let branch: BranchStmt = tree.get(id);
+            branch.label.is_none() && branch.tok != Token::Goto
+        }
         Straight::Nothing
+        | Straight::If(_)
+        | Straight::Switch(_)
+        | Straight::For(_)
         | Straight::Decl(_)
         | Straight::Expr(_)
         | Straight::Send(_)
@@ -273,7 +293,7 @@ fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
                 true
             }
         }
-        Node::Stmt(stmt) => stmt_built(stmt),
+        Node::Stmt(stmt) => stmt_built(tree, stmt),
     }
 }
 

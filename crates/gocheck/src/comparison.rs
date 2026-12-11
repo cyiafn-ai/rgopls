@@ -1,6 +1,6 @@
 //! Comparisons: Go's `comparison` of `expr.go`.
 
-use goconstant::{compare, make_bool};
+use goconstant::{compare as compare_values, make_bool};
 use gosyntax::token::Token;
 use gotypes::{
     Basic, Info, Type, TypeId, all_basic, comparable, default_type, has_nil, incomparable_field,
@@ -106,6 +106,24 @@ fn comparable_operands(
 /// The result is an untyped boolean, a constant if both operands
 /// are. Otherwise the operands get their default types.
 pub fn comparison(check: &mut Checker<'_>, x: &mut Operand, y: &Operand, op: Token) {
+    compare(check, x, y, (op, None));
+}
+
+/// Checks the value `x` of a case of a switch on `y`, whose
+/// expression reads `tag`: Go's `comparison` with `switchCase`. An
+/// error is at the case, in words of its own.
+pub fn case_comparison(check: &mut Checker<'_>, x: &mut Operand, y: &Operand, tag: &str) {
+    compare(check, x, y, (Token::Eql, Some(tag)));
+}
+
+/// Checks the comparison `x op y`, of the case `x` in a switch on the
+/// expression `case` if there is one.
+fn compare(
+    check: &mut Checker<'_>,
+    x: &mut Operand,
+    y: &Operand,
+    (op, in_switch): (Token, Option<&str>),
+) {
     if !is_valid(check.store, x.typ) || !is_valid(check.store, y.typ) {
         x.invalidate();
         return;
@@ -123,18 +141,30 @@ pub fn comparison(check: &mut Checker<'_>, x: &mut Operand, y: &Operand, op: Tok
         } else {
             refusal.cause
         };
-        let msg = format!(
-            "{INVALID_OP}{} {} {} ({cause})",
-            expr_text(check, x.expr),
-            op.as_str(),
-            expr_text(check, y.expr)
-        );
+        let (msg, at) = match in_switch {
+            Some(tag) => (
+                format!(
+                    "invalid case {} in switch on {tag} ({cause})",
+                    expr_text(check, x.expr)
+                ),
+                &*x,
+            ),
+            None => (
+                format!(
+                    "{INVALID_OP}{} {} {} ({cause})",
+                    expr_text(check, x.expr),
+                    op.as_str(),
+                    expr_text(check, y.expr)
+                ),
+                at,
+            ),
+        };
         error(check, span_of(check, at), refusal.code, msg);
         x.invalidate();
         return;
     }
     if x.is_const() && y.is_const() {
-        x.val = make_bool(compare(&x.val, op, &y.val).unwrap_or(false));
+        x.val = make_bool(compare_values(&x.val, op, &y.val).unwrap_or(false));
     } else {
         x.mode = Mode::Value;
         for operand in [&*x, y] {

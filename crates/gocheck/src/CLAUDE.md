@@ -25,8 +25,14 @@ takes the `Checker`, because a type has one `impl` block here.
   of `collectObjects`, `resolveBaseTypeName`, `funcDecl`,
   `collectMethods`, `checkFieldUniqueness` and `validRecv`.
 - `stmt.rs` is a body and its statements: Go's `funcBody`, `usage`,
-  `stmtList`, `stmt` for the statements that are built,
-  `suspendedCall` and `isTerminating`.
+  `stmtContext` (`Ctxt`), `stmtList`, `openScope`, `simpleStmt`,
+  `stmt` for the statements that are built and `suspendedCall`.
+- `flow.rs` is control flow without labels: Go's `if`, `for` without
+  `range`, expression `switch` with `caseValues` and
+  `multipleDefaults`, and `break`, `continue` and
+  `fallthrough` against the context.
+- `terminating.rs` is Go's `isTerminating`, `isTerminatingSwitch`
+  and `hasBreak` without labels.
 - `assignments.rs` is assignments of several values and assignments
   as statements: Go's `initVars`, `lhsVar`, `assignVar`,
   `assignVars`, `shortVarDecl`, `assignError` and `returnError`.
@@ -84,7 +90,7 @@ takes the `Checker`, because a type has one `impl` block here.
   the errors of Go's `computeInterfaceTypeSet` (`settle`), and
   `Written`, where an interface type stands.
 - `unary.rs` and `binary.rs` are the operators, `comparison.rs` the
-  comparisons and `shift.rs` the shifts.
+  comparisons, also of a case value with the switch's, and `shift.rs` the shifts.
 - `call.rs` is a call: a conversion, a call of a built-in function,
   of a function, or the error for what is no function: Go's
   `callExpr`. `conversion.rs` is Go's `conversion` and
@@ -141,7 +147,7 @@ get a value, the file of the value and the value as written.
 `built` allows files whose declarations are `const`, `var` and `type`
 declarations without type parameters, and functions and methods
 without type parameters whose body is missing or has only the
-straight-line statements of "Statements", and whose
+statements of "Statements", and whose
 expressions are names,
 literals, parentheses, operators with one or two operands, `*x`,
 selectors, composite literals, function literals, index and slice
@@ -151,7 +157,8 @@ and the types `[N]T`, `[]T`,
 types. A struct type with a tag that is no UTF-8 is declined while
 it is checked. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
-else (control flow, a type parameter) is
+else (labels, `goto`, `range`, type switches, `select`, a type
+parameter) is
 `Unchecked`, so no answer is ever half right. The
 recorder applies the same rule (`tools/gofixtures/built.go`), and a
 record is Go's whole answer or the word `unbuilt`.
@@ -668,11 +675,12 @@ Go's `stmt` does with `processDelayed(top)`.
 A body is checked only when every statement is one of `Straight`
 (`built.rs`) but `Other`: an empty or bad statement, an expression,
 a send, `++` and `--`, an assignment of any kind, `go`, `defer`,
-`return`, a block, and a declaration of constants, variables or
-types. All control flow is declined, which `isTerminating` would
-need. So a function with results misses its
-return unless its last statement is a `return`, a block that ends so,
-or a call of `panic`; the calls of `panic` in a function with results
+`return`, a block, a declaration of constants, variables or types,
+`if`, an expression `switch` and its clauses, `for` without `range`,
+and `break`, `continue` and `fallthrough` without a label. Labels,
+`goto`, `range`, type switches and `select` are declined. A function
+with results misses its return unless `is_terminating` says its last
+statement ends it; the calls of `panic` in a function with results
 are noted in `Checker::panics` as Go's `isPanic` map, by file, since
 the ids of expressions are those of one file's tree. `Env` holds only
 the results of the function (`Env::results`), so that it stays cheap
@@ -702,6 +710,31 @@ to copy.
 - A `return` without values in a function with named results needs
   each result in scope: a local of the same name is `result parameter
   x not in scope at return` with `inner declaration of var x int`.
+
+## Control flow
+
+`stmt` passes a `Ctxt` down as Go's `stmtContext` does: a loop allows
+`break` and `continue`, a switch `break`, and a clause that is not the
+last allows `fallthrough` as its final statement only (`stmt_list`
+gives the bit to the last statement after trailing empty ones are
+dropped). Each `if`, `switch`, clause, `for` and block opens a scope
+recorded for its statement (`FileInfo::stmt_scope`), and `usage`
+walks them.
+
+- A condition must be a boolean: `non-boolean condition in if
+  statement`. The post statement of a `for` may not declare (`cannot
+  declare in post statement`), and its left side is still used.
+- A switch without a tag switches on the constant `true` with the
+  text `true`. The tag is assigned as a value (`switch expression`)
+  and must be comparable or nil: `cannot switch on x (T is not
+  comparable)`. Each case value is compared as `==` with the tag, and
+  a mismatch reads `invalid case v in switch on t (cause)` at the
+  case value.
+- A second `default` is `multiple defaults (first at pos)`.
+- Two constant case values of identical types are `duplicate case v
+  in expression switch` with `previous case` at the first. The key
+  is Go's: the value as `int64`, else `uint64`, else an exact
+  `float64`, else its text.
 
 ## Function literals
 
@@ -1062,5 +1095,6 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Control flow, type switches, type parameters, imports, and with them the rest of Go's `Info`:
+Labels, `goto`, `range`, type switches, `select`, type parameters,
+imports, and with them the rest of Go's `Info`:
 instances, and the implicits other than parameters and receivers.

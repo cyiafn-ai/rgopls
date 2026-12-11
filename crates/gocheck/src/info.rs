@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use goconstant::Value;
-use gosyntax::ast::{BlockStmt, ExprId, Field, FuncType, Id, Ident, SelectorExpr, Slots, Tree};
-use gotypes::{ObjId, ScopeId, Selection, TypeId};
+use gosyntax::ast::{ExprId, Field, FuncType, Id, Ident, SelectorExpr, Slots, StmtId, Tree};
+use gotypes::{BuildMix, ObjId, ScopeId, Selection, TypeId};
 
 use crate::operand::Mode;
 
@@ -98,9 +98,9 @@ pub struct FileInfo {
     /// The scope of each function type. Empty until the first one is
     /// noted.
     func_scopes: Vec<Option<ScopeId>>,
-    /// The scope of each block that is a statement. Empty until the
-    /// first one is noted.
-    block_scopes: Vec<Option<ScopeId>>,
+    /// The scope of each statement that opens one: a block, an `if`,
+    /// a `for`, a `switch` and its clauses.
+    stmt_scopes: HashMap<StmtId, ScopeId, BuildMix>,
     /// What each selector expression selects. Empty until the first
     /// one is noted.
     selections: Vec<Option<Selection>>,
@@ -122,7 +122,7 @@ impl FileInfo {
             hidden: HashMap::new(),
             implicits: Vec::new(),
             func_scopes: Vec::new(),
-            block_scopes: Vec::new(),
+            stmt_scopes: HashMap::default(),
             selections: Vec::new(),
         }
     }
@@ -196,11 +196,11 @@ impl FileInfo {
         self.func_scopes.get(func.index()).copied().flatten()
     }
 
-    /// The scope of the block `block`, a statement in a body, as
-    /// Go's `Info.Scopes` has it.
+    /// The scope of the statement `stmt` in a body, as Go's
+    /// `Info.Scopes` has it.
     #[must_use]
-    pub fn block_scope(&self, block: Id<BlockStmt>) -> Option<ScopeId> {
-        self.block_scopes.get(block.index()).copied().flatten()
+    pub fn stmt_scope(&self, stmt: StmtId) -> Option<ScopeId> {
+        self.stmt_scopes.get(&stmt).copied()
     }
 
     /// What the selector expression `x` selects: an entry of Go's
@@ -244,16 +244,10 @@ impl FileInfo {
         }
     }
 
-    /// Notes the scope of the block `block` of `tree`, as Go's
+    /// Notes the scope of the statement `stmt`, as Go's
     /// `recordScope`.
-    pub(crate) fn record_block_scope(&mut self, tree: &Tree, block: Id<BlockStmt>, scope: ScopeId) {
-        if self.block_scopes.is_empty() {
-            self.block_scopes
-                .resize(tree.all::<BlockStmt>().len(), None);
-        }
-        if let Some(entry) = self.block_scopes.get_mut(block.index()) {
-            *entry = Some(scope);
-        }
+    pub(crate) fn record_stmt_scope(&mut self, stmt: StmtId, scope: ScopeId) {
+        self.stmt_scopes.insert(stmt, scope);
     }
 
     /// The value of the constant of `slot`.
