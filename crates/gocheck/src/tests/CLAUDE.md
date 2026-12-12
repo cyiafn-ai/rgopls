@@ -9,15 +9,18 @@
   the package of `GOCHECK_ONE` and `GOCHECK_VERSION` to the file of
   `GOCHECK_OUT`, to be put beside Go's `-run` answer.
 - `render.rs` writes the answer of the checker as the recorder writes
-  Go's: `answer` gives the eight parts of a record, or one of the
-  words below.
+  Go's: its `Writer` writes each of the eight parts of a record.
+- `loading.rs` is the packages of a record: `groups` reads them from
+  the words, and `answer` checks them into one store, the last
+  first, with an importer that knows the ones checked, and gives the
+  eight parts for the first, or one of the words below.
 - `sets.rs` writes the seventh part, the type sets of the interface
   types as written: `type_sets`.
 - `ring.rs` is `names_ring`, the recorder's rule for the packages on
   which Go may never end.
 - `recorded.tsv` and `recorded2.tsv` are what the recorder wrote
   with `-gate hand`, the first 1,200 records and the rest: Go's
-  answers for the 1,144 packages written by hand, each at two Go
+  answers for the 1,193 packages written by hand, each at two Go
   versions. `random.tsv` and `random2.tsv` are what it wrote with
   `-gate random`, the first 600 and the last 600 of 1,200 random
   packages. They are four files because one may not pass a million
@@ -26,8 +29,9 @@
   operators, constants that refer to the next one, pointer types, and
   the deepest chain that is checked beside the first that is not.
   `outcome` there checks one file and answers the errors and the value
-  of the constant `a`, and `checked` reads the answer for one file
-  with any reader.
+  of the constant `a`, `checked` reads the answer for one file
+  with any reader, and `nodes` gives the nodes of a tree in the order
+  of the source.
 - `stuck.rs` tests the packages that Go does not answer: a ring of
   names behind parentheses gets its errors, the three packages on which
   Go panics are `stuck` and still answered, a name that is looked
@@ -49,13 +53,25 @@
   the package and at the place of the receiver.
 - `switches.rs` tests what no record shows of type switches: the
   variable that a clause declares belongs to the package.
+- `imports.rs` tests what no record shows of imports: a check
+  without an importer, a package that the importer gives before it is
+  checked to its end, how often an importer is asked, where a second
+  package stands in the row of positions, the package name of each
+  import spec, and an importer that checks the package when it is
+  asked.
 - `words.rs` tests what no record shows: the texts of `Unchecked`, the
   reason for a package outside the slice, that a package inside it is
   not declined, Go's number and name of each `Mode`, and that many shallow constants are not counted as depth.
 
 A record is `check`, `v=` and the Go version, and one word per file
 (the source with `%xx` for every byte that is not a visible ASCII
-character). The answer is one word or eight parts. The words are
+character). A word that starts with a colon is the import path of a
+package whose files are the words after it: the packages before it
+can import it, the packages are checked from the last to the first,
+and the answer is the one for the first. A place in the file `b` of
+the second package is written `1b` and the offset. Each package must
+be answered: the word for the first that is not is the word of the
+record. The answer is one word or eight parts. The words are
 `unbuilt` for a package outside the slice, `endless` for one on which
 Go may never end (`names_ring` here says the same without checking),
 `overflow` for one on which Go's stack overflows, which is what

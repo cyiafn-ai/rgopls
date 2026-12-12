@@ -44,6 +44,9 @@ type generator struct {
 	// declares says that it declares functions and methods too: one
 	// package of two does.
 	declares bool
+	// imports says that its files import packages that the record
+	// brings along and use them: one package of three does.
+	imports bool
 	// later are the types that a composing file declares after the
 	// one that is being written.
 	later []string
@@ -117,13 +120,16 @@ var (
 	// tokens replace a token of a source in an edit.
 	tokens = []string{"(", ")", ",", "=", "const", "iota", "1", "x", "int", "+", "<<", ";", "\n", "type", "var", "func", ".",
 		"[", "]", "{", "}", "...", "nil", "len", "\"s\"", "1.5", "==", "!", "*", ":", "package", "import", "_", "a", "b", "chan",
-		"map", "<-", "T", "U", "[]", "[2]"}
+		"map", "<-", "T", "U", "[]", "[2]", "q", "\"q\"", "r"}
 )
 
 // leaf is an operand of the kind without an operator.
 func (g *generator) leaf(kind byte) string {
 	if g.chance(4) {
 		return pick(g, names)
+	}
+	if g.imports && g.chance(6) {
+		return g.imported()
 	}
 	if g.chance(16) {
 		return pick(g, others)
@@ -305,6 +311,9 @@ func (g *generator) typ(depth int) string {
 	if g.faces && g.chance(4) {
 		return g.faced(depth)
 	}
+	if g.imports && g.chance(8) {
+		return g.importedType()
+	}
 	if g.selects && g.chance(30) {
 		return g.selector(pick(g, []string{"a", "T", "x", "b"}))
 	}
@@ -461,6 +470,9 @@ func (g *generator) operand() string {
 	if g.chance(8) {
 		return g.leaf(pick(g, kinds))
 	}
+	if g.imports && g.chance(5) {
+		return g.imported()
+	}
 	if g.chance(12) {
 		return pick(g, declared) + "(" + pick(g, typedVars) + ")"
 	}
@@ -569,6 +581,9 @@ func (g *generator) file(name string) string {
 		out = pick(g, headers)
 	}
 	out += "package " + name + "\n\n"
+	if g.imports && !g.chance(5) {
+		out += g.importDecls()
+	}
 	composing := g.composes && !g.chance(3)
 	if composing {
 		out += strings.Join(g.composingDecls(), "\n") + "\n"
@@ -592,6 +607,14 @@ func (g *generator) file(name string) string {
 					out += decl + "\n"
 				}
 			}
+		}
+	}
+	if g.imports {
+		if g.chance(2) {
+			out += g.importing()
+		}
+		if g.chance(20) {
+			out += g.importDecls()
 		}
 	}
 	if g.chance(7) {
@@ -651,16 +674,20 @@ func (g *generator) pkg() (string, []string) {
 	g.asserts = g.selects && !g.chance(4)
 	g.calls = !g.chance(3)
 	g.declares = g.chance(2)
+	g.imports = g.chance(3)
 	name := "p"
 	if g.chance(15) {
 		name = pick(g, []string{"main", "_", "q", "init"})
 	}
-	sources := []string{g.file(name)}
+	sources := []string{source(g.file(name))}
 	for g.chance(5) && len(sources) < 4 {
 		if g.chance(6) {
 			name = pick(g, []string{"main", "_", "q", "p"})
 		}
-		sources = append(sources, g.file(name))
+		sources = append(sources, source(g.file(name)))
+	}
+	if g.imports {
+		sources = append(sources, g.dependencies()...)
 	}
 	return pick(g, versions), sources
 }

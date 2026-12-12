@@ -543,8 +543,11 @@ type pkg struct {
 }
 
 // parse parses texts as gopls parses a file.
-func parse(texts []string) *pkg {
-	p := &pkg{fset: token.NewFileSet()}
+func parse(texts []string) *pkg { return parseInto(token.NewFileSet(), texts) }
+
+// parseInto is parse for files that stand in fset.
+func parseInto(fset *token.FileSet, texts []string) *pkg {
+	p := &pkg{fset: fset}
 	for _, text := range texts {
 		file, _ := parser.ParseFile(p.fset, "p.go", text, parser.AllErrors|parser.ParseComments|parser.SkipObjectResolution)
 		p.files = append(p.files, file)
@@ -556,8 +559,14 @@ func parse(texts []string) *pkg {
 // record. The answer is what the checker found and the work: the errors
 // plus the names of the package.
 func (p *pkg) check() (*types.Package, *types.Info, int) {
+	return p.checkAt("p", nil)
+}
+
+// checkAt is check for the package at the import path path, whose
+// imports importer answers.
+func (p *pkg) checkAt(path string, importer types.Importer) (*types.Package, *types.Info, int) {
 	errors := 0
-	conf := types.Config{Error: func(error) { errors++ }}
+	conf := types.Config{Error: func(error) { errors++ }, Importer: importer}
 	info := &types.Info{
 		Types:        map[ast.Expr]types.TypeAndValue{},
 		Defs:         map[*ast.Ident]types.Object{},
@@ -565,7 +574,7 @@ func (p *pkg) check() (*types.Package, *types.Info, int) {
 		Scopes:       map[ast.Node]*types.Scope{},
 		FileVersions: map[*ast.File]string{},
 	}
-	checked, _ := conf.Check("p", p.fset, p.files, info)
+	checked, _ := conf.Check(path, p.fset, p.files, info)
 	return checked, info, errors + len(checked.Scope().Names())
 }
 
@@ -622,4 +631,5 @@ func main() {
 	timed("check/labels", labelled(count))
 	timed("check/switches", switched(count))
 	timed("check/ranges", ranged(count))
+	timedImporting("check/imports", exporting(count/8), importing(count))
 }

@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use gosyntax::ast::Tree;
+use gosyntax::ast::{Node, Tree, children};
 use gosyntax::parser::{Mode, parse_file};
 use gotypes::Store;
 
@@ -30,6 +30,18 @@ pub fn checked_tree<R>(
     let mut store = Store::new();
     let checked = check(&mut store, &Config::default(), "p", &[source])?;
     Ok(read(&store, &checked, &parsed.tree))
+}
+
+/// The nodes of `tree`, in the order of the source.
+pub fn nodes(tree: &Tree) -> Vec<Node> {
+    let (mut todo, mut found, mut inner) = (vec![Node::File], Vec::new(), Vec::new());
+    while let Some(node) = todo.pop() {
+        found.push(node);
+        inner.clear();
+        children(tree, node, &mut inner);
+        todo.extend(inner.iter().rev());
+    }
+    found
 }
 
 /// How many errors the package of the one file `src` has and the

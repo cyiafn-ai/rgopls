@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"unsafe"
 )
@@ -29,41 +30,100 @@ type checked struct {
 	errs  []types.Error
 }
 
-// parse reads the sources as the files a.go, b.go and so on, the way
-// gopls parses a file.
-func parse(sources []string) (*token.FileSet, []*ast.File) {
+// group is the files of one package of a record and the path that
+// imports it.
+type group struct {
+	path    string
+	sources []string
+}
+
+// groups splits the sources of a record into its packages: the files
+// of the package that is checked, at the path p, and after each
+// source that is a colon and a path the files of a package at that
+// path, which the packages before it can import.
+func groups(sources []string) []group {
+	out := []group{{path: "p"}}
+	for _, source := range sources {
+		if path, ok := strings.CutPrefix(source, ":"); ok {
+			out = append(out, group{path: path})
+		} else {
+			out[len(out)-1].sources = append(out[len(out)-1].sources, source)
+		}
+	}
+	return out
+}
+
+// parse reads the sources of the packages, the last package first, as
+// they are checked, the way gopls parses a file. The files of the
+// first package are a.go, b.go and so on, and those of the others
+// have the number of their package before the letter.
+func parse(all []group) (*token.FileSet, [][]*ast.File) {
 	fset := token.NewFileSet()
-	var files []*ast.File
-	for i, source := range sources {
-		name := string(rune('a'+i)) + ".go"
-		file, _ := parser.ParseFile(fset, name, source, parser.AllErrors|parser.ParseComments|parser.SkipObjectResolution)
-		files = append(files, file)
+	files := make([][]*ast.File, len(all))
+	for at := len(all) - 1; at >= 0; at-- {
+		for i, source := range all[at].sources {
+			name := string(rune('a'+i)) + ".go"
+			if at > 0 {
+				name = strconv.Itoa(at) + name
+			}
+			file, _ := parser.ParseFile(fset, name, source, parser.AllErrors|parser.ParseComments|parser.SkipObjectResolution)
+			files[at] = append(files[at], file)
+		}
 	}
 	return fset, files
 }
 
-// check runs go/types over the sources for the language version.
-func check(version string, sources []string) *checked {
-	fset, files := parse(sources)
-	c := &checked{fset: fset, files: files}
-	c.info = &types.Info{
-		Types:        map[ast.Expr]types.TypeAndValue{},
-		Instances:    map[*ast.Ident]types.Instance{},
-		Defs:         map[*ast.Ident]types.Object{},
-		Uses:         map[*ast.Ident]types.Object{},
-		Implicits:    map[ast.Node]types.Object{},
-		Selections:   map[*ast.SelectorExpr]*types.Selection{},
-		Scopes:       map[ast.Node]*types.Scope{},
-		FileVersions: map[*ast.File]string{},
+// flat is the files of all packages.
+func flat(files [][]*ast.File) []*ast.File {
+	return slices.Concat(files...)
+}
+
+// imports are the packages of a record that are checked, by their
+// paths: the importer of the packages before them.
+type imports map[string]*types.Package
+
+func (m imports) Import(path string) (*types.Package, error) { return m.ImportFrom(path, "", 0) }
+
+func (m imports) ImportFrom(path, dir string, _ types.ImportMode) (*types.Package, error) {
+	if pkg := m[path]; pkg != nil {
+		return pkg, nil
 	}
-	conf := types.Config{GoVersion: version, Error: func(err error) { c.errs = append(c.errs, err.(types.Error)) }}
-	c.pkg, _ = conf.Check("p", fset, files, c.info)
+	return nil, fmt.Errorf("no package %s in %s", path, dir)
+}
+
+// check runs go/types over the packages for the language version,
+// the last one first, each with the ones after it to import, and
+// answers the first, or nothing when the Rust checker does not check
+// one of the others.
+func check(version string, all []group) *checked {
+	fset, files := parse(all)
+	loaded := imports{}
+	var c *checked
+	for at := len(all) - 1; at >= 0; at-- {
+		c = &checked{fset: fset, files: files[at]}
+		c.info = &types.Info{
+			Types:        map[ast.Expr]types.TypeAndValue{},
+			Instances:    map[*ast.Ident]types.Instance{},
+			Defs:         map[*ast.Ident]types.Object{},
+			Uses:         map[*ast.Ident]types.Object{},
+			Implicits:    map[ast.Node]types.Object{},
+			Selections:   map[*ast.SelectorExpr]*types.Selection{},
+			Scopes:       map[ast.Node]*types.Scope{},
+			FileVersions: map[*ast.File]string{},
+		}
+		conf := types.Config{GoVersion: version, Importer: loaded, Error: func(err error) { c.errs = append(c.errs, err.(types.Error)) }}
+		c.pkg, _ = conf.Check(all[at].path, fset, files[at], c.info)
+		if !built(c) {
+			return nil
+		}
+		loaded[all[at].path] = c.pkg
+	}
 	return c
 }
 
-// at is a position as the letter of its file and the offset in it, or
-// the bare number of a position that no file has: the parser puts the
-// end of a missing expression there.
+// at is a position as the name of its file without ".go" and the
+// offset in it, or the bare number of a position that no file has:
+// the parser puts the end of a missing expression there.
 func (c *checked) at(pos token.Pos) string {
 	if !pos.IsValid() {
 		return "-"
@@ -72,7 +132,7 @@ func (c *checked) at(pos token.Pos) string {
 	if file == nil {
 		return fmt.Sprintf("+%d", pos)
 	}
-	return fmt.Sprintf("%c%d", file.Name()[0], file.Offset(pos))
+	return fmt.Sprintf("%s%d", strings.TrimSuffix(file.Name(), ".go"), file.Offset(pos))
 }
 
 // value is a constant as its kind and its exact text.
@@ -230,7 +290,8 @@ func terms(list reflect.Value) string {
 // of a message that is no UTF-8 is written as U+FFFD, which is what a
 // message is in JSON. Go reports the labels of a body that nothing
 // uses in the order of a map, so a run of those in one body is
-// written in the order of their places.
+// written in the order of their places, and the names that an import
+// declares a second time in an order of their own (clashes).
 func (c *checked) errors() string {
 	var out []string
 	errs := slices.Clone(c.errs)
@@ -243,7 +304,13 @@ func (c *checked) errors() string {
 		slices.SortStableFunc(errs[at:end], func(a, b types.Error) int { return cmp.Compare(a.Pos, b.Pos) })
 		at = max(end, at+1)
 	}
-	for _, e := range errs {
+	dots := map[token.Pos]bool{}
+	c.walk(func(n ast.Node) {
+		if spec, ok := n.(*ast.ImportSpec); ok && spec.Name != nil && spec.Name.Name == "." {
+			dots[spec.Name.Pos()] = true
+		}
+	})
+	for _, e := range clashes(errs, dots) {
 		fields := reflect.ValueOf(e)
 		start := token.Pos(fields.FieldByName("go116start").Int())
 		end := token.Pos(fields.FieldByName("go116end").Int())
@@ -255,6 +322,55 @@ func (c *checked) errors() string {
 			fields.FieldByName("go116code").Int(), soft, string([]rune(e.Msg))))
 	}
 	return strings.Join(out, "\n")
+}
+
+// clashes puts the errors for names that an import declares a second
+// time in an order that does not change from run to run. Go finds
+// them walking a map: the names that a dot import brings into a file
+// that has them (reported at the dot, one after the other), and the
+// names of a file's imports that the package declares too (reported
+// when every file is read). An error is one line and the lines that
+// say more of it, which start with a tab. A run of the first kind at
+// one place is written in the order of the messages, and a run of the
+// second kind in the order of the places, then of the messages, then
+// of the places of the imports. dots are the places of the dots of the
+// dot imports: a name declared twice anywhere else is reported in the
+// order of the source.
+func clashes(errs []types.Error, dots map[token.Pos]bool) []types.Error {
+	var units [][]types.Error
+	for _, e := range errs {
+		if strings.HasPrefix(e.Msg, "\t") && len(units) > 0 {
+			units[len(units)-1] = append(units[len(units)-1], e)
+		} else {
+			units = append(units, []types.Error{e})
+		}
+	}
+	kind := func(unit []types.Error) int {
+		switch msg := unit[0].Msg; {
+		case strings.Contains(msg, " already declared through "):
+			return 2
+		case strings.HasSuffix(msg, " redeclared in this block") && dots[unit[0].Pos]:
+			return 1
+		}
+		return 0
+	}
+	more := func(unit []types.Error) token.Pos {
+		if len(unit) > 1 {
+			return unit[1].Pos
+		}
+		return token.NoPos
+	}
+	for at := 0; at < len(units); {
+		end, of := at+1, kind(units[at])
+		for of != 0 && end < len(units) && kind(units[end]) == of && (of == 2 || units[end][0].Pos == units[at][0].Pos) {
+			end++
+		}
+		slices.SortStableFunc(units[at:end], func(a, b []types.Error) int {
+			return cmp.Or(cmp.Compare(a[0].Pos, b[0].Pos), strings.Compare(a[0].Msg, b[0].Msg), cmp.Compare(more(a), more(b)))
+		})
+		at = end
+	}
+	return slices.Concat(units...)
 }
 
 // body is the innermost function, declared or literal, around pos:
@@ -352,7 +468,9 @@ func (c *checked) scopes() string {
 }
 
 // observeCheck is the answer of a record "check": the program is
-// v=VERSION and one escaped source per file. The answer has a part for
+// v=VERSION and one escaped source per file, and after a word of a
+// colon and a path the files of a package at that path, which the
+// packages before it import. The answer has a part for
 // the errors, the expressions, the identifiers that declare, the
 // identifiers that use, the scopes, the objects without a name with
 // the scopes of the function types, the type sets of the interface
@@ -362,9 +480,15 @@ func observeCheck(_ string, program []string) (answer string) {
 	version := strings.TrimPrefix(program[0], "v=")
 	var sources []string
 	for _, word := range program[1:] {
-		sources = append(sources, unescape(word))
+		if path, ok := strings.CutPrefix(word, ":"); ok {
+			sources = append(sources, ":"+unescape(path))
+		} else {
+			sources = append(sources, unescape(word))
+		}
 	}
-	_, files := parse(sources)
+	all := groups(sources)
+	_, parsed := parse(all)
+	files := flat(parsed)
 	defer func() {
 		if r := recover(); r != nil {
 			if os.Getenv("GOFIXTURES_WHY") != "" {
@@ -376,14 +500,16 @@ func observeCheck(_ string, program []string) (answer string) {
 			}
 		}
 	}()
-	if namesRing(files) {
-		return endless
+	for _, files := range parsed {
+		if namesRing(files) {
+			return endless
+		}
 	}
 	if !plainFiles(files) {
 		return unbuilt
 	}
-	c := check(version, sources)
-	if !built(c) {
+	c := check(version, all)
+	if c == nil {
 		return unbuilt
 	}
 	parts := []string{c.errors(), c.typesOf(), c.idents(c.info.Defs), c.idents(c.info.Uses), c.scopes(), c.implicits(), c.sets(), c.selections()}

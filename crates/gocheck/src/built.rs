@@ -10,10 +10,11 @@ use std::fmt;
 
 use gosyntax::ast::{
     ArrayType, BasicLit, BinaryExpr, CallExpr, ChanType, CompositeLit, Decl, Ellipsis, Expr,
-    ExprId, FieldList, FuncDecl, FuncLit, FuncType, GenDecl, Id, Ident, IndexExpr, IndexListExpr,
-    InterfaceType, KeyValueExpr, MapType, Node, ParenExpr, SelectorExpr, SliceExpr, Spec, StarExpr,
-    StructType, Tree, TypeAssertExpr, TypeSpec, UnaryExpr, children,
+    ExprId, FieldList, FuncDecl, FuncLit, FuncType, GenDecl, Id, Ident, ImportSpec, IndexExpr,
+    IndexListExpr, InterfaceType, KeyValueExpr, MapType, Node, ParenExpr, SelectorExpr, SliceExpr,
+    Spec, StarExpr, StructType, Tree, TypeAssertExpr, TypeSpec, UnaryExpr, children,
 };
+use gosyntax::literal::unquote_bytes;
 use gosyntax::token::Token;
 
 use crate::signature::receiver_base;
@@ -21,9 +22,9 @@ use crate::signature::receiver_base;
 /// Why a package is not checked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unchecked {
-    /// A file has an import, type parameters, a receiver with type
-    /// arguments, or an interface type whose methods Go sorts in an
-    /// order of its own.
+    /// A file imports `unsafe` or `C`, or has type parameters, a
+    /// receiver with type arguments, or an interface type whose
+    /// methods Go sorts in an order of its own.
     Syntax,
     /// The store has no room for another object, type or scope.
     Full,
@@ -127,6 +128,10 @@ pub const fn kind(x: ExprId) -> Built {
     }
 }
 
+/// The import paths whose packages are not built: `unsafe` with its
+/// functions and its pointer, and the `C` of cgo.
+const NOT_IMPORTED: [&[u8]; 2] = [b"unsafe", b"C"];
+
 /// Up to how many items Go's sort leaves two that are equal in their
 /// order: `maxInsertion` of its `pdqsort`.
 const SORTED_IN_ORDER: usize = 12;
@@ -165,13 +170,16 @@ fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
         Node::Spec(spec) => match spec.kind() {
             Spec::Value(_) => true,
             Spec::Type(spec) => tree.get::<TypeSpec>(spec).type_params.is_none(),
-            Spec::Import(_) => false,
+            Spec::Import(spec) => {
+                let path = tree.get(tree.get::<ImportSpec>(spec).path).value(src);
+                !unquote_bytes(&path).is_ok_and(|path| NOT_IMPORTED.contains(&&*path))
+            }
         },
         Node::Decl(decl) => match decl.kind() {
             Decl::Bad(_) => true,
             Decl::Gen(decl) => {
                 let tok = tree.get::<GenDecl>(decl).tok;
-                matches!(tok, Token::Const | Token::Var | Token::Type)
+                matches!(tok, Token::Const | Token::Var | Token::Type | Token::Import)
             }
             // A receiver with type arguments declares type parameters.
             Decl::Func(decl) => {

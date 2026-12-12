@@ -15,7 +15,12 @@ takes the `Checker`, because a type has one `impl` block here.
   by its kind as far as the kind is checked.
 - `source.rs` is `Source`, a file as the checker takes it, and
   `Files`, the positions of all files in one range and their text
-  with `//line` comments applied.
+  with `//line` comments applied, and the directory of a file as Go's
+  `dir` gives it.
+- `imports.rs` is `Importer`, where the packages of imports come
+  from, and the imports of a file: Go's `importPackage`,
+  `validatedImportPath`, the import case and the end of the file loop
+  of `collectObjects`, and `unusedImports`.
 - `version.rs` is `Lang` and `Since`, what a Go version allows, the
   version a `//go:build` line asks for and the version a file gets.
 - `resolve.rs` declares the constants, the variables and the types
@@ -61,8 +66,9 @@ takes the `Checker`, because a type has one `impl` block here.
 - `expr.rs` is `raw_expr`, `expr`, `expr_or_type`, literals and `*x`.
 - `ident.rs` is a name as an operand or as a type: Go's `ident`, and
   `use` and `use1`, which mark a local variable used.
-- `selector.rs` is a selector expression `x.f`: Go's `selector`, its
-  use of `lookupError` and `recordSelection`.
+- `selector.rs` is a selector expression `x.f`: Go's `selector` with
+  its branch for a name of an imported package, `lookupError`
+  (`alternative` and `why_missing`) and `recordSelection`.
 - `literals.rs` is a composite literal: Go's `compositeLit` with the
   type of the literal, the elements of an array or slice literal
   (`indexedElts`) and `element`, an element that may be a literal
@@ -140,7 +146,9 @@ each file, in the order of the files. A `FileInfo` answers `type_of`
 `func_scope` (the scope of a function type, Go's `Info.Scopes`),
 `stmt_scope` (the scope of a statement in a body, also `Info.Scopes`),
 `clause_var` (the variable that a clause of a type switch declares,
-also `Info.Implicits`) and
+also `Info.Implicits`), `import` (the package name that an import
+spec declares, which for a spec without a name is `Info.Implicits`
+too) and
 `selection` (what a selector expression selects, Go's
 `Info.Selections`).
 It reads
@@ -149,17 +157,19 @@ in the store (`Objects::value`). `Checked::init_order` is Go's
 `Info.InitOrder`: each step is an `Initializer`, the variables that
 get a value, the file of the value and the value as written.
 `Checked::stuck` says that Go's checker does not answer this package
-(see "Where Go does not come back").
+(see "Where Go does not come back"). `Checked::base` is where the
+first file stands in the store's row of positions ("Imports").
 
 ## What is checked so far
 
-`built` allows files whose declarations are `const`, `var` and `type`
-declarations without type parameters, and functions and methods
-without type parameters, with every statement and every expression.
+`built` allows files whose declarations are imports of any package
+but `unsafe` and `C`, `const`, `var` and `type` declarations without
+type parameters, and functions and methods without type parameters,
+with every statement and every expression.
 A struct type with a tag that is no UTF-8 is declined while
 it is checked. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
-else (an import, a type parameter) is
+else (an import of `unsafe` or `C`, a type parameter) is
 `Unchecked`, so no answer is ever half right. The
 recorder applies the same rule (`tools/gofixtures/built.go`), and a
 record is Go's whole answer or the word `unbuilt`.
@@ -371,7 +381,8 @@ Go facts that the two keep:
 
 ## Selectors
 
-`selector` checks `x.f` in Go's order: the operand, which may be a
+`selector` checks `x.f` in Go's order: a name of an imported package
+before the dot ("Imports"); the operand, which may be a
 type; a built-in function is refused; the type must be complete
 (`is_complete`, which reports the cycle); where a type is wanted the
 selector is refused, because only `p.T` of an imported package is
@@ -637,7 +648,7 @@ recorded with the empty tuple, which Go writes `()`.
 - `append` checks its arguments with Go's `arguments` against a
   variadic function type of the slice, but for `append(b, s...)` of a
   string into what can be a `[]byte`, whose arguments are not
-  assigned. The functions of `unsafe` need an import.
+  assigned. The functions of `unsafe` wait for its import.
 - `assignment` takes no target (`None`) for `print`, `println` and an
   untyped argument of `new`: an untyped operand gets its default type
   and nil is `use of untyped nil in argument to ...`.
@@ -912,6 +923,76 @@ A level takes 480 to 1,280 bytes of stack with optimisation and up to
 `nested` are `raw_expr`, `type_expr` and each operand of
 `update_expr_type`.
 
+## Imports
+
+`Config::importer` is Go's `Config.Importer`, as an `ImporterFrom`:
+`import(&self, store, path, dir)` answers the package that a file in
+`dir` imports as `path`, which must be in the same store and checked
+to its end, or the words of `could not import path (words)`. It takes
+`&self`, so that a `Config` stays a copy, and it is `Sync`, because a
+deep check goes on in another thread. A caller checks the packages a
+package imports before it and hands them out by path. An importer may
+also check a package when it is asked: `import_package` forgets
+which file the types were told of, because the end of a check tells
+them of none, and the next declaration that is entered tells them
+again (`tests/imports.rs`). Without an importer every import
+fails with `Config.Importer not installed`.
+
+- One store holds every package of a session, and one row of
+  positions every file, as Go's `FileSet`: `Store::next_pos` is the
+  first position that no file has, `Checker::new` puts its files
+  there and moves it on, and `Checked::base` says where they stand.
+  So the position of an object says which file of which package
+  declares it, and an error of this package can have a part in a file
+  of another (`other declaration of` after a dot import).
+- What Go keeps per check is here per check too: `Imports::loaded` is
+  `impMap` by path and directory, so an importer is asked once for
+  each, also for a path that fails, which is reported once.
+  `Imports::dots` is `dotImportMap`. `Package.imports` gets each
+  package once, in the order of the specs, and not one that is
+  imported as `init`.
+- A package that could not be imported is stood in for by an empty
+  one that is `fake`, named after the last part of the path. Nothing
+  is missing in it (`undefined: q.X` is not reported) and it counts
+  as used. A package that the importer gives before it is complete,
+  and that is not fake, is not imported at all, without an error, as
+  in Go.
+- The name of an import is declared in the scope of the file at the
+  place of the spec, with no scope to be seen from. A dot import puts
+  the exported objects of the package into the scope of the file
+  instead. Go reads those from a map, in no order, so the errors
+  `X redeclared in this block` of one dot are in the order of the
+  names here, and the recorder sorts Go's (`clashes` in `check.go`).
+  The same holds for `already declared through import of` and
+  `through dot-import of`, which `close_imports` reports once all
+  files are read: by the place of the object of the package, then
+  the words, then the place of the import.
+- `ident` marks the dot import of a name used after the exit for
+  what is no type, as Go does, and reports `use of package q not in
+  selector`. `Checker::used` holds the package names that are used
+  beside the local variables, and `unused_imports` runs last.
+- A qualified name `q.X` is found in `select` before the operand is
+  checked: `undefined: q.X`, with `(but have x)` for the first
+  exported name in other letters, `name x not exported by package q`
+  and then the object all the same. A type there is read by
+  `selected_type` of `typexpr.rs`.
+- With imports the errors about what is not exported are reachable:
+  `alternative` is the search of Go's `lookupError` (a name in other
+  letters, the same name unexported, a name of another package), and
+  Go's `tail` gives a name of one character back whole, so `x` for
+  `X` is plain missing. A struct literal by position reports
+  `implicit assignment to unexported field` and adds `(type has
+  unexported fields - use key:value pairs)` to `too few values`.
+- A type is written with the name of its package, and with the path
+  in quotes where two packages among this one and those it imports,
+  directly or not, have one name (`Qualifier::Name` of `gotypes`).
+  Go makes the map of those names when the first error needs it; no
+  error before the imports are closed writes a type, so the answer is
+  the same.
+- `unsafe` and `C` are declined by `built`, by the value of the path
+  literal (`"\x75nsafe"` is `unsafe`). So `cannot rename import
+  "C"` is not written.
+
 ## Positions
 
 Every file has its own positions from 1. `Files::lift` moves a
@@ -1072,15 +1153,17 @@ was a deliberate break that no recorded package noticed.
   name`. The parser gives an embedded field an identifier, a
   selector, either with type arguments, or a pointer to one of them,
   and the blank name where none is written. Such a tree is declined.
-- `selector`: the branch for the name of an imported package.
-- `lookupError`: the words for a name that another package does not
-  export. The only method of another package is the `Error` of the
-  universe.
-- `structType`: `embedded field type cannot be unsafe.Pointer`. No
-  import is built.
-- `compositeLit`: `implicit assignment to unexported field` of a
-  struct of another package in a literal by position, for which no
-  import is built; `cannot assign` for an element that is no value,
+- `selector`: a built-in function of an imported package, which only
+  `unsafe` has, and the names of cgo.
+- `typInternal`: `used as type` for a selector with no value, which
+  only a built-in function of `unsafe` is.
+- `collectObjects`: `cannot rename import "C"`.
+- `errorUnusedPkg`: the import whose name is empty. A package without
+  a name is not imported, and the empty one that stands for a path
+  without a last part counts as used.
+- `structType`: `embedded field type cannot be unsafe.Pointer`.
+  `unsafe` is not imported yet.
+- `compositeLit`: `cannot assign` for an element that is no value,
   which `expr` refuses before; the core type of a type parameter;
   and the `...` of an array length with a type, which the parser
   does not make.
@@ -1195,5 +1278,5 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Type parameters, imports, and with them the rest of Go's
-`Info`: instances, and the implicits of imports.
+Type parameters, package `unsafe` and cgo, and with them the rest of
+Go's `Info`: instances.

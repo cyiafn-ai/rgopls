@@ -6,7 +6,10 @@ use std::collections::BTreeMap;
 use std::ops::Bound;
 
 use gosyntax::ast::{CompositeLit, ExprId, Id, Ident, KeyValueExpr};
-use gotypes::{Lookup, ObjId, ObjKind, Path, Struct, TypeId, deref, lookup_field_or_method, under};
+use gosyntax::token::is_exported;
+use gotypes::{
+    Lookup, ObjId, ObjKind, Object, Path, Struct, TypeId, deref, lookup_field_or_method, under,
+};
 
 use crate::assign::assignment;
 use crate::built::{Built, kind};
@@ -16,7 +19,7 @@ use crate::expr::expr;
 use crate::operand::{Operand, expr_text, type_text};
 use crate::report::{error, span, span_of, within};
 use crate::resolve::ident_text;
-use crate::selector::misspelled;
+use crate::selector::{Alt, alternative};
 use crate::version::Since;
 
 /// What is said of a literal that has elements with and without
@@ -73,22 +76,46 @@ pub fn struct_lit(
             error(check, span_of(check, x), Code::InvalidStructLit, msg);
             break;
         };
-        assignment(check, x, Some(field), CONTEXT);
+        if hidden(check, field) {
+            let name = check.store.names.get(field.name);
+            let typ = type_text(check, base);
+            let msg = format!(
+                "implicit assignment to unexported field {name} in struct literal of type {typ}"
+            );
+            error(check, span_of(check, x), Code::UnexportedLitField, msg);
+            continue;
+        }
+        assignment(check, x, field.typ, CONTEXT);
     }
     if elts.len() < fields.fields.len() {
         let typ = type_text(check, base);
-        let msg = format!("too few values in struct literal of type {typ}");
+        let all = fields.fields.of(&check.store.types.pools().objs);
+        let all = all
+            .iter()
+            .filter_map(|&field| check.store.objects.get(field));
+        let hint = if all.into_iter().any(|field| hidden(check, field)) {
+            " (type has unexported fields - use key:value pairs)"
+        } else {
+            ""
+        };
+        let msg = format!("too few values in struct literal of type {typ}{hint}");
         let at = within(check, e, written.rbrace);
         error(check, at, Code::InvalidStructLit, msg);
     }
 }
 
-/// The type of the field `at` of the struct `fields`, or none if it
-/// has fewer fields.
-fn field(check: &Checker<'_>, fields: Struct, at: usize) -> Option<TypeId> {
+/// Whether the field `field` is one of another package that does not
+/// export it, so that no literal by position can give it a value.
+fn hidden(check: &Checker<'_>, field: &Object) -> bool {
+    !is_exported(check.store.names.get(field.name)) && field.pkg != Some(check.pkg)
+}
+
+/// The field `at` of the struct `fields`, or none if it has fewer
+/// fields.
+fn field<'c>(check: &'c Checker<'_>, fields: Struct, at: usize) -> Option<&'c Object> {
     let store = &*check.store;
     let &field = fields.fields.of(&store.types.pools().objs).get(at)?;
-    store.objects.get(field)?.typ
+    store.objects.get(field)
 }
 
 /// Checks the element `elt` of a struct literal whose elements have
@@ -157,11 +184,17 @@ fn key_field(check: &mut Checker<'_>, key: Id<Ident>, target: Target) -> Option<
     } = found
     else {
         let typ = type_text(check, target.base);
-        let mut msg = format!("unknown field {name} in struct literal of type {typ}");
-        if let Some(alt) = misspelled(check, target.under, false, name) {
-            let alt = check.store.names.get(alt.name);
-            msg = format!("{msg}, but does have {alt}");
-        }
+        let missing = format!("unknown field {name} in struct literal of type {typ}");
+        let alt = alternative(check, target.under, false, name);
+        let alt = alt.map(|(alt, how)| (check.store.names.get(alt.name), how));
+        let msg = match alt {
+            None => missing,
+            Some((alt, Alt::Misspelled)) => format!("{missing}, but does have {alt}"),
+            Some((alt, Alt::Unexported)) => format!("{missing}, but does have unexported {alt}"),
+            Some((alt, Alt::Inaccessible)) => {
+                format!("cannot refer to unexported field {alt} in struct literal of type {typ}")
+            }
+        };
         error(check, span(check, key), Code::MissingLitField, msg);
         return None;
     };

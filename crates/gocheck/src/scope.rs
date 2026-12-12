@@ -9,13 +9,15 @@ use crate::code::Code;
 use crate::report::{Span, at_obj, report};
 
 /// Reports that `obj`, at `at`, has the name of `other`. `block` is
-/// what Go says after `redeclared`.
+/// what Go says after `redeclared`. Where the other one is declared
+/// is said only if it has a place, as by Go's `addAltDecl`.
 pub fn redeclared(check: &mut Checker<'_>, at: Span, (obj, other): (ObjId, ObjId), block: &str) {
     let name = check.name_of(obj);
-    let parts = [
-        (at, format!("{name} redeclared{block}")),
-        (at_obj(check, other), format!("other declaration of {name}")),
-    ];
+    let mut parts = vec![(at, format!("{name} redeclared{block}"))];
+    let other = at_obj(check, other);
+    if other.pos.is_valid() {
+        parts.push((other, format!("other declaration of {name}")));
+    }
     report(check, Code::DuplicateDecl, false, &parts);
 }
 

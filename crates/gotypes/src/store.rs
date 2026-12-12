@@ -57,6 +57,11 @@ pub struct Store {
     pub instances: Instances,
     /// The universe.
     pub universe: Universe,
+    /// The first position that no file has yet. The files of all
+    /// packages that are checked into a store share one row of
+    /// positions, as the files of Go's `FileSet` do, so the position
+    /// of an object says which file of which package declares it.
+    pub next_pos: u32,
 }
 
 /// What the universe is built in.
@@ -183,6 +188,7 @@ impl Store {
             packages,
             instances: Instances::default(),
             universe,
+            next_pos: 0,
         }
     }
 

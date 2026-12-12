@@ -4,7 +4,9 @@
 use std::collections::HashMap;
 
 use goconstant::Value;
-use gosyntax::ast::{ExprId, Field, FuncType, Id, Ident, SelectorExpr, Slots, StmtId, Tree};
+use gosyntax::ast::{
+    ExprId, Field, FuncType, Id, Ident, ImportSpec, SelectorExpr, Slots, StmtId, Tree,
+};
 use gotypes::{BuildMix, ObjId, ScopeId, Selection, TypeId};
 
 use crate::operand::Mode;
@@ -107,6 +109,9 @@ pub struct FileInfo {
     /// What each selector expression selects. Empty until the first
     /// one is noted.
     selections: Vec<Option<Selection>>,
+    /// The package name that each import spec declares. Empty until
+    /// the first one is noted.
+    imports: Vec<Option<ObjId>>,
 }
 
 impl FileInfo {
@@ -128,6 +133,7 @@ impl FileInfo {
             stmt_scopes: HashMap::default(),
             clause_vars: HashMap::default(),
             selections: Vec::new(),
+            imports: Vec::new(),
         }
     }
 
@@ -213,6 +219,26 @@ impl FileInfo {
     #[must_use]
     pub fn clause_var(&self, clause: StmtId) -> Option<ObjId> {
         self.clause_vars.get(&clause).copied()
+    }
+
+    /// The package name that the import `spec` declares. For a spec
+    /// without a name it is an entry of Go's `Info.Implicits`, and
+    /// with one the name declares it.
+    #[must_use]
+    pub fn import(&self, spec: Id<ImportSpec>) -> Option<ObjId> {
+        self.imports.get(spec.index()).copied().flatten()
+    }
+
+    /// Notes that the import `spec` of `tree` declares the package
+    /// name `obj`, as Go's `recordImplicit` does for a spec without a
+    /// name.
+    pub(crate) fn record_import(&mut self, tree: &Tree, spec: Id<ImportSpec>, obj: ObjId) {
+        if self.imports.is_empty() {
+            self.imports.resize(tree.all::<ImportSpec>().len(), None);
+        }
+        if let Some(entry) = self.imports.get_mut(spec.index()) {
+            *entry = Some(obj);
+        }
     }
 
     /// What the selector expression `x` selects: an entry of Go's

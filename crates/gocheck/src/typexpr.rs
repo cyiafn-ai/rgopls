@@ -2,7 +2,8 @@
 //! `arrayLength` of `typexpr.go`.
 
 use goconstant::{Kind, int64_val, to_int};
-use gosyntax::ast::{ArrayType, ChanDir as Written, ChanType, ExprId, MapType, StarExpr};
+use gosyntax::ast::{ArrayType, ChanDir as Written, ChanType, ExprId, Id, MapType};
+use gosyntax::ast::{SelectorExpr, StarExpr};
 use gotypes::{Array, Basic, Chan, ChanDir, Info, Len, Map, ObjId, ObjKind, Type, TypeId};
 use gotypes::{is_basic, is_typed, is_valid, resolve_alias};
 
@@ -100,6 +101,23 @@ pub fn valid_var_type(check: &mut Checker<'_>, e: ExprId, typ: TypeId) {
     later(check, Delayed::VarType { file, expr: e, typ });
 }
 
+/// The type that the selector `id`, the expression `e`, names in an
+/// imported package, with Go's error for a value there: the selector
+/// case of Go's `typInternal`. Any other selector is invalid.
+fn selected_type(check: &mut Checker<'_>, id: Id<SelectorExpr>, e: ExprId) -> Option<TypeId> {
+    let mut x = Operand::new();
+    selector(check, &mut x, id, e, true);
+    x.expr = Some(e);
+    if x.mode == Mode::TypeExpr {
+        return Some(x.typ);
+    }
+    if x.is_valid() {
+        let msg = format!("{} is not a type", operand_text(check, &x));
+        error(check, span_of(check, &x), Code::NotAType, msg);
+    }
+    None
+}
+
 /// The type that the expression `e` is, and the invalid type with an
 /// error for what is none: Go's `typInternal`.
 fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
@@ -113,10 +131,9 @@ fn typ_internal(check: &mut Checker<'_>, e: ExprId) -> TypeId {
             }
         }
         Built::Selector(id) => {
-            // No package is imported, so no selector is a type: it
-            // ends invalid with its error.
-            let mut x = Operand::new();
-            selector(check, &mut x, id, e, true);
+            if let Some(typ) = selected_type(check, id, e) {
+                return typ;
+            }
         }
         Built::Paren(paren) => return type_expr(check, check.tree().get(paren).x),
         Built::Index(_) | Built::IndexList(_) => return instantiated_type(check, e),

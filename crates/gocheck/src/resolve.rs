@@ -5,15 +5,17 @@ use std::num::NonZeroU32;
 
 use goconstant::make_unknown;
 use gosyntax::ast::{
-    Decl as DeclKind, DeclId, ExprId, GenDecl, Id, Ident, Pos, Spec, TypeSpec, ValueSpec,
+    Decl as DeclKind, DeclId, ExprId, GenDecl, Id, Ident, ImportSpec, Pos, Spec, TypeSpec,
+    ValueSpec,
 };
 use gosyntax::token::Token;
-use gotypes::{Name, ObjId, ObjKind, Object, VarKind, new_scope};
+use gotypes::{Name, ObjId, ObjKind, Object, ScopeId, VarKind, new_scope};
 
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::declinfo::{Decl, Declares, Group};
 use crate::funcs::{associate_methods, declare_func};
+use crate::imports::{close_imports, import_spec};
 use crate::operand::expr_text;
 use crate::report::{error, span};
 use crate::scope::declare;
@@ -30,8 +32,8 @@ pub struct Origin {
     pub pos: Pos,
 }
 
-/// Gives each file its scope and declares the objects of the
-/// package: Go's `collectObjects`.
+/// Gives each file its scope, imports what it imports and declares
+/// the objects of the package: Go's `collectObjects`.
 pub fn collect_objects(check: &mut Checker<'_>) {
     for file in check.members.clone() {
         check.enter(file);
@@ -50,10 +52,19 @@ pub fn collect_objects(check: &mut Checker<'_>) {
         if let Some(info) = check.info.get_mut(file) {
             info.set_scope(scope);
         }
+        // Where the imports of the file are looked for: the directory
+        // of the file as the place of its name gives it.
+        let dir = if check.tree().all::<ImportSpec>().is_empty() {
+            String::new()
+        } else {
+            let name = root.name.map_or(Pos::NONE, |name| span(check, name).pos);
+            check.files.dir(name)
+        };
         for &decl in check.tree().list(root.decls) {
-            walk_decl(check, decl);
+            walk_decl(check, decl, (scope, &dir));
         }
     }
+    close_imports(check);
     associate_methods(check);
 }
 
@@ -67,6 +78,8 @@ pub enum Walked {
     Var(Id<ValueSpec>),
     /// A type.
     Type(Id<TypeSpec>),
+    /// An imported package.
+    Import(Id<ImportSpec>),
 }
 
 /// Hands each spec of the declaration `decl` to `found`, once Go's
@@ -84,7 +97,10 @@ where
                 found(check, Walked::Type(id));
                 continue;
             }
-            Spec::Import(_) => continue,
+            Spec::Import(id) => {
+                found(check, Walked::Import(id));
+                continue;
+            }
         };
         let spec: ValueSpec = check.tree().get(id);
         if decl.tok == Token::Var {
@@ -112,8 +128,10 @@ where
 }
 
 /// Declares what the declaration `decl` declares: Go's `walkDecl`
-/// with the function that `collectObjects` gives it.
-fn walk_decl(check: &mut Checker<'_>, decl: DeclId) {
+/// with the function that `collectObjects` gives it. An import is
+/// declared in the scope `file.0` of the file and looked for in the
+/// directory `file.1`.
+fn walk_decl(check: &mut Checker<'_>, decl: DeclId, file: (ScopeId, &str)) {
     match decl.kind() {
         DeclKind::Gen(decl) => walk_specs(check, decl, |check, walked| match walked {
             Walked::Const(spec, origin, what) => {
@@ -121,6 +139,7 @@ fn walk_decl(check: &mut Checker<'_>, decl: DeclId) {
             }
             Walked::Var(spec) => declare_vars(check, &check.tree().get(spec)),
             Walked::Type(spec) => declare_type(check, spec),
+            Walked::Import(spec) => import_spec(check, spec, file),
         }),
         DeclKind::Func(decl) => declare_func(check, decl),
         DeclKind::Bad(_) => {}
