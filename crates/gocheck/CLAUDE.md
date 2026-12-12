@@ -15,9 +15,10 @@ methods, composite literals, index and slice expressions, type
 assertions and calls of functions, methods and the built-in
 functions in their values, and functions and methods without type
 parameters, with every statement in their bodies and in those of
-function literals. It declines every other package, one with an
-import or a type parameter, so that it never gives half an answer. Nothing calls it yet: the server needs
-function bodies first.
+function literals, and imports of packages that were checked into
+the same store. It declines every other package, one that imports
+`unsafe` or `C` or has a type parameter, so that it never gives half
+an answer. Nothing calls it yet.
 
 - `Cargo.toml` inherits everything from the workspace. `gotypes` is
   the types, `goconstant` the values, `gosyntax` the tree,
@@ -45,7 +46,8 @@ function bodies first.
   `closures.go` those with function literals, `locals.go` those with
   local types, `flows.go` those with control flow, `labeled.go` those
   with labels, `switched.go` those with type switches and `select`, `ranged.go`
-  those with `range`,
+  those with `range`, `imported.go` those that import other packages
+  and the packages they import,
   `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
@@ -55,18 +57,21 @@ function bodies first.
   their index and slice expressions and types with type arguments,
   `asserting.go` their type assertions, `calling.go` their calls of
   built-in functions, `declaring.go` their functions and methods,
-  `stating.go` the statements of their bodies, and
+  `stating.go` the statements of their bodies, `importing.go` their
+  imports, their uses of imported packages and the packages that a
+  random record brings along, and
   `corpus.go` reads the constant
   declarations of Go's own source for them, and the variable and
   type declarations that are in the slice. It is its own Go module.
   Nothing in the gate builds it.
 - `tools/gobench/` is the benchmark again, for Go's `go/types`:
-  `main.go` is the program. It is its own Go module.
+  `main.go` is the program and `imports.go` its case of two packages.
+  It is its own Go module.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 3,488 packages
-without needing Go: 1,144 packages written by hand, each at two Go
+The gate compares with Go's recorded answers for 3,586 packages
+without needing Go: 1,193 packages written by hand, each at two Go
 versions, in `src/tests/recorded.tsv` (the first 1,200 records) and
 `src/tests/recorded2.tsv`, and 1,200 random ones in
 `src/tests/random.tsv` and `src/tests/random2.tsv`, 600 each. They
@@ -130,6 +135,19 @@ local types, the type declarations of a file, an `if`, a `switch`, a
 type switch, a `select` or a `range` over what a range goes over
 and what it cannot, with variables declared, assigned or none
 (`typeSwitch`, `selectStmt` and `rangeStmt` in `stating.go`).
+One random package in three imports: its record brings up to four
+packages along (one written by hand under the path `q`, now and then
+one with errors or one that imports the next, `r`, a second package
+named `q` under `x/q`, and one of random files under `dep`, in a
+random order, each now and then with a token changed), a file starts
+with one to three import declarations of those paths, of paths that
+no package has and of what is no path, with names, dots and blanks,
+one leaf in six and one type in eight is a qualified name, a name
+that a dot import may bring or the name of a package alone, and a
+file holds some of a list of declarations that use the packages as a
+program does (`importing.go`). A record is the words of the files of
+the package and, after a word `:path` for each, those of the
+packages that the ones before it can import (`src/tests/CLAUDE.md`).
 A large run draws on the
 declarations of the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
@@ -149,7 +167,28 @@ whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
 
-On 2026-12-12, with `range` in the slice and with it every
+On 2026-12-12, with imports in the slice, all 1,311,874 answers of
+the two commands above and of three more files of 300,000 (`-seed 3`
+to `5`) agreed in the end, in one more run of the five files against
+the finished checker. Go answered 1,199,125 of the packages in
+full, and 312,316 of those have an import declaration. 108,810 are
+`unbuilt` on both sides (an import of `unsafe` or `C`, or a package
+on the way that is not built), 3,129 are `endless`, 731 are `panic`,
+32 are `silent` and 47 are `overflow`. The files found two mistakes
+that 43 packages by hand and the gate's random ones had not, each a
+package by hand now (`imported.go`): a method named like a field
+that another package does not export is no clash, because the two
+names are of two packages (`same_id`), and `is_complete` walked the
+names a type leads to for at most as many steps as the package has
+declarations, so a package of one declaration with a literal of an
+alias of another package was declined as too deep. A third record
+differed by the recorder's own doing: it sorted every run of
+`redeclared in this block` at one place, and two parameters of one
+name in a value that a constant inherits are such a run. It sorts
+only at the dot of a dot import now, and the fifth file was recorded
+again.
+
+Earlier on 2026-12-12, with `range` in the slice and with it every
 statement, all 1,311,440 answers of the two commands above and of
 three more files of 300,000 (`-seed 3` to `5`) agreed. Go answered
 1,265,233 of the packages in full, and 261,194 of those have a
@@ -488,6 +527,7 @@ nanoseconds for one check:
 | `check/labels` | 5,321,031 | 55,064,479 | 10.3 |
 | `check/switches` | 8,360,382 | 59,896,790 | 7.2 |
 | `check/ranges` | 9,341,388 | 83,862,413 | 9.0 |
+| `check/imports` | 1,105,182 | 11,046,896 | 10.0 |
 
 `check/asserts` was timed after the others, in five runs of its own
 on 2026-12-10, and `check/builtins` in three runs on 2026-12-11, as
@@ -528,10 +568,28 @@ twice, sends and has a default. `check/ranges`, five runs on
 of 1,000 functions that range over a slice, a map and the slices in
 it, a string, a channel, an integer and a function, with variables
 declared, and over the slice once more with a variable assigned.
+`check/imports`, three runs on 2026-12-12 on a slower day
+(`check/ranges` took 9.6 ms and Go 93.2 ms), is two packages checked
+into one store: a package `q` of 125 groups of a constant, a struct
+type, a method of it, a function and a variable, and a file of 1,000
+declarations that imports it and uses its names: values with its
+constants, variables and literals of its types, fields and methods
+of them, functions over its types, calls of its functions, its
+interface, and structs that embed its types.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
-nothing. With `range` the instructions of the 22 cases before were
+nothing. With imports the instructions of the 23 cases before were
++0.18% to +0.66% of those of the checker before them, and -1.46% for
+`check/joined` (callgrind, 3 rounds each): no old case imports
+anything. What they pay is in `ident`, about eight instructions for a
+name: the hint a selector leaves for its first name and the question
+whether a dot import brought the name. A first version looked the
+first name of every selector up twice, as Go does, once to see whether
+it is a package and once as an operand, and cost `check/selects`
+2.61% and `check/indexes` 2.37%. The selector now hands what it found
+to `ident` (`Checker::looked_up`), and the text of a name is read only
+where an error needs it. With `range` the instructions of the 22 cases before were
 -0.01% to +0.15% of those of the checker before it (callgrind, 3
 rounds each): no old case has a `range`. With type switches and `select` the instructions of the 21
 cases before were -0.50% to +0.22% of those of the checker before
@@ -1105,6 +1163,67 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Imports
+
+The change for imports was broken on its changed lines alone, on
+2026-12-12: 281 one-line breaks of `src/imports.rs` and the changed
+lines of the other sources of the checker and of `gotypes`. 145
+failed a test, 108 did not compile and 28 passed. Because so many
+did not compile, 89 more breaks were made by hand, 22 of them written
+a second time so that they compile (a dead `&& false` or `if false`
+keeps what a dropped line used): each test of a path, the answers of
+the importer that are kept, each record of a name, each place and
+span, the orders that stand for Go's map orders, the names of a dot
+import, the hint of a selector, each case of `alternative`, the row
+of positions and the directory of a file. 56 failed a test at first.
+
+The breaks that passed led to five packages by hand (`imported.go`):
+one import for each character that no path has; names, fields and
+methods of another package in other letters, where the hint is the
+first exported name in the order of the names and a name that is not
+exported is none; imports written after the declarations that use
+them; a selector that is wanted as a type and is invalid without an
+error so far; and a key of a struct literal that names a method of an
+embedded struct in other letters. They led to four tests in
+`src/tests/imports.rs` (where an empty package stands in the row of
+positions, the package of the name of an import, a package named `_`
+that an importer gives, and that the name is seen in the whole file),
+and two pieces were left out: a second `watch` after the importer
+returns and the empty name in `unused_imports` (`src/CLAUDE.md`).
+In the end 150 one-line breaks and 82 by hand fail a test.
+
+The last two of those packages came from the step on 300,000
+recorded packages, which caught two breaks that reasoning had called
+harmless. `is not a type` for an invalid operand was said to be
+dropped always as a follow-on error: it is the first error where the
+first name of the selector is a variable that waits for itself, which
+only the order of the values reports later. And the `addressable`
+flag of the hint for a key of a struct literal was said to matter for
+no field: the hint can be a method of the pointer of an embedded
+struct.
+
+The 21 one-line breaks and 7 by hand that pass, also on 300,000
+recorded packages, change nothing that can be seen:
+
+- 9 are short ways alone: the dots of a file with none, the end of
+  `close_imports` without imports, the directory that is asked only
+  of a file with imports, the packages already seen in `shared`, and
+  the hint that a selector leaves for `ident`.
+- 9 give another value where none can be missing: the last element
+  of a path, the name of a package that is in the store.
+- 4 take the end of a place for its start where only the order, the
+  file or whether there is a place is asked.
+- 2 add `other declaration of` for an object without a place: no
+  object that can clash has none until package `unsafe` is built.
+- 1 reports a name that a dot import declares twice with the two
+  objects exchanged: only the name is printed.
+- 1 goes on after `use of package q not in selector`: nothing is made
+  of the name of a package after it.
+- 1 closes the imports after the methods are joined to their types:
+  neither reads what the other writes.
+- 1 takes the hint of a selector for any name: the name looked up
+  next after the first name of a selector is that name.
 
 ### Range
 

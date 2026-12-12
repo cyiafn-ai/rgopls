@@ -15,8 +15,10 @@ use gotypes::{Store, names};
 use stopwatch::{memory, report, weigh};
 
 mod funcs;
+mod imports;
 
 use funcs::{bodied, closure, declared, flowing, invoked, labelled, localized, ranged, switched};
+use imports::{EXPORTS, IMPORTS, Known, exporting, importing};
 
 /// How many constants the large cases declare.
 const COUNT: usize = 1000;
@@ -327,6 +329,9 @@ fn forward(count: usize) -> String {
 /// the names of the package.
 type Answer = (Store, Checked, usize);
 
+/// What the checker found in one package and the work.
+type Worked = (Checked, usize);
+
 /// The files of a package after the parser.
 struct Package {
     /// The texts.
@@ -346,14 +351,40 @@ impl Package {
         Self { texts, parsed }
     }
 
+    /// Checks the package into `store` at the import path `path`. The
+    /// work is the errors plus the names of the package.
+    fn check_into(
+        &self,
+        store: &mut Store,
+        conf: &Config<'_>,
+        path: &str,
+    ) -> Result<Worked, Box<dyn Error>> {
+        let sources: Vec<Source<'_>> = self.texts.iter().zip(&self.parsed).map(source).collect();
+        let checked = check(store, conf, path, &sources)?;
+        let package = store.packages.get(checked.pkg).ok_or("no package")?;
+        let work = checked.errors.len() + names(store, package.scope).len();
+        Ok((checked, work))
+    }
+
     /// Checks the package in a new store.
     fn check(&self) -> Result<Answer, Box<dyn Error>> {
-        let sources: Vec<Source<'_>> = self.texts.iter().zip(&self.parsed).map(source).collect();
         let mut store = Store::new();
-        let checked = check(&mut store, &Config::default(), "p", &sources)?;
-        let package = store.packages.get(checked.pkg).ok_or("no package")?;
-        let work = checked.errors.len() + names(&store, package.scope).len();
+        let (checked, work) = self.check_into(&mut store, &Config::default(), "p")?;
         Ok((store, checked, work))
+    }
+
+    /// Checks the package `dep` at the path `q` and then this one,
+    /// which imports it, in a new store. The work is that of both.
+    fn check_with(&self, dep: &Self) -> Result<Answer, Box<dyn Error>> {
+        let mut store = Store::new();
+        let (q, exported) = dep.check_into(&mut store, &Config::default(), "q")?;
+        let importer = Known(q.pkg);
+        let conf = Config {
+            importer: Some(&importer),
+            ..Config::default()
+        };
+        let (checked, work) = self.check_into(&mut store, &conf, "p")?;
+        Ok((store, checked, exported + work))
     }
 }
 
@@ -374,6 +405,19 @@ fn timed(name: &str, texts: Vec<String>) -> Result<(), Box<dyn Error>> {
     report(name, || {
         black_box(&package)
             .check()
+            .map_or(usize::MAX, |(.., work)| work)
+    })?;
+    Ok(())
+}
+
+/// Times the check of the package of `dep` and of the package of
+/// `text`, which imports it, and prints the line of the case `name`.
+fn timed_importing(name: &str, dep: String, text: String) -> Result<(), Box<dyn Error>> {
+    let (dep, package) = (Package::of(vec![dep]), Package::of(vec![text]));
+    package.check_with(&dep)?;
+    report(name, || {
+        black_box(&package)
+            .check_with(black_box(&dep))
             .map_or(usize::MAX, |(.., work)| work)
     })?;
     Ok(())
@@ -420,5 +464,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     timed("check/flow", vec![file((0..COUNT).map(flowing))])?;
     timed("check/labels", vec![file((0..COUNT).map(labelled))])?;
     timed("check/switches", vec![file((0..COUNT).map(switched))])?;
-    timed("check/ranges", vec![file((0..COUNT).map(ranged))])
+    timed("check/ranges", vec![file((0..COUNT).map(ranged))])?;
+    let dep: String = (0..COUNT / 8).map(exporting).collect();
+    let text: String = (0..COUNT).map(importing).collect();
+    timed_importing(
+        "check/imports",
+        format!("{EXPORTS}{dep}"),
+        format!("{IMPORTS}{text}"),
+    )
 }

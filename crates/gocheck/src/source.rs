@@ -24,28 +24,45 @@ pub struct Source<'a> {
 /// A tree's positions start at 1 in every file. The checker compares
 /// positions across files and keeps one in each object, so it moves
 /// the positions of each file behind those of the file before it,
-/// with one position between two files as in Go.
+/// with one position between two files as in Go. The first file
+/// stands behind the files of the packages that were checked into
+/// the store before, so that a position names one file of one
+/// package.
 #[derive(Debug)]
 pub struct Files<'a> {
     /// The files, in the order given.
     sources: &'a [Source<'a>],
     /// What is added to a position of each file.
     shifts: Vec<u32>,
+    /// What would be added to a position of one more file.
+    end: u32,
 }
 
 impl<'a> Files<'a> {
-    /// The row of the files `sources`.
-    pub fn new(sources: &'a [Source<'a>]) -> Self {
-        let mut next = 0_u32;
-        let shifts = sources.iter().map(|source| {
-            let shift = next;
-            next = next.saturating_add(size(source)).saturating_add(1);
-            shift
-        });
+    /// The row of the files `sources`, the first of which stands
+    /// `base` positions into the row.
+    pub fn new(sources: &'a [Source<'a>], base: u32) -> Self {
+        let mut shifts = Vec::with_capacity(sources.len());
+        let mut end = base;
+        for source in sources {
+            shifts.push(end);
+            end = end.saturating_add(size(source)).saturating_add(1);
+        }
         Self {
             sources,
-            shifts: shifts.collect(),
+            shifts,
+            end,
         }
+    }
+
+    /// How far into the row the first file stands.
+    pub fn base(&self) -> u32 {
+        self.shifts.first().copied().unwrap_or(self.end)
+    }
+
+    /// How far into the row the file after the last one would stand.
+    pub const fn end(&self) -> u32 {
+        self.end
     }
 
     /// The file `file`.
@@ -109,10 +126,7 @@ impl<'a> Files<'a> {
         let Some((source, at)) = self.adjusted(pos) else {
             return "-".to_owned();
         };
-        let name = at.file.map_or_else(
-            || source.name.to_owned(),
-            |written| named(source.name, &lossy(written.text(source.src))),
-        );
+        let name = file_name(source, &at);
         let colon = if name.is_empty() { "" } else { ":" };
         if at.column == 0 {
             format!("{name}{colon}{}", at.line)
@@ -120,6 +134,33 @@ impl<'a> Files<'a> {
             format!("{name}{colon}{}:{}", at.line, at.column)
         }
     }
+}
+
+impl Files<'_> {
+    /// The directory of the file that the position `pos` is in, by
+    /// its name after the line directives, and `.` for no position
+    /// and for a name without a directory: Go's `dir` of the
+    /// `Filename` of a position, where a file's imports are looked
+    /// for.
+    pub fn dir(&self, pos: Pos) -> String {
+        let name = self
+            .adjusted(pos)
+            .map(|(source, at)| file_name(source, &at));
+        let name = name.unwrap_or_default();
+        match name.rfind(['/', '\\']) {
+            Some(end) if end > 0 => name.get(..end).unwrap_or(".").to_owned(),
+            Some(_) | None => ".".to_owned(),
+        }
+    }
+}
+
+/// The name of the file `source` at the place `at` in it: its own, or
+/// the one that a line directive gives.
+fn file_name(source: &Source<'_>, at: &Adjusted) -> String {
+    at.file.map_or_else(
+        || source.name.to_owned(),
+        |written| named(source.name, &lossy(written.text(source.src))),
+    )
 }
 
 /// How many bytes the text of `source` has.

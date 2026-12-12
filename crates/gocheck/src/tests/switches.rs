@@ -1,24 +1,22 @@
 //! What no record shows of type switches: the package of the variable
 //! that a clause declares.
 
-use gosyntax::ast::{Node, Stmt, StmtId, Tree, children};
+use gosyntax::ast::{Node, Stmt, StmtId, Tree};
 
-use super::deep::checked_tree;
+use super::deep::{checked_tree, nodes};
 
 /// The clauses of the switches of `tree`, in the order of the source.
 fn clauses(tree: &Tree) -> Vec<StmtId> {
-    let (mut todo, mut found, mut inner) = (vec![Node::File], Vec::new(), Vec::new());
-    while let Some(node) = todo.pop() {
+    let clause = |node| {
         if let Node::Stmt(stmt) = node
             && let Stmt::Case(_) = stmt.kind()
         {
-            found.push(stmt);
+            Some(stmt)
+        } else {
+            None
         }
-        inner.clear();
-        children(tree, node, &mut inner);
-        todo.extend(inner.iter().rev());
-    }
-    found
+    };
+    nodes(tree).into_iter().filter_map(clause).collect()
 }
 
 #[test]

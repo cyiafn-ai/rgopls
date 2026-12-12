@@ -4,17 +4,18 @@
 use gosyntax::ast::{Expr, ExprId, Id, Ident, SelectorExpr};
 use gosyntax::token::is_exported;
 use gotypes::{
-    Basic, List, Lookup, Name, ObjId, ObjKind, Object, Path, Selection, SelectionKind, Signature,
-    Type, TypeId, VarKind, is_interface, is_valid, lookup_any_case, lookup_field_or_method, name,
-    under,
+    Basic, List, Lookup, Name, ObjId, ObjKind, Object, Path, PkgId, Selection, SelectionKind,
+    Signature, Type, TypeId, VarKind, is_interface, is_valid, lookup_any_case,
+    lookup_field_or_method, name, names, under,
 };
+use gounicode::equal_fold;
 
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::cycles::is_complete;
 use crate::decl::{decl_of, obj_decl};
 use crate::expr::expr_or_type;
-use crate::ident::add_decl_dep;
+use crate::ident::{add_decl_dep, lookup_scope};
 use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
 use crate::report::{error, span};
 use crate::resolve::ident_text;
@@ -33,8 +34,8 @@ struct Found {
 /// `selector`. The operand comes in invalid and stays so after an
 /// error, with the invalid type, which the count of the arguments of
 /// a call may show (`unknown type`). The caller gives it its
-/// expression. With `want_type` a type is wanted, which no selector
-/// is while no package is imported.
+/// expression. With `want_type` a type is wanted, which only a name
+/// of an imported package can be.
 pub fn selector(
     check: &mut Checker<'_>,
     x: &mut Operand,
@@ -56,6 +57,15 @@ fn select(
     want_type: bool,
 ) {
     let written: SelectorExpr = check.tree().get(id);
+    if let Expr::Ident(name) = written.x.kind()
+        && let Some(found) = lookup_scope(check, ident_text(check, name))
+    {
+        if let Some(imported) = imported_by(check, found.1) {
+            return qualified(check, x, (written, e), (name, found.1, imported));
+        }
+        // Go looks the name up again as an operand. Here it is found.
+        check.looked_up = Some((name, found));
+    }
     expr_or_type(check, x, written.x);
     if x.mode == Mode::Builtin {
         let msg = format!(
@@ -100,6 +110,82 @@ fn select(
             | ObjKind::Nil,
         )
         | None => x.invalidate(),
+    }
+}
+
+/// The package that the object `obj` is the name of in a file, if it
+/// is the name of an imported package.
+fn imported_by(check: &Checker<'_>, obj: ObjId) -> Option<PkgId> {
+    match check.store.objects.get(obj)?.kind {
+        ObjKind::PkgName { imported } => Some(imported),
+        ObjKind::Const(_)
+        | ObjKind::Var { .. }
+        | ObjKind::Func { .. }
+        | ObjKind::TypeName
+        | ObjKind::Label { .. }
+        | ObjKind::Builtin(_)
+        | ObjKind::Nil => None,
+    }
+}
+
+/// Makes `x` what the selector `written`, which is `e`, names in
+/// the package `imported`, whose name in the file is the object
+/// `pkg_name`, written as `name`: the first part of Go's `selector`.
+/// A name that the package does not have is an error, but not in a
+/// package that could not be imported, and one that it does not
+/// export is an error and is used all the same.
+fn qualified(
+    check: &mut Checker<'_>,
+    x: &mut Operand,
+    (written, e): (SelectorExpr, ExprId),
+    (name, pkg_name, imported): (Id<Ident>, ObjId, PkgId),
+) {
+    if let Some(info) = check.found() {
+        info.record_use(name, pkg_name);
+    }
+    check.used.insert(pkg_name);
+    let sel = ident_text(check, written.sel);
+    let store = &*check.store;
+    let Some(package) = store.packages.get(imported) else {
+        return;
+    };
+    let (scope, fake, pkg) = (package.scope, package.fake, package.name);
+    let found = store.names.find(sel);
+    let Some(exp) = found.and_then(|sel| store.scopes.lookup(scope, sel)) else {
+        if !fake {
+            let other = |have: &&str| is_exported(have) && equal_fold(have, sel);
+            let have = names(store, scope).into_iter().find(other);
+            let have = have.map_or_else(String::new, |have| format!(" (but have {have})"));
+            let msg = format!("undefined: {}{have}", expr_text(check, Some(e)));
+            let code = Code::UndeclaredImportedName;
+            error(check, span(check, written.sel), code, msg);
+        }
+        return;
+    };
+    if !is_exported(sel) {
+        let pkg = store.names.get(pkg);
+        let msg = format!("name {sel} not exported by package {pkg}");
+        error(check, span(check, written.sel), Code::UnexportedName, msg);
+    }
+    if let Some(info) = check.found() {
+        info.record_use(written.sel, exp);
+    }
+    let Some(object) = check.store.objects.get(exp) else {
+        return;
+    };
+    x.mode = match object.kind {
+        ObjKind::Const(_) => Mode::Constant,
+        ObjKind::TypeName => Mode::TypeExpr,
+        ObjKind::Var { .. } => Mode::Variable,
+        ObjKind::Func { .. } => Mode::Value,
+        // The scope of a package that is built has no other kind.
+        ObjKind::PkgName { .. } | ObjKind::Label { .. } | ObjKind::Builtin(_) | ObjKind::Nil => {
+            return;
+        }
+    };
+    x.typ = object.typ.unwrap_or(Basic::Invalid.id());
+    if let Some(val) = check.store.objects.value(exp) {
+        x.val = val.clone();
     }
 }
 
@@ -165,11 +251,7 @@ fn fail(check: &mut Checker<'_>, x: &mut Operand, sel: Id<Ident>, code: Code, ms
 
 /// Why the type of `x` has no field or method `sel`: Go's
 /// `interfacePtrError`, or `lookupError` for what the type has under
-/// the name in other letters.
-///
-/// Only the universe has a method of another package, the exported
-/// `Error`, so Go's words for a name that another package does not
-/// export are not built.
+/// the name in other letters or in another package.
 fn why_missing(check: &Checker<'_>, x: &Operand, sel: &str) -> String {
     let store = &*check.store;
     let typ = type_text(check, x.typ);
@@ -180,7 +262,7 @@ fn why_missing(check: &Checker<'_>, x: &Operand, sel: &str) -> String {
         return format!("type {typ} is pointer to interface, not interface");
     }
     let missing = format!("type {typ} has no field or method {sel}");
-    let Some(alt) = misspelled(check, x.typ, x.mode == Mode::Variable, sel) else {
+    let Some((alt, how)) = alternative(check, x.typ, x.mode == Mode::Variable, sel) else {
         return missing;
     };
     let what = if matches!(alt.kind, ObjKind::Var { .. }) {
@@ -189,29 +271,72 @@ fn why_missing(check: &Checker<'_>, x: &Operand, sel: &str) -> String {
         "method"
     };
     let other = store.names.get(alt.name);
-    format!("{missing}, but does have {what} {other}")
+    match how {
+        Alt::Misspelled => format!("{missing}, but does have {what} {other}"),
+        Alt::Unexported => format!("{missing}, but does have unexported {what} {other}"),
+        Alt::Inaccessible => format!("cannot refer to unexported {what} {other}"),
+    }
+}
+
+/// The name `text` without its first character: Go's `tail`, which
+/// gives a name of one character whole.
+fn tail(text: &str) -> &str {
+    let second = text.char_indices().nth(1);
+    second.map_or(text, |(at, _)| text.get(at..).unwrap_or(text))
+}
+
+/// How what a type has instead of a name that was not found differs
+/// from the name: the cases of Go's `lookupError`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Alt {
+    /// In its letters.
+    Misspelled,
+    /// In its first letter alone, and another package does not
+    /// export it.
+    Unexported,
+    /// In nothing: it is the name itself, of another package that
+    /// does not export it.
+    Inaccessible,
 }
 
 /// The field or method that the type `typ` has under the name `sel`
-/// in other letters, if Go's `lookupError` names it: always one of
-/// this package, and the `Error` of the universe only if the name
-/// asked is exported or differs in its first letter alone.
-pub fn misspelled<'c>(
+/// in other letters or in another package, if Go's `lookupError`
+/// names it, and how it differs: always one of this package, and one
+/// of another package if what is exported of the two names agrees:
+/// both, or one of two that differ in the first letter alone, or
+/// neither of two that are equal.
+pub fn alternative<'c>(
     check: &'c Checker<'_>,
     typ: TypeId,
     addressable: bool,
     sel: &str,
-) -> Option<&'c Object> {
+) -> Option<(&'c Object, Alt)> {
     let store = &*check.store;
     let Lookup::Found { obj, .. } = lookup_any_case(store, typ, addressable, sel) else {
         return None;
     };
     let alt = store.objects.get(obj)?;
     let other = store.names.get(alt.name);
-    let tail = |text: &str| text.chars().skip(1).collect::<String>();
-    let named = alt.pkg == Some(check.pkg)
-        || (is_exported(other) && (is_exported(sel) || tail(sel) == tail(other)));
-    named.then_some(alt)
+    let how = if alt.pkg == Some(check.pkg) {
+        Alt::Misspelled
+    } else if is_exported(sel) == is_exported(other) {
+        if is_exported(sel) {
+            Alt::Misspelled
+        } else if sel == other {
+            Alt::Inaccessible
+        } else {
+            return None;
+        }
+    } else if tail(sel) == tail(other) {
+        if is_exported(sel) {
+            Alt::Unexported
+        } else {
+            Alt::Misspelled
+        }
+    } else {
+        return None;
+    };
+    Some((alt, how))
 }
 
 /// Notes what the selector expression `id` selects, and that its

@@ -6,6 +6,8 @@
 //! nested as deep as a source file allows, which is deeper than a thread's
 //! stack.
 
+use std::borrow::Cow;
+
 use gosyntax::literal::quote;
 
 use crate::basic::Basic;
@@ -25,9 +27,10 @@ pub enum Qualifier {
     /// By its import path, and not at all for this package: Go's
     /// `RelativeTo`.
     RelativeTo(PkgId),
-    /// By its name, and not at all for this package: what the checker
-    /// writes in its errors of a package whose name no other package
-    /// has that this one imports.
+    /// As the checker of this package writes it in its errors: not at
+    /// all for the package itself, by its name for another, and by its
+    /// quoted import path where two packages have that name among
+    /// this package and what it imports, directly or not.
     Name(PkgId),
 }
 
@@ -35,16 +38,43 @@ impl Qualifier {
     /// What is written before a name of the package `pkg` and a dot,
     /// and nothing where no package is written.
     #[must_use]
-    pub fn prefix(self, store: &Store, pkg: PkgId) -> &str {
-        match self {
+    pub fn prefix(self, store: &Store, pkg: PkgId) -> Cow<'_, str> {
+        Cow::Borrowed(match self {
             Self::RelativeTo(this) | Self::Name(this) if this == pkg => "",
             Self::RelativeTo(_) | Self::Path => path(store, pkg),
-            Self::Name(_) => {
+            Self::Name(this) => {
                 let name = store.packages.get(pkg).map_or(Name::EMPTY, |pkg| pkg.name);
+                if shared(store, this, name) {
+                    return Cow::Owned(quote(path(store, pkg)));
+                }
                 store.names.get(name)
             }
-        }
+        })
     }
+}
+
+/// Whether two packages of different import paths are named `name`
+/// among `this` and the packages it imports, directly or not: what
+/// Go's `Checker.qualifier` reads from its `pkgPathMap`.
+fn shared(store: &Store, this: PkgId, name: Name) -> bool {
+    let mut seen = vec![false; store.packages.len()];
+    let (mut todo, mut first) = (vec![this], None);
+    while let Some(id) = todo.pop() {
+        let Some(package) = store.packages.get(id) else {
+            continue;
+        };
+        if seen.get(id.index()).copied().unwrap_or(true) {
+            continue;
+        }
+        if let Some(seen) = seen.get_mut(id.index()) {
+            *seen = true;
+        }
+        if package.name == name && *first.get_or_insert(package.path) != package.path {
+            return true;
+        }
+        todo.extend_from_slice(&package.imports);
+    }
+    false
 }
 
 /// The steps the work has room for when a type is entered, so that the
@@ -239,11 +269,11 @@ impl<'a> Writer<'a> {
         let Some(object) = self.store.objects.get(obj) else {
             return;
         };
-        let prefix = object
-            .pkg
-            .map_or("", |pkg| self.qualifier.prefix(self.store, pkg));
+        let prefix = object.pkg.map_or(Cow::Borrowed(""), |pkg| {
+            self.qualifier.prefix(self.store, pkg)
+        });
         if !prefix.is_empty() {
-            self.out.push_str(prefix);
+            self.out.push_str(&prefix);
             self.out.push('.');
         }
         self.out.push_str(self.store.names.get(object.name));

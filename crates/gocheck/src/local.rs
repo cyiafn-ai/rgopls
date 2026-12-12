@@ -4,6 +4,7 @@ use goconstant::make_int64;
 use gosyntax::ast::{Decl as DeclKind, DeclId, Id, TypeSpec, ValueSpec};
 use gotypes::{ObjId, VarKind};
 
+use crate::built::Unchecked;
 use crate::checker::Checker;
 use crate::decl::{const_decl, on_path, type_decl, var_decl};
 use crate::declinfo::{Decl, Declares};
@@ -24,6 +25,8 @@ pub fn decl_stmt(check: &mut Checker<'_>, decl: DeclId) {
         Walked::Const(spec, origin, what) => local_consts(check, spec, &origin, what),
         Walked::Var(spec) => local_vars(check, spec),
         Walked::Type(spec) => local_type(check, spec),
+        // The parser reads no import in a body.
+        Walked::Import(_) => check.decline(Unchecked::Syntax),
     });
 }
 

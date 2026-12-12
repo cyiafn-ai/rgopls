@@ -14,6 +14,7 @@ use crate::decl::{cleanup, package_objects};
 use crate::declinfo::{Decl, Declares, Group};
 use crate::delayed::{Delayed, process_delayed};
 use crate::funcs::Pending;
+use crate::imports::{Importer, Imports, unused_imports};
 use crate::info::FileInfo;
 use crate::initorder::{InitOrder, init_order};
 use crate::report::{Error, Span, at, error, span};
@@ -31,6 +32,9 @@ pub struct Config<'a> {
     pub go_version: &'a str,
     /// The sizes of the types of the target: Go's `Config.Sizes`.
     pub sizes: Sizes,
+    /// Where the packages come from that the files import: Go's
+    /// `Config.Importer`. Without one every import is an error.
+    pub importer: Option<&'a dyn Importer>,
 }
 
 impl Default for Config<'_> {
@@ -38,6 +42,7 @@ impl Default for Config<'_> {
         Self {
             go_version: "",
             sizes: Sizes::DEFAULT,
+            importer: None,
         }
     }
 }
@@ -48,6 +53,11 @@ impl Default for Config<'_> {
 pub struct Checked {
     /// The package, in the store.
     pub pkg: PkgId,
+    /// How far into the store's row of positions the first file
+    /// stands: the files of this package follow those of the packages
+    /// checked before, with one position between two files, and a
+    /// tree's position is that many positions further in the row.
+    pub base: u32,
     /// The errors, in the order Go reports them.
     pub errors: Vec<Error>,
     /// What was found in each file, in the order of the files.
@@ -60,6 +70,9 @@ pub struct Checked {
     /// reading. The answer is then this checker's own.
     pub stuck: bool,
 }
+
+/// A name and the scope and the object that a lookup found for it.
+pub type LookedUp = (Id<Ident>, (ScopeId, ObjId));
 
 /// What the checker is in the middle of: Go's `environment`.
 #[derive(Clone, Debug)]
@@ -133,7 +146,10 @@ pub struct Checker<'a> {
     /// The methods whose receivers name a type, until every type of
     /// the package is declared.
     pub pending: Vec<Pending>,
-    /// The local variables that are used: Go's `usedVars`.
+    /// The packages that the files import and their names.
+    pub imports: Imports,
+    /// The local variables and the names of imported packages that
+    /// are used: Go's `usedVars` and `usedPkgNames`.
     pub used: HashSet<ObjId, BuildMix>,
     /// The calls of `panic` in bodies of functions with results: Go's
     /// `isPanic`, which a body may end with, by file.
@@ -156,6 +172,9 @@ pub struct Checker<'a> {
     pub told: usize,
     /// The type of a literal without one, for the literal read next.
     pub hint: Option<TypeId>,
+    /// What a selector found its name to be before the dot, for the
+    /// name checked next.
+    pub looked_up: Option<LookedUp>,
     /// Why the package is not checked after all.
     pub unchecked: Option<Unchecked>,
     /// How many steps that lead to themselves the checker is inside.
@@ -175,10 +194,12 @@ impl<'a> Checker<'a> {
             .packages
             .get(pkg)
             .map_or(store.universe.scope, |pkg| pkg.scope);
+        let files = Files::new(sources, store.next_pos);
+        store.next_pos = files.end();
         Self {
             store,
             conf,
-            files: Files::new(sources),
+            files,
             pkg,
             scope,
             members: Vec::new(),
@@ -194,6 +215,7 @@ impl<'a> Checker<'a> {
             declared: Vec::new(),
             groups: Vec::new(),
             pending: Vec::new(),
+            imports: Imports::default(),
             methods: HashMap::new(),
             used: HashSet::default(),
             panics: HashSet::default(),
@@ -215,6 +237,7 @@ impl<'a> Checker<'a> {
             faces: Vec::new(),
             told: usize::MAX,
             hint: None,
+            looked_up: None,
             unchecked: None,
             depth: 0,
         }
@@ -401,6 +424,7 @@ impl<'a> Checker<'a> {
         self.unchecked.map_or(
             Ok(Checked {
                 pkg: self.pkg,
+                base: self.files.base(),
                 errors: self.errors,
                 files: self.info,
                 init_order: self.init_order,
@@ -452,6 +476,7 @@ pub fn check(
         seal(store, pkg, conf.go_version)?;
         return Ok(Checked {
             pkg,
+            base: store.next_pos,
             errors: Vec::new(),
             files: Vec::new(),
             init_order: InitOrder::default(),
@@ -466,5 +491,6 @@ pub fn check(
     process_delayed(&mut checker, 0);
     cleanup(&mut checker);
     init_order(&mut checker);
+    unused_imports(&mut checker);
     checker.finish()
 }

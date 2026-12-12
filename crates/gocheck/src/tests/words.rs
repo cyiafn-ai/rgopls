@@ -31,6 +31,10 @@ fn the_reason_is_the_one_of_the_syntax() {
         "type a[P any] int",
         "func f[P any]() {}",
         "var a struct{ x int \"\\xff\" }",
+        "import \"unsafe\"",
+        "import \"C\"",
+        "import \"\\x75nsafe\"",
+        "import `C`",
     ];
     for body in syntax {
         assert_eq!(declined(body), Some(Unchecked::Syntax), "{body}");
@@ -53,6 +57,10 @@ fn a_package_inside_the_slice_is_not_declined() {
         "var a = func() {}",
         "var a = func() { for range 3 {} }",
         "var a struct{ x int \"\\u00e9\" }",
+        "import \"q\"",
+        "import . \"unsafe/q\"",
+        "import \"c\"",
+        "import unsafe \"q\"",
     ];
     for body in checked {
         assert_eq!(declined(body), None, "{body}");

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use gosyntax::ast::{FieldList, FuncDecl, FuncType, Id, Ident, Pos, unparen};
 use gotypes::{
     Basic, Lookup, Name, ObjId, ObjKind, Signature, Store, Type, TypeId, add_method, deref,
-    identical, is_valid, lookup_impl, type_set, unalias, under,
+    identical, is_valid, lookup_impl, same_id, type_set, unalias, under,
 };
 
 use crate::built::{Built, kind};
@@ -290,7 +290,10 @@ pub fn check_field_uniqueness(check: &mut Checker<'_>, named: TypeId) {
         if name == "_" {
             continue;
         }
-        let Some(&method) = methods.iter().find(|&&m| check.name_of(m) == name) else {
+        // A field of another package that is not exported has another
+        // name than a method here.
+        let same = |&&method: &&ObjId| same_id(check.store, method, field);
+        let Some(&method) = methods.iter().find(same) else {
             continue;
         };
         let name = name.to_owned();

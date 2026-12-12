@@ -95,7 +95,7 @@ func survive(next func() (string, []string, bool), args []string) {
 			os.Stderr.Write(said.Bytes())
 			os.Exit(1)
 		}
-		if _, files := parse(sources); mayDecline(files) {
+		if _, files := parse(groups(sources)); mayDecline(flat(files)) {
 			answer += "\nor\n" + unbuilt
 		}
 		write(out, program(version, sources), answer)

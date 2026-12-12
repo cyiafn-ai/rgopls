@@ -236,8 +236,12 @@ fn is_declared(check: &mut Checker<'_>, mut typ: TypeId) -> bool {
         let Some((obj, rhs)) = declaration(check, typ) else {
             return true;
         };
-        let decl = decl_of(check, obj);
-        if let Some(at) = decl.filter(|&at| check.decls.get(at).is_some_and(|decl| decl.on_path)) {
+        // A name of another package or of the universe is declared to
+        // its end, and so is all that it leads to.
+        let Some(at) = decl_of(check, obj) else {
+            return true;
+        };
+        if check.decls.get(at).is_some_and(|decl| decl.on_path) {
             let cycle = cycle_from(check, at);
             cycle_error(check, &cycle, first_in_src(check, &cycle));
             return false;

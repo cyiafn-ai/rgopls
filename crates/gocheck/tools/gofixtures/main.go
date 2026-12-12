@@ -6,7 +6,9 @@
 // "check", "v=" and the language version, and one word per file of the
 // package: its source with every byte that is not a visible ASCII
 // character, the percent sign and the colon written as % and two
-// hexadecimal digits. The answer is "unbuilt" for a package outside
+// hexadecimal digits. A word that starts with a colon is the import
+// path of another package, whose files are the words after it: the
+// packages before it can import it. The answer is "unbuilt" for a package outside
 // what the Rust checker checks, "overflow" for one on which Go's
 // checker overflows its stack, or eight parts with " | " between
 // them: the errors, what is recorded for each expression, the
@@ -82,11 +84,17 @@ func unescape(word string) string {
 	return string(out)
 }
 
-// program is the input of the record of a package.
+// program is the input of the record of a package. A source that
+// starts with a colon is no file: it is the path of a package that
+// the files after it are, for the packages before it to import.
 func program(version string, sources []string) []string {
 	words := []string{"v=" + version}
 	for _, source := range sources {
-		words = append(words, escape(source))
+		if path, ok := strings.CutPrefix(source, ":"); ok {
+			words = append(words, ":"+escape(path))
+		} else {
+			words = append(words, escape(source))
+		}
 	}
 	return words
 }

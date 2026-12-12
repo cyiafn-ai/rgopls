@@ -1,7 +1,7 @@
 //! The comparison with `go/types` itself, on the packages that
 //! `tools/gofixtures` records.
 
-use super::render::answer;
+use super::loading::{answer, groups};
 
 /// Go's answers for the packages of the gate that are written by
 /// hand, in two parts, since a file the gate includes may not pass a
@@ -28,8 +28,7 @@ fn observed(input: &[u8]) -> String {
         let input = std::str::from_utf8(input).ok()?;
         let mut words = input.split(' ');
         let version = words.nth(1)?.strip_prefix("v=")?;
-        let texts: Option<Vec<Vec<u8>>> = words.map(recorded::unescape).collect();
-        Some(match answer(version, texts?) {
+        Some(match answer(version, &groups(words)?) {
             Ok(parts) => parts.map(recorded::shorten).join(" | "),
             Err(unbuilt) => unbuilt,
         })
@@ -54,7 +53,7 @@ fn a_recorded_file_agrees() {
 }
 
 /// Writes the whole answer for the package of `GOCHECK_ONE`, the
-/// escaped sources with spaces between them, to the file that
+/// words of a record after the Go version, to the file that
 /// `GOCHECK_OUT` names: what to hold against the recorder's `-run`.
 #[test]
 fn one_package_in_full() {
@@ -62,7 +61,8 @@ fn one_package_in_full() {
         return;
     };
     let version = std::env::var("GOCHECK_VERSION").unwrap_or_default();
-    let texts: Vec<Vec<u8>> = source.split(' ').filter_map(recorded::unescape).collect();
-    let parts = answer(&version, texts).unwrap_or_else(|unbuilt| [(); 8].map(|()| unbuilt.clone()));
+    let groups = groups(source.split(' ')).unwrap();
+    let parts =
+        answer(&version, &groups).unwrap_or_else(|unbuilt| [(); 8].map(|()| unbuilt.clone()));
     std::fs::write(out, parts.join("\n--\n")).unwrap();
 }

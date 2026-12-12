@@ -1,7 +1,7 @@
 //! Names as written: Go's `ident` of `typexpr.go`, and `use`.
 
 use gosyntax::ast::{ExprId, Id, Ident, Pos, unparen};
-use gotypes::{Basic, ObjId, ObjKind, TypeId, VarKind, is_valid, lookup_parent};
+use gotypes::{Basic, ObjId, ObjKind, ScopeId, TypeId, VarKind, is_valid, lookup_parent};
 
 use crate::built::{Built, kind};
 use crate::checker::Checker;
@@ -31,15 +31,22 @@ const fn object_kind(kind: ObjKind) -> &'static str {
         ObjKind::Func { .. } => "function",
         ObjKind::Builtin(_) => "built-in function",
         ObjKind::Nil => "untyped nil",
-        ObjKind::PkgName { .. } | ObjKind::TypeName | ObjKind::Label { .. } => "",
+        ObjKind::PkgName { .. } => "package name",
+        ObjKind::TypeName | ObjKind::Label { .. } => "",
     }
 }
 
 /// The object that the name `name` stands for where the checker
-/// is: Go's `lookupScope`.
+/// is: Go's `lookup`.
 pub fn lookup(check: &Checker<'_>, name: &str) -> Option<ObjId> {
+    lookup_scope(check, name).map(|(_, obj)| obj)
+}
+
+/// The scope that declares the name `name` where the checker is,
+/// and the object it stands for: Go's `lookupScope`.
+pub fn lookup_scope(check: &Checker<'_>, name: &str) -> Option<(ScopeId, ObjId)> {
     let name = check.store.names.find(name)?;
-    lookup_parent(check.store, check.env.scope, name, Pos::NONE).map(|(_, obj)| obj)
+    lookup_parent(check.store, check.env.scope, name, Pos::NONE)
 }
 
 /// Notes that the value being declared refers to the object
@@ -73,9 +80,15 @@ pub fn mark_used(check: &mut Checker<'_>, obj: ObjId, kind: ObjKind) {
 /// `want_type`: Go's `ident`. The operand comes in invalid and the
 /// caller gives it its expression.
 pub fn ident(check: &mut Checker<'_>, x: &mut Operand, id: Id<Ident>, want_type: bool) {
-    let name = ident_text(check, id);
-    let Some(obj) = lookup(check, name) else {
+    // A selector has looked up the name before its dot already. The
+    // text of the name is read only where it is needed.
+    let found = match check.looked_up.take() {
+        Some((at, found)) if at == id => Some(found),
+        Some(_) | None => lookup_scope(check, ident_text(check, id)),
+    };
+    let Some((scope, obj)) = found else {
         // The parser gives no name that Go would not call one.
+        let name = ident_text(check, id);
         let (code, msg) = if name == "_" {
             (
                 Code::InvalidBlank,
@@ -92,7 +105,7 @@ pub fn ident(check: &mut Checker<'_>, x: &mut Operand, id: Id<Ident>, want_type:
         && !check.verify_version(
             span(check, id),
             Since::Go1_18,
-            &format!("predeclared {name}"),
+            &format!("predeclared {}", ident_text(check, id)),
         )
     {
         return;
@@ -100,10 +113,12 @@ pub fn ident(check: &mut Checker<'_>, x: &mut Operand, id: Id<Ident>, want_type:
     if let Some(info) = check.found() {
         info.record_use(id, obj);
     }
-    let Some(kind) = check.store.objects.get(obj).map(|object| object.kind) else {
+    let Some(object) = check.store.objects.get(obj) else {
         return;
     };
+    let (kind, declared) = (object.kind, object.name);
     if want_type && kind != ObjKind::TypeName {
+        let name = ident_text(check, id);
         let msg = format!("{name} ({}) is not a type", object_kind(kind));
         error(check, span(check, id), Code::NotAType, msg);
         mark_used(check, obj, kind);
@@ -117,6 +132,15 @@ pub fn ident(check: &mut Checker<'_>, x: &mut Operand, id: Id<Ident>, want_type:
         obj_decl(check, decl);
     }
     let typ = type_of(check, obj).unwrap_or(Basic::Invalid.id());
+    // A name that a dot import brought uses that import.
+    if let Some(dot) = check.imports.dot(scope, declared) {
+        check.used.insert(dot);
+    }
+    if let ObjKind::PkgName { .. } = kind {
+        let name = ident_text(check, id);
+        let msg = format!("use of package {name} not in selector");
+        return error(check, span(check, id), Code::InvalidPkgUse, msg);
+    }
     operand_of(check, x, (id, obj, kind), typ);
 }
 
@@ -165,7 +189,8 @@ fn operand_of(
             x.mode = Mode::Value;
         }
         ObjKind::Nil => x.mode = Mode::Value,
-        // No declaration that is built makes one of these.
+        // The name of a package is refused before, and a label is
+        // in no scope that a name is looked up in.
         ObjKind::PkgName { .. } | ObjKind::Label { .. } => return,
     }
     x.typ = typ;

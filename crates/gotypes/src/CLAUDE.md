@@ -21,7 +21,9 @@
   of every declaration.
 - `package.rs` is `Package` and `Packages`.
 - `store.rs` is `Store`, which owns the arenas, and the universe it is
-  made with: Go's `universe.go`.
+  made with: Go's `universe.go`. Its `next_pos` is the first position
+  that no file of a package in the store has: the checker gives every
+  file its place in one row, as Go's `FileSet` does.
 - `declare.rs` is what touches more than one arena for a package or a
   scope: `new_package`, `new_scope`, `insert`, `lookup_parent`,
   `innermost`, `names`, and Go's `Id`.
@@ -688,7 +690,12 @@ place" is a substitution: `Known` is nothing, unchanged or that type,
 which are Go's three wordings of a mismatch.
 
 `Qualifier::Name` writes the name of a package and nothing for one
-package, which is how the checker writes the types in its errors.
+package, which is how the checker writes the types in its errors. It
+writes the path in quotes instead where another package of that name
+and another path is among that one package and the packages it
+imports, directly or not, as the qualifier of Go's checker does
+(`shared` in `typestring.rs`, asked for each name that is written:
+errors are few).
 
 ## The text of an expression
 

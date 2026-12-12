@@ -385,7 +385,8 @@ fn is_letter(ch: char) -> bool {
 
 /// `ch` as Go's `%#U` prints it: `U+0040 '@'`, or the code point alone when
 /// the character is not printable.
-fn unicode_notation(ch: char) -> String {
+#[must_use]
+pub fn unicode_notation(ch: char) -> String {
     let code = u32::from(ch);
     if gounicode::is_print(ch) {
         format!("U+{code:04X} '{ch}'")
