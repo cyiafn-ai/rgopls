@@ -47,11 +47,13 @@ type names struct {
 	// replace lines put in the place of modules, and localDirs those
 	// directories below the root of the input.
 	local, localDirs []string
+	// isGopath says that the input has packages in GOPATH.
+	isGopath bool
 }
 
 // namesOf finds the names of an input.
 func namesOf(in input) names {
-	found := names{module: modulePath(in)}
+	found := names{module: modulePath(in), isGopath: isGopath(in)}
 	if isWorkspace(in) {
 		_, found.others = moduleRoots(in)
 	}
@@ -73,6 +75,9 @@ func namesOf(in input) names {
 // imported is an import path for a file: one of the pool, or a package
 // of the module cache.
 func (n names) imported(random *rand.Rand) string {
+	if n.isGopath && random.Intn(3) > 0 {
+		return pick(random, gopathImports)
+	}
 	if len(n.local) > 0 && random.Intn(3) == 0 {
 		return pick(random, n.local) + pick(random, []string{"", "", "", "", "/nosuch"})
 	}

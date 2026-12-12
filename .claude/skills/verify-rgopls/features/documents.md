@@ -470,6 +470,9 @@ folders views and then lists no packages.
   `go` command shows only with a real Go 1.27; its proof is the
   comparison on real folders in the pull request that added it, and
   `crates/rgopls/src/load/tests/native.rs` against a made-up `GOROOT`.
+  A folder below `GOPATH` with `GO111MODULE=off` is listed that way
+  too: a `go` on the `PATH` that writes its arguments down and runs
+  the real one shows no `list -json` call there.
 - gopls with a real `go` command reads the packages it lists, which
   rgopls does not do yet, so the `same` drives give both servers an
   empty directory as `PATH`, or a fake `go` that fails at some point.

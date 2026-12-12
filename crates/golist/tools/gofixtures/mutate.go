@@ -151,6 +151,10 @@ func mutate(random *rand.Rand, in input) input {
 			editWork(random, &in, n)
 			continue
 		}
+		if isGopath(in) && random.Intn(2) == 0 {
+			editGopath(random, &in, n)
+			continue
+		}
 		if (hasVendor(in) || isWorkspace(in) && random.Intn(10) == 0) && random.Intn(2) == 0 {
 			editVendor(random, &in, n)
 			continue
@@ -218,13 +222,6 @@ func mutate(random *rand.Rand, in input) input {
 					in.files = []file{{"m/a.go", "package a\n"}}
 				}
 			}
-			for i, pattern := range in.patterns {
-				// Without modules rgopls leaves a pattern with dots
-				// to the go command, so most of them go.
-				if rest, isWild := strings.CutSuffix(pattern, "/..."); isWild && in.mode != "on" && random.Intn(4) > 0 {
-					in.patterns[i] = rest
-				}
-			}
 		default:
 			editModules(random, &in, n)
 		}
@@ -287,16 +284,34 @@ func dedup(in input) input {
 	if !hasCwd {
 		in.cwd = "m"
 	}
-	// Without modules rgopls leaves a package of GOROOT that imports a
-	// path with a version to the go command, and says which path. Only
-	// seeds ask for that package, so that the recorder need not know
-	// the reason.
-	if in.mode != "on" {
+	// With modules rgopls leaves a pattern that names packages with
+	// dots, or a set of them, to the go command, and says which. Only
+	// seeds ask for one, so that the recorder need not know when that
+	// reason comes first.
+	if withModules(in) {
 		for i, pattern := range in.patterns {
-			if pattern == "odd/nov" {
-				in.patterns[i] = "odd/ver"
+			isLocal := pattern == "." || pattern == ".." || strings.HasPrefix(pattern, "./") || strings.HasPrefix(pattern, "../") || path.IsAbs(pattern)
+			switch {
+			case pattern == "all" || pattern == "std" || pattern == "cmd" || pattern == "tool" || pattern == "work",
+				!isLocal && strings.Contains(pattern, "..."):
+				in.patterns[i] = "./..."
 			}
 		}
 	}
 	return in
+}
+
+// withModules reports whether the go command works with modules for
+// the input: GO111MODULE is on, or auto with a go.mod file in the
+// working directory or above it.
+func withModules(in input) bool {
+	if in.mode != "auto" {
+		return in.mode == "on"
+	}
+	for _, f := range in.files {
+		if dir, isMod := strings.CutSuffix(f.path, "/go.mod"); isMod && (in.cwd == dir || strings.HasPrefix(in.cwd, dir+"/")) {
+			return true
+		}
+	}
+	return false
 }

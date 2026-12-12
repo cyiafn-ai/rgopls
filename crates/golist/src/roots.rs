@@ -36,6 +36,15 @@ pub struct Matched {
 }
 
 impl Matched {
+    /// What `pattern` matches before anything is looked for.
+    pub(crate) const fn of(pattern: Pattern) -> Self {
+        Self {
+            pattern,
+            packages: Vec::new(),
+            fault: None,
+        }
+    }
+
     /// Keeps `fault` if it is the first.
     fn fail(&mut self, fault: MatchFault) {
         self.fault.get_or_insert(fault);
@@ -235,19 +244,8 @@ fn match_dirs<F: Files>(session: &mut Session<'_, F>, matched: &mut Matched) -> 
         matched.fail_with(format!("directory prefix {short} does not contain {scope}"));
         return Ok(Vec::new());
     }
-    let mut cleaned = clean(&pattern);
-    let prefix = if cleaned != "." && pattern.starts_with("./") {
-        cleaned = format!("./{cleaned}");
-        "./"
-    } else {
-        ""
-    };
-    let wild = cleaned.find("...").unwrap_or(cleaned.len());
-    let top = cleaned
-        .get(..wild)
-        .and_then(|before| before.rsplit_once('/'))
-        .map_or("", |(dir, _)| if dir.is_empty() { "/" } else { dir });
-    let top_abs = session.request.absolute(top);
+    let begin = Begin::of(&pattern);
+    let top_abs = session.request.absolute(&begin.top);
     let roots = session.mains.modules.iter().map(|module| &*module.root);
     if !roots.clone().any(|root| in_dir(&top_abs, root).is_some()) {
         let plural = if session.mains.modules.len() > 1 {
@@ -269,11 +267,63 @@ fn match_dirs<F: Files>(session: &mut Session<'_, F>, matched: &mut Matched) -> 
         .iter()
         .rposition(|module| in_dir(&top_abs, &module.root).is_some());
     let wanted = Walk {
-        matcher: Matcher::new(&cleaned),
-        prefix,
+        matcher: Matcher::new(&begin.cleaned),
+        prefix: begin.prefix,
         home,
     };
-    walk(session, matched, &wanted, top)
+    walk(session, matched, &wanted, &begin.top)
+}
+
+/// Go's `MatchDirs` without modules: the directories that the pattern
+/// of `matched`, which has a wildcard, names, as Go writes them.
+pub fn walk_dirs<F: Files>(
+    session: &mut Session<'_, F>,
+    matched: &mut Matched,
+) -> Step<Vec<String>> {
+    let pattern = matched.pattern.text.clone();
+    let begin = Begin::of(&pattern);
+    let wanted = Walk {
+        matcher: Matcher::new(&begin.cleaned),
+        prefix: begin.prefix,
+        home: None,
+    };
+    walk(session, matched, &wanted, &begin.top)
+}
+
+/// Where the walk for a pattern with a wildcard begins: what Go's
+/// `MatchDirs` makes of the pattern before it walks.
+struct Begin {
+    /// The pattern as the directories are matched against it.
+    cleaned: String,
+    /// What Go writes before the path of a directory it found.
+    prefix: &'static str,
+    /// The directory that the walk starts in, as it is written.
+    top: String,
+}
+
+impl Begin {
+    /// The beginning of the walk for `pattern`, which is clean and has
+    /// a wildcard, so it does not clean to a dot.
+    fn of(pattern: &str) -> Self {
+        let mut cleaned = clean(pattern);
+        let prefix = if pattern.starts_with("./") {
+            cleaned = format!("./{cleaned}");
+            "./"
+        } else {
+            ""
+        };
+        let wild = cleaned.find("...").unwrap_or(cleaned.len());
+        let before = cleaned.get(..wild).unwrap_or_default();
+        let top = before
+            .rsplit_once('/')
+            .map_or("", |(dir, _)| if dir.is_empty() { "/" } else { dir })
+            .to_owned();
+        Self {
+            cleaned,
+            prefix,
+            top,
+        }
+    }
 }
 
 /// Walks the directories under `top` as Go's `MatchDirs` does and
@@ -309,7 +359,9 @@ fn walk<F: Files>(
         if walk.hides(&session.mains.modules, &abs) {
             continue;
         }
-        if !is_top && session.tree.is_file(&join(&abs, "go.mod"))? {
+        // With modules a module in a directory below is passed over.
+        let has_modules = !session.mains.is_empty();
+        if has_modules && !is_top && session.tree.is_file(&join(&abs, "go.mod"))? {
             continue;
         }
         let Some(id) = session.tree.open(&abs)? else {
@@ -326,7 +378,7 @@ fn walk<F: Files>(
         if !walk.matcher.matches(&named) {
             continue;
         }
-        let package = session.import(&abs, Some(Flavour::Build))?;
+        let package = session.import_walked(&abs)?;
         let is_empty = package.is_some_and(|package| {
             matches!(package.fault, Some(Fault::NoGo(_)))
                 && package.listed(List::InvalidGo).next().is_none()
@@ -340,11 +392,7 @@ fn walk<F: Files>(
 
 /// The packages of one pattern.
 fn match_pattern<F: Files>(session: &mut Session<'_, F>, pattern: Pattern) -> Step<Matched> {
-    let mut matched = Matched {
-        pattern,
-        packages: Vec::new(),
-        fault: None,
-    };
+    let mut matched = Matched::of(pattern);
     let pattern = &matched.pattern;
     if pattern.is_meta() || (pattern.is_wild() && !pattern.is_local()) {
         return Err(NeedsGo::Pattern(pattern.text.clone()));
@@ -370,16 +418,26 @@ fn match_pattern<F: Files>(session: &mut Session<'_, F>, pattern: Pattern) -> St
     Ok(matched)
 }
 
-/// The packages that the patterns of the request name.
-pub fn matches<F: Files>(session: &mut Session<'_, F>) -> Step<Vec<Matched>> {
+/// The packages that the patterns of the request name, where `one`
+/// finds those of one pattern.
+pub fn matches_with<F, M>(session: &mut Session<'_, F>, one: M) -> Step<Vec<Matched>>
+where
+    F: Files,
+    M: Fn(&mut Session<'_, F>, Pattern) -> Step<Matched>,
+{
     let written = session.request.patterns;
     if written.is_empty() {
-        return Ok(vec![match_pattern(session, Pattern::clean("."))?]);
+        return Ok(vec![one(session, Pattern::clean("."))?]);
     }
     written
         .iter()
-        .map(|pattern| match_pattern(session, Pattern::clean(pattern)))
+        .map(|pattern| one(session, Pattern::clean(pattern)))
         .collect()
+}
+
+/// The packages that the patterns of the request name with modules.
+pub fn matches<F: Files>(session: &mut Session<'_, F>) -> Step<Vec<Matched>> {
+    matches_with(session, match_pattern)
 }
 
 /// What a walk looks for.

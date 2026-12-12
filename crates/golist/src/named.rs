@@ -159,8 +159,9 @@ pub fn first_walk<F: Files>(session: &mut Session<'_, F>) -> Step<Option<Graph>>
 }
 
 /// What the `go` command answers for Go files and an argument `name`
-/// that is none: one package with that name, no path and an error.
-pub fn not_go(name: &str) -> Listing {
+/// that is none: one package with that name, no path and an error,
+/// after the `warnings` of its start.
+pub fn not_go(name: &str, warnings: String) -> Listing {
     let package = Package {
         name: name.into(),
         error: Some(ErrorId(0)),
@@ -175,6 +176,6 @@ pub fn not_go(name: &str) -> Listing {
         errors: vec![error],
         modules: Vec::new(),
         required: Vec::new(),
-        warnings: String::new(),
+        warnings,
     }
 }

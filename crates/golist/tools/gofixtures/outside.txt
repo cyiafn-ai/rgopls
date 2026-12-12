@@ -153,30 +153,30 @@ package a // import "."
 import "net"
 -- b.go --
 package a /* import "." */
-==== m ./... mode=auto declined=the pattern ./...
+==== m ./... mode=auto
 -- a.go --
 package a
-==== m . all mode=off declined=the pattern all
+==== m . all mode=off
 -- a.go --
 package a
-==== m . mode=auto declined=a package of GOPATH, or a directory in GOPATH or GOROOT
+==== m . mode=auto
 -- a.go --
 package a
 
 import "x/y"
 -- /gopath/src/x/y/y.go --
 package y
-==== m ../gopath/src/x/y mode=auto declined=a package of GOPATH, or a directory in GOPATH or GOROOT
+==== m ../gopath/src/x/y mode=auto
 -- a.go --
 package a
 -- /gopath/src/x/y/y.go --
 package y
-==== m . mode=auto declined=a package of GOPATH, or a directory in GOPATH or GOROOT
+==== m . mode=auto
 -- a.go --
 package a
 
 import "../../goroot/src/fmt"
-==== m $G/src/fmt mode=off declined=a package of GOPATH, or a directory in GOPATH or GOROOT
+==== m $G/src/fmt mode=off
 -- a.go --
 package a
 ==== m . mode=auto
@@ -213,22 +213,22 @@ import (
 ==== m odd/vendor/inner odd mode=auto
 -- a.go --
 package a
-==== m odd/claimed mode=off
+==== m odd/_claimed mode=off
 -- a.go --
 package a
-==== m odd/claimed odd/vendor/claims mode=off declined=an import comment that one of two paths to its package meets
+==== m odd/_claimed odd/vendor/claims mode=off declined=an import comment that one of two paths to its package meets
 -- a.go --
 package a
-==== m odd/vendor/claims odd/claimed mode=auto declined=an import comment that one of two paths to its package meets
+==== m odd/vendor/claims odd/_claimed mode=auto declined=an import comment that one of two paths to its package meets
 -- a.go --
 package a
-==== m odd/nov mode=auto declined=the versioned import nosuch/v2/x without modules
+==== m odd/nov mode=auto
 -- a.go --
 package a
-==== m odd/lost mode=auto declined=a package of GOROOT that imports what is nowhere
+==== m odd/lost mode=auto
 -- a.go --
 package a
-==== m odd odd/lost odd/ver odd/nov odd/claimed odd/vendor/claims
+==== m odd odd/lost odd/ver odd/nov odd/_claimed odd/vendor/claims
 -- a.go --
 package a
 ==== m ./sub mode=auto
@@ -296,3 +296,75 @@ import (
 	"+x"
 	"."
 )
+==== m/sub ../... mode=off
+-- a.go --
+package a
+
+import "./other"
+-- other/other.go --
+package other // import "./other"
+-- sub/sub.go --
+package sub
+==== m/other ../... mode=off declined=imports that the go command reads ahead or not, behind an error
+-- a.go --
+package a
+
+import "./other"
+-- -a.go --
+package a
+-- other/other.go --
+package other // import "./other"
+==== m . mode=off declined=imports that the go command reads ahead or not, behind an error
+-- a.go --
+package a
+
+import "fmt"
+-- A.go --
+package a
+==== m . mode=off cgo
+-- a.go --
+package a
+
+import (
+	"C"
+	"unsafe"
+)
+-- -a.go --
+package a
+==== m . mode=off test
+-- a.go --
+package a
+-- -a_test.go --
+package a
+
+import "fmt"
+
+==== m ./... mode=auto
+-- SUB/a.go --
+package a
+
+import _ "runtime"
+-- sub/sub.go --
+package sub
+
+==== m ./... mode=auto
+-- SUB/a.go --
+package a
+-- sub/sub.go --
+package sub
+
+import _ "runtime"
+
+==== m . mode=off goos=android goarch=arm
+-- a.go --
+package main
+
+import _ "fmt"
+-- b.go --
+package b
+
+==== m . mode=off goos=android goarch=arm
+-- a.go --
+package main
+-- b.go --
+package b

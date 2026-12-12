@@ -28,6 +28,12 @@ const Hello = "hello"
 package semver
 
 const Zero = "v0.0.0"
+-- src/cmd/vendor/golang.org/x/tools/cmd/prog/main.go --
+package main
+
+func main() {}
+-- src/dotted.example/d/d.go --
+package d
 -- src/cmd/vendor/modules.txt --
 # golang.org/x/mod v0.1.0
 ## explicit; go 1.27
@@ -232,7 +238,7 @@ package net_test
 import _ "golang.org/x/net/idna"
 -- src/nogo/nogo.go --
 package nogo
--- src/odd/claimed/claimed.go --
+-- src/odd/_claimed/claimed.go --
 package claimed
 
 import "claims"

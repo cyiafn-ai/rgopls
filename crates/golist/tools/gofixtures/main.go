@@ -349,11 +349,6 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 		// The go command has an answer for some patterns even so.
 		return "needs go: no go.mod file"
 	}
-	if isOutside && kind == namedNone {
-		if why := leftByPattern(in, root, goroot); why != "" {
-			return "needs go: " + why
-		}
-	}
 	cgo := "0"
 	if in.cgo {
 		cgo = "1"
@@ -377,7 +372,7 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 		"GOROOT=" + goroot, "GOTOOLCHAIN=local", "GOFLAGS=", "GOENV=off",
 		"GOPROXY=" + goproxy,
 		"GOSUMDB=off", "GOOS=" + in.goos, "GOARCH=" + in.goarch, "CGO_ENABLED=" + cgo,
-		"GOPATH=" + filepath.Join(root, "gopath"), "GOCACHE=" + cache,
+		"GOPATH=" + strings.Join(gopaths(root), string(filepath.ListSeparator)), "GOCACHE=" + cache,
 		"GOMODCACHE=" + filepath.Join(root, "mc"),
 		"HOME=" + filepath.Join(*work, "home"), "PATH=" + os.Getenv("PATH"),
 		"PWD=" + command.Dir,
@@ -417,6 +412,9 @@ func run(modules *proxy, goroot, root string, index int, in input) string {
 		}
 		if isOutside && strings.Contains(stderr.String(), "fatal error: stack overflow") {
 			return endless(*seedsOnly != "")
+		}
+		if isOutside && strings.Contains(stderr.String(), layoutStop) {
+			return stopsOverLayout(*seedsOnly != "")
 		}
 		if workFile != "" {
 			return workAnswer(workFile, "", stderr.String(), true, saw, *seedsOnly != "")
@@ -496,8 +494,14 @@ func settled(in input, root, goroot, dir, workFile string, isOutside bool, stdou
 		if splitsComment(in, stdout, root) {
 			reasons = append(reasons, "needs go: "+splitComment)
 		}
-		if losesImport(in, stdout, goroot) {
+		if losesImport(in, stdout, root, goroot) {
 			reasons = append(reasons, "needs go: "+lost)
+		}
+		if listsVendorTwice(stdout, root, goroot) {
+			reasons = append(reasons, "needs go: "+vendorTwice)
+		}
+		if readsAhead(in, stdout) {
+			reasons = append(reasons, "needs go: "+readAhead)
 		}
 		if len(reasons) > 1 && *seedsOnly != "" {
 			check(fmt.Errorf("a seed with two reasons, of which the gate knows one:\n%s", in))
@@ -584,6 +588,13 @@ func vendorIsForWorkspace(dir string) bool {
 	return false
 }
 
+// askedInVain matches the complaint of the go command about a replace
+// line with a version that is not written in full, where no server
+// tells its version fixer the full one. rgopls asks no server: the
+// line is no error of its parser, and it leaves the line to the go
+// command.
+var askedInVain = regexp.MustCompile(`(?m)^go\.mod:\d+: replace \S+: (reading |module lookup disabled).*\n(\t.*\n)*`)
+
 // reason is why rgopls does not answer where the go command fails with
 // the complaint stderr.
 func reason(stderr string) string {
@@ -594,6 +605,10 @@ func reason(stderr string) string {
 	case strings.Contains(stderr, "go.mod requires go >= "):
 		return "go.mod asks for a newer Go"
 	case isParse && strings.HasPrefix(head, "go: errors parsing "):
+		errors = askedInVain.ReplaceAllString(errors, "")
+		if errors == "" {
+			return "the directive replace in go.mod"
+		}
 		return "go.mod does not parse: " + strings.TrimSuffix(errors, "\n")
 	}
 	if strings.Contains(stderr, "missing module declaration") || strings.Contains(stderr, "invalid module path") ||

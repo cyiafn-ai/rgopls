@@ -40,14 +40,16 @@ There is no third outcome: no listing is a guess.
   under a go line older than 1.17 `unpruned.txt`, for the ones with
   `retract`, `tool` and `ignore` lines `lines.txt`, for the ones with
   `exclude` lines `exclude.txt`, for the ones for the `go.mod` file
-  of a dependency `depmod.txt` and for the ones with a vendor
-  directory `vendor.txt`. `modcache.go` adds to a seed what a
+  of a dependency `depmod.txt`, for the ones with a vendor
+  directory `vendor.txt` and for the ones with packages in GOPATH
+  `gopath.txt`. `modcache.go` adds to a seed what a
   download leaves in the module cache and the lines of `go.sum`,
   `mutate.go` makes new inputs by editing the seeds at random,
   `mutatemod.go` has the edits of `go.mod`, `go.sum` and the module
   cache, `mutatework.go` the edits of a workspace, `mutatereplace.go`
   the edits of `replace` lines, `mutatevendor.go` the edits of a
-  vendor directory and its `modules.txt`, `replace.go` knows where this crate
+  vendor directory and its `modules.txt`, `mutategopath.go` the edits
+  of the directories of GOPATH, `replace.go` knows where this crate
   leaves `replace` lines to the `go` command, `gopath.go` knows where
   this crate leaves a listing without modules to the `go` command, `work.go` where it
   leaves a workspace to it, `named.go` what the `go` command makes
@@ -106,8 +108,12 @@ and GOPATH and import paths of GOROOT as patterns, imports by a
 relative path, the `vendor` directories of GOROOT, the errors for a
 package that is nowhere, an absolute import, an import path that is
 not clean and an import comment that names another path, and all of
-`-test`. `Request::gopath` has the entries of GOPATH, which the error
-for a missing package names.
+`-test`. `Request::gopath` has the entries of GOPATH. Their `src`
+directories are searched after GOROOT's, so a package of GOPATH is
+listed too, with the `vendor` directories above its importer, and so
+are the patterns that name packages: an import path, a pattern with
+`...` over directories (`./...`) or over import paths (`x/...`,
+`...`), and `all`, `std`, `cmd`, `tool` and `work`. See "GOPATH".
 
 A workspace is a `go.work` file and the modules it names with `use`,
 which are all main modules. `Request::work`, a `WorkFile`, is GOWORK:
@@ -248,16 +254,22 @@ The `go` command is needed, and `NeedsGo` says which of these it is, for:
   Where `Request::proxy` says that nothing can have the file, the
   first is declined only for an import that needs the graph, see
   "Where no server can be asked",
-- without modules: a package that a directory of GOPATH has, and a
-  directory inside GOROOT or GOPATH as a pattern or an import
-  (`NeedsGo::InGopath`), an entry of GOPATH that is relative or is
-  GOROOT, any pattern with `...` and the patterns below, and a package
-  of GOROOT that imports a path with a version element such as `/v2`
-  that is no directory there (`NeedsGo::Versioned`),
+- without modules: a directory below a `src` directory of GOROOT or
+  GOPATH that has no import path there and is named by a relative
+  path, as a pattern or an import (`NeedsGo::InGopath`: the `src`
+  directory itself, a directory below `testdata`, and one that GOROOT
+  or an earlier entry has under the same path), an entry of GOPATH
+  that is relative, is GOROOT or has its `src` directory inside
+  another's (`NeedsGo::GopathEntry`), a link that a pattern with
+  `...` over import paths may match (`NeedsGo::Irregular`), the
+  pattern `cmd` in a GOROOT without `src/cmd` (`NeedsGo::Pattern`),
+  and a path whose first element is `vendor` that GOROOT and GOPATH
+  both have
+  (`NeedsGo::VendorTwice`),
 - without modules, what the `go` command answers in one of two ways
   or not at all, see "Races and a crash of the `go` command":
-  `NeedsGo::Lost`, `NeedsGo::ImportComment` and
-  `NeedsGo::EndlessBuild`,
+  `NeedsGo::Lost`, `NeedsGo::ImportComment`, `NeedsGo::VendorTwice`,
+  `NeedsGo::ReadAhead` and `NeedsGo::EndlessBuild`,
 - anything that stops the `go` command once it has read `go.mod`
   (`NeedsGo::Stops`): a package from a module that `go.mod` does not
   name, a requirement that another `go.mod` file raises, a hash that
@@ -799,9 +811,7 @@ and `files.txt` and by `src/tests/toolchain.rs`:
   come first. A `go.work` file keeps such a line.
 
 Still to come, in the order of what real modules ask for, see "Real
-modules": `vendor/modules.txt`. Then the `replace` lines
-of `go.work`, patterns with `...` without modules, packages of
-GOPATH, the errors for a `go.mod` file of a dependency that does not
+modules": the errors for a `go.mod` file of a dependency that does not
 read and for a missing `go.sum` line in Go's words, and patterns
 with `...` over the modules of the build.
 
@@ -950,6 +960,105 @@ none of these rules, whatever the go lines of its modules.
 - With a `vendor` directory and a go line from 1.14 the `go` command
   builds from the directory. Below 1.17 the requirements are not the
   whole graph there, so that is left to it (`NeedsGo::Vendor`).
+
+### GOPATH
+
+Without modules a package is found by its import path below a `src`
+directory: GOROOT's first, then the one of each entry of GOPATH in
+order. `Session::sources` has them, `gopathmode::sources` makes them,
+and it declines an entry whose `src` directory is inside another's or
+equal to it, since a directory has two import paths there.
+`src/gopathfind.rs` is the search and `src/gopathmatch.rs` the
+patterns. The rules, from `go/build`, `cmd/go/internal/load` and
+`cmd/go/internal/search` of Go 1.27:
+
+- A directory strictly below a `src` directory and not below a
+  `testdata` element has the path below it for its import path,
+  unless GOROOT or an earlier entry has a directory under the same
+  path (Go's `ConflictDir`). The `testdata` rule holds for GOPATH as
+  it does for GOROOT. A directory without an import path that is
+  named by a relative path is a package named after the directory,
+  `_/home/me/gopath/src/x/testdata`, and the `go` command stops with
+  `unexpected directory layout` as soon as such a package has an
+  import, in a goroutine of its read-ahead too. That is
+  `NeedsGo::InGopath`. Named by an absolute path the directory stays
+  an absolute path, and the answer is the error `cannot import
+  absolute path`, which is listed here.
+- An import is first rewritten for the `vendor` directories above
+  the importer, up to its `src` directory (Go's `vendoredImportPath`,
+  `resolve_import_path`): the nearest `vendor/<path>` that is a
+  directory with a Go file in it wins. This holds for any importer
+  below a `src` directory, a package of GOPATH as one of GOROOT.
+- Then, where a `go.mod` file is above the importer and the path has
+  a version element such as `/v2` and is no directory, the element
+  is left out if the `go.mod` file of the directory above it declares
+  the path with the element (Go's `moduleImportPath`). The file is
+  read without a parser: the first line that starts with `module`
+  (`declared`).
+- A path whose first element is `vendor` and that is asked from
+  outside GOROOT
+  is looked for in GOPATH first and in GOROOT after. The `go` command
+  keeps one answer for a path, so where both have it the answer
+  depends on who asked first: `NeedsGo::VendorTwice`.
+- The error for a package that is nowhere lists the `vendor`
+  directories that `go/build` tried, then GOROOT, then each entry of
+  GOPATH. `go/build` tries them only where the `go` command did not
+  rewrite the path and the importer is below a `src` directory and
+  not below `testdata` (`tried_vendor`). Two importers with other
+  lists are `NeedsGo::Lost`, see "Races and a crash of the `go`
+  command": `gopathmode::miss` keeps the first text for a path in
+  `Session::missed` and declines when a later one differs.
+- A pattern that names directories (`./...`, `./x`) walks them, Go's
+  `MatchDirs` without modules: no `go.mod` file ends the walk there.
+  Each directory becomes its import path where it has one
+  (`import_path_of`).
+- A pattern that names packages walks GOROOT and then every `src`
+  directory of GOPATH, Go's `MatchPackages` (`Search::walk`). `std`
+  and `cmd` walk GOROOT alone, `cmd` from `src/cmd`. `all`, `tool`
+  and `work` are every package of every root. Directories named
+  `.x`, `_x` and `testdata` are skipped, and for `std` the ones whose
+  first element has a dot, and `cmd`. A path that an earlier root
+  gave is skipped, and the walk still goes below it. `builtin` is
+  never matched, nor `runtime/cgo` without cgo, nor for `cmd` a main
+  package below `cmd/vendor`. Only a directory without Go files is
+  dropped, so a package with an error is listed. `all` and `...`
+  match the packages of `vendor` directories, `./...` and `x/...` do
+  not (`Matcher`). A subtree that cannot match is not entered
+  (`TreeMatcher`, Go's `TreeCanMatchPattern`). A GOROOT without
+  `src/cmd` is none of Go's, and `cmd` is left to the `go` command
+  there (`NeedsGo::Pattern`).
+- Both walks ask only whether a directory has Go files, and read it
+  without import comments (`Session::import_walked`, Go's `ImportDir`
+  with no mode). The load reads it again with them. So a directory
+  whose one Go file imports `C` without cgo and has an import comment
+  that is no path is no package for a walk, and is the error `cannot
+  parse import comment` when it is named.
+- A pattern that matches nothing gives `go: warning: "x/..." matched
+  no packages` on standard error and no package. A link to a
+  directory that the pattern may match makes the `go` command warn
+  and not follow it: `NeedsGo::Irregular`.
+
+With modules the `go` command looks at GOPATH too as it starts. An
+entry that is no whole path stops it with exit code 2 whatever it
+lists, and GOROOT as an entry has it warn: `check_entries` in
+`src/gopathmode.rs` leaves both to it, before anything is read. And
+once it works with modules it says `go: warning: ignoring go.mod in
+$GOPATH <entry>` where the first entry has a `go.mod` file, and goes
+on with modules all the same, since Go 1.27 turns them on a line
+before that check (`gopath_warning` in `src/mains.rs`). A recording
+with a `go.mod` file in GOPATH found both: before it this crate
+listed where the `go` command stops, and left the warning out. It
+warns so before it reads any module, also where it then answers
+without one, for Go files of the command line with an argument that
+is none: with GO111MODULE `on` whatever the directories hold, and
+with `auto` where a `go.mod` or `go.work` file is found (`init` and
+`warning_unread` in `src/mains.rs`). A later recording found that.
+
+gopls asks `./` and `builtin` for a folder without `go.mod`, and
+`./...` and `builtin` for a folder below a `src` directory of GOPATH
+where GO111MODULE is not `on` and no `go.mod` or `go.work` file
+decides (its GOPATH view). Both are answered here, the second with
+the packages of GOPATH that the folder's packages import.
 
 ## The loads of gopls
 
@@ -1193,7 +1302,30 @@ agreed, 53 of `lines.txt`, and 79,996 edited seeds in three
 recordings: 10,000 and 30,000 from the seeds of `lines.txt` (random
 seeds 1301 and 1302) and 39,996 from all seeds (1303). 3,267 of them
 carry the fixer's `malformed module path`, and the input above
-agrees now.
+agrees now. With packages in GOPATH all 959 seeds agreed, 58 of
+`gopath.txt` and 41 of `outside.txt`, and 139,993 edited seeds in
+four recordings: 40,000 from the seeds of `gopath.txt` (random seed
+6001), 20,000 from those of `outside.txt` (6002) and 39,996 and
+39,997 from all seeds (6003 and 5003). 35,864 of the first have no
+modules and files in GOPATH. Both answer 27,419 of those. 6,351 are left to the `go`
+command for a directory that keeps its name, 1,755 for a package
+that is nowhere, 496 for an import comment, 177 for a path below
+`vendor` that GOROOT and GOPATH both have, 72 for the read-ahead
+behind an error and 23 for the build that never ends, some for two
+of these. The recordings before
+these, 323,990 inputs in ten made while the rules settled, found
+what "Races and a crash of the `go` command" says of the read-ahead,
+the two rules for GOPATH with modules, see "GOPATH", and the rules
+of the recorder for them. The last three of the ten, 99,997 inputs,
+showed five differences in rules of the recorder alone. Two of the
+five are older than GOPATH: two complaints at once in a workspace,
+see "A workspace in the recorder", and a version that no server
+knows, see "Replace lines in the recorder". Recorded again as edited
+inputs with the rules of now, both agree. The first of the four
+recordings then showed one input where this crate left out the
+warning for a `go.mod` file in GOPATH, before an argument that is no
+Go file, see "GOPATH": the four were made before that rule and its
+five seeds, and agree with it.
 `tools/std.sh` lists a module that imports the whole standard library
 of Go 1.27, and every package of that library with its tests, on the
 real GOROOT: 2,659 packages, 3,515,446 bytes of JSON, equal.
@@ -1212,22 +1344,32 @@ of a server. The same way, the workspace of the benchmark with a
 `require` line in each module for the other at `v0.0.1`, which
 nobody has, gave 227 packages with `GOPROXY=off` and with an empty
 directory as the proxy, and 133 from its second module, equal.
+With `GO111MODULE=off` and a GOPATH of two entries in front, and
+the `go` binary of Go 1.27 first on the `PATH`, it lists a folder
+below a `src` directory: one whose package imports a package of its
+own `vendor` directory, an internal one and packages of both entries
+gave 141 packages for `./... builtin`, 139 for `./ builtin`, 140 for
+`example.org/...`, 1 for `example.org/app/vendor/...`, 2,658 for
+`std`, 902 for `cmd`, 3,270 for `all` and 3,265 for `...`, equal.
 
 After adding a seed, record the gate's files again, and never edit
-them. There are ten, because the gate takes no file over a megabyte
+them. There are twelve, because the gate takes no file over a megabyte
 into a test: the seeds of `seeds.txt`, the ones without modules of
-`outside.txt`, the ones with a `go.work` file of `work.txt`, the
+`outside.txt`, the ones with packages in GOPATH of `gopath.txt`, the
+ones with a `go.work` file of `work.txt`, the
 ones that name Go files of `files.txt`, the ones with `godebug`
 and `//go:debug` lines of `godebug.txt`, the ones with `replace`
 lines of `replace.txt`, the ones with requirements under an old
 go line of `unpruned.txt`, the ones with `retract`, `tool` and
 `ignore` lines of `lines.txt`, the ones with `exclude` lines,
-and with a `go.mod` file with errors, of `exclude.txt` and the ones
-for the `go.mod` file of a dependency of `depmod.txt`. `seeds.tsv` is at 935,000
+and with a `go.mod` file with errors, of `exclude.txt`, the ones
+for the `go.mod` file of a dependency of `depmod.txt` and the ones
+with a vendor directory of `vendor.txt`. `seeds.tsv` is at 935,000
 bytes, so a new seed goes into one of the others. A seed is the
 start of random edits whichever file it is in, and `-base work`,
 `-base files`, `-base godebug`, `-base replace`, `-base unpruned`,
-`-base lines`, `-base exclude` or `-base depmod` makes every edited input start
+`-base lines`, `-base exclude`, `-base depmod`, `-base vendor`,
+`-base outside` or `-base gopath` makes every edited input start
 from a seed of that file, which is how to look hard at one kind.
 
 A seed that says `declined=` is not run through Go: the recorder
@@ -1258,6 +1400,10 @@ command printed.
     > ../../src/tests/testdata/exclude.tsv)
 (cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds depmod \
     > ../../src/tests/testdata/depmod.tsv)
+(cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds vendor \
+    > ../../src/tests/testdata/vendor.tsv)
+(cd crates/golist/tools/gofixtures && GOTOOLCHAIN=go1.27.0 go run . -seeds gopath \
+    > ../../src/tests/testdata/gopath.tsv)
 ```
 
 The table of GODEBUG settings in `src/godebug.rs` is held against
@@ -1383,7 +1529,10 @@ for a workspace alone, like `Request::proxy`.
 
 `work.go` has the rules. Where the `go` command stops and its words
 are those of a workspace (`workFatal`), the answer is the one reason
-`NeedsGo::WorkStops`. Where this crate leaves a workspace to the `go`
+`NeedsGo::WorkStops`. The `go` command may print two complaints
+before it stops, one of the workspace and `go: no Go source files`
+for the files of the command line, and an edited input has the
+reason of each (`printed` in `workAnswer`). Where this crate leaves a workspace to the `go`
 command although the command answers, `workDeclines` finds why in the
 files: a directive of `go.work`, a `vendor` directory beside it that
 the `go` command builds from (`modules.txt` says `## workspace`), no
@@ -1495,6 +1644,12 @@ on what the walk finds: the recorder could not follow it.
 
 `isAsked` is the rule for a version on either side that is not
 written in full and for a line to the module `go` or `toolchain`.
+The version fixer of the `go` command asks a server for the full
+version of the left side, and where none knows it the complaint is
+among the errors of `go.mod`, with the address of the server.
+`askedInVain` in `main.go` takes such a line out of the errors, since
+`gomodfile` has no error for it, and a file with no other error has
+the reason of the `replace` line.
 A line for the module `go` or `toolchain` has no rule, and the
 random edits stay away from it.
 
@@ -1540,17 +1695,34 @@ modules and the recorder cannot tell. The seed names `a.go.x` now.
 
 ### Races and a crash of the `go` command
 
-Without modules the `go` command has three more answers that are no
+Without modules the `go` command has six more answers that are no
 answer. This crate leaves each to it, and the recorder has a rule for
 each in `gopath.go`.
 
-`NeedsGo::Lost`. A package of GOROOT imports a path that neither
-GOROOT nor GOPATH has. The error names the `vendor` directories above
-the package that asked, and the `go` command keeps one answer for a
-path, the one of whoever asked first. Its read-ahead asks in
-goroutines, so with two importers the text is one of two. The linker's
-imports count: a program for `arm` imports `math` without a line that
-says so. The rule is `losesImport`.
+`NeedsGo::Lost`. A package below a `src` directory imports a path
+that neither GOROOT nor GOPATH has. The error names the `vendor`
+directories above the package that asked, and the `go` command keeps
+one answer for a path, the one of whoever asked first. Its read-ahead
+asks in goroutines, so with two importers whose lists differ the text
+is one of two. The linker's imports count: a program for `arm`
+imports `math` without a line that says so. The rule is
+`losesImport`, which makes the list of every importer (`vendorTried`)
+and gives the reason where two differ.
+
+`NeedsGo::VendorTwice`. A path whose first element is `vendor` is looked
+for in GOPATH first when the importer is outside GOROOT, and in
+GOROOT first otherwise, and again one answer is kept for the path.
+Where GOROOT and GOPATH both have the directory, the package is one
+or the other. The rule is `listsVendorTwice`.
+
+`NeedsGo::InGopath`. A directory below a `src` directory that keeps
+the name of a directory (`_/home/me/gopath/src/x/testdata`) is a
+package with a root and a path that is not below it. The `go`
+command stops with `unexpected directory layout` when such a package
+has an import, and may do so from a goroutine of the read-ahead
+before or after it printed an error of its own. The rules are
+`listsGopath`, for a listing that shows such a package, and
+`stopsOverLayout`, for the stop.
 
 `NeedsGo::ImportComment`. A directory is read with its import comment,
 and the `go` command keeps one reading for a directory. Where two
@@ -1559,6 +1731,28 @@ them alone, the package has the error or not by which path read first.
 `Expected::same_for` in `src/gopathmode.rs` finds it on the second
 path. A directory that fails to read for another reason is no such
 case, because that error wins either way. The rule is `splitsComment`.
+
+`NeedsGo::ReadAhead`. The `go` command reads the imports of a package
+ahead of its listing, in goroutines, and what it reads first of a
+directory decides the error of an import comment. Normally the listing
+follows the same imports, so both ask the same. Not so for a package
+whose loading an error ends before its imports: two file names that
+differ in case alone, a file or directory name the `go` command would
+not hand to a tool, an import path that differs from another in case
+alone, a moved command, a program that cannot be linked (`open` in
+`src/load.rs` gives `None`). The listing never asks for the imports
+of such a package, and the read-ahead asks or not, by a race: Go's
+`loadImport` reads ahead only where it was the first to read the
+package, and a goroutine only where the package read without an
+error. With `./other` imported by such a package and `other` named
+by a pattern too, with an import comment `./other`, `other` had the
+error of the comment in 4 of 6 runs. So without modules a package of
+this kind with an import other than `C` and `unsafe` leaves the
+listing to the `go` command (`check_read_ahead` in `src/load.rs`),
+whatever the imports are. With modules no import comment is read.
+The rule is `readsAhead`, which makes the checks of the `go` command
+again on what the listing shows, since such a package may show an
+error that it had before.
 
 `NeedsGo::EndlessBuild`. The `go` command gives a package that is
 imported by a path that is not clean the error `non-canonical import
@@ -1577,10 +1771,31 @@ so for an edited seed it also takes each of the other reasons without
 modules, which this crate may meet first.
 
 For an input without modules the recorder joins every reason that
-holds with `or`, as it does for the read-ahead: `leftByPattern` for a
-pattern, `listsGopath`, `splitsComment` and `losesImport` for what the
-listing shows. A seed has one answer, and the recorder refuses a seed
-with two reasons.
+holds with `or`, as it does for the read-ahead: `listsGopath`,
+`listsVendorTwice`, `splitsComment`, `losesImport` and `readsAhead`
+for what the listing shows. `splitsComment` counts the own path of every package
+that a pattern lists as one of the paths to its directory, so `all`
+over a package and its importer by another path is such a case. For
+a package that keeps the name of its directory it counts the name
+that the walk of a pattern such as `../...` gives the directory
+(`walkedAs`). And it reads the imports of the Go files, because a
+file that writes both `q` and `x/vendor/q` shows one line for the two
+in the listing (`writes`). `losesImport` passes over the `C` of a file that
+uses cgo, which the `go` command looks for only where a test file
+imports it. A path that the `go` command made of a path with a
+version is asked for without `vendor` directories, and with them
+where a file also writes the path itself. `readsAhead` takes a
+package with an error for one whose loading ended early where the
+build is one whose programs cannot be linked and the package is a
+program, since it shows the error it had before (`endsEarly`). Of
+packages whose paths differ in case alone the one that is loaded
+first is whole, so the rule counts the ones that show the collision
+(`collides`). A
+seed has one answer, and the recorder refuses a seed with two
+reasons. With a `go.mod` file and GO111MODULE `auto` an input below
+GOPATH has modules: `dedup` in `mutate.go` turns a pattern of
+packages into `./...` there, since this crate leaves those patterns
+to the `go` command with modules and the recorder has no rule for it.
 
 ## Deliberate breaks
 
@@ -1883,6 +2098,28 @@ nothing asks, a `retract` line read the lax way in a `go.work` file,
 which has no such line, and a Go version without a dot, whose first
 number already takes every digit.
 
+Packages in GOPATH got three rounds on 2026-12-12, 122 breaks of
+`src/gopathfind.rs`, `src/gopathmatch.rs`, `src/gopathmode.rs`, the
+walks of `src/roots.rs` and, in the last round, the read-ahead
+decline of `src/load.rs` and the two rules for GOPATH with modules.
+Of the first 72, 55 compiled, and the 40 seeds of `gopath.txt` of
+then let 23 pass. Ten seeds came from them. The second round took
+the survivors and the ones that had not compiled, rewritten, 37 in
+all: 36 compiled and 7 passed. The third took 13 of the code written
+since: 12 compiled and 5 passed. Nine more seeds came from the two,
+among them a path that loses its version and then is nowhere, which
+gets no `vendor` lines, an absolute import with a version element, a
+package with an error before its imports that imports `C` and
+`unsafe` alone, and the `src` directory of GOROOT named by a relative
+path. Three checks went, since nothing could reach them: a second
+decline for a directory without an import path in `import_path_of`,
+a test for a local import in `dir_of`, and one for a working
+directory of `.` in `Begin::of`. What still passes changes no
+answer: the `src` directory asked for its own `src` directory, a
+link named like a Go file in a `vendor` directory, which no record
+can hold, an empty path looked for in GOROOT, whose `go.mod` file
+declares no version, and guards that a later step repeats.
+
 The reading of a dependency's `go.mod` file is one call in
 `src/summary.rs`, and the seeds of `depmod.txt` catch both ways to
 get it wrong: with the reading of `gomodfile::File::parse` in its
@@ -2107,6 +2344,25 @@ and 218.33, 185.95 and 186.03, 261.58 and 261.65, 206.53 and 206.53,
 second case took 46.1 ms here, 43.4 ms with the code before and
 85.1 ms with the `go` command: the timings of one binary were
 between 43.4 and 61.4 ms that hour, so the counts are the measure.
+
+Packages in GOPATH cost a module nothing that can be counted, and a
+folder without a module half a percent. Three counts of each on
+2026-12-12, lowest first for the code before and then for this one,
+in millions: the first case 214.53 and 214.59, the third 257.99 and
+259.37. Half of that came off by sharing the `src` directories
+(`Session::sources`): a copy of them for every lookup made it one
+percent. By the counts of each function `list` itself is 0.23%
+dearer, and the rest is in `Listing::json`, whose code and output
+did not change. A guess at why, not proven: the compiler inlines it
+another way. A folder below a `src` directory of a GOPATH with two
+entries, whose package imports a package of its own `vendor`
+directory, an internal one and packages of both entries, listed as
+gopls lists its GOPATH view, with `GO111MODULE=off` and the patterns
+`./... builtin`: 141 packages, 164.84 million instructions. The code
+before left it to the `go` command. Timed in turns on a quiet
+machine, lowest median of six runs, it took 35.6 ms here and 91.6 ms
+with the `go` command, caches warm. The medians were between 35.6
+and 38.9 ms here and between 91.6 and 99.8 ms there.
 
 This crate starts from nothing each time: it lists every directory and
 reads every file whole, and the test files a second time for their

@@ -9,7 +9,7 @@ use super::checks::no_go_text;
 use super::files::Files;
 use super::godebug::build_error;
 use super::gomod::Module;
-use super::gopathmode;
+use super::gopathmatch;
 use super::load::{load_import, load_named};
 use super::loader::{Import, Loaded, Loader};
 use super::modinfo::{Required, describe_all};
@@ -73,7 +73,7 @@ impl Listing {
 pub fn list<F: Files>(files: &F, request: &Request<'_>) -> Result<Listing, NeedsGo> {
     let mut session = Session::new(files, request)?;
     if let Asked::NotGo(name) = &session.asked {
-        return Ok(not_go(name));
+        return Ok(not_go(name, session.warnings));
     }
     let Start { matches, graph } = Start::find(&mut session)?;
     let is_named = matches!(session.asked, Asked::Files(_));
@@ -151,7 +151,7 @@ impl Start {
         if matches!(session.asked, Asked::Files(_)) {
             graph = first_walk(session)?;
         } else if session.mains.is_empty() {
-            matches = gopathmode::matches(session)?;
+            matches = gopathmatch::matches(session)?;
         } else {
             matches = roots::matches(session)?;
             let packages = matches.iter().flat_map(|matched| &matched.packages);

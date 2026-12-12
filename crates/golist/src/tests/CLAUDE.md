@@ -9,10 +9,10 @@ recorded.
   the directory the recorder worked in, the files of the record beside
   it, the module cache in the directory `mc` among them, and the build
   of its first line, which also has GO111MODULE. GOPATH is the
-  directory `gopath` among the files. `limited` runs a test under a
+  directories `gopath` and `gopath2` among the files, in that order. `limited` runs a test under a
   time limit, for every test of the crate that walks or matches: a
-  mistake there may be a loop without end. Its ten tests compare
-  `list` with the nine files of seeds and, when `GOLIST_FIXTURES`
+  mistake there may be a loop without end. Its thirteen tests compare
+  `list` with the twelve files of seeds and, when `GOLIST_FIXTURES`
   names a file, with the records of that file. The mode of a record
   has GOWORK after `,work=` where the recorder set it, and
   `,proxy=off` or `,proxy=dir` for a `Proxy` that is off or the
@@ -34,8 +34,9 @@ recorded.
 - `outside.rs` tests what no record shows of a listing without
   modules: the error for a package that is nowhere with no GOPATH and
   with two entries, the entries of GOPATH that the `go` command
-  refuses, a `go.mod` file in the directory for temporary files, and a
-  package of GOROOT that imports a path with a version.
+  refuses, entries inside each other, a link that a pattern of
+  packages may match, a GOROOT without commands, and a `go.mod` file
+  in the directory for temporary files.
 - `named.rs` tests what no record shows of Go files on the command
   line: a NUL byte at the top of a file, which stops the `go` command
   only with modules, a link named as a Go file, and that the entries
@@ -56,7 +57,8 @@ recorded.
   packages that the recorder gives the `go` command as GOROOT,
   `seeds.tsv`, Go's answers for the seeds of `seeds.txt`,
   `outside.tsv`, the ones for the seeds without modules of
-  `outside.txt`, `work.tsv`, the ones for the seeds with a
+  `outside.txt`, `gopath.tsv`, the ones for the seeds with
+  packages in GOPATH of `gopath.txt`, `work.tsv`, the ones for the seeds with a
   `go.work` file of `work.txt`, `files.tsv`, the ones for the
   seeds with Go files on the command line of `files.txt`,
   `godebug.tsv`, the ones for the seeds with `godebug` lines and
@@ -70,7 +72,7 @@ recorded.
   for a newer Go of `exclude.txt`, `depmod.tsv`, the ones for
   the seeds for the `go.mod` file of a dependency of `depmod.txt`,
   and `vendor.tsv`, the ones for the seeds with a vendor directory
-  of `vendor.txt`. They are eleven files because
+  of `vendor.txt`. They are twelve files because
   the gate takes no file over a megabyte into a test.
   `godebugs.tsv` is what the `go` command of Go 1.27 says of every
   setting of its own table as a `godebug` line of `go.mod`, written
@@ -78,4 +80,9 @@ recorded.
   change to `goroot.txtar` changes every answer. The packages under
   `odd` there are for the listing without modules: `vendor`
   directories, one of them without Go files, a path with a version,
-  imports that are nowhere, and import comments.
+  imports that are nowhere, and import comments. `dotted.example/d`
+  is a directory that `std` passes over, and
+  `cmd/vendor/golang.org/x/tools/cmd/prog` a program that `cmd`
+  passes over. `odd/_claimed` has
+  an underscore so that no pattern with `...` lists it: its import
+  comment is one of the two answers of `NeedsGo::ImportComment`.
