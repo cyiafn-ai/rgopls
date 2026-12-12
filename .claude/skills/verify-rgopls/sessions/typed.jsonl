@@ -1,0 +1,7 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":"file:///tmp/verify-rgopls/typed","name":"typed"}],"initializationOptions":{"diagnosticsDelay":"50ms"},"capabilities":{"textDocument":{"publishDiagnostics":{"relatedInformation":true}}}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/a.go","languageId":"go","version":1,"text":"package typed\n\nvar A int = \"é😀\" + B\n\nvar A string\n\nfunc F() int {\n\tx := 1\n\treturn undefined\n}\n"}}}
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/a.go","version":2},"contentChanges":[{"text":"package typed\n\nvar A int = 1\n\nfunc F() int {\n\treturn A\n}\n"}]}}
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/a.go","version":3},"contentChanges":[{"text":"package typed\n\nvar A int = 1\n\nfunc F() int {\n\treturn A +\n}\n"}]}}
+{"jsonrpc":"2.0","id":2,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

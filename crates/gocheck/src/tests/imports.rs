@@ -58,6 +58,16 @@ fn check_into(
     path: &str,
     files: &[(&str, &str)],
 ) -> Checked {
+    let conf = Config {
+        importer,
+        ..Config::default()
+    };
+    check_as(store, &conf, path, files)
+}
+
+/// Checks the package of `files`, each a name and a text, at `path`
+/// into `store` as `conf` says.
+fn check_as(store: &mut Store, conf: &Config<'_>, path: &str, files: &[(&str, &str)]) -> Checked {
     let parsed = parsed(files);
     let sources = files.iter().zip(&parsed);
     let sources: Vec<Source<'_>> = sources
@@ -67,11 +77,7 @@ fn check_into(
             parsed,
         })
         .collect();
-    let conf = Config {
-        importer,
-        ..Config::default()
-    };
-    check(store, &conf, path, &sources).unwrap()
+    check(store, conf, path, &sources).unwrap()
 }
 
 /// The messages of the errors of `checked`.
@@ -96,6 +102,70 @@ fn specs(tree: &Tree) -> Vec<Id<ImportSpec>> {
 
 /// The package `q` that the tests import.
 const Q: &str = "package q\n\nconst C = 1\n\nfunc F() {}\n";
+
+/// A package that is given a name keeps it, as the package handed to
+/// Go's `NewChecker` does: a file of another name is an error and is
+/// left out, the first file too, and a package whose files all have
+/// another name is imported by the name it was given.
+#[test]
+fn a_package_that_is_given_a_name_keeps_it() {
+    let mut store = Store::new();
+    let named = Config {
+        name: "q",
+        ..Config::default()
+    };
+    let files = [
+        (
+            "a.go",
+            "package other
+
+const C = \"a\"
+",
+        ),
+        (
+            "b.go",
+            "package q
+
+const D = 1
+",
+        ),
+        (
+            "c.go",
+            "package _
+
+const E = 1
+",
+        ),
+    ];
+    let checked = check_as(&mut store, &named, "q", &files);
+    assert_eq!(
+        messages(&checked),
+        [
+            "package other; expected package q",
+            "package _; expected package q"
+        ]
+    );
+    let known = One::of(checked.pkg);
+    let user = (
+        "p.go",
+        "package p
+
+import \"q\"
+
+var _ = q.D
+
+var _ = q.C
+",
+    );
+    let checked = check_into(&mut store, Some(&known), "p", &[user]);
+    assert_eq!(messages(&checked), ["undefined: q.C"]);
+    // Without a file of its name the package is empty and named.
+    let empty = check_as(&mut store, &named, "q", &files[..1]);
+    assert_eq!(messages(&empty), ["package other; expected package q"]);
+    let known = One::of(empty.pkg);
+    let checked = check_into(&mut store, Some(&known), "p", &[user]);
+    assert_eq!(messages(&checked), ["undefined: q.D", "undefined: q.C"]);
+}
 
 #[test]
 fn without_an_importer_every_import_fails() {

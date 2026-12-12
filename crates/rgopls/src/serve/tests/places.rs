@@ -17,7 +17,7 @@ type Furnished = (&'static str, &'static [u8]);
 
 /// The files of the directory, each with its text. A name that ends in
 /// a slash is a directory.
-const FILES: [Furnished; 37] = [
+const FILES: [Furnished; 49] = [
     ("b.txt", b"one\ntwo\n"),
     ("sub/", b""),
     ("mod/go.mod", b"module example.com/mod\n\ngo 1.27\n"),
@@ -60,6 +60,42 @@ const FILES: [Furnished; 37] = [
         "fold/testdata/go.mod",
         b"module   example.com/t // \xff\n\ngo   1.27\n",
     ),
+    // A module whose packages the type checker is given: one with
+    // errors, one imported by another, one whose files do not parse,
+    // and a module inside it.
+    ("typed/go.mod", b"module example.com/typed\n\ngo 1.27\n"),
+    (
+        "typed/a.go",
+        b"package typed\n\nfunc F() int {\n\tvar x string = 1\n\treturn y\n}\n",
+    ),
+    (
+        "typed/b.go",
+        b"package typed\n\n// T is a type.\ntype T struct{ N int }\n\n// Helper helps.\nfunc Helper() int { return 1 }\n",
+    ),
+    (
+        "typed/sub/s.go",
+        b"package sub\n\n// Twice is n twice.\nfunc Twice(n int) int { return n + n }\n\n// Name is a name.\nvar Name = \"sub\"\n",
+    ),
+    (
+        "typed/use/u.go",
+        b"package use\n\nimport \"example.com/typed/sub\"\n\n// U uses sub.\nfunc U() string { return sub.Twice(sub.Name) }\n",
+    ),
+    (
+        "typed/syn/x.go",
+        b"package syn\n\nfunc F( {\n\tvar unused int\n}\n\nvar A int = \"a\"\n",
+    ),
+    (
+        "typed/syn/y.go",
+        b"package syn\n\nvar B int = \"b\"\n\nvar C = A + D\n",
+    ),
+    ("typed/in/go.mod", b"module far.example\n"),
+    ("typed/in/in.go", b"package x\n\n// V is a value.\nconst V = 1\n"),
+    (
+        "typed/a_test.go",
+        b"package typed\n\nfunc TestF() { var t int = F }\n",
+    ),
+    ("typed/unsafe/unsafe.go", b"package unsafe\n"),
+    ("typed/testdata/t/t.go", b"package t\n\nvar X int = \"x\"\n"),
 ];
 
 /// A Go file with a comment and brackets on several lines.

@@ -35,6 +35,9 @@ pub struct Config<'a> {
     /// Where the packages come from that the files import: Go's
     /// `Config.Importer`. Without one every import is an error.
     pub importer: Option<&'a dyn Importer>,
+    /// The name of the package as Go's `NewChecker` is handed one: a
+    /// file of another name is left out. Empty, the first file names it.
+    pub name: &'a str,
 }
 
 impl Default for Config<'_> {
@@ -43,6 +46,7 @@ impl Default for Config<'_> {
             go_version: "",
             sizes: Sizes::DEFAULT,
             importer: None,
+            name: "",
         }
     }
 }
@@ -471,7 +475,7 @@ pub fn check(
     {
         return Err(Unchecked::Syntax);
     }
-    let pkg = new_package(store, path, "");
+    let pkg = new_package(store, path, conf.name);
     let Some(&first) = sources.first() else {
         seal(store, pkg, conf.go_version)?;
         return Ok(Checked {

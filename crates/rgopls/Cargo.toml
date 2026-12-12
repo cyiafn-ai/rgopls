@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 buildconstraint = { path = "../buildconstraint" }
 gobuild = { path = "../gobuild" }
+gocheck = { path = "../gocheck" }
 godiff = { path = "../godiff" }
 gofmt = { path = "../gofmt" }
 golist = { path = "../golist" }
@@ -18,6 +19,7 @@ gosort = { path = "../gosort" }
 gosyntax = { path = "../gosyntax" }
 gotypes = { path = "../gotypes" }
 gounicode = { path = "../gounicode" }
+gover = { path = "../gover" }
 json = { path = "../json" }
 jsonrpc = { path = "../jsonrpc" }
 lsptypes = { path = "../lsptypes" }

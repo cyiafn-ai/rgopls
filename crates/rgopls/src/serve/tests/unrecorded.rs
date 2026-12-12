@@ -10,7 +10,8 @@ use std::time::Duration;
 use protocol::{Position, Range};
 
 use super::sessions::{LIMIT, Session, done, framed, request};
-use crate::serve::session::{self as files, Action, Modification, Splice};
+use crate::serve::overlay::{Action, Modification, Splice};
+use crate::serve::session as files;
 
 /// The recorder sends gopls nothing while it waits for an answer,
 /// because gopls answers what has piled up in an order of its own

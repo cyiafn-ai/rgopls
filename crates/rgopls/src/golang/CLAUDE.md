@@ -10,7 +10,10 @@ the editor can do, and asks here.
   `parsego.File`: the text as given, the text gopls ends with, the
   tree after its repair,
   the errors of the first parse, and the places of the text as an
-  editor names them.
+  editor names them. `File::parsed` is the tree with the scanner's
+  tables, as the type checker reads a file, and `File::displaced`
+  says that a line directive puts the first syntax error into a file
+  of another name.
 - `mend/` is gopls's repair of a file with syntax errors, which
   `File` always runs.
 - `folding.rs` is `ranges`, the folding ranges of a file: gopls's

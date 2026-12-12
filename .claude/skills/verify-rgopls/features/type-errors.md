@@ -1,0 +1,115 @@
+# Type errors
+
+The red squiggles of an editor come from
+`textDocument/publishDiagnostics`. For a package that the `go` command
+lists in a folder, rgopls checks the types as gopls v0.24.0 does and
+tells the editor what the Go compiler would say of each file, for the
+files on disk when the folder is opened and for the text the editor
+has after every change.
+
+## Sub-features
+
+- Every file of a package the folder works on gets its errors of
+  types: severity 1, source `compiler`, the name of the error as
+  `code` with a link to its documentation as `codeDescription`, and
+  positions in UTF-16. A file without errors gets an empty list once
+  it had some.
+- `declared and not used` and an unused import carry the tag 1, which
+  an editor shows faded.
+- An error with a second place, such as a name declared twice, names
+  the other place in `relatedInformation`, and each place gets a
+  diagnostic of its own.
+- A file with a syntax error gets that error alone, with the source
+  `syntax`. The other files of its package keep their errors of
+  types.
+- After a change the package of the changed file is told first, and
+  then every package of the folder again.
+- A package that imports `C` or uses type parameters, one that
+  imports such a package, and one whose file cannot be read are not
+  checked: rgopls logs a message of type 1 `rgopls: checking the
+  types of packages is not built yet` once a diagnosis and says
+  nothing of their types.
+- gopls adds what its analyzers find, such as `unreachable code`.
+  rgopls does not run them and says nothing of that.
+- gopls runs `go mod tidy` and tells what it would change. rgopls
+  does not, and logs a message of type 1 `rgopls: tidying go.mod
+  files is not built yet` when the `go.mod` requires a module or a
+  package imports one that is missing.
+
+## How to get to it (user POV)
+
+- An editor opens a folder with a `go.mod` and shows the errors in the
+  "Problems" list and in each file as the user types.
+- A contributor plays a session with `scripts/lsp.sh`, with the
+  stand-in `go` command of [Files and folders](./documents.md), whose
+  file `listing` names the package of the folder.
+
+## Driving it with control.sh
+
+Preconditions: the baseline in `README.md`, the reference gopls of
+[Language server](./language-server.md), and the build and `go`
+drives of [Folding ranges](./folding-ranges.md).
+
+```sh
+V=.claude/skills/verify-rgopls
+$C capture "$RUN" type-errors-module -- sh -c 'mkdir -p /tmp/verify-rgopls/typed && printf "module example.com/typed\n\ngo 1.27\n" > /tmp/verify-rgopls/typed/go.mod && printf "package typed\n\nvar A int = \"a\"\n" > /tmp/verify-rgopls/typed/a.go'
+$C capture "$RUN" type-errors-listing -- sh -c "printf '{\"ImportPath\":\"example.com/typed\",\"Name\":\"typed\",\"Dir\":\"/tmp/verify-rgopls/typed\",\"GoFiles\":[\"a.go\"],\"CompiledGoFiles\":[\"a.go\"],\"Module\":{\"Path\":\"example.com/typed\",\"Main\":true,\"Dir\":\"/tmp/verify-rgopls/typed\",\"GoMod\":\"/tmp/verify-rgopls/typed/go.mod\",\"GoVersion\":\"1.27\"}}\n' > target/verify-answers/listing"
+$C capture "$RUN" type-errors-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed.jsonl target/release/rgopls"
+$C capture "$RUN" type-errors-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typed.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" type-errors-same-disk -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typed-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" type-errors-generic -- sh -c 'printf "package typed\n\nfunc G[T any](t T) T { return t }\n" > /tmp/verify-rgopls/typed/a.go'
+$C capture "$RUN" type-errors-unchecked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
+$C capture "$RUN" type-errors-clear -- sh -c ': > target/verify-answers/listing'
+```
+
+Expect, in `type-errors-session`, exit code 0 and 11 lines. The four
+`textDocument/publishDiagnostics` are all for
+`file:///tmp/verify-rgopls/typed/a.go`:
+
+- Without a version, the file on disk: one diagnostic at `2:12`-`2:15`,
+  `"code":"IncompatibleAssign"`, `"source":"compiler"`, `cannot use
+  \"a\" (untyped string constant) as int value in variable
+  declaration`, with `"codeDescription":{"href":"https://pkg.go.dev/golang.org/x/tools/internal/typesinternal#IncompatibleAssign"}`.
+- Version 1, the opened text: five diagnostics. `A redeclared in this
+  block (see details)` at `2:4`-`2:5` with a related place at `4:4`,
+  `undefined: B` at `2:20`-`2:21` (behind `é😀`, which is three UTF-16
+  units), `A redeclared in this block` at `4:4`-`4:5` with the related
+  place `2:4` and `other declaration of A`, `declared and not used: x`
+  at `7:1`-`7:2` with `"code":"UnusedVar"` and `"tags":[1]`, and
+  `undefined: undefined` at `8:8`-`8:17`.
+- Version 2, the mended text: `"diagnostics":[]`.
+- Version 3, a text that does not parse: one diagnostic at
+  `6:0`-`6:0`, `"source":"syntax"`, `expected operand, found '}'`, and
+  no code.
+- No log message of type 1.
+
+`type-errors-same` prints `same: 12 lines, the last is "exit code 0"`
+and `type-errors-same-disk` prints `same: 9 lines, the last is "exit
+code 0"`. Both exit 0.
+
+Expect, in `type-errors-unchecked`, exit code 0 and 8 lines: after the
+log message `go/packages.Load #1` comes the log message of type 1
+`rgopls: checking the types of packages is not built yet`, and no
+`textDocument/publishDiagnostics`. gopls checks the package there, so
+there is no `same` drive.
+
+## Gotchas
+
+- The stand-in `go` lists one package and nothing of Go's own library,
+  so the texts import nothing. A real Go lists the library too, and
+  much of it uses type parameters, so most packages that import it
+  are not checked yet.
+- The texts keep clear of what gopls's analyzers speak of. A variable
+  that is assigned the result of a call and not used, or code after
+  an endless loop, differs from gopls: see
+  `crates/rgopls/src/serve/CLAUDE.md`, "Differences from gopls".
+- gopls sorts diagnostics at one place with one message by nothing
+  else, so two such come in either order from run to run. The
+  session has none.
+- gopls asks the stand-in to tidy the module after every diagnosis,
+  and the stand-in answers with nothing. A stand-in that fails there
+  makes gopls log `tidy: diagnosing <go.mod>: err: ...`, which rgopls
+  does not.
+- The recorded proof is the seed sessions of
+  `crates/rgopls/src/serve/tests/typed.tsv` and the random ones of
+  `record.sh typed`. This drive shows the binary.

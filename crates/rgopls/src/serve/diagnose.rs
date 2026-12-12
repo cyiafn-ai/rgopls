@@ -12,17 +12,14 @@ use gomodfile::{File, ParseErrors, WorkFile};
 use protocol::{Mapper, Range};
 
 use super::client::Level;
-use super::diagnostics::{Diagnostic, ERROR, LIST, Report};
-use super::loading;
-use super::packages::{self, Landed, Stopped, UNCHECKED};
+use super::diagnostics::{Diagnostic, ERROR, LIST, Report, SYNTAX};
+use super::packages::{self, Landed, Stopped};
 use super::server::Server;
 use super::view::{Failure, View};
+use super::{checking, loading};
 use crate::metadata::PkgPath;
 use crate::settings::Choice;
 use crate::views::{Source as _, ViewType};
-
-/// Who finds what is wrong with the words of a module file.
-const SYNTAX: &str = "syntax";
 
 /// The path of the file `uri` names. A view only has URIs of files.
 pub fn path(uri: &str) -> String {
@@ -37,13 +34,13 @@ fn faults(content: &[u8], errors: &ParseErrors) -> Vec<Diagnostic> {
     let mapper = Mapper::new(content);
     let fault = |error: &gomodfile::ParseError| {
         let at = error.pos().byte;
-        Some(Diagnostic {
-            range: mapper.offset_range(at, at).ok()?,
-            severity: ERROR,
-            source: SYNTAX,
-            message: error.message().to_owned(),
-            data: String::new(),
-        })
+        let range = mapper.offset_range(at, at).ok()?;
+        Some(Diagnostic::new(
+            range,
+            ERROR,
+            SYNTAX,
+            error.message().to_owned(),
+        ))
     };
     errors.list().iter().filter_map(fault).collect()
 }
@@ -127,15 +124,10 @@ fn missing<W>(
     let said = |(used, _): (&gomodfile::Entry, &String)| {
         let line = file.syntax.line(used.syntax)?;
         let written = String::from_utf8_lossy(file.syntax.text(used.value));
-        Some(Diagnostic {
-            range: mapper
-                .offset_range(line.start.byte(), line.end.byte())
-                .ok()?,
-            severity: ERROR,
-            source: "go.work file",
-            message: format!("directory {written} does not contain a module"),
-            data: String::new(),
-        })
+        let (start, end) = (line.start.byte(), line.end.byte());
+        let range = mapper.offset_range(start, end).ok()?;
+        let message = format!("directory {written} does not contain a module");
+        Some(Diagnostic::new(range, ERROR, "go.work file", message))
     };
     let each = file.uses.iter().zip(used);
     each.filter(lacks).filter_map(said).collect()
@@ -249,13 +241,7 @@ fn of_failure<W: Write>(server: &Server<W>, view: &View, error: &Stopped, report
         report
             .entry(gomod.to_owned())
             .or_default()
-            .push(Diagnostic {
-                range,
-                severity: ERROR,
-                source: LIST,
-                message,
-                data: String::new(),
-            });
+            .push(Diagnostic::new(range, ERROR, LIST, message));
     }
 }
 
@@ -383,7 +369,7 @@ pub fn whole<W: Write + Send>(server: &mut Server<W>, place: usize) -> Report {
     if !view.packages.workspace.is_empty() {
         // gopls then tidies the `go.mod` files and checks the types
         // of the packages the view works on.
-        server.link.log(Level::Error, UNCHECKED);
+        checking::workspace(server, place, &mut report);
     }
     report
 }

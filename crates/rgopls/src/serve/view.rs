@@ -18,6 +18,7 @@ use super::server::{Server, State};
 use crate::filters;
 use crate::load::Native;
 use crate::settings::{List, Settings};
+use crate::typecheck::Typed;
 use crate::views::{Definition, Folder, GoEnv, Workspace};
 
 /// Why a view has no packages: gopls's `InitializationError`.
@@ -71,6 +72,8 @@ pub struct View {
     /// What lets `golist` answer its loads, once the first load asked
     /// for it: nothing where the `go` command must.
     pub native: OnceLock<Option<Native>>,
+    /// The packages whose types were checked.
+    pub typed: Typed,
 }
 
 impl View {
@@ -291,6 +294,7 @@ fn made<W: Write>(server: &mut Server<W>, folder: Folder, mut definition: Defini
         filter,
         packages: Packages::default(),
         native: OnceLock::new(),
+        typed: Typed::default(),
     };
     server.link.log(Level::Info, &view.created());
     view

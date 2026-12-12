@@ -200,3 +200,12 @@ fn formatting_with_gofumpt_is_refused() {
         "{answered}"
     );
 }
+
+/// And every seed in which gopls checks the types of packages: what
+/// the type checker says of them is published as gopls publishes it.
+#[cfg(unix)]
+#[test]
+fn the_seeds_with_types_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("typed.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(23));
+}

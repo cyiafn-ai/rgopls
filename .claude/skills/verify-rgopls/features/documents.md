@@ -53,9 +53,11 @@ gopls does when the command then fails to list the packages.
 - A list with a package that was asked for loads: the log message of
   the load says `packages=<how many>`, and the view keeps the
   packages. A view whose packages are all from other modules is
-  diagnosed as by gopls. Where gopls would check the types of a
-  package of the folder's own module, rgopls logs a message of type 1
-  `rgopls: checking the types of packages is not built yet`.
+  diagnosed as by gopls. The types of a package of the folder's own
+  module are checked: [Type errors](./type-errors.md). Where rgopls
+  does not check them, as for a package whose file is not on disk, it
+  logs a message of type 1 `rgopls: checking the types of packages is
+  not built yet`.
 - With a real Go 1.27 on `PATH`, no build flags, no `GOFLAGS` and
   unsaved texts only of Go files of the folder, rgopls lists most loads itself and asks the `go`
   command only the two questions of its first load (`go env -json` and
@@ -411,7 +413,9 @@ $C capture "$RUN" documents-same-moved -- env LSP_SERVER_PATH=target/verify-none
 - Expected for `listed-own`: exit code 0 and 8 lines: those of
   `listed-far` with the log message of type 1 `rgopls: checking the
   types of packages is not built yet` after the log message of the
-  load. gopls checks the package there, so there is no `same` drive.
+  load. The file `a.go` of the package is not on disk: gopls logs
+  `warning: diagnostics failed: stat /tmp/verify-rgopls/mod/a.go: no
+  such file or directory` there, so there is no `same` drive.
 - Expected for `stale`: exit code 0 and 15 lines. The file `b.go`
   loses its import with the `didChange`, which may mend the package
   with an error. After `null` for id 3 come the log messages

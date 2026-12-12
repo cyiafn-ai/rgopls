@@ -12,8 +12,8 @@
   `sessions.tsv`, `settings.tsv`, `progress.tsv`, `documents.tsv`,
   `folders.tsv`, `goenv.tsv`, `loads.tsv`, `kept.tsv`, `files.tsv`,
   `asked.tsv`, `taken.tsv`, `retuned.tsv`, `landed.tsv`,
-  `reloaded.tsv`, `folded.tsv`, `selected.tsv`, `symbolled.tsv` and
-  `formatted.tsv`,
+  `reloaded.tsv`, `folded.tsv`, `selected.tsv`, `symbolled.tsv`,
+  `formatted.tsv` and `typed.tsv`,
   eight sessions at a time.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
@@ -48,7 +48,8 @@
   loads at once, and what the server says it has not built.
 - `unbuilt.rs` tests what the server says it has not built of the
   packages of a view, with a `go` command that lists some: where
-  gopls checks types, the selection ranges of a file that gopls's
+  gopls checks types that are not checked here (its packages import
+  `C`, which the checker declines), the selection ranges of a file that gopls's
   repair changes ten times, and the document symbols of a template
   with an action. Its command and its editor's steps
   also serve `stale.rs`.
@@ -57,6 +58,12 @@
   diagnosis at once and with one that follows the look at the
   changed file, and that the view no longer works on a package that
   does not come back.
+- `checked.rs` tests the rules of the types of a view's packages
+  with the same command: a package that checks is told its errors
+  and nothing is said of what is not built, a package the `go`
+  command found fault with, or one below it, is said to be
+  unchecked, tidying is said only where `go mod tidy` may change
+  something, and a file that changes on disk is checked again.
 - `sessions.tsv` is what gopls does in the seed sessions of the
   recorder that are about the session itself: its lifecycle, parameters
   that do not fit, and editors that announce different things.
@@ -113,7 +120,18 @@
   broken and without a package clause, a `go.mod` on disk with a byte
   that is not UTF-8, `go.mod` and `go.work` files open and broken,
   files of other kinds and that cannot be read, and gofumpt on a
-  broken file. All twenty-three are written by
+  broken file. `typed.tsv` is for the errors of types, in a
+  folder whose packages the `go` command lists: files on disk and
+  open, loudly and with a delay of none, of an hour and on save
+  only, errors of every shape for an editor with and without related
+  information, characters of two UTF-16 units and a `//line`
+  comment, the setting `linkTarget`, files that do not parse beside
+  ones that do, a package that changes and the one that imports
+  it, a file of another package name, a package internal to
+  another module, `unsafe`, a package made for a test, a module
+  of an older Go, a newer one and none, a `go` command of an older
+  release, an import that nothing uses, and a package in a directory
+  `testdata`. All twenty-four are written by
   `../../../tools/gofixtures/record.sh seeds`, never by hand. They are
   separate files because a test may include at most a megabyte, so a
   new subject gets a group in the recorder's `seedGroups` and a file
@@ -206,6 +224,20 @@ first that it does not load differs from run to run otherwise. An
 editor that shows progress answers each question for a token right
 after the step that brought it: the recorder does not take down what
 is sent while gopls waits for an answer.
+
+The sessions of `record.sh typed` (`typedSession`) open, change and
+close the files of packages that the `go` command lists, with texts
+that have errors of types and a few random edits. They are compared
+with `RGOPLS_SESSIONS` like the others, and three kinds of them are
+expected to differ ("Differences from gopls" in `../CLAUDE.md`):
+those in which a gopls analyzer speaks or takes a tag away, those
+with the message for a package that is not checked (a syntax error
+below a `//line` comment that names a file), and those with two
+diagnostics at one range with the same words, which gopls orders by
+chance. Record them on a machine that does nothing else: the
+recorder takes a step for done after 200 ms of silence past the
+delay, and on a busy machine that cuts gopls short in one session of
+200.
 
 gopls does part of its work on a folder after its last message about
 it, such as asking the `go` command about a folder it then has a view

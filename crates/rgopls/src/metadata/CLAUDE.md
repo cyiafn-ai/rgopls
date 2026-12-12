@@ -11,7 +11,8 @@ a file. The server calls it when a load lands, from the module
 - `names.rs` is `Id`, `PkgPath`, `ImportPath` and `Uri`: the names a
   package goes by, each a type of its own over a shared text.
 - `package.rs` is `Package`, gopls's `metadata.Package`, with its
-  `Import`s, and `of_arguments`.
+  `Import`s, and `of_arguments`. `Package::plain` is a package with
+  files and nothing else, for the tests of this crate.
 - `build.rs` is `build`: the packages of a load that go into the
   graph, the file of `builtin`, the errors that end a load, and the
   packages gopls logs with the setting `verboseOutput` (`told`).

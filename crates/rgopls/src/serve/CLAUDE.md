@@ -27,10 +27,16 @@ a file.
 - `sync.rs` holds `textDocument/didOpen`, `didChange`, `didSave` and
   `didClose` and `workspace/didChangeWatchedFiles`: each makes a list
   of `Modification` and hands it to `settle`, gopls's `didModifyFiles`.
-- `session.rs` is `Session`: the text of every open file, an `Overlay`,
-  and the URIs gopls remembers having looked for a view of. `Splice` is
-  one edit of a range, which an overlay makes in place. A session is
-  a `views::Source`: where the choice of views reads files from.
+- `session.rs` is `Session`: the open files and the URIs gopls
+  remembers having looked for a view of. A session is a
+  `views::Source`, where the choice of views reads files from, and a
+  `typecheck::Texts`, where the type checker does: each text of an
+  open file has a number of its own, and a file on disk the number of
+  the last time it was saved, closed or changed there.
+- `overlay.rs` is `Overlay`, the text of one open file with what was
+  read from it, `Splice`, one edit of a range, which an overlay makes
+  in place, and `Action` and `Modification`, what can happen to a
+  file: gopls's `file.Modification`.
 - `head.rs` reads the head of a Go file: whether it says it is
   generated, its package name and imports, and the build constraints
   that the choice of views goes by. `regrouped` says what a change
@@ -65,6 +71,14 @@ a file.
 - `format.rs` holds `textDocument/formatting`: the edits, by
   `godiff`, from the text to what `gofmt` prints for a Go file and
   what `gomodfile` prints for a `go.mod` or `go.work` file.
+- `checking.rs` is the types of the packages a diagnosis is about:
+  `packages` checks them with `crate::typecheck` and adds what is
+  wrong to the report, gopls's `Snapshot.PackageDiagnostics`, and
+  `workspace` does so for the packages a view works on, the part of
+  gopls's `diagnose` that follows the load. It logs `UNCHECKED`,
+  the message for types that are not checked, for a package that is
+  not checked and `UNTIDIED` where gopls's `go mod tidy` may have
+  something to say.
 - `orphans.rs` is the look for the package of an open file (`seek`,
   gopls's `MetadataForFile`) and `diagnose`, which finds the open
   files that have none: gopls's `OrphanedFileDiagnostics`.
@@ -75,8 +89,7 @@ a file.
   the view works on, `land`, what a load puts into the graph
   (gopls's `Snapshot.load` after `packages.Load`), `reckon`, which
   finds the packages the view works on again, `hit_by` and `lose`,
-  which find and drop the packages a change makes stale, and
-  `UNCHECKED`, the message for the types that are not checked. Its
+  which find and drop the packages a change makes stale. Its
   own test is of `narrowest`: every package of an open file is one
   the view works on, so no session shows which of several it picks.
 - `status.rs` is `Status`, the work `Error loading workspace` that
@@ -110,7 +123,9 @@ a file.
   of each `go.mod` (`of_failure`): for modules that do not load, the
   error of each module at its own file.
 - `diagnostics.rs` keeps what each view says of each file, and what
-  is said of files without a package, and sends
+  is said of files without a package, each a `Diagnostic` with the
+  code, the tags and the related places an error of the type checker
+  has, and sends
   `textDocument/publishDiagnostics` when that changes (`update`,
   `update_orphans`), and for a session without views for the files
   that are owed one (`publish`).
@@ -515,15 +530,15 @@ A load that lists packages puts them into the graph of the view
   `crate::metadata::workspace_packages`).
 - gopls checks the types of the packages a view works on when it
   diagnoses the view, and before that those of the package of a
-  changed open file (`Packages::narrowest`) if the view works on it.
-  That is not built: the server says `UNCHECKED` there.
+  changed open file (`Packages::narrowest`) if the view works on it:
+  "The types of the packages of a view" below.
 - An open Go file that no package of the graph holds is asked about
   (`orphans::seek`) unless it was asked about in vain since it last
   said something else of its package, and the file of `builtin` is
   never asked about. A file with a package that is not made for it,
   or that is a program of its own, is no file without a package. One
   with only a package made for it is one, and gopls checks the types
-  of that package: `UNCHECKED`.
+  of that package, which is not built: `UNCHECKED`.
 - What a file without a package is told (`unowned::said`), at its
   package name with severity 2 and source `go list`: after a load
   that failed, `initialization failed: <error>`. Else, when the nearest `go.mod` above the file is
@@ -570,6 +585,46 @@ A load that lists packages puts them into the graph of the view
 - The look at a changed file comes before that (`round.rs`) and only
   waits for the first load (`await_initialized`): a file that lost
   its package is asked about first, and its stale package after.
+
+## The types of the packages of a view
+
+Where gopls checks types, the server checks them with `gocheck`
+(`checking.rs`, `crate::typecheck`) and tells the editor what gopls
+tells of the errors of the parser and the checker:
+
+- The look at changed files (`Round::fast`, gopls's
+  `diagnoseChangedFiles`) checks, for each changed open file, the
+  package of the view with the fewest files that holds it, and every
+  file for the compiler of such a package gets what was found, also
+  when that is nothing. It is told at once, as not final.
+- The whole diagnosis (`diagnose::whole`) checks every package the
+  view works on that has a file for the compiler which a list of the
+  whole view would not leave out.
+- A diagnostic of the checker has severity 1 and the source
+  `compiler`; with a code it has the name of the code and
+  `codeDescription.href`,
+  `https://<linkTarget>/golang.org/x/tools/internal/typesinternal#<Code>`;
+  the codes `UnusedVar` and `UnusedImport` have the tag 1. Related
+  places are written for every editor, as gopls does, and only the
+  words differ with the capability `relatedInformation`. A syntax
+  error has the source `syntax`. The members are written in gopls's
+  order: range, severity, code, codeDescription, source, message,
+  tags, relatedInformation, data.
+- The checked packages are kept with the view (`View::typed`) and a
+  check is done again only when a text or a list it read has changed,
+  so the whole diagnosis after the look at a changed file checks
+  nothing twice.
+- A package is left unchecked, with one log message of type 1
+  `rgopls: checking the types of packages is not built yet` for a
+  diagnosis, when `crate::typecheck` declines it, and when the `go`
+  command said something is wrong with it or with a package below
+  it: gopls tells that with the errors of types, which is not built.
+- gopls then runs `go mod tidy` on a copy of each `go.mod` file and
+  tells what it would change. The server does not, and logs with
+  type 1 `rgopls: tidying go.mod files is not built yet` where that
+  may be something: a `go.mod` of the view requires a module or
+  cannot be read, or a package the view works on imports one that is
+  missing (`checking::tidy`). Else `go mod tidy` changes nothing.
 
 ## Settings that change in a session with views
 
@@ -825,12 +880,13 @@ it is `diagnoseChangedViews` (`round.rs`).
   answered.
 - `initialize` reads the capabilities named above, the settings and
   the folders from its parameters and nothing else.
-- A view is built up to the graph of its packages. Where
+- A view is built up to the types of its packages. Where
   gopls goes further, the server logs with type 1 that it does not,
   and carries on as if nothing were there:
   `rgopls: checking the types of packages is not built yet` where
-  gopls checks types (a view that works on a package, a changed file
-  of such a package, a package made for a file), `rgopls: views made
+  gopls checks types that are not checked here ("The types of the
+  packages of a view", and always for a package made for a file),
+  `rgopls: tidying go.mod files is not built yet`, `rgopls: views made
   for open files are not built yet` when gopls would choose other views than the folders
   have because of an open file (a file for another system, one in a
   module below the folder's, one that no view of a workspace builds),
@@ -845,6 +901,27 @@ it is `diagnoseChangedViews` (`round.rs`).
   `templateExtensions` finds a file, `rgopls: a driver that lists
   packages is not built yet`, and `rgopls: the setting fileWatcher is
   not built yet` for a session with views.
+- gopls's analyzers are not run, and nothing is logged of that,
+  because most say nothing of most code and a message with every
+  diagnosis would be an error in every session. So the whole
+  diagnosis lacks what they add: diagnostics with a source of their
+  own, such as `unreachable code`, and one change to a diagnostic of
+  the checker: gopls takes the tag 1 from `declared and not used`
+  where its fix is more than a deletion (a variable that is assigned
+  the result of a call, say). The four analyzers that go by errors
+  of types (`unusedvariable`, `fillreturns`, `nonewvars`,
+  `noresultvalues`) are the next slice.
+- gopls sorts the diagnostics of a file by range, source and words
+  with a sort that is not stable, after it walked a map for them. Two
+  with the same three, such as the two parts of one error at one
+  place, come in either order from run to run. Here they keep the
+  order of the checker.
+- A package whose file has its first syntax error below a `//line`
+  comment that names a file is not checked (`File::displaced`).
+  gopls looks for the error in the file of that name: it logs
+  `unable to compute positions for parse errors: no parsed file for
+  <uri> in <package>` once or twice, by chance, or puts the error
+  into another file of the package.
 - gopls loads and diagnoses each new view from goroutines of its own
   while it goes on to the next folder. Here one view is made, diagnosed
   and loaded before the next. The messages are the same, and their

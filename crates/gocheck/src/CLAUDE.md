@@ -161,6 +161,11 @@ get a value, the file of the value and the value as written.
 `Checked::stuck` says that Go's checker does not answer this package
 (see "Where Go does not come back"). `Checked::base` is where the
 first file stands in the store's row of positions ("Imports").
+`Config::name` names the package before its files are read, as the
+package does that gopls hands to Go's `NewChecker`: a file of another
+name is then `package X; expected package Y` and left out, the first
+file too. Empty, the first file names the package, as in
+`Config.Check`.
 
 ## What is checked so far
 

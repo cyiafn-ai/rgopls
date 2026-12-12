@@ -14,6 +14,7 @@ mod oserror;
 mod platform;
 pub mod serve;
 pub mod settings;
+pub mod typecheck;
 pub mod version;
 pub mod views;
 

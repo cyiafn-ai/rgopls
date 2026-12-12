@@ -56,7 +56,7 @@ files beside the code.
   a folder gets and its first load of packages, what the `go` command
   lists read as gopls reads it, the loads rgopls lists itself with a
   real Go 1.27, the packages a view keeps of a load
-  and where rgopls says that it checks no types yet, the packages a
+  and where rgopls says that it checks no types, the packages a
   change makes stale asked for again, a file opened,
   changed, saved and closed in such a folder, a folder with a view
   that goes and comes back, settings that change under a view, and
@@ -79,6 +79,11 @@ files beside the code.
   `go.mod` and `go.work` files, open and on disk, broken files, files
   of other kinds and files that cannot be read, and the same session
   played to gopls.
+- [Type errors](./type-errors.md): the diagnostics of the type
+  checker for the packages of a folder, on disk and as the editor
+  changes a file, with codes, tags and related places, syntax errors,
+  the packages rgopls does not check yet, and the same sessions
+  played to gopls.
 - [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
   on a tree with one planted violation per check.
 - [Full gate](./full-gate.md): `cargo xtask check`, the hooks-installed rule,
@@ -92,8 +97,8 @@ files beside the code.
 ## Not mapped
 
 - What a language server answers about Go code beyond folding ranges,
-  selection ranges and document symbols:
-  hover, completion, the diagnostics of a package and the rest.
+  selection ranges, document symbols, formatting and the errors of
+  types: hover, completion, what gopls's analyzers find and the rest.
   rgopls refuses those methods for now, and the language server
   feature shows the refusal.
 - The `gate` workflow on GitHub. It runs `cargo xtask check`, which the full

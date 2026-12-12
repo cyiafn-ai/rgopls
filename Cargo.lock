@@ -292,6 +292,7 @@ version = "0.1.0"
 dependencies = [
  "buildconstraint",
  "gobuild",
+ "gocheck",
  "godiff",
  "gofmt",
  "golist",
@@ -302,6 +303,7 @@ dependencies = [
  "gosyntax",
  "gotypes",
  "gounicode",
+ "gover",
  "json",
  "jsonrpc",
  "lsptypes",

@@ -9,11 +9,13 @@ use std::collections::BTreeMap;
 use std::env::consts::{ARCH, OS};
 use std::io::Write;
 use std::mem;
+use std::sync::Arc;
 
+use gocheck::Code;
 use protocol::{Position, Range};
 
+use super::overlay::Overlay;
 use super::server::Server;
-use super::session::Overlay;
 use super::view::View;
 use crate::platform;
 use crate::views;
@@ -27,6 +29,19 @@ pub const WARNING: u8 = 2;
 
 /// Who finds what the `go` command says is wrong: gopls's `ListError`.
 pub const LIST: &str = "go list";
+
+/// Who finds what the parser refuses: gopls's `ParseError`.
+pub const SYNTAX: &str = "syntax";
+
+/// Who finds what the type checker refuses: gopls's `TypeError`.
+pub const COMPILER: &str = "compiler";
+
+/// The tag of a diagnostic about something that is not needed, which
+/// editors show faded: the protocol's `Unnecessary`.
+const UNNECESSARY: u8 = 1;
+
+/// The package of gopls that documents the codes of the checker.
+const CODES: &str = "golang.org/x/tools/internal/typesinternal";
 
 /// Marks the file `uri` as one whose diagnostics the editor is to get
 /// with the next diagnosis, changed or not. gopls's
@@ -61,8 +76,29 @@ pub fn write_range(out: &mut String, range: Range) {
     out.push('}');
 }
 
-/// One thing that is wrong with a file: gopls's `cache.Diagnostic`,
-/// of which this keeps what is said before any package is loaded.
+/// The kind of error the type checker found and where the editor
+/// reads about it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Coded {
+    /// The kind.
+    pub code: Code,
+    /// The site of the setting `linkTarget`.
+    pub site: Arc<str>,
+}
+
+/// Another place a diagnostic is about: the protocol's
+/// `DiagnosticRelatedInformation`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Related {
+    /// The URI of the file.
+    pub uri: Arc<str>,
+    /// Where in the file.
+    pub range: Range,
+    /// What the place has to do with it.
+    pub message: String,
+}
+
+/// One thing that is wrong with a file: gopls's `cache.Diagnostic`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diagnostic {
     /// Where in the file.
@@ -77,9 +113,27 @@ pub struct Diagnostic {
     /// it asks for the code actions of the place: JSON, or nothing.
     /// gopls's `BundledFixes`.
     pub data: String,
+    /// The kind of error, for one the type checker found.
+    pub code: Option<Coded>,
+    /// The other places it is about.
+    pub related: Vec<Related>,
 }
 
 impl Diagnostic {
+    /// A diagnostic at `range` of the severity `severity`, found by
+    /// `source`, that says `message` and no more.
+    pub const fn new(range: Range, severity: u8, source: &'static str, message: String) -> Self {
+        Self {
+            range,
+            severity,
+            source,
+            message,
+            data: String::new(),
+            code: None,
+            related: Vec::new(),
+        }
+    }
+
     /// What gopls sorts the diagnostics of a file by.
     fn key(&self) -> ([u32; 4], &str, &str) {
         let (start, end) = (self.range.start, self.range.end);
@@ -94,15 +148,58 @@ impl Diagnostic {
         write_range(out, self.range);
         out.push_str(",\"severity\":");
         json::write_int(out, i64::from(self.severity));
+        if let Some(coded) = &self.code {
+            let name = coded.code.name();
+            out.push_str(",\"code\":");
+            json::write_str(out, name);
+            out.push_str(",\"codeDescription\":{\"href\":");
+            json::write_str(out, &format!("https://{}/{CODES}#{name}", coded.site));
+            out.push('}');
+        }
         out.push_str(",\"source\":");
         json::write_str(out, self.source);
         out.push_str(",\"message\":");
         let trimmed = gounicode::trim_space(self.message.as_bytes());
         json::write_str(out, str::from_utf8(trimmed).unwrap_or(&self.message));
+        if self.unnecessary() {
+            out.push_str(",\"tags\":[");
+            json::write_int(out, i64::from(UNNECESSARY));
+            out.push(']');
+        }
+        self.write_related(out);
         if !self.data.is_empty() {
             out.extend([",\"data\":", &self.data]);
         }
         out.push('}');
+    }
+
+    /// Whether the diagnostic is about something that is not needed:
+    /// a variable or an import that nothing uses.
+    fn unnecessary(&self) -> bool {
+        let code = self.code.as_ref().map(|coded| coded.code);
+        matches!(code, Some(Code::UnusedVar | Code::UnusedImport))
+    }
+
+    /// Appends the other places the diagnostic is about to `out` as
+    /// a member of its JSON, if it has any.
+    fn write_related(&self, out: &mut String) {
+        for (place, related) in self.related.iter().enumerate() {
+            out.push_str(if place == 0 {
+                ",\"relatedInformation\":["
+            } else {
+                ","
+            });
+            out.push_str("{\"location\":{\"uri\":");
+            json::write_str(out, &related.uri);
+            out.push_str(",\"range\":");
+            write_range(out, related.range);
+            out.push_str("},\"message\":");
+            json::write_str(out, &related.message);
+            out.push('}');
+        }
+        if !self.related.is_empty() {
+            out.push(']');
+        }
     }
 }
 

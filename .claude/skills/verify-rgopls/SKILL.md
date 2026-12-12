@@ -14,7 +14,8 @@ follow the feature file that matches your change. A change that touches no
 mapped feature still runs "Launch" and one drive of the nearest feature.
 
 `rgopls` reads its command line as gopls does and speaks LSP over stdio:
-it runs a session from `initialize` to `exit`, and of the questions about
+it runs a session from `initialize` to `exit`, tells the editor the
+errors of types in the packages of a folder, and of the questions about
 Go code it answers four, the folding ranges, the selection ranges,
 the document symbols and the formatting of a file. That is the
 primary surface. `scripts/lsp.sh` plays a file of messages to a server
