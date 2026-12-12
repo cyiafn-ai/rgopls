@@ -72,8 +72,12 @@
   type parameters that a second walk uses.
 - `watched.rs` tests what a checker of source tells the computation
   of a type set and hears from it: nothing is noted while no checker
-  reads, a method twice is noted and taken once, and an element that
-  is no interface is left out before go1.18.
+  reads, a method twice is noted and taken once, an element that
+  is no interface is left out before go1.18 unless the interface has
+  no places, and a constraint of another package is left out too.
+- `bounds.rs` tests the type parameters that a checker declares
+  before it reads their constraints: the need a question notes, the
+  interface a constraint is put into, and the stray.
 - `late.rs` tests the types that a checker declares before it reads
   their right-hand sides: that every type on the way keeps what was
   found under it, that a type nobody asked follows its right-hand

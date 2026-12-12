@@ -192,11 +192,40 @@ pub fn type_text(check: &Checker<'_>, typ: TypeId) -> String {
     type_string(check.store, Some(typ), check.qualifier())
 }
 
+/// What stands for a byte of the source that is no UTF-8 in a text
+/// for a message, until the message is reported: Go counts such
+/// bytes when it strips a message (`report`), and then the editor
+/// gets U+FFFD for each. The character is none that text is written
+/// with, and a source that has it all the same loses it in a message
+/// of a package that also has such a byte.
+pub const NOT_UTF8: char = '\u{FDD0}';
+
 /// The text of the expression `x` of the file that is checked:
-/// Go's `ExprString`.
+/// Go's `ExprString`, with [`NOT_UTF8`] for a byte that is no UTF-8.
 pub fn expr_text(check: &Checker<'_>, x: Option<ExprId>) -> String {
     let source = check.env.source;
-    expr_string(&source.parsed.tree, source.src, x)
+    let text = expr_string(&source.parsed.tree, source.src, x);
+    // The first byte of U+FFFD, which nearly no text has.
+    if !text.as_bytes().contains(&0xEF) {
+        return text;
+    }
+    let mut raw = Vec::with_capacity(text.len());
+    write_expr(&mut raw, &source.parsed.tree, source.src, x);
+    source_text(check, &raw)
+}
+
+/// The bytes `raw` of the source as text for a message, with
+/// [`NOT_UTF8`] for a byte that is no UTF-8.
+pub fn source_text(check: &Checker<'_>, raw: &[u8]) -> String {
+    let mut text = String::with_capacity(raw.len());
+    for chunk in raw.utf8_chunks() {
+        text.push_str(chunk.valid());
+        text.extend(chunk.invalid().iter().map(|_| NOT_UTF8));
+        check
+            .not_utf8
+            .set(check.not_utf8.get() || !chunk.invalid().is_empty());
+    }
+    text
 }
 
 /// The kind of the underlying type of `typ`: Go's `compositeKind`.

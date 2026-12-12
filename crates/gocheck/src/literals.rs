@@ -14,7 +14,7 @@ use crate::checker::Checker;
 use crate::code::Code;
 use crate::cycles::is_complete;
 use crate::delayed::{Delayed, later};
-use crate::expr::expr;
+use crate::expr::generic_expr;
 use crate::ident::use_expr;
 use crate::index::{Index, index};
 use crate::maplit::map_lit;
@@ -200,7 +200,7 @@ pub fn element(check: &mut Checker<'_>, x: &mut Operand, e: ExprId, hint: TypeId
     if let Built::Composite(_) = kind(e) {
         check.hint = Some(hint);
     }
-    expr(check, x, e);
+    generic_expr(check, x, e);
 }
 
 /// The indices of an array or slice literal that have an element:

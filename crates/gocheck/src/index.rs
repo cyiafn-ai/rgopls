@@ -13,7 +13,7 @@ use crate::checker::Checker;
 use crate::code::Code;
 use crate::constant::representable_const;
 use crate::cycles::is_complete;
-use crate::expr::{INVALID_OP, expr, expr_or_type};
+use crate::expr::{INVALID_OP, expr, expr_or_type, generic_expr};
 use crate::ident::use_expr;
 use crate::operand::{Mode, Operand, operand_text};
 use crate::report::{error, span, span_of};
@@ -109,7 +109,7 @@ impl<'t> Indexed<'t> {
 /// type with Go's error, and a value is never a function to
 /// instantiate.
 pub fn index_expr(check: &mut Checker<'_>, x: &mut Operand, ix: Indexed<'_>) {
-    expr_or_type(check, x, ix.x);
+    expr_or_type(check, x, ix.x, true);
     if x.mode == Mode::Invalid {
         ix.use_all(check);
         return;
@@ -158,7 +158,7 @@ pub fn index_expr(check: &mut Checker<'_>, x: &mut Operand, ix: Indexed<'_>) {
 fn map_index(check: &mut Checker<'_>, x: &mut Operand, map: Map, ix: Indexed<'_>) {
     let index = ix.single(check);
     let mut key = Operand::new();
-    expr(check, &mut key, index);
+    generic_expr(check, &mut key, index);
     assignment(check, &mut key, Some(map.key), "map index");
     // The type of the element is known, whatever the key.
     x.mode = Mode::MapIndex;

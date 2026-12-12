@@ -641,3 +641,49 @@ type Plain struct{ a int }
 	{"package p\n\nimport \"q\"\n\nvar _ = q.C\n", ":q", "package q\n\nimport \"unsafe\"\n\nconst C = unsafe.Sizeof(0)\n"},
 	{"package p\n\nimport \"unsafe \"\nimport \"c\"\nimport \"Unsafe\"\n"},
 }
+
+// endlessDep is a package with a struct type that holds itself, found
+// only after an array length asked what is under the type: the type
+// is invalid, and the struct stays under it.
+const endlessDep = `package q
+
+type B struct{ z struct{ z B } }
+type T struct {
+	B
+	f map[uint8]B
+}
+
+var F [map[T]int{{B{}, nil}: 1}]int
+
+type E [0]B
+type N [2]E
+type S struct{ e E }
+type Fine struct {
+	A int
+	B [2]string
+}
+type W struct {
+	Fine
+	T
+}
+type Z = [0]B
+`
+
+// endlessPackages ask for sizes of types that hold themselves: Go
+// measures such a type until its stack overflows, but for the size of
+// an array without elements, here and in a package that imports the
+// type.
+var endlessPackages = [][]string{
+	{"package p\n\nimport \"q\"\nimport \"unsafe\"\n\nconst _ = unsafe.Sizeof(q.T{})\n", ":q", endlessDep},
+	{"package p\n\nimport \"q\"\nimport \"unsafe\"\n\nconst _ = unsafe.Alignof(q.E{})\n", ":q", endlessDep},
+	{"package p\n\nimport \"q\"\nimport \"unsafe\"\n\nconst _ = unsafe.Sizeof(q.S{})\n", ":q", endlessDep},
+	{"package p\n\nimport \"q\"\nimport \"unsafe\"\n\nconst _ = unsafe.Sizeof([3]q.B{})\n", ":q", endlessDep},
+	{"package p\n\nimport \"q\"\nimport \"unsafe\"\n\nconst _ = unsafe.Offsetof(q.W{}.Fine)\n", ":q", endlessDep},
+	{"package p\n\nimport \"q\"\nimport \"unsafe\"\n\nconst _ = unsafe.Offsetof(q.W{}.Fine.B)\n", ":q", endlessDep},
+	{"package p\n\nimport \"q\"\nimport \"unsafe\"\n\nvar _ [unsafe.Sizeof(struct {\n\ta int\n\tb [0]q.B\n}{})]int\n", ":q", endlessDep},
+	{"package p\n\nimport \"q\"\nimport \"unsafe\"\n\nconst (\n\t_ = unsafe.Sizeof(q.E{})\n\t_ = unsafe.Sizeof(q.N{})\n\t_ = unsafe.Sizeof([3][0]q.B{})\n\t_ = unsafe.Sizeof([0][3]q.B{})\n\t_ = unsafe.Sizeof(q.Fine{})\n\t_ = unsafe.Alignof(q.Fine{})\n\t_ = unsafe.Offsetof(q.Fine{}.B)\n\t_ = unsafe.Sizeof(struct{ a, b q.Fine }{})\n\t_ = unsafe.Alignof([2]struct{ a, b [2]q.Fine }{})\n\t_ = unsafe.Sizeof(q.Z{})\n)\n", ":q", endlessDep},
+	{"package p\n\nimport \"unsafe\"\n\ntype B struct{ z struct{ z B } }\ntype T struct {\n\tB\n\tf map[uint8]B\n}\n\nvar F [map[T]int{{B{}, nil}: 1}]int\n\nfunc f() { _ = unsafe.Sizeof(T{}) }\n"},
+	{"package p\n\nimport \"unsafe\"\n\ntype A [2]A\ntype T struct {\n\ta A\n\tf map[uint8]A\n}\n\nvar F [map[T]int{{A{}, nil}: 1}]int\n\nfunc f() { _ = unsafe.Sizeof(A{}) }\n"},
+	{"package p\n\nimport \"unsafe\"\n\ntype A [2]A\ntype T struct {\n\ta A\n\tf map[uint8]A\n}\n\nvar F [map[T]int{{A{}, nil}: 1}]int\n\nfunc f() { _ = unsafe.Alignof([0]A{}) }\n"},
+	{"package p\n\nimport \"unsafe\"\n\ntype A [2]A\ntype T struct {\n\ta A\n\tf map[uint8]A\n}\n\nvar F [map[T]int{{A{}, nil}: 1}]int\n\nfunc f() {\n\t_ = unsafe.Sizeof([0]A{})\n\t_ = unsafe.Sizeof(struct{}{})\n}\n"},
+}

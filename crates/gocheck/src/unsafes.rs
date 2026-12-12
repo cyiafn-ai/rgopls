@@ -4,12 +4,12 @@
 use goconstant::make_int64;
 use gosyntax::ast::{ExprId, unparen};
 use gotypes::{
-    Basic, Builtin, Lookup, ObjId, ObjKind, Object, SelectionKind, Type, TypeId,
-    lookup_field_or_method, unalias, under,
+    Basic, Builtin, Lookup, ObjId, ObjKind, Object, SelectionKind, Type, TypeId, is_empty_array,
+    is_endless, lookup_field_or_method, unalias, under,
 };
 
 use crate::assign::assignment;
-use crate::built::{Built, kind};
+use crate::built::{Built, Unchecked, kind};
 use crate::builtins::{INVALID_ARG, Site, record_builtin, under_of_plain};
 use crate::checker::Checker;
 use crate::code::Code;
@@ -81,11 +81,8 @@ pub fn size(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
         x.mode = Mode::Value;
         record_builtin(check, call.call.fun, Some(uintptr), &[x.typ]);
     } else {
-        let sizes = check.conf.sizes;
-        let bytes = if aligns {
-            sizes.alignof(check.store, x.typ).unwrap_or(1)
-        } else {
-            sizes.sizeof(check.store, x.typ).unwrap_or(0)
+        let Some(bytes) = measured(check, x.typ, aligns) else {
+            return false;
         };
         if bytes < 0 {
             return too_large(check, x);
@@ -95,6 +92,36 @@ pub fn size(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
     }
     x.typ = uintptr;
     true
+}
+
+/// The alignment of the type `typ`, or its size. None for a type that
+/// Go measures until its stack overflows: the check is given up.
+fn measured(check: &mut Checker<'_>, typ: TypeId, aligns: bool) -> Option<i64> {
+    if check.store.recursive {
+        if !aligns && is_empty_array(check.store, typ) {
+            return Some(0);
+        }
+        if never_measured(check, typ) {
+            return None;
+        }
+    }
+    let sizes = check.conf.sizes;
+    Some(if aligns {
+        sizes.alignof(check.store, typ).unwrap_or(1)
+    } else {
+        sizes.sizeof(check.store, typ).unwrap_or(0)
+    })
+}
+
+/// Whether a value of the type `typ` holds a value of a type that
+/// holds itself: Go asks for the size of each without end, and the
+/// check is given up as where Go's stack overflows.
+fn never_measured(check: &mut Checker<'_>, typ: TypeId) -> bool {
+    let endless = is_endless(check.store, typ);
+    if endless {
+        check.decline(Unchecked::Deep);
+    }
+    endless
 }
 
 /// Go's error for a value whose type takes more bytes than a number
@@ -212,13 +239,16 @@ fn deref_struct_ptr(check: &Checker<'_>, typ: TypeId) -> TypeId {
 /// How many bytes into a value of the struct type `typ` the field at
 /// the end of the way `index` starts, or none for a struct that is
 /// too large: Go's `offsetof`.
-fn offset_of(check: &Checker<'_>, mut typ: TypeId, index: &[u32]) -> Option<i64> {
-    let store = &*check.store;
+fn offset_of(check: &mut Checker<'_>, mut typ: TypeId, index: &[u32]) -> Option<i64> {
     let mut offset: i64 = 0;
     for &at in index {
         let Some(Type::Struct(strukt)) = under_of_plain(check, typ) else {
             break;
         };
+        if check.store.recursive && never_measured(check, typ) {
+            return None;
+        }
+        let store = &*check.store;
         let fields = strukt.fields.of(&store.types.pools().objs);
         let at = usize::try_from(at).ok()?;
         let offsets = check.conf.sizes.offsetsof(store, fields)?;

@@ -1,7 +1,10 @@
 //! Declarations that lead back to themselves: Go's `cycles.go` and
 //! `validtype.go`, and `validCycle` and `cycleError` of `decl.go`.
 
-use gotypes::{Basic, ObjId, ObjKind, Type, TypeId, is_alias, resolve_alias, set_rhs, unalias};
+use gotypes::{
+    Basic, ObjId, ObjKind, Store, Type, TypeId, is_alias, is_generic, resolve_alias, set_rhs,
+    unalias,
+};
 
 use crate::built::{Built, Unchecked, kind};
 use crate::checker::Checker;
@@ -114,7 +117,15 @@ pub fn valid_cycle(check: &mut Checker<'_>, at: usize) -> bool {
     let (mut values, mut defined) = (0, 0);
     for &obj in &cycle {
         match check.store.objects.get(obj).map(|object| object.kind) {
-            Some(ObjKind::TypeName) => defined += usize::from(!is_alias(check.store, obj)),
+            Some(ObjKind::TypeName) => {
+                // A generic type that the constraints of a type
+                // parameter list reach again is no cycle.
+                let typ = type_of(check, obj).filter(|_| check.env.in_tparam_list.is_some());
+                if typ.is_some_and(|typ| is_generic(check.store, typ)) {
+                    return true;
+                }
+                defined += usize::from(!is_alias(check.store, obj));
+            }
             Some(ObjKind::Const(_) | ObjKind::Var { .. }) => values += 1,
             Some(
                 ObjKind::Func { .. }
@@ -243,6 +254,19 @@ fn declaration(check: &Checker<'_>, typ: TypeId) -> Option<Declaration> {
     }
 }
 
+/// The right-hand side of the declaration of the defined type or
+/// alias `typ`, once it is read: Go's `fromRHS`.
+pub fn rhs_of(store: &Store, typ: TypeId) -> Option<TypeId> {
+    let node = store.types.get(typ);
+    if let Type::Named(at) = node {
+        store.types.named(at)?.rhs
+    } else if let Type::Alias(at) = node {
+        store.types.alias(at)?.rhs
+    } else {
+        None
+    }
+}
+
 /// Whether the type `typ` has an underlying type already, and reports
 /// the cycle if it is still being declared: Go's `isComplete`.
 ///
@@ -317,6 +341,7 @@ fn holds_no(check: &mut Checker<'_>, mut typ: TypeId, nest: &mut Vec<TypeId>) ->
         };
         if let Some(start) = nest.iter().position(|&within| within == typ) {
             set_rhs(check.store, typ, Basic::Invalid.id());
+            check.store.recursive = true;
             let cycle = nest.get(start..).unwrap_or_default();
             let objs = cycle.iter().filter_map(|&typ| declaration(check, typ));
             let objs: Vec<ObjId> = objs.map(|(obj, _)| obj).collect();

@@ -2,11 +2,14 @@
 //! passes to `later`, and `processDelayed`.
 
 use gosyntax::ast::{BlockStmt, ExprId, Id, Pos};
-use gotypes::{Basic, ObjId, Type, TypeId, comparable, deref, settle_type_set, type_set, under};
+use gotypes::{
+    Basic, ObjId, Type, TypeId, comparable, deref, is_type_param, settle_type_set, settled,
+    type_set, under,
+};
 
 use crate::checker::Checker;
 use crate::code::Code;
-use crate::cycles::valid_type;
+use crate::decl::valid_type_decl;
 use crate::funcs::{check_field_uniqueness, valid_recv};
 use crate::operand::type_text;
 use crate::report::{error, soft_error, span};
@@ -27,9 +30,19 @@ pub enum Delayed {
         /// The type.
         typ: TypeId,
     },
-    /// That the type which the object declares is not inside itself
-    /// in a way no value could be: Go's `validType`.
-    ValidType(ObjId),
+    /// That the type which the object declares by `spec` in `file` is
+    /// not inside itself in a way no value could be, Go's
+    /// `validType`, and is no constraint of another package before
+    /// go1.18.
+    ValidType {
+        /// The type name.
+        obj: ObjId,
+        /// The file of `spec`.
+        file: usize,
+        /// The type as the declaration writes it, unless the
+        /// declaration has a version error.
+        rhs: Option<ExprId>,
+    },
     /// Whether the keys of a map type can be compared.
     MapKey {
         /// The file of `expr`.
@@ -147,11 +160,16 @@ fn run(check: &mut Checker<'_>, action: Delayed) {
             check.enter(file);
             check_var_type(check, expr, typ);
         }
-        Delayed::ValidType(obj) => valid_type(check, obj),
+        Delayed::ValidType { obj, file, rhs } => valid_type_decl(check, obj, file, rhs),
         Delayed::MapKey { file, expr, key } => {
             check.enter(file);
-            if !comparable(check.store, key) {
-                let msg = format!("invalid map key type {}", type_text(check, key));
+            if !settled(check.store, |store| comparable(store, key)) {
+                let why = if is_type_param(check.store, key) {
+                    " (missing comparable constraint)"
+                } else {
+                    ""
+                };
+                let msg = format!("invalid map key type {}{why}", type_text(check, key));
                 error(check, span(check, expr), Code::IncomparableMapKey, msg);
             }
         }
@@ -161,7 +179,9 @@ fn run(check: &mut Checker<'_>, action: Delayed) {
         }
         Delayed::TypeSet { file, interface } => {
             check.enter(file);
-            settle_type_set(check.store, interface);
+            // A type parameter in a term may have no interface as
+            // its constraint yet.
+            settled(check.store, |store| settle_type_set(store, interface));
         }
         Delayed::Terms { file, expr, union } => {
             check.enter(file);
@@ -231,19 +251,22 @@ fn check_var_type(check: &mut Checker<'_>, expr: ExprId, typ: TypeId) {
 /// type under the field's type can be asked for.
 fn check_embedded(check: &mut Checker<'_>, expr: ExprId, typ: TypeId) {
     let (base, pointer) = deref(check.store, typ);
-    let under = under(check.store, base).map(|under| check.store.types.get(under));
+    let under = settled(check.store, |store| under(store, base));
+    let under = under.map(|under| check.store.types.get(under));
+    let mut code = Code::InvalidPtrEmbed;
     let msg = match under {
         Some(Type::Basic(Basic::UnsafePointer)) => "embedded field type cannot be unsafe.Pointer",
         Some(Type::Pointer(_)) => "embedded field type cannot be a pointer",
+        // Go's code for a type parameter is another one, because the
+        // rule may be dropped one day.
+        Some(Type::Interface(_)) if is_type_param(check.store, base) => {
+            code = Code::MisplacedTypeParam;
+            "embedded field type cannot be a (pointer to a) type parameter"
+        }
         Some(Type::Interface(_)) if pointer => {
             "embedded field type cannot be a pointer to an interface"
         }
         Some(_) | None => return,
     };
-    error(
-        check,
-        span(check, expr),
-        Code::InvalidPtrEmbed,
-        msg.to_owned(),
-    );
+    error(check, span(check, expr), code, msg.to_owned());
 }

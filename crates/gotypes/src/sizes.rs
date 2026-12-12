@@ -22,6 +22,72 @@ fn behind(store: &Store, typ: TypeId) -> (Option<TypeId>, bool) {
     (under.map(|under| under.typ), cx.broken())
 }
 
+/// What the type `typ` is made of: the type itself, or what is under
+/// a declared one, which is not a type parameter.
+fn made_of(store: &Store, typ: TypeId) -> Option<Type> {
+    let node = store.types.get(typ);
+    if !matches!(node, Type::Named(_) | Type::Alias(_)) {
+        return Some(node);
+    }
+    if is_type_param(store, typ) {
+        return None;
+    }
+    behind(store, typ).0.map(|under| store.types.get(under))
+}
+
+/// Whether `typ` is an array without elements, or an array of such
+/// arrays: Go's `Sizeof` answers 0 for it and does not look at what
+/// an element is.
+#[must_use]
+pub fn is_empty_array(store: &Store, mut typ: TypeId) -> bool {
+    let mut met = Vec::new();
+    while let Some(Type::Array(array)) = made_of(store, typ)
+        && !met.contains(&typ)
+    {
+        if array.len.get() <= 0 {
+            return true;
+        }
+        met.push(typ);
+        typ = array.elem;
+    }
+    false
+}
+
+/// Whether Go's `Alignof` of `typ` never ends, and so its `Sizeof`
+/// unless the type [`is_empty_array`]: a value of the type holds a
+/// value of a declared type that holds a value of itself.
+///
+/// Only a store with a type that the checker found to hold itself
+/// after something had asked what is under it has such a type: the
+/// type is invalid, and what is under it stays. [`Sizes`] must not be
+/// asked about one.
+#[must_use]
+pub fn is_endless(store: &Store, typ: TypeId) -> bool {
+    holds_itself(store, typ, &mut Vec::new())
+}
+
+/// [`is_endless`] for a type that the types of `path` hold.
+fn holds_itself(store: &Store, typ: TypeId, path: &mut Vec<TypeId>) -> bool {
+    if path.contains(&typ) {
+        return true;
+    }
+    path.push(typ);
+    let made_of = made_of(store, typ);
+    let endless = if let Some(Type::Array(array)) = made_of {
+        holds_itself(store, array.elem, path)
+    } else if let Some(Type::Struct(strukt)) = made_of {
+        let fields = strukt.fields.of(&store.types.pools().objs);
+        let mut types = fields
+            .iter()
+            .filter_map(|&field| store.objects.get(field)?.typ);
+        types.any(|typ| holds_itself(store, typ, path))
+    } else {
+        false
+    };
+    path.pop();
+    endless
+}
+
 /// An architecture with the size of a word and the largest alignment.
 type Arch = (&'static str, i64, i64);
 

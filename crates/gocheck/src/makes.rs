@@ -73,7 +73,7 @@ pub fn new(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
     let [arg] = call.written else {
         return false;
     };
-    expr_or_type(check, x, *arg);
+    expr_or_type(check, x, *arg, false);
     exclude(check, x, Wanted::ValueOrType);
     match x.mode {
         Mode::Invalid => return false,

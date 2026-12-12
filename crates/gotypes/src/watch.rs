@@ -8,10 +8,10 @@
 //! found, and the checker reports it before it reports anything else.
 
 use std::mem::take;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use crate::id::{IfaceRef, ObjId};
+use crate::id::{IfaceRef, ObjId, PkgId};
 
 /// What the computation of a type set found that Go's checker reports.
 /// An element is named by its place among the embedded types of the
@@ -41,6 +41,15 @@ pub enum Found {
         /// The element.
         element: u32,
     },
+    /// An element that is a constraint interface of another package
+    /// was left out, because the Go version of the source has none
+    /// before go1.18.
+    Constraint {
+        /// The interface whose type set was computed.
+        interface: IfaceRef,
+        /// The element.
+        element: u32,
+    },
     /// A union whose type set has more than 100 terms was left out.
     Long {
         /// The interface whose type set was computed.
@@ -56,6 +65,8 @@ pub enum Found {
 pub struct Watch {
     /// [`Watch::OFF`], [`Watch::ON`] or [`Watch::EARLY`].
     mode: AtomicU8,
+    /// The number of the package that the checker checks, or zero.
+    pkg: AtomicU32,
     /// Whether `found` holds anything.
     any: AtomicBool,
     /// What was found and not taken yet, in the order Go finds it.
@@ -70,16 +81,24 @@ impl Watch {
     /// A checker reads a file of a Go version before go1.18.
     const EARLY: u8 = 2;
 
-    /// Notes that a checker reads a file whose Go version has interface
-    /// elements that are no interfaces if `elements` is true, or that
-    /// no checker reads any more.
-    pub fn read(&self, elements: Option<bool>) {
-        let mode = match elements {
+    /// Notes that a checker reads a file of the package `pkg` whose Go
+    /// version has interface elements that are no interfaces if
+    /// `elements` is true, or that no checker reads any more.
+    pub fn read(&self, reader: Option<(PkgId, bool)>) {
+        let mode = match reader {
             None => Self::OFF,
-            Some(true) => Self::ON,
-            Some(false) => Self::EARLY,
+            Some((_, true)) => Self::ON,
+            Some((_, false)) => Self::EARLY,
         };
+        let pkg = reader.map_or(0, |(pkg, _)| pkg.number());
+        self.pkg.store(pkg, Ordering::Relaxed);
         self.mode.store(mode, Ordering::Relaxed);
+    }
+
+    /// Whether the checker that reads checks the package `pkg`.
+    #[must_use]
+    pub fn reads(&self, pkg: PkgId) -> bool {
+        self.pkg.load(Ordering::Relaxed) == pkg.number()
     }
 
     /// Whether a checker reads.

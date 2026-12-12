@@ -169,15 +169,13 @@ pub fn fill_interface(
 /// embedded types `embeddeds`.
 fn fill(store: &mut Store, interface: TypeId, sorted: &[ObjId], embeddeds: &[TypeId]) {
     let pools = store.types.pools_mut();
-    let filled = Interface {
-        methods: append(&mut pools.objs, sorted),
-        embeddeds: append(&mut pools.types, embeddeds),
-        implicit: false,
-    };
+    let methods = append(&mut pools.objs, sorted);
+    let embeddeds = append(&mut pools.types, embeddeds);
     if let Type::Interface(at) = store.types.get(interface)
         && let Some(interface) = store.types.interface_mut(at)
     {
-        *interface = filled;
+        interface.methods = methods;
+        interface.embeddeds = embeddeds;
     }
 }
 

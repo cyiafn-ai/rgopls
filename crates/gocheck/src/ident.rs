@@ -208,12 +208,12 @@ pub fn use_expr(check: &mut Checker<'_>, e: ExprId, lhs: bool) -> bool {
             return true;
         }
         let unused = lhs.then(|| unused_local(check, name)).flatten();
-        expr_or_type(check, &mut x, inner);
+        expr_or_type(check, &mut x, inner, true);
         if let Some(var) = unused {
             check.used.remove(&var);
         }
     } else {
-        raw_expr(check, &mut x, e);
+        raw_expr(check, &mut x, e, true);
     }
     x.is_valid()
 }

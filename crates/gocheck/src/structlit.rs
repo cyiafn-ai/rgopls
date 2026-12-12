@@ -15,7 +15,7 @@ use crate::assign::assignment;
 use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
-use crate::expr::expr;
+use crate::expr::generic_expr;
 use crate::operand::{Operand, expr_text, type_text};
 use crate::report::{error, span, span_of, within};
 use crate::resolve::ident_text;
@@ -69,7 +69,7 @@ pub fn struct_lit(
             );
             continue;
         }
-        expr(check, x, elt);
+        generic_expr(check, x, elt);
         let Some(field) = field(check, fields, at) else {
             let typ = type_text(check, base);
             let msg = format!("too many values in struct literal of type {typ}");
@@ -138,7 +138,7 @@ fn keyed(
         return;
     };
     let pair: KeyValueExpr = check.tree().get(pair);
-    expr(check, x, pair.value);
+    generic_expr(check, x, pair.value);
     let Built::Ident(key) = kind(pair.key) else {
         let key = expr_text(check, Some(pair.key));
         let msg = format!("invalid field name {key} in struct literal");

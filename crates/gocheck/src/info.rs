@@ -5,11 +5,23 @@ use std::collections::HashMap;
 
 use goconstant::Value;
 use gosyntax::ast::{
-    ExprId, Field, FuncType, Id, Ident, ImportSpec, SelectorExpr, Slots, StmtId, Tree,
+    ExprId, Field, FuncType, Id, Ident, ImportSpec, SelectorExpr, Slots, StmtId, Stored, Tree,
+    TypeSpec,
 };
 use gotypes::{BuildMix, ObjId, ScopeId, Selection, TypeId};
 
 use crate::operand::Mode;
+
+/// Notes `value` for the node `id` of `tree` in `slots`, which get
+/// room for every node of the kind with the first value.
+fn note<N: Stored, T: Clone>(slots: &mut Vec<Option<T>>, tree: &Tree, id: Id<N>, value: T) {
+    if slots.is_empty() {
+        slots.resize(tree.all::<N>().len(), None);
+    }
+    if let Some(entry) = slots.get_mut(id.index()) {
+        *entry = Some(value);
+    }
+}
 
 /// An identifier that declares, where nothing is declared: the name
 /// of the package and a `_`-less object that is redeclared have no
@@ -103,6 +115,9 @@ pub struct FileInfo {
     /// The scope of each statement that opens one: a block, an `if`,
     /// a `for`, a `switch` and its clauses.
     stmt_scopes: HashMap<StmtId, ScopeId, BuildMix>,
+    /// The scope of the type parameters of each type declaration
+    /// that has them. Empty until the first one is noted.
+    spec_scopes: Vec<Option<ScopeId>>,
     /// The variable that each clause of a type switch declares for
     /// the name of the guard.
     clause_vars: HashMap<StmtId, ObjId, BuildMix>,
@@ -131,6 +146,7 @@ impl FileInfo {
             implicits: Vec::new(),
             func_scopes: Vec::new(),
             stmt_scopes: HashMap::default(),
+            spec_scopes: Vec::new(),
             clause_vars: HashMap::default(),
             selections: Vec::new(),
             imports: Vec::new(),
@@ -206,6 +222,13 @@ impl FileInfo {
         self.func_scopes.get(func.index()).copied().flatten()
     }
 
+    /// The scope of the type parameters of the type declaration
+    /// `spec`, as Go's `Info.Scopes` has it.
+    #[must_use]
+    pub fn spec_scope(&self, spec: Id<TypeSpec>) -> Option<ScopeId> {
+        self.spec_scopes.get(spec.index()).copied().flatten()
+    }
+
     /// The scope of the statement `stmt` in a body, as Go's
     /// `Info.Scopes` has it.
     #[must_use]
@@ -233,12 +256,7 @@ impl FileInfo {
     /// name `obj`, as Go's `recordImplicit` does for a spec without a
     /// name.
     pub(crate) fn record_import(&mut self, tree: &Tree, spec: Id<ImportSpec>, obj: ObjId) {
-        if self.imports.is_empty() {
-            self.imports.resize(tree.all::<ImportSpec>().len(), None);
-        }
-        if let Some(entry) = self.imports.get_mut(spec.index()) {
-            *entry = Some(obj);
-        }
+        note(&mut self.imports, tree, spec, obj);
     }
 
     /// What the selector expression `x` selects: an entry of Go's
@@ -251,35 +269,25 @@ impl FileInfo {
     /// Notes what the selector expression `x` of `tree` selects, as
     /// Go's `recordSelection`.
     pub(crate) fn record_selection(&mut self, tree: &Tree, x: Id<SelectorExpr>, of: Selection) {
-        if self.selections.is_empty() {
-            let room = tree.all::<SelectorExpr>().len();
-            self.selections.resize(room, None);
-        }
-        if let Some(entry) = self.selections.get_mut(x.index()) {
-            *entry = Some(of);
-        }
+        note(&mut self.selections, tree, x, of);
     }
 
     /// Notes that the field `field` of `tree` declares `obj` without
     /// a name, as Go's `recordImplicit`.
     pub(crate) fn record_implicit(&mut self, tree: &Tree, field: Id<Field>, obj: ObjId) {
-        if self.implicits.is_empty() {
-            self.implicits.resize(tree.all::<Field>().len(), None);
-        }
-        if let Some(entry) = self.implicits.get_mut(field.index()) {
-            *entry = Some(obj);
-        }
+        note(&mut self.implicits, tree, field, obj);
     }
 
     /// Notes the scope of the function type `func` of `tree`, as
     /// Go's `recordScope`.
     pub(crate) fn record_scope(&mut self, tree: &Tree, func: Id<FuncType>, scope: ScopeId) {
-        if self.func_scopes.is_empty() {
-            self.func_scopes.resize(tree.all::<FuncType>().len(), None);
-        }
-        if let Some(entry) = self.func_scopes.get_mut(func.index()) {
-            *entry = Some(scope);
-        }
+        note(&mut self.func_scopes, tree, func, scope);
+    }
+
+    /// Notes the scope of the type parameters of the type declaration
+    /// `spec` of `tree`, as Go's `recordScope`.
+    pub(crate) fn record_spec_scope(&mut self, tree: &Tree, spec: Id<TypeSpec>, scope: ScopeId) {
+        note(&mut self.spec_scopes, tree, spec, scope);
     }
 
     /// Notes the scope of the statement `stmt`, as Go's

@@ -11,7 +11,7 @@
 //! and before it goes on in another file, so every error stands where
 //! Go has it.
 
-use gosyntax::ast::{FieldList, Id, InterfaceType, Pos};
+use gosyntax::ast::{ExprId, FieldList, Id, InterfaceType, Pos};
 use gotypes::{Found, IfaceRef, ObjId, Type, identical, under};
 
 use crate::checker::{Checker, Env};
@@ -22,6 +22,16 @@ use crate::operand::type_text;
 use crate::report::{Span, error, report};
 use crate::version::Since;
 
+/// Where the elements of an interface are written.
+#[derive(Clone, Copy, Debug)]
+pub enum Elements {
+    /// In an interface type of the tree.
+    Type(Id<InterfaceType>),
+    /// A constraint written without `interface{}`, which is the one
+    /// element.
+    Bound(ExprId),
+}
+
 /// Where an interface type of the package is written: Go keeps the
 /// places of the embedded elements in the interface, as `embedPos`.
 #[derive(Clone, Copy, Debug)]
@@ -30,8 +40,8 @@ pub struct Written {
     pub interface: IfaceRef,
     /// The file.
     pub file: usize,
-    /// The type in the tree of the file.
-    pub node: Id<InterfaceType>,
+    /// Its elements in the tree of the file.
+    pub elements: Elements,
 }
 
 /// Where the element `element` of the interface `interface` is
@@ -42,11 +52,16 @@ fn element_pos(check: &Checker<'_>, interface: IfaceRef, element: u32) -> Pos {
     let face = found.ok().and_then(|at| faces.get(at));
     let pos = face.and_then(|face| {
         let tree = &check.files.get(face.file)?.parsed.tree;
-        let list: FieldList = tree.get(tree.get(face.node).methods);
-        let mut embedded = tree.list(list.list).iter();
-        let mut embedded = embedded.by_ref().filter(|field| field.names.is_empty());
-        let field = embedded.nth(usize::try_from(element).ok()?)?;
-        Some(check.files.lift(face.file, tree.pos(field.ty)))
+        let written = match face.elements {
+            Elements::Bound(written) => written,
+            Elements::Type(node) => {
+                let list: FieldList = tree.get(tree.get(node).methods);
+                let mut embedded = tree.list(list.list).iter();
+                let mut embedded = embedded.by_ref().filter(|field| field.names.is_empty());
+                embedded.nth(usize::try_from(element).ok()?)?.ty
+            }
+        };
+        Some(check.files.lift(face.file, tree.pos(written)))
     });
     pos.unwrap_or(Pos::NONE)
 }
@@ -83,9 +98,10 @@ pub fn overlap(check: &mut Checker<'_>, at: Pos, (method, other): (ObjId, ObjId)
     }
 }
 
-/// Reports the element `element` of `interface`, which is no
-/// interface and so needs go1.18.
-fn early(check: &mut Checker<'_>, interface: IfaceRef, element: u32) {
+/// Reports the element `element` of `interface`, which needs go1.18:
+/// it is no interface, or with `constraint` an interface of another
+/// package that only a constraint can be.
+fn early(check: &mut Checker<'_>, interface: IfaceRef, element: u32, constraint: bool) {
     let store = &*check.store;
     let embeddeds = store.types.interface(interface).embeddeds;
     let embeddeds = embeddeds.of(&store.types.pools().types);
@@ -96,10 +112,14 @@ fn early(check: &mut Checker<'_>, interface: IfaceRef, element: u32) {
         return;
     };
     let union = under(store, typ).filter(|&below| matches!(store.types.get(below), Type::Union(_)));
-    let what = union.map_or_else(
-        || format!("embedding non-interface type {}", type_text(check, typ)),
-        |union| format!("embedding interface element {}", type_text(check, union)),
-    );
+    let what = if constraint {
+        format!("embedding constraint interface {}", type_text(check, typ))
+    } else {
+        union.map_or_else(
+            || format!("embedding non-interface type {}", type_text(check, typ)),
+            |union| format!("embedding interface element {}", type_text(check, union)),
+        )
+    };
     let at = Span::at(element_pos(check, interface, element));
     check.version_error(at, Since::Go1_18, &what);
 }
@@ -147,7 +167,8 @@ fn report_found(check: &mut Checker<'_>) {
                 };
                 later(check, action);
             }
-            Found::Early { interface, element } => early(check, interface, element),
+            Found::Early { interface, element } => early(check, interface, element, false),
+            Found::Constraint { interface, element } => early(check, interface, element, true),
             Found::Long { interface, element } => {
                 let at = Span::at(element_pos(check, interface, element));
                 let msg = "cannot handle more than 100 union terms (implementation limitation)"
@@ -167,7 +188,7 @@ pub fn watch(check: &mut Checker<'_>) {
     if check.told != check.env.file {
         check.told = check.env.file;
         let elements = check.env.lang.allows(Since::Go1_18);
-        check.store.types.watch().read(Some(elements));
+        check.store.types.watch().read(Some((check.pkg, elements)));
     }
 }
 

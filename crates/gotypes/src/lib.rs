@@ -83,7 +83,8 @@ pub use infer::{Argument, ArgumentKind, Call, Inferred, infer};
 pub use instance::{Instance, Instances, Need};
 pub use instantiate::{Refused, instance_of, instantiate, instantiate_checked, new_context};
 pub use late::{
-    declare_alias, declare_named, resolve_alias, resolve_under, set_rhs, settle_declared,
+    declare_alias, declare_named, declare_type_param, resolve_alias, resolve_under, set_bound,
+    set_rhs, settle_bound, settle_declared,
 };
 pub use lookup::{Lookup, deref, lookup_any_case, lookup_field_or_method, lookup_impl};
 pub use methods::{expand_method, num_methods};
@@ -101,7 +102,7 @@ pub use predicates::{
 };
 pub use scope::{Scope, Scopes};
 pub use selection::{Selection, SelectionKind, lookup_selection, selection_string};
-pub use sizes::Sizes;
+pub use sizes::{Sizes, is_empty_array, is_endless};
 pub use store::{Store, Universe};
 pub use terms::{Terms, Typed, overlapping_term};
 pub use tparams::type_params;

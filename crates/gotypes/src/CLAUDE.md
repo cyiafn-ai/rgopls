@@ -26,7 +26,10 @@
   file its place in one row, as Go's `FileSet` does. Its `var_sizes`
   is Go's `varSize` of each defined type that a checker has asked
   for: whether its size is not constant, kept for the packages that
-  import the type.
+  import the type. Its `recursive` says that a checker found a
+  defined type to hold a value of itself: the type is invalid, but
+  what was under it stays under it when something asked for that
+  before, and only then can a size have no end.
 - `declare.rs` is what touches more than one arena for a package or a
   scope: `new_package`, `new_scope`, `insert`, `lookup_parent`,
   `innermost`, `names`, and Go's `Id`.
@@ -62,8 +65,8 @@
   `typelists.go`.
 - `typeset.rs` is the type set of an interface: Go's `typeset.go`.
 - `watch.rs` is `Watch` and `Found`: what a checker that reads source
-  tells the computation of a type set (the Go version) and hears
-  from it (what Go's checker reports there).
+  tells the computation of a type set (its package and the Go
+  version) and hears from it (what Go's checker reports there).
 - `identical.rs` is `identical` and `identical_ignore_tags`: Go's
   `comparer`. Both answer two equal ids and two basic types at once
   (`at_once`), before they make a `Compare`. The unifier shares `Pair`, the two interfaces a
@@ -79,7 +82,12 @@
   method.
 - `sizes.rs` is `Sizes`, the size and the alignment of a type and the
   offsets of fields for a compiler and an architecture: Go's
-  `sizes.go`, `gcsizes.go` and `gccgosizes.go`.
+  `sizes.go`, `gcsizes.go` and `gccgosizes.go`. `is_endless` says
+  whether a value of a type holds a value of a type that holds
+  itself, which Go measures until its stack overflows, and
+  `is_empty_array` whether Go's `Sizeof` is 0 before it looks at an
+  element. `Sizes` must not be asked about an endless type: a
+  checker asks `is_endless` first in a store that is `recursive`.
 - `path.rs` is `Path`, the indices from a type to a field or a method
   of it: Go's `index` of a selection.
 - `embedded.rs` is `Walk`, the walk through what a type embeds, one
@@ -104,8 +112,10 @@
 - `methodset.rs` is `MethodSet` and `method_set`: Go's `methodset.go`.
 - `instance.rs` is `Instances`, what a store keeps about instances:
   what each was made from, the contexts that find one again, and
-  `Need`, what a question needed of an instance that was not made
-  yet.
+  `Need`, what a question needed that was not made yet, of an
+  instance or of the constraint of a checker's type parameter
+  (`Need::Bound`), and the stray: a need that no `settled` fulfilled
+  (`begin`, `take_stray`).
 - `typehash.rs` is the hash of an instance, by which a context finds
   it: Go's `instanceHash` and the hashing mode of its type writer.
 - `subst.rs` is `Subst`, which puts types in place of type parameters
@@ -163,7 +173,10 @@
   (`declare_named`, `declare_alias`, `set_rhs`), what it stands for
   found on first asking and kept (`resolve_under`, `resolve_alias`),
   and `settle_declared`: Go's `unalias`, `Named.resolveUnderlying` and
-  the `cleanup` of a declared type.
+  the `cleanup` of a declared type. And a type parameter made before
+  its constraint is read (`declare_type_param`, `set_bound`), whose
+  constraint becomes an interface when the type under it is first
+  asked for (`settle_bound`, Go's `TypeParam.iface`).
 - `exprstring.rs` is `expr_string` and `write_expr`, the text of an
   expression of `gosyntax` as an error of the checker shows it: Go's
   `exprstring.go`. `write_within` is `write_expr` with the depth of
@@ -349,7 +362,21 @@ else of it can be observed. With the watch off, which is how a store
 starts, nothing is noted and no place of a method is kept.
 `settle_type_set` computes a set that nobody asked for yet, which
 Go's checker does for every interface type once the declarations are
-checked.
+checked. Go asks for the Go version only where the interface has
+places for its elements: `Interface::placed` marks the interfaces a
+checker read from source, and one that `settle_bound` makes around a
+constraint has none, so its element is never left out. An embedded
+constraint of another package than the one the watch reads, a
+defined type whose set is no method set, is left out before go1.18
+too (`Found::Constraint`, the first half of Go's
+`isImportedConstraint`).
+
+A question about the type under a type parameter of a checker whose
+constraint is no interface yet answers nothing and notes
+`Need::Bound`; `settled` settles the constraint and asks again
+(`Compare::asked`). When the constraint is an interface the question
+computes its type set, as Go's `iface` does, so that what is wrong
+with it is found there.
 
 `identical`, the type sets and `comparable` call themselves for each
 type inside a type, as Go does. A type nested deeper than the stack

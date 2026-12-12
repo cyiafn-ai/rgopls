@@ -377,10 +377,33 @@ impl<'s> Compare<'s> {
             self.fail();
             return None;
         };
-        self.constraint(In {
+        let found = self.constraint(In {
             typ: bound,
             env: within,
-        })
+        });
+        if types.watch().is_on() {
+            self.asked(at.typ, found);
+        }
+        found
+    }
+
+    /// What a checker's question about the type under the type
+    /// parameter `param` does besides answering, as Go's
+    /// `TypeParam.iface`: a constraint that is no interface is noted
+    /// as wanted, for [`crate::settled`] to put it into one, and the
+    /// type set of one that is an interface is computed, so that what
+    /// is wrong with it is found here.
+    #[cold]
+    fn asked(&self, param: TypeId, found: Option<In>) {
+        let Some(found) = found else {
+            self.store.instances.want(Need::Bound(param));
+            return;
+        };
+        if found.env == Env::NONE
+            && let Type::Interface(interface) = self.store.types.get(found.typ)
+        {
+            Compare::new(self.store).interface_set(interface, Env::NONE);
+        }
     }
 
     /// An instance that has no underlying type yet is noted as wanted,

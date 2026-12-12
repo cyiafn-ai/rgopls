@@ -25,6 +25,7 @@ use crate::typeset::type_set;
 /// and expands what it needed in between: the answer is the one that Go
 /// gives, which expands on the way.
 pub fn settled<R, F: FnMut(&Store) -> R>(store: &mut Store, mut ask: F) -> R {
+    store.instances.begin();
     loop {
         let answer = ask(store);
         if !fulfil(store) {
@@ -43,6 +44,7 @@ pub fn fulfil(store: &mut Store) -> bool {
         Some(Need::Under(typ)) => drop(expand(store, typ)),
         Some(Need::Methods(typ)) => expand_methods(store, typ),
         Some(Need::Method(typ, index)) => drop(expand_method(store, typ, index)),
+        Some(Need::Bound(param)) => drop(late::settle_bound(store, param)),
     }
     true
 }

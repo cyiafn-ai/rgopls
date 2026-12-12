@@ -4,7 +4,7 @@
 
 use std::num::NonZeroU32;
 
-use gosyntax::ast::{ExprId, FuncDecl, Id, Pos};
+use gosyntax::ast::{ExprId, FuncDecl, Id, TypeSpec};
 use gotypes::ObjId;
 
 /// What a declaration declares, with what only that kind has.
@@ -23,8 +23,13 @@ pub enum Declares {
     /// the other variables of its spec: the place of the group among
     /// the groups, counted from one.
     Var(Option<NonZeroU32>),
-    /// A type. The place of the `=` is valid for an alias.
-    Type(Pos),
+    /// A type as written.
+    Type {
+        /// The spec that declares it, in the file of the declaration.
+        spec: Id<TypeSpec>,
+        /// Whether it has a `=` and so declares an alias.
+        alias: bool,
+    },
     /// A function or a method, as written.
     Func(Id<FuncDecl>),
 }
@@ -72,7 +77,7 @@ impl Decl {
 
     /// Whether the declaration is of a type.
     pub const fn is_type(&self) -> bool {
-        matches!(self.what, Declares::Type(_))
+        matches!(self.what, Declares::Type { .. })
     }
 
     /// Whether the declaration is of a function or a method.

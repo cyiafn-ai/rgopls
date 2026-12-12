@@ -12,16 +12,34 @@ use crate::checker::Checker;
 use crate::code::Code;
 use crate::conversion::conversion;
 use crate::cycles::is_complete;
-use crate::expr::{ExprKind, INVALID_OP, expr, expr_or_type};
+use crate::expr::{ExprKind, INVALID_OP, expr, expr_or_type, non_generic};
 use crate::ident::use_expr;
 use crate::operand::{Mode, Operand, operand_text, type_text};
 use crate::report::{error, span, span_of, within};
 
-/// Checks the call `call`: Go's `callExpr`. The answer says what
-/// the call is as a statement: a conversion, a call of a function,
-/// or what the built-in function is.
+/// Checks the call `call`, which is `e`: Go's `callExpr`. The answer
+/// says what the call is as a statement: a conversion, a call of a
+/// function, or what the built-in function is.
+///
+/// The call is the expression of the operand, but for a conversion
+/// to a generic type, which Go leaves at the type: an error about
+/// the operand is then at the type.
 pub fn call_expr(check: &mut Checker<'_>, x: &mut Operand, call: CallExpr, e: ExprId) -> ExprKind {
-    expr_or_type(check, x, call.fun);
+    expr_or_type(check, x, call.fun, true);
+    if x.mode == Mode::TypeExpr {
+        non_generic(check, x);
+        if !x.is_valid() {
+            return ExprKind::Conversion;
+        }
+    }
+    let kind = called(check, x, call, e);
+    x.expr = Some(e);
+    x.stand_in = None;
+    kind
+}
+
+/// [`call_expr`] once the operand `x` is what is called.
+fn called(check: &mut Checker<'_>, x: &mut Operand, call: CallExpr, e: ExprId) -> ExprKind {
     let args = check.tree().list(call.args);
     match x.mode {
         Mode::Invalid => {

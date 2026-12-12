@@ -242,6 +242,11 @@ func (g *generator) importing() string {
 			out += decl + "\n"
 		}
 	}
+	for _, decl := range genericDecls {
+		if g.generics && g.chance(4) || g.chance(30) {
+			out += decl + "\n"
+		}
+	}
 	return out
 }
 
@@ -264,6 +269,9 @@ func (g *generator) dependencies() []string {
 		if g.chance(8) {
 			text = g.edit(text)
 		}
+		if g.chance(6) {
+			text = pick(g, depHeaders) + text
+		}
 		return source(text)
 	}
 	var all [][]string
@@ -276,6 +284,11 @@ func (g *generator) dependencies() []string {
 			text = depChain
 		case 3, 4:
 			text = depSized
+		case 5, 6:
+			text = depGeneric
+			if g.chance(2) {
+				text = depHeaders[0] + text
+			}
 		}
 		all = append(all, []string{":q", written(text)})
 	}

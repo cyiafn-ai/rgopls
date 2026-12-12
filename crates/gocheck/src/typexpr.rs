@@ -5,7 +5,7 @@ use goconstant::{Kind, int64_val, to_int};
 use gosyntax::ast::{ArrayType, ChanDir as Written, ChanType, ExprId, Id, MapType};
 use gosyntax::ast::{SelectorExpr, StarExpr};
 use gotypes::{Array, Basic, Chan, ChanDir, Info, Len, Map, ObjId, ObjKind, Type, TypeId};
-use gotypes::{is_basic, is_typed, is_valid, resolve_alias};
+use gotypes::{is_basic, is_generic, is_type_param, is_typed, is_valid};
 
 use crate::built::{Built, Unchecked, kind};
 use crate::checker::Checker;
@@ -25,27 +25,44 @@ use crate::signature::func_type;
 use crate::structs::struct_type;
 use crate::version::Since;
 
-/// Asks whether the type `typ` is generic, as Go's `isGeneric` does
-/// for every type that is written and for the type of every operand.
-/// No generic type is built, so the answer is always no. The question
-/// stays, because an alias keeps from it what it stands for: one
-/// that is asked while a type on its way is invalid for a moment,
-/// in the report of a cycle, stays invalid.
-pub fn non_generic(check: &Checker<'_>, typ: TypeId) {
-    resolve_alias(check.store, typ);
-}
-
 /// The type that the expression `e` is: Go's `typ`.
 pub fn type_expr(check: &mut Checker<'_>, e: ExprId) -> TypeId {
     let mut typ = Basic::Invalid.id();
     nested(check, |checker| typ = typ_internal(checker, e));
+    declared(check, e, typ)
+}
+
+/// Records `typ` as the type that the expression `e` is, or the
+/// invalid type with an error if it is a generic type, which needs
+/// type arguments: the end of Go's `declaredType`.
+///
+/// The question whether it is generic is asked of every type that is
+/// written, and an alias keeps from it what it stands for: one that
+/// is asked while a type on its way is invalid for a moment, in the
+/// report of a cycle, stays invalid.
+#[inline]
+fn declared(check: &mut Checker<'_>, e: ExprId, typ: TypeId) -> TypeId {
+    if is_generic(check.store, typ) {
+        return uninstantiated(check, e, typ);
+    }
     recorded(check, e, typ)
+}
+
+/// Reports the generic type `typ`, written as `e` without type
+/// arguments, and records the invalid type for it.
+#[cold]
+fn uninstantiated(check: &mut Checker<'_>, e: ExprId, typ: TypeId) -> TypeId {
+    let msg = format!(
+        "cannot use generic type {} without instantiation",
+        type_text(check, typ)
+    );
+    error(check, span(check, e), Code::WrongTypeArgCount, msg);
+    recorded(check, e, Basic::Invalid.id())
 }
 
 /// Records `typ` as the type that the expression `e` is.
 #[inline]
 pub fn recorded(check: &mut Checker<'_>, e: ExprId, typ: TypeId) -> TypeId {
-    non_generic(check, typ);
     if let Some(info) = check.found() {
         info.record(e, Mode::TypeExpr, typ, None);
     }
@@ -83,7 +100,7 @@ fn named_type(check: &mut Checker<'_>, e: ExprId, def: ObjId) -> TypeId {
     } else {
         return type_expr(check, e);
     };
-    recorded(check, e, typ)
+    declared(check, e, typ)
 }
 
 /// The type of a variable that the expression `e` is: Go's
@@ -95,8 +112,11 @@ pub fn var_type(check: &mut Checker<'_>, e: ExprId) -> TypeId {
 }
 
 /// Checks later that `typ`, written as `e`, can be the type of a
-/// variable: Go's `validVarType`.
+/// variable: Go's `validVarType`. A type parameter can be.
 pub fn valid_var_type(check: &mut Checker<'_>, e: ExprId, typ: TypeId) {
+    if is_type_param(check.store, typ) {
+        return;
+    }
     let file = check.env.file;
     later(check, Delayed::VarType { file, expr: e, typ });
 }
@@ -196,37 +216,49 @@ fn not_a_type(check: &mut Checker<'_>, e: ExprId) {
 }
 
 /// Checks the type `e`, a generic type with type arguments: Go's
-/// `instantiatedType` and `genericType`. No generic type is built, so
-/// the type is invalid: an error says why if the generic type is a
-/// valid type. An alias of the invalid type is the type itself, as in
-/// Go. The type arguments are not read.
+/// `instantiatedType` and `genericType`. No instance is built yet, so
+/// a package where Go sets out to make one is declined. Go makes none
+/// of a type that is not generic, which is an error if the type is
+/// valid, and when a type argument is invalid. An alias of the
+/// invalid type is the type itself, as in Go.
 fn instantiated_type(check: &mut Checker<'_>, e: ExprId) -> TypeId {
-    let Some(Indexed {
-        x: generic, lbrack, ..
-    }) = Indexed::of(check.tree(), e)
-    else {
+    let Some(ix) = Indexed::of(check.tree(), e) else {
         return Basic::Invalid.id();
     };
     check.verify_version(
-        within(check, e, lbrack),
+        within(check, e, ix.lbrack),
         Since::Go1_18,
         "type instantiation",
     );
     let mut typ = Basic::Invalid.id();
-    nested(check, |checker| typ = typ_internal(checker, generic));
+    nested(check, |checker| typ = typ_internal(checker, ix.x));
     if !is_valid(check.store, typ) {
         // An alias of the invalid type stays what it is.
-        return recorded(check, generic, typ);
+        return recorded(check, ix.x, typ);
     }
-    non_generic(check, typ);
-    recorded(check, generic, Basic::Invalid.id());
-    let msg = format!(
-        "{INVALID_OP}{} ({} is not a generic type)",
-        expr_text(check, Some(e)),
-        type_text(check, typ)
-    );
-    error(check, span(check, e), Code::NotAGenericType, msg);
-    Basic::Invalid.id()
+    if !is_generic(check.store, typ) {
+        recorded(check, ix.x, Basic::Invalid.id());
+        let msg = format!(
+            "{INVALID_OP}{} ({} is not a generic type)",
+            expr_text(check, Some(e)),
+            type_text(check, typ)
+        );
+        error(check, span(check, e), Code::NotAGenericType, msg);
+        return Basic::Invalid.id();
+    }
+    recorded(check, ix.x, typ);
+    // Go's `typeList`: every argument is read, also after one that
+    // is invalid.
+    let mut valid = true;
+    for &arg in std::iter::once(&ix.first).chain(ix.rest) {
+        let arg = var_type(check, arg);
+        valid &= is_valid(check.store, arg);
+    }
+    if !valid {
+        return Basic::Invalid.id();
+    }
+    check.decline(Unchecked::Syntax);
+    typ
 }
 
 /// The channel type that `chan` is.
