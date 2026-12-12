@@ -4,12 +4,15 @@ The types of the packages of a view: what gopls's `typeCheckBatch`
 (`internal/cache/check.go`) does with `go/types`, done with `gocheck`.
 Nothing here knows a session or a request: `serve::checking` asks
 for the packages a diagnosis is about and turns the findings into
-diagnostics.
+diagnostics, and asks for the package of a request about a file.
 
 - `mod.rs` is `Typed`, the checked packages of one view, and
   `Typed::diagnose`, gopls's `Snapshot.PackageDiagnostics` without
   what the `go` command said: what is wrong with each package asked
-  about, checked after the packages it imports. `Texts` is where the
+  about, checked after the packages it imports. `Typed::inspect` is
+  gopls's `Snapshot.TypeCheck` of one package for a request: what
+  `gocheck` found in each of its files, to read with `Typed::store`.
+  `Texts` is where the
   files are read from, with a `Stamp` that tells one text of a file
   from another, and `Request` is what a check depends on besides the
   texts: the graph, the kind of view, the Go release, and whether the
@@ -54,6 +57,13 @@ diagnostics.
   is checked anew), the same `Stamp` for each file, and the same
   checks of its imports, by their serial numbers. A pass looks at
   each package once (`settled`).
+- What the checker found in the files (`gocheck::Checked`) is kept
+  for a package with an open file and for one a request asked for,
+  and dropped for the others, whose findings are all a diagnosis
+  needs. A check that kept nothing does not stand for a request
+  about its package, which is then checked once more. The trees are
+  not kept: a request parses its file again, which gives the same
+  tree, so the identifiers found mean the same.
 - The package gets the name `go list` gave it (`Config::name`): a
   file of another name, or without one, is `package X; expected
   package Y`, and a package whose files all have another name is

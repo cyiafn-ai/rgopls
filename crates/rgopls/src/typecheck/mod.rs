@@ -11,7 +11,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use gocheck::{Config, Source, check};
+use gocheck::{Checked, Config, Source, check};
 use gotypes::{PkgId, Store};
 use gover::version;
 use protocol::Lines;
@@ -20,7 +20,7 @@ use self::findings::Sources;
 pub use self::findings::{Finder, Finding, Related};
 use self::import::Imports;
 use crate::golang::File;
-use crate::metadata::{Graph, Id, Package, Uri};
+use crate::metadata::{Graph, Id, Import, Package, Uri};
 use crate::views::ViewType;
 
 /// What tells one text of a file from another.
@@ -81,6 +81,9 @@ enum Outcome {
         pkg: PkgId,
         /// What is wrong with it.
         findings: Arc<[Finding]>,
+        /// What the checker found in each file, kept for a package
+        /// with an open file and for one a request asked about.
+        kept: Option<Arc<Checked>>,
     },
 }
 
@@ -188,6 +191,9 @@ struct Pass<'a, T> {
     settled: HashSet<Id>,
     /// The packages whose imports are being looked at.
     path: Vec<Id>,
+    /// The package a request asks about: its check keeps what the
+    /// checker found, and one that did not keep it does not stand.
+    asked: Option<&'a Id>,
 }
 
 impl<T: Texts> Pass<'_, T> {
@@ -236,7 +242,11 @@ impl<T: Texts> Pass<'_, T> {
             .collect();
         self.path.pop();
         self.settled.insert(id.clone());
-        let stands = |entry: &Entry| self.stands(entry, &package, &imports);
+        let lacks = |entry: &Entry| {
+            let dropped = matches!(entry.outcome, Outcome::Checked { kept: None, .. });
+            dropped && self.asked == Some(id)
+        };
+        let stands = |entry: &Entry| self.stands(entry, &package, &imports) && !lacks(entry);
         if self.typed.done.get(id).is_some_and(stands) {
             return known(self.typed);
         }
@@ -261,20 +271,30 @@ impl<T: Texts> Pass<'_, T> {
         Some(typed.checks)
     }
 
+    /// [`Self::settle`], and once more in a store that no check is
+    /// stuck in when one got stuck, so that one package does not take
+    /// the others with it.
+    fn settle_unstuck(&mut self, id: &Id) {
+        self.settle(id);
+        if self.typed.stuck {
+            self.typed.renew();
+            self.settled.clear();
+            self.settle(id);
+        }
+    }
+
     /// Checks `package`, whose imports had the checks `imports`.
     fn check(&mut self, package: &Package, imports: &[Option<u64>]) -> Outcome {
         if package.pkg_path.as_str() == "unsafe" {
             // gopls does not check the package `unsafe` either.
-            let pkg = self.typed.store.universe.unsafe_pkg;
-            let findings = Arc::from([]);
-            return Outcome::Checked { pkg, findings };
+            return Outcome::Checked {
+                pkg: self.typed.store.universe.unsafe_pkg,
+                findings: Arc::from([]),
+                kept: None,
+            };
         }
         let to = |place: usize| package.deps_by_imp_path.get(place)?.to.as_ref();
-        let declined = |place: usize| {
-            let entry = to(place).and_then(|id| self.typed.done.get(id));
-            entry.is_some_and(|entry| !matches!(entry.outcome, Outcome::Checked { .. }))
-        };
-        if (0..imports.len()).any(declined) {
+        if self.imports_declined(package) {
             return Outcome::Declined;
         }
         let uris = &package.compiled_go_files;
@@ -322,15 +342,41 @@ impl<T: Texts> Pass<'_, T> {
                 self.typed.stuck = true;
                 Outcome::Declined
             }
-            Ok(checked) => {
-                let sources = Sources::new(uris, &files, checked.base);
-                let related = self.request.related;
-                let findings = findings::of(&sources, &checked, related).into();
-                let pkg = checked.pkg;
-                Outcome::Checked { pkg, findings }
-            }
+            Ok(checked) => self.outcome(package, &files, checked),
             Err(_) => Outcome::Declined,
         }
+    }
+
+    /// What is kept of `checked`, the check of `package` in `files`.
+    fn outcome(&self, package: &Package, files: &[File<'_>], checked: Checked) -> Outcome {
+        let sources = Sources::new(&package.compiled_go_files, files, checked.base);
+        let findings = findings::of(&sources, &checked, self.request.related).into();
+        let pkg = checked.pkg;
+        let kept = self.keeps(package).then(|| Arc::new(checked));
+        Outcome::Checked {
+            pkg,
+            findings,
+            kept,
+        }
+    }
+
+    /// Whether a package that `package` imports was looked at and not
+    /// checked.
+    fn imports_declined(&self, package: &Package) -> bool {
+        let declined = |import: &Import| {
+            let entry = import.to.as_ref().and_then(|id| self.typed.done.get(id));
+            entry.is_some_and(|entry| !matches!(entry.outcome, Outcome::Checked { .. }))
+        };
+        package.deps_by_imp_path.iter().any(declined)
+    }
+
+    /// Whether what the checker found in the files of `package` is
+    /// kept after its findings are made: for the package a request
+    /// asks for, and for one with an open file, which the next
+    /// request is likely about.
+    fn keeps(&self, package: &Package) -> bool {
+        let open = |uri: &Uri| matches!(self.texts.stamp(uri.as_str()), Stamp::Open(_));
+        self.asked == Some(&package.id) || package.compiled_go_files.iter().any(open)
     }
 }
 
@@ -356,17 +402,11 @@ impl Typed {
             texts,
             settled: HashSet::new(),
             path: Vec::new(),
+            asked: None,
         };
         let mut found = Vec::with_capacity(ids.len());
         for id in ids {
-            pass.settle(id);
-            if pass.typed.stuck {
-                // Once more in a store that no check is stuck in, so
-                // that one package does not take the others with it.
-                pass.typed.renew();
-                pass.settled.clear();
-                pass.settle(id);
-            }
+            pass.settle_unstuck(id);
             let entry = pass.typed.done.get(*id);
             found.push(entry.and_then(|entry| match &entry.outcome {
                 Outcome::Checked { findings, .. } => Some(Arc::clone(findings)),
@@ -374,6 +414,43 @@ impl Typed {
             }));
         }
         found
+    }
+
+    /// What the checker found in the package `id` of the graph of
+    /// `request`, for a request about one of its files: gopls's
+    /// `Snapshot.TypeCheck` of one package. Nothing for a package
+    /// that is not checked. The objects and types it names are those
+    /// of [`Self::store`].
+    pub fn inspect<T: Texts>(
+        &mut self,
+        request: Request<'_>,
+        texts: &T,
+        id: &Id,
+    ) -> Option<Arc<Checked>> {
+        if self.stuck {
+            self.renew();
+        }
+        let mut pass = Pass {
+            typed: self,
+            request,
+            texts,
+            settled: HashSet::new(),
+            path: Vec::new(),
+            asked: Some(id),
+        };
+        // A package the checker is stuck in, or one checked after it,
+        // has no answer either way: the next walk starts a new store.
+        pass.settle(id);
+        match &self.done.get(id)?.outcome {
+            Outcome::Checked { kept, .. } => kept.clone(),
+            Outcome::Declined | Outcome::Passed => None,
+        }
+    }
+
+    /// The types and objects of the checked packages.
+    #[must_use]
+    pub const fn store(&self) -> &Store {
+        &self.store
     }
 
     /// Starts a new store. Of the checks, those stand that declined

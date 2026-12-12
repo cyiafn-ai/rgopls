@@ -1,22 +1,26 @@
 //! The types of the packages a view works on, as its diagnosis asks
 //! for them: gopls's `Snapshot.PackageDiagnostics`, and what the rest
 //! of its `diagnose` does with packages that this server does not do
-//! yet.
+//! yet. Also the checked package of a file, as a request about the
+//! file asks for it.
 
 use std::io::Write;
 use std::sync::Arc;
 
+use gocheck::{Checked, FileInfo};
 use gomodfile::File;
+use jsonrpc::ResponseError;
 
 use super::client::Level;
 use super::diagnose::path;
 use super::diagnostics::{COMPILER, Coded, Diagnostic, ERROR, Related, Report, SYNTAX};
 use super::options::Ability;
+use super::orphans;
 use super::server::Server;
 use super::view::View;
 use crate::metadata::{Id, Package};
 use crate::settings::Text;
-use crate::typecheck::{Finder, Finding, Request};
+use crate::typecheck::{Finder, Finding};
 use crate::views::Source as _;
 
 /// What the server says where gopls checks the types of a package
@@ -81,13 +85,9 @@ pub fn packages<W: Write>(
             .is_some_and(|package| listed_whole(package))
     };
     let checkable: Vec<&Id> = ids.iter().filter(whole).collect();
-    let request = Request {
-        graph,
-        kind: view.definition.kind,
-        release: view.folder.env.go_version,
-        related: server.options.can(Ability::RelatedInformation),
-    };
-    let found = view.typed.diagnose(request, &server.session, &checkable);
+    let (typed, request) = view.checker(server.options.can(Ability::RelatedInformation));
+    let found = typed.diagnose(request, &server.session, &checkable);
+    let graph = &view.packages.graph;
     let mut all = checkable.len() == ids.len();
     for (id, findings) in checkable.iter().zip(found) {
         let Some(findings) = findings else {
@@ -154,4 +154,53 @@ pub fn workspace<W: Write>(server: &mut Server<W>, place: usize, report: &mut Re
         .cloned()
         .collect();
     packages(server, place, &ids, false, report);
+}
+
+/// The package of a file after the check, for a request about the
+/// file.
+pub struct Held {
+    /// What the checker found in the package.
+    checked: Arc<Checked>,
+    /// Where the file is among the files of the package.
+    at: usize,
+}
+
+impl Held {
+    /// What the checker found in the file.
+    pub fn info(&self) -> Option<&FileInfo> {
+        self.checked.files.get(self.at)
+    }
+}
+
+/// The checked package that a request about the Go file `uri`, a
+/// clean URI, works on in the view at `place`: the one with the
+/// fewest files for the compiler, after the `go` command is asked
+/// about a file without a package. gopls's `NarrowestPackageForFile`.
+/// The inner error is gopls's, for a file that has no package.
+///
+/// # Errors
+///
+/// [`UNCHECKED`] for a package that is not checked here.
+pub fn package_of<W: Write + Send>(
+    server: &mut Server<W>,
+    place: usize,
+    uri: &str,
+) -> Result<Result<Held, String>, ResponseError<'static>> {
+    let unchecked = || ResponseError::new(0, UNCHECKED.to_owned());
+    orphans::seek(server, place, uri);
+    let related = server.options.can(Ability::RelatedInformation);
+    let view = server.views.get_mut(place).ok_or_else(unchecked)?;
+    let Some(package) = view.packages.narrowest(uri) else {
+        return Ok(Err(format!("no package metadata for file {uri}")));
+    };
+    let files = &package.compiled_go_files;
+    let at = files.iter().position(|file| file.as_str() == uri);
+    let at = at.filter(|_| listed_whole(package)).ok_or_else(unchecked)?;
+    let id = package.id.clone();
+    let (typed, request) = view.checker(related);
+    let checked = typed.inspect(request, &server.session, &id);
+    Ok(Ok(Held {
+        checked: checked.ok_or_else(unchecked)?,
+        at,
+    }))
 }

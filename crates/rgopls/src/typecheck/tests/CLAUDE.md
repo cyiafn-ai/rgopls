@@ -12,6 +12,9 @@ shows. Nothing here runs a server or a `go` command.
 - `imports.rs` tests the words for an import without a package in
   each kind of view, the refusal of a package internal to another
   tree, and the import the `go` command said nothing of.
+- `inspect.rs` tests the package a request asks for: what a
+  diagnosis keeps of a check, the one more check of a package on
+  disk, and the packages that give a request nothing.
 - `places.rs` tests where an error that the checker gave one place
   ends (gopls's `typeErrorEndPos`), and that a finding is placed in
   the UTF-16 units of its line.

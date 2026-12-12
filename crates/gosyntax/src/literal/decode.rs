@@ -252,14 +252,26 @@ fn push_unit(input: &mut &[u8], quote: u8, value: &mut Vec<u8>) -> Result<(), Un
 /// [`UnquoteError::Syntax`] when `text` is empty, starts with `quote`
 /// unescaped, or starts with a backslash and no escape sequence of Go.
 pub fn unquote_char(text: &[u8], quote: u8) -> Result<u32, UnquoteError> {
+    unquote_first(text, quote).map(|(value, _)| value)
+}
+
+/// The value [`unquote_char`] gives for the start of `text`, and how
+/// many bytes of `text` spell it: where the tail of
+/// `strconv.UnquoteChar` starts.
+///
+/// # Errors
+///
+/// Those of [`unquote_char`].
+pub fn unquote_first(text: &[u8], quote: u8) -> Result<(u32, usize), UnquoteError> {
     if text.first() == Some(&quote) && matches!(quote, b'\'' | b'"') {
         return Err(UnquoteError::Syntax);
     }
     let mut input = text;
-    Ok(match next_unit(&mut input, quote)? {
+    let value = match next_unit(&mut input, quote)? {
         Unit::Byte(code) => code,
         Unit::Char(ch) => u32::from(ch),
-    })
+    };
+    Ok((value, text.len() - input.len()))
 }
 
 /// Appends `ch` to `value` as UTF-8.

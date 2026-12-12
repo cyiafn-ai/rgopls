@@ -5,11 +5,13 @@ use std::io::Write;
 
 use jsonrpc::ResponseError;
 use lsptypes::Value;
+use protocol::{Position, Range};
 
 use super::changed;
 use super::diagnose;
 use super::round;
 use super::server::{Server, State};
+use super::sync;
 use super::view::View;
 use crate::golang::File;
 use crate::kind::Kind;
@@ -164,4 +166,29 @@ where
         Ok(text) => Read::Go(answer(&File::parse(&text))),
         Err(error) => Read::Unread(error),
     }
+}
+
+/// The selection that the parameters `params` of a request about a
+/// place in a file name: their `range`, which is gopls's own addition
+/// to the protocol, or their `position` where the range is missing or
+/// all zero. What gopls does with them before it calls the method.
+///
+/// # Errors
+///
+/// gopls's words for a position outside the range, with code 0.
+pub fn selection(params: Option<Value<'_, '_>>) -> Result<Range, ResponseError<'static>> {
+    let field = |name: &str| params?.field(name);
+    let at = sync::position(field("position"));
+    let range = sync::range(field("range"));
+    if range == Range::default() {
+        return Ok(Range { start: at, end: at });
+    }
+    let key = |position: Position| (position.line, position.character);
+    if key(range.start) <= key(at) && key(at) <= key(range.end) {
+        return Ok(range);
+    }
+    let written = |position: Position| format!("{}:{}", position.line, position.character);
+    let (place, start, end) = (written(at), written(range.start), written(range.end));
+    let message = format!("position {place} is outside the provided range {start}-{end}.");
+    Err(ResponseError::new(0, message))
 }

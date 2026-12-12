@@ -107,6 +107,37 @@ loop:
 	typedFine = "package typed\n\n// F is fine.\nfunc F() int { return Helper() }\n"
 )
 
+// typedLists is a go command that lists packages for the folder
+// typed, and has nothing to tidy.
+func typedLists(packages string) standIn {
+	s := loading(goodSizes, reply{out: packages})
+	s.tidies = true
+	return s
+}
+
+// typedWith is a session in the folder typed with the go command s,
+// the settings options and the capabilities caps.
+func typedWith(s standIn, options, caps string, steps ...step) []step {
+	session := viewed([]string{"typed"}, options, caps, steps...)
+	session[0] = tool(s)
+	return session
+}
+
+// typedTested is what the go command lists of the package typed
+// with a test file in it: the package and the one made for its test.
+func typedTested() string {
+	tested := typedRoot + typedPackage("", "typed", []string{"a.go", "b.go", "a_test.go"}, `,"ForTest":"example.com/typed"`)
+	return strings.Replace(tested, `{"ImportPath":"example.com/typed","Dir":"`+workspace+`/typed","Name":"typed","GoFiles":["a.go","b.go","a_test.go"]`,
+		`{"ImportPath":"example.com/typed [example.com/typed.test]","Dir":"`+workspace+`/typed","Name":"typed","GoFiles":["a.go","b.go","a_test.go"]`, 1)
+}
+
+// typedOuter is what the go command lists of the tests outside the
+// package typed, in the file a_test.go.
+func typedOuter() string {
+	outer := typedPackage("", "typed_test", []string{"a_test.go"}, `,"ForTest":"example.com/typed"`)
+	return strings.Replace(outer, `{"ImportPath":"example.com/typed"`, `{"ImportPath":"example.com/typed_test [example.com/typed.test]"`, 1)
+}
+
 // typedSeeds are sessions in a folder whose packages the go command
 // lists, so that gopls checks their types and tells the editor what
 // is wrong with them: files on disk and open, errors of every shape,
@@ -120,21 +151,10 @@ func typedSeeds() [][]step {
 	related := `"capabilities":{"textDocument":{"publishDiagnostics":{"relatedInformation":true}}}`
 	soon := `"diagnosticsDelay":"20ms"`
 	loud := soon + `,"verboseOutput":true`
-	lists := func(packages string) standIn {
-		s := loading(goodSizes, reply{out: packages})
-		s.tidies = true
-		return s
-	}
-	with := func(s standIn, options, caps string, steps ...step) []step {
-		session := viewed([]string{"typed"}, options, caps, steps...)
-		session[0] = tool(s)
-		return session
-	}
+	lists, with := typedLists, typedWith
 	all := lists(typedAll)
 	const a, b = "typed/a.go", "typed/b.go"
-	tested := typedRoot + typedPackage("", "typed", []string{"a.go", "b.go", "a_test.go"}, `,"ForTest":"example.com/typed"`)
-	tested = strings.Replace(tested, `{"ImportPath":"example.com/typed","Dir":"`+workspace+`/typed","Name":"typed","GoFiles":["a.go","b.go","a_test.go"]`,
-		`{"ImportPath":"example.com/typed [example.com/typed.test]","Dir":"`+workspace+`/typed","Name":"typed","GoFiles":["a.go","b.go","a_test.go"]`, 1)
+	tested := typedTested()
 	older := strings.ReplaceAll(typedRoot, `"GoVersion":"1.27"`, `"GoVersion":"1.20"`)
 	newer := strings.ReplaceAll(typedRoot, `"GoVersion":"1.27"`, `"GoVersion":"1.99"`)
 	unversioned := strings.ReplaceAll(typedRoot, `,"GoVersion":"1.27"`, "")

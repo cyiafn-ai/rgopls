@@ -2,7 +2,7 @@
 //! there: what `furnish` of the recorder makes.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// What a session calls the directory it has to itself.
 pub(super) const PLACE: &str = "$DIR";
@@ -139,4 +139,32 @@ pub(super) fn furnished() -> (PathBuf, Places) {
     }
     let [dir, above] = [dir, home.clone()].map(|path| path.into_os_string().into_string().unwrap());
     (home, Places { dir, above })
+}
+
+/// Where the `go` command of a session writes down a command it ran,
+/// as its script names the file.
+const LOG: &str = r#""${0%/*}/../golog""#;
+
+/// Writes the `go` command `script` of a session as the only program
+/// of the directory `bin` of `home`, and returns that directory.
+///
+/// The script appends one line per command to a log. A shell writes a
+/// long line in parts, and the commands of one load run at the same
+/// time, so now and then two lines with an unsaved text in them came
+/// out as one with the parts mixed. The script written here puts the
+/// line in a file of the process first, which `cat` appends to the
+/// log in one write; `cat` is named by its path, since the `PATH` of
+/// a session holds the `go` command alone. A script that logs in
+/// another way must be taught the same here.
+pub(super) fn stand_in(home: &Path, script: &str) -> PathBuf {
+    let bin = home.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let own = LOG.replace("golog", "golog.$$");
+    let whole = script.replace(
+        &format!(">> {LOG}\n"),
+        &format!("> {own}\n/bin/cat {own} >> {LOG}\n"),
+    );
+    assert_eq!(whole == script, !script.contains("golog"), "{script}");
+    recorded::program(&bin.join("go"), &whole).unwrap();
+    bin
 }

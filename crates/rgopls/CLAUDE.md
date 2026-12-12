@@ -36,7 +36,8 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   packages: `tools/gofixtures/cmd/rgopls_decide.go`,
   `tools/gofixtures/cache/rgopls_views.go`,
   `tools/gofixtures/cache/rgopls_metadata.go` and
-  `tools/gofixtures/cache/rgopls_parse.go` are added to those packages
+  `tools/gofixtures/cache/rgopls_parse.go` are added to those packages,
+  `tools/gofixtures/golang/rgopls_highlight.go` to its `golang` package,
   and `tools/gofixtures/dump/` is the program. `record.sh table` writes the tables in `src/cli/table/`,
   `src/serve/table/`, `src/version/` and `src/views/`, `record.sh seeds` the answers the gate compares
   with, `record.sh all > FILE` the answers for 30,000 more argument
@@ -105,7 +106,14 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   it asks for document symbols (`dump/symbolled.go`), and `record.sh
   formatted > FILE` 5,000 in which it asks for formatting
   (`dump/formatted.go`), and `record.sh typed > FILE` 5,000 with
-  packages whose types gopls checks (`dump/typed.go`).
+  packages whose types gopls checks (`dump/typed.go`), and `record.sh
+  highlit > FILE` 5,000 in which it asks for highlights
+  (`dump/highlit.go`, with their seeds).
+  `record.sh highlight > FILE` records what gopls highlights for the
+  selections of 3,000 such files, each a package of its own
+  (`dump/highlight.go`, with the seeds in `dump/highlightseeds.go`),
+  for `RGOPLS_HIGHLIGHT=FILE cargo test --release -p rgopls
+  highlight_agrees`.
   `record.sh symbols > FILE` records the document symbols gopls finds
   in 30,000 such files (`dump/symbols.go`), for
   `RGOPLS_SYMBOLS=FILE cargo test --release -p rgopls symbols_agree`.

@@ -13,11 +13,16 @@
   `folders.tsv`, `goenv.tsv`, `loads.tsv`, `kept.tsv`, `files.tsv`,
   `asked.tsv`, `taken.tsv`, `retuned.tsv`, `landed.tsv`,
   `reloaded.tsv`, `folded.tsv`, `selected.tsv`, `symbolled.tsv`,
-  `formatted.tsv` and `typed.tsv`,
-  eight sessions at a time.
+  `formatted.tsv`, `typed.tsv` and `highlit.tsv`,
+  eight sessions at a time. It also tests the answers that say
+  something is not built by changing a seed: formatting with gofumpt,
+  and highlights in an assembly file, a template, a package with
+  type parameters, a package the `go` command lists with an error
+  and a file whose repair does not end.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
-  `$DIR` and `$HOME` for the paths.
+  `$DIR` and `$HOME` for the paths. `stand_in` writes the `go`
+  command of a session.
 - `unrecorded.rs` tests what the recorder cannot record of a session:
   requests that pile up behind one that waits for the editor, one of
   them cancelled before its turn, the parameters gopls dies of, a
@@ -131,7 +136,19 @@
   another module, `unsafe`, a package made for a test, a module
   of an older Go, a newer one and none, a `go` command of an older
   release, an import that nothing uses, and a package in a directory
-  `testdata`. All twenty-four are written by
+  `testdata`. `highlit.tsv` is for `textDocument/documentHighlight`,
+  in the same folder: without a view, files on disk and open, gopls's
+  range beside the position, places outside the file, files of other
+  kinds, files that are not there and files without a package, a
+  package made for a test, where a file of both is asked about in
+  the package itself, the package of the tests outside a package,
+  files that do not parse, right after a
+  change with the whole diagnosis an hour off, a file of another
+  package name, a change in an imported package, characters of two
+  UTF-16 units, and each of the eight texts of the highlight rules at
+  places an editor may ask about. The highlights of an answer are in
+  the order of the text: the recorder sorts gopls's. All twenty-five
+  are written by
   `../../../tools/gofixtures/record.sh seeds`, never by hand. They are
   separate files because a test may include at most a megabyte, so a
   new subject gets a group in the recorder's `seedGroups` and a file
@@ -182,8 +199,16 @@ the server here gets none.
 A session whose first line is `go 0 <script>` has a `go` command: a
 shell script that stands in for it, which the recorder writes to the
 directory `bin` beside `ws` and the test does too
-(`recorded::program`). That directory is the whole `PATH`, so the
-script uses nothing but what the shell has built in. It answers
+(`places::stand_in`). That directory is the whole `PATH`, so the
+script uses nothing but what the shell has built in. The test's
+copy differs in one thing: it writes a line of the log to a file of
+its process and appends that with `/bin/cat`, in one write. The
+shell writes a line longer than its buffer in parts, and the
+commands of one load run side by side, so two lines with an unsaved
+text of 20 kB came out mixed now and then, which failed the seed
+with the deep selection in a run of the gate from time to time. Two
+shells that append such lines at once mixed 14 of 600 lines as the
+recorder's script writes them and none of 3,000 this way. It answers
 `go env`, the release tags, `go version`, the sizes of types and the
 list of packages as the session wants them, fails for everything
 else, and writes each start down in a file
@@ -238,6 +263,12 @@ chance. Record them on a machine that does nothing else: the
 recorder takes a step for done after 200 ms of silence past the
 delay, and on a busy machine that cuts gopls short in one session of
 200.
+
+The sessions of `record.sh highlit` (`highlitSession`) do the same
+in the texts of the highlight seeds too, and ask for highlights
+between; three in five put the whole diagnosis off for an hour. They
+differ where the typed ones do, and a highlight in a package that is
+not checked is refused.
 
 gopls does part of its work on a folder after its last message about
 it, such as asking the `go` command about a folder it then has a view

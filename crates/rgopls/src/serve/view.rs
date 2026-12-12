@@ -18,7 +18,7 @@ use super::server::{Server, State};
 use crate::filters;
 use crate::load::Native;
 use crate::settings::{List, Settings};
-use crate::typecheck::Typed;
+use crate::typecheck::{Request, Typed};
 use crate::views::{Definition, Folder, GoEnv, Workspace};
 
 /// Why a view has no packages: gopls's `InitializationError`.
@@ -77,6 +77,19 @@ pub struct View {
 }
 
 impl View {
+    /// The checked packages of the view with what a check of them is
+    /// told: the graph, the kind of the view and its Go release, and
+    /// whether the editor reads related places (`related`).
+    pub const fn checker(&mut self, related: bool) -> (&mut Typed, Request<'_>) {
+        let request = Request {
+            graph: &self.packages.graph,
+            kind: self.definition.kind,
+            release: self.folder.env.go_version,
+            related,
+        };
+        (&mut self.typed, request)
+    }
+
     /// The path of the folder, as the editor wrote it.
     pub fn dir(&self) -> Cow<'_, str> {
         protocol::path_of(&self.folder.dir).unwrap_or_default()

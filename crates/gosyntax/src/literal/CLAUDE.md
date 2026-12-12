@@ -9,7 +9,9 @@ write the text of Go string and rune literals, `strconv.UnquoteChar`,
   and `unquote_prefix`, which reads the literal a text starts with as
   `QuotedPrefix` followed by `Unquote` does, and `unquote_char`, the
   value of the first character or escape of a literal, which
-  `go/constant` reads a rune literal with.
+  `go/constant` reads a rune literal with. `unquote_first` gives that
+  value with the number of bytes that spell it, for a walk along a
+  literal.
   It also has `parse_bool`, the one reading of `true` and `false` that the
   flag parsers of `crates/marker` and `crates/rgopls` share.
 - `encode.rs` is `Quote`: `quote`, `quote_bytes` and `quote_rune`, and

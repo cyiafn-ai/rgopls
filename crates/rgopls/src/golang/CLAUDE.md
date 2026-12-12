@@ -1,9 +1,10 @@
 # crates/rgopls/src/golang
 
 What gopls answers about the text of one Go file: its package
-`internal/golang`, a question at a time. Nothing here knows a session,
-a view or a package: `../serve` finds the file of a request and what
-the editor can do, and asks here.
+`internal/golang`, a question at a time. Nothing here knows a session
+or a view: `../serve` finds the file of a request and what the editor
+can do, and asks here. An answer that needs types is handed what
+`gocheck` found in the file and the store of its types.
 
 - `mod.rs` names the parts.
 - `file.rs` is `File`, a Go file as an answer reads it, gopls's
@@ -26,6 +27,16 @@ the editor can do, and asks here.
   `server.SelectionRange` makes them.
 - `symbols/` is the document symbols of a file: gopls's
   `golang.DocumentSymbols`.
+- `find.rs` is `innermost`, the nodes from the file down to the
+  innermost one that holds a part of the text: `Cursor.FindByPos` of
+  x/tools, which gopls's newer answers start from. It differs from
+  `enclosing::path` in that tokens are no children and comments are.
+  `inspect` there is Go's `ast.Inspect`.
+- `fmtstr.rs` is `parse`, the directives of a format string with the
+  arguments they format: `internal/fmtstr` of x/tools, as far as the
+  highlights need it.
+- `highlight/` is the highlights for a selection: gopls's
+  `golang.Highlight` after it has the package.
 - `tests.rs` compares `folding::ranges` with gopls on the records of
   `folding.tsv`, and with `RGOPLS_FOLDING=FILE` on those that
   `record.sh folding` wrote; `path` with Go on `enclosing.tsv` and
@@ -47,6 +58,16 @@ the editor can do, and asks here.
   each `start:end` as Go positions of a file of base 1, then the
   text; the answer is a line for each part: `exact` or `inexact`,
   then each node of the path as its Go type and its `Pos` and `End`.
+- `highlight.tsv` is nine Go files written by hand that are asked
+  about at every byte, the files of `folding.tsv` by hand and those
+  of `enclosing.tsv`, 30 files of calls with made-up format strings
+  asked at every byte, and 200 short files of gopls's source after
+  random edits, each a package of its own that can import nothing. A
+  record is the selections, each
+  `startLine:startCharacter-endLine:endCharacter`, then the text; the
+  answer is a line for each selection: the highlights in the order of
+  the text, each a range, `=` and `Text`, `Read` or `Write`, or
+  `error` and gopls's words. `highlight/tests.rs` reads it.
 - `selection.tsv` is the same files, syntax errors or not, each with
   seven positions and gopls's answer for each: the ranges from the
   innermost out, or `error` and gopls's words. `error unplaced` is
@@ -103,6 +124,12 @@ the editor can do, and asks here.
   blanks next to a node is in its range only when the node encloses
   it, as Go decides.
 
+- `FindByPos` takes the innermost node whose `Pos` and `End` hold
+  the part, both ends included, in the order of `ast.Inspect`, and
+  the file counts from its first byte to its last. A node after one
+  that starts past the part is not looked at. A comment group and a
+  comment are nodes there.
+
 ## Decisions
 
 - `ranges` walks the tree from the file down and does not read the
@@ -139,6 +166,8 @@ node was empty, which only two of those records showed. The two short
 files of `enclosing.tsv` show it now. `selection::ranges` agreed with
 gopls on all 30,399 files of `record.sh selection`, broken or not,
 after the repair was ported.
+
+Highlights: see `highlight/CLAUDE.md`.
 
 Folding:
 

@@ -121,13 +121,18 @@ pub fn did_open<W: Write + Send>(
     modify(server, job, Cause::Open, &mut changes)
 }
 
+/// The range that `value` holds.
+pub fn range(value: Option<Value<'_, '_>>) -> Range {
+    Range {
+        start: position(value.and_then(|range| range.field("start"))),
+        end: position(value.and_then(|range| range.field("end"))),
+    }
+}
+
 /// The range the content change `change` names, if it names one.
 fn range_of(change: Value<'_, '_>) -> Option<Range> {
-    let range = change.field("range").and_then(Value::pointee)?;
-    Some(Range {
-        start: position(range.field("start")),
-        end: position(range.field("end")),
-    })
+    let named = change.field("range").and_then(Value::pointee)?;
+    Some(range(Some(named)))
 }
 
 /// What the content changes `changes`, of which there is one at least,
