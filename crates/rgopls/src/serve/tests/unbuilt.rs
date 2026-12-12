@@ -104,6 +104,23 @@ pub(super) fn heard(session: &Session, steps: &[String], (id, pause): (i64, u64)
     until(session, &format!(r#""id":{id}"#))
 }
 
+/// Adds to `got` what the server of `session` goes on to say until
+/// `enough` holds of it, or for a while. The diagnosis is due at once
+/// after a change, but on a busy machine it can start after the
+/// request that ends `heard`.
+pub(super) fn listen_for<E: Fn(&[String]) -> bool>(
+    session: &Session,
+    got: &mut Vec<String>,
+    enough: E,
+) {
+    for id in 10..60 {
+        if enough(got) {
+            break;
+        }
+        got.extend(heard(session, &[], (id, 100)));
+    }
+}
+
 /// How many of the messages `got` hold `mark`.
 pub(super) fn count(got: &[String], mark: &str) -> usize {
     got.iter().filter(|body| body.contains(mark)).count()
@@ -142,8 +159,12 @@ fn closes(folder: &str) -> String {
 /// The text of the file `a.go` on disk.
 pub(super) const PLAIN: &str = r"package a\n";
 
-/// A file that is a program of its own.
-const ALONE: &str = r"//go:build ignore\n\npackage main\n";
+/// A text of the file `a.go` whose types the server cannot check yet,
+/// because it imports `C`: it says so wherever gopls checks them.
+pub(super) const DECLINED: &str = r#"package a\n\nimport \"C\"\n"#;
+
+/// A file that is a program of its own, and as little checked.
+const ALONE: &str = r#"//go:build ignore\n\npackage main\n\nimport \"C\"\n"#;
 
 /// A file in a directory that a view leaves out, so that the `go`
 /// command is not asked about it when it changes.
@@ -178,7 +199,8 @@ type Said = ([usize; 2], usize);
 
 /// How often the server says it would check types in a folder whose
 /// `go` command lists `listing`, and `named` for a Go file: when the
-/// view has loaded, and then when the file `a.go` is opened with the
+/// view has loaded, and then when the file `a.go`, which imports `C`
+/// on disk, is opened with the
 /// text `text`, each time before the view is diagnosed in full. With
 /// `work` the folder is a workspace of its one module. Returned with
 /// the number of loads the server logged.
@@ -188,6 +210,7 @@ fn said(listing: &str, named: &str, text: &str, work: bool) -> Said {
     if work {
         fs::write(root.join("m/go.work"), "go 1.27\n\nuse .\n").unwrap();
     }
+    fs::write(root.join("m/a.go"), "package a\n\nimport \"C\"\n").unwrap();
     let (mut session, mut got) = viewed(&root, &folder, NEVER);
     got.extend(heard(&session, &[], (8, 300)));
     let first = count(&got, UNCHECKED);
@@ -209,12 +232,12 @@ fn said(listing: &str, named: &str, text: &str, work: bool) -> Said {
 #[test]
 fn types_that_gopls_would_check_are_said() {
     let cases = [
-        (own(), String::new(), PLAIN, ([1, 1], 1)),
-        (far(""), String::new(), PLAIN, ([0, 0], 2)),
-        (far(""), named(), PLAIN, ([0, 0], 2)),
+        (own(), String::new(), DECLINED, ([1, 1], 1)),
+        (far(""), String::new(), DECLINED, ([0, 0], 2)),
+        (far(""), named(), DECLINED, ([0, 0], 2)),
         (far(""), named(), ALONE, ([0, 1], 2)),
     ];
-    let more = crowded().map(|(listing, want)| (listing, String::new(), PLAIN, want));
+    let more = crowded().map(|(listing, want)| (listing, String::new(), DECLINED, want));
     for (listing, named, text, want) in cases.into_iter().chain(more) {
         let got = said(&listing, &named, text, false);
         assert_eq!(got, want, "{listing} {named} {text}");
@@ -234,7 +257,7 @@ fn a_workspace_works_on_the_packages_of_its_modules() {
         (format!("{}\n{wide}", own()), [1, 1]),
     ];
     for (listing, want) in cases {
-        assert_eq!(said(&listing, "", PLAIN, true).0, want, "{listing}");
+        assert_eq!(said(&listing, "", DECLINED, true).0, want, "{listing}");
     }
 }
 

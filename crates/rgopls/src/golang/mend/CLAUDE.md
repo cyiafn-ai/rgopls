@@ -6,7 +6,8 @@ a broken file from the repaired tree, and from the repaired text where
 the repair added some.
 
 - `mod.rs` is `parse`, the loop of `parsego.Parse`, `Mended`, what it
-  gives, and `Fix`, the kinds of repair.
+  gives, `Fix`, the kinds of repair, and `full`, one parse in gopls's
+  mode.
 - `text.rs` is `Text`, the text of a parse with its line starts, and
   the arithmetic of gopls's `safetoken` on it.
 - `walk.rs` is the two walks: `fix_ast`, which changes the tree as it

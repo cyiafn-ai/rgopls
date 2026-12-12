@@ -3,6 +3,8 @@
 use std::borrow::Cow;
 
 use gosyntax::ast::{Pos, Tree};
+use gosyntax::parser::Parsed;
+use gosyntax::scanner::{Error, adjusted_error};
 use protocol::{Lines, MapError, Mapper, Position, Range};
 
 use super::mend::{self, Mended, Text};
@@ -77,6 +79,40 @@ impl<'src> File<'src> {
     #[must_use]
     pub const fn tree(&self) -> &Tree {
         &self.mended.parsed.tree
+    }
+
+    /// The tree with the scanner's tables of the text, as the type
+    /// checker reads a file.
+    #[must_use]
+    pub const fn parsed(&self) -> &Parsed {
+        &self.mended.parsed
+    }
+
+    /// The syntax errors of the text as it was given, in the order of
+    /// Go's sorted `scanner.ErrorList`: gopls's `ParseErr`.
+    #[must_use]
+    pub fn errors(&self) -> &[Error] {
+        &self.mended.errors
+    }
+
+    /// Whether Go places the first syntax error of the text in a file
+    /// that a line directive names, which is where gopls then looks
+    /// for the place of the error: Go's `Position.Filename` for it is
+    /// not the name of this file.
+    #[must_use]
+    pub fn displaced(&self) -> bool {
+        let Some(first) = self.mended.errors.first() else {
+            return false;
+        };
+        let mut directives = self.mended.parsed.directives.iter();
+        if !directives.any(|directive| directive.file.is_some()) {
+            return false;
+        }
+        // The tables of the text as it was given, which the errors
+        // are of.
+        let given = mend::full(self.given);
+        let at = adjusted_error(self.given, &given.lines, &given.directives, first);
+        at.file.is_some()
     }
 
     /// Whether the file has a syntax error.

@@ -9,18 +9,19 @@
 //! then is diagnosed in full. When all are, the open files that no
 //! view has a package for are told of.
 
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::time::{Duration, Instant};
 
 use super::changed::Turns;
-use super::client::{Level, Link};
+use super::client::Link;
 use super::diagnostics::{self, Report};
-use super::packages::UNCHECKED;
 use super::progress::{DONE, Work};
 use super::server::Server;
 use super::status;
 use super::view::View;
-use super::{diagnose, orphans};
+use super::{checking, diagnose, orphans};
+use crate::metadata::Id;
 use crate::settings::{Choice, Number};
 
 /// How far the diagnosis of one view has come.
@@ -200,7 +201,7 @@ fn fast<W: Write + Send>(server: &mut Server<W>, id: u32, uris: &[Box<str>]) -> 
     let Some(place) = place_of(server, id) else {
         return Instant::now();
     };
-    let mut checked = false;
+    let mut ids = BTreeSet::new();
     for uri in uris {
         let open = server.session.overlay(uri).is_some();
         let passed =
@@ -208,17 +209,20 @@ fn fast<W: Write + Send>(server: &mut Server<W>, id: u32, uris: &[Box<str>]) -> 
         if open && !server.views.get(place).is_some_and(passed) {
             orphans::seek(server, place, uri);
             let own = |view: &View| {
-                let package = view.packages.narrowest(uri);
-                package.is_some_and(|package| view.packages.works_on(&package.id))
+                let package = view.packages.narrowest(uri)?;
+                let works_on = view.packages.works_on(&package.id);
+                works_on.then(|| package.id.clone())
             };
-            checked |= server.views.get(place).is_some_and(own);
+            ids.extend(server.views.get(place).and_then(own));
         }
     }
-    if checked {
-        // gopls checks the types of the packages of the changed files
-        // that the view works on before it waits.
-        server.link.log(Level::Error, UNCHECKED);
-    }
+    // gopls checks the types of the packages of the changed files
+    // that the view works on before it waits, and says what is wrong
+    // with every file of them.
+    let ids: Vec<Id> = ids.into_iter().collect();
+    let mut report = Report::new();
+    checking::packages(server, place, &ids, true, &mut report);
+    diagnostics::update(server, place, report, false);
     let delay = server.views.get(place).map_or(0, |view| {
         view.folder.settings.number(Number::DIAGNOSTICS_DELAY)
     });

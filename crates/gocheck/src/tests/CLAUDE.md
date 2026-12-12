@@ -59,8 +59,9 @@
   gives from the universe, a package that the importer gives before it is
   checked to its end, how often an importer is asked, where a second
   package stands in the row of positions, the package name of each
-  import spec, and an importer that checks the package when it is
-  asked.
+  import spec, an importer that checks the package when it is
+  asked, and a package that is handed a name, which leaves out the
+  files of another.
 - `words.rs` tests what no record shows: the texts of `Unchecked`, the
   reason for a package outside the slice, that a package inside it is
   not declined, Go's number and name of each `Mode`, and that many shallow constants are not counted as depth.

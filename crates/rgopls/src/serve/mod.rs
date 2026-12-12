@@ -9,6 +9,7 @@
 
 mod capabilities;
 mod changed;
+mod checking;
 mod client;
 mod constrained;
 mod diagnose;
@@ -24,6 +25,7 @@ mod loading;
 mod lookup;
 mod options;
 mod orphans;
+mod overlay;
 mod packages;
 mod progress;
 mod round;

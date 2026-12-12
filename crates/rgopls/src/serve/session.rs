@@ -7,191 +7,19 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::mem;
-use std::sync::OnceLock;
 
 use protocol::{Lines, MapError, Mapper, Range};
 
-use super::head::{self, Head, Marks};
-use crate::kind::{Built, Kind};
+use super::head::{Head, Marks};
+use super::overlay::{Action, Modification, Overlay, Splice};
+use crate::kind::Kind;
 use crate::oserror::path_error;
-use crate::views::{Source, constraint_file};
+use crate::typecheck::{Stamp, Texts};
+use crate::views::Source;
 
 /// The URI of an open file as the editor wrote it, and with its path
 /// cleaned.
 pub type Placed = (Box<str>, Box<str>);
-
-/// A file the editor has open: gopls's `overlay`.
-#[derive(Debug)]
-pub struct Overlay {
-    /// The version the editor gave the text.
-    version: i32,
-    /// The text.
-    text: Vec<u8>,
-    /// The kind of file the editor said it is, if gopls knows the
-    /// language it named.
-    kind: Option<Kind>,
-    /// The URI of the file with its path cleaned, under which gopls
-    /// remembers that no view holds the file.
-    place: Box<str>,
-    /// Whether the text is what the file on disk holds, once that is
-    /// known: the editor saved it, or the two were compared.
-    saved: OnceLock<bool>,
-    /// The head of the text as a Go file, once it was looked at.
-    head: OnceLock<Head>,
-    /// The comments of the text that the `go` command reads, once
-    /// they were looked for.
-    marks: OnceLock<Marks>,
-    /// What decides the systems the text is built for, once it was
-    /// looked for: `views::constraint_file`.
-    constraints: OnceLock<Vec<u8>>,
-    /// Where the lines of the text start, once a range was looked for
-    /// in it. An edit of a range keeps the table up to date, so a text
-    /// is read for it once and not again after every change.
-    lines: OnceLock<Lines>,
-}
-
-impl Overlay {
-    /// The version the editor gave the text.
-    pub const fn version(&self) -> i32 {
-        self.version
-    }
-
-    /// The text.
-    pub fn text(&self) -> &[u8] {
-        &self.text
-    }
-
-    /// Where the lines of the text start. The text is read for them
-    /// once, and an edit of a range keeps them up to date.
-    pub fn lines(&self) -> &Lines {
-        self.lines.get_or_init(|| Lines::of(&self.text))
-    }
-
-    /// Whether the text is what the file at `path` holds on disk: the
-    /// editor saved it, or the two are the same. gopls's
-    /// `SameContentsOnDisk`, which it works out with every change.
-    /// Here the file is read when the answer is first needed for a
-    /// text.
-    pub fn is_on_disk(&self, path: &str) -> bool {
-        *self.saved.get_or_init(|| self.equals(path))
-    }
-
-    /// Whether the text is that of the file at `path` on disk right
-    /// now, whatever the editor saved.
-    pub fn equals(&self, path: &str) -> bool {
-        fs::read(path).is_ok_and(|disk| disk == self.text)
-    }
-
-    /// The head of the text as a Go file: its package clause and its
-    /// imports. The text is parsed once for each version of it.
-    pub fn head(&self) -> &Head {
-        self.head.get_or_init(|| Head::of(&self.text))
-    }
-
-    /// The comments of the text that the `go` command reads.
-    pub fn marks(&self) -> &Marks {
-        self.marks.get_or_init(|| head::marks(&self.text))
-    }
-
-    /// Where the package clause of the file names the package, if the
-    /// parser finds a name.
-    pub fn package_name(&self) -> Option<Range> {
-        self.head().name_at()
-    }
-
-    /// What decides the systems the text is built for as a file of
-    /// the kind `kind`.
-    fn constraints(&self, kind: Built) -> &[u8] {
-        self.constraints
-            .get_or_init(|| constraint_file(kind, &self.text))
-    }
-
-    /// Forgets what was read from the text, which has changed.
-    fn stale(&mut self) {
-        self.saved = OnceLock::new();
-        self.head = OnceLock::new();
-        self.marks = OnceLock::new();
-        self.constraints = OnceLock::new();
-    }
-
-    /// Makes `edit` in place: the bytes after the edit move, and
-    /// nothing is copied or read again but the new bytes. An edit past
-    /// the end of the text ends there.
-    fn edit(&mut self, edit: &Splice<'_>) {
-        let end = edit.end.min(self.text.len());
-        let start = edit.start.min(end);
-        self.text.splice(start..end, edit.new.bytes());
-        if let Some(lines) = self.lines.get_mut() {
-            lines.replaced(&self.text, start, end, edit.new.len());
-        }
-        // A text without a comment the `go` command reads has none
-        // after an edit that wrote nothing of one.
-        let unmarked = self.marks.get().is_some_and(Vec::is_empty);
-        let still = unmarked && !head::edit_may_mark(&self.text, start, edit.new.len());
-        self.stale();
-        if still {
-            self.marks = OnceLock::from(Marks::new());
-        }
-    }
-
-    /// Takes the text `text` in the version `version`.
-    fn replace(&mut self, version: i32, text: Vec<u8>) {
-        self.version = version;
-        self.text = text;
-        self.lines = OnceLock::new();
-        self.stale();
-    }
-}
-
-/// An edit of an open file: new text in place of a range of its bytes.
-/// [`Session::splice`] finds the bytes of a range in the text as it is
-/// then.
-#[derive(Debug)]
-pub struct Splice<'a> {
-    /// The offset of the first byte that goes.
-    start: usize,
-    /// The offset after the last byte that goes.
-    end: usize,
-    /// What comes in their place.
-    new: &'a str,
-}
-
-impl<'a> Splice<'a> {
-    /// The edit that puts `new` in place of the bytes from `start` up to
-    /// `end`.
-    pub const fn at(start: usize, end: usize, new: &'a str) -> Self {
-        Self { start, end, new }
-    }
-}
-
-/// What happened to a file: gopls's `file.Action`, with what comes with
-/// each.
-#[derive(Debug)]
-pub enum Action<'a> {
-    /// The editor opened it with this version and text, as a file of
-    /// this kind if it named a language gopls knows.
-    Open(i32, Vec<u8>, Option<Kind>),
-    /// The editor changed it to this version and text.
-    Change(i32, Vec<u8>),
-    /// The editor changed it to this version with one edit.
-    Edit(i32, Splice<'a>),
-    /// The editor saved it, and may say with what text.
-    Save(Option<&'a str>),
-    /// The editor closed it.
-    Close,
-    /// It was created, changed or deleted on disk.
-    OnDisk,
-}
-
-/// One thing that happened to the file `uri`: gopls's
-/// `file.Modification`.
-#[derive(Debug)]
-pub struct Modification<'a> {
-    /// The file, as the editor names it.
-    pub uri: &'a str,
-    /// What happened to it.
-    pub action: Action<'a>,
-}
 
 /// The files of a session.
 #[derive(Debug, Default)]
@@ -203,6 +31,12 @@ pub struct Session {
     /// of the view it found, which it remembers also when it found
     /// none: its `viewMap`.
     sought: HashMap<Box<str>, Option<u32>>,
+    /// How many changes to the texts of files there were so far.
+    editions: u64,
+    /// The files that were saved, closed or changed on disk, each
+    /// with the number of the last such change: what was read of the
+    /// file on disk before does not hold any more.
+    on_disk: HashMap<Box<str>, u64>,
 }
 
 /// Whether the last element of the path of `uri` is one of `names`.
@@ -249,7 +83,7 @@ impl Session {
     /// Returns Go's error when the file on disk cannot be read.
     pub fn text(&self, uri: &str) -> Result<Cow<'_, [u8]>, String> {
         if let Some(open) = self.overlays.get(uri) {
-            return Ok(Cow::Borrowed(&open.text));
+            return Ok(Cow::Borrowed(open.text()));
         }
         // The decoder has read the URI as that of a file.
         let path = protocol::path_of(uri).unwrap_or_default();
@@ -271,7 +105,7 @@ impl Session {
         new: &'a str,
     ) -> Option<Result<Splice<'a>, MapError>> {
         let open = self.overlays.get(uri)?;
-        let offsets = Mapper::with_lines(&open.text, open.lines()).range_offsets(range);
+        let offsets = Mapper::with_lines(open.text(), open.lines()).range_offsets(range);
         Some(offsets.map(|(start, end)| Splice::at(start, end, new)))
     }
 
@@ -284,7 +118,7 @@ impl Session {
         // any as it is.
         let marks = open.marks().clone();
         open.head();
-        Some((open.head.take().unwrap_or_default(), marks))
+        Some((open.take_head(), marks))
     }
 
     /// Whether gopls takes the folder remembered as `place` for one it
@@ -310,7 +144,7 @@ impl Session {
     pub fn places(&self) -> Vec<Placed> {
         let places = self.overlays.iter();
         places
-            .map(|(uri, open)| (uri.clone(), open.place.clone()))
+            .map(|(uri, open)| (uri.clone(), open.place().into()))
             .collect()
     }
 
@@ -370,26 +204,6 @@ impl Session {
         Ok(changes.iter().zip(rebuilt).any(regroups))
     }
 
-    /// Makes the change `action`, one to the text, to the open file
-    /// `open` at `uri`, and returns whether that changed what decides
-    /// the systems the file is built for.
-    fn rewrite(open: &mut Overlay, uri: &str, action: &mut Action<'_>) -> bool {
-        // The kind the editor named, or else the one of the name:
-        // gopls's `fileKind`.
-        let named = || Kind::of_path(&protocol::path_of(uri).unwrap_or_default());
-        let built = open.kind.or_else(named).and_then(Kind::built);
-        let before = built.map(|kind| open.constraints(kind).to_vec());
-        match action {
-            Action::Change(version, text) => open.replace(*version, mem::take(text)),
-            Action::Edit(version, edit) => {
-                open.version = *version;
-                open.edit(edit);
-            }
-            Action::Open(..) | Action::Save(_) | Action::Close | Action::OnDisk => {}
-        }
-        built.is_some_and(|kind| before.as_deref() != Some(open.constraints(kind)))
-    }
-
     /// gopls's error for `change` if it does not fit the files that
     /// are open: a change to the text of a file that is not open, its
     /// save or its end, and a save with another text.
@@ -398,7 +212,7 @@ impl Session {
         match (&change.action, self.overlays.get(uri)) {
             (Action::Open(..) | Action::OnDisk, _) => None,
             (_, None) => Some(format!("updateOverlays: modifying unopened overlay {uri}")),
-            (Action::Save(Some(text)), Some(open)) if text.as_bytes() != open.text.as_slice() => {
+            (Action::Save(Some(text)), Some(open)) if text.as_bytes() != open.text() => {
                 Some(format!("updateOverlays: overlay {uri} changed on save"))
             }
             (_, Some(_)) => None,
@@ -413,36 +227,53 @@ impl Session {
             return Err(error);
         }
         let uri = change.uri;
+        self.editions += 1;
+        let edition = self.editions;
+        if matches!(
+            change.action,
+            Action::Save(_) | Action::Close | Action::OnDisk
+        ) {
+            self.on_disk.insert(uri.into(), edition);
+        }
         let open = self.overlays.get_mut(uri);
         match (&mut change.action, open) {
             (Action::Open(version, text, kind), _) => {
                 let place = protocol::cleaned(uri).unwrap_or_default();
-                let overlay = Overlay {
-                    version: *version,
-                    text: mem::take(text),
-                    kind: *kind,
-                    place: place.into(),
-                    saved: OnceLock::new(),
-                    head: OnceLock::new(),
-                    marks: OnceLock::new(),
-                    constraints: OnceLock::new(),
-                    lines: OnceLock::new(),
-                };
+                let text = mem::take(text);
+                let overlay = Overlay::opened((*version, edition), text, *kind, place.into());
                 self.overlays.insert(uri.into(), overlay);
             }
             // gopls then compares the text with the file anew.
-            (Action::OnDisk, Some(open)) => open.saved = OnceLock::new(),
+            (Action::OnDisk, Some(open)) => open.compare_anew(),
             // A change that names no open file was refused.
             (_, None) => {}
             (Action::Close, Some(_)) => {
                 self.overlays.remove(uri);
             }
             (action @ (Action::Change(..) | Action::Edit(..)), Some(open)) => {
-                return Ok(Self::rewrite(open, uri, action));
+                return Ok(open.rewrite(uri, action, edition));
             }
-            (Action::Save(_), Some(open)) => open.saved = OnceLock::from(true),
+            (Action::Save(_), Some(open)) => open.is_saved(),
         }
         Ok(false)
+    }
+}
+
+/// The session is where the type checker reads the files of a
+/// package from.
+impl Texts for Session {
+    fn read(&self, uri: &str) -> Option<Cow<'_, [u8]>> {
+        self.text(uri).ok()
+    }
+
+    fn stamp(&self, uri: &str) -> Stamp {
+        let open = self.overlays.get(uri);
+        let disk = || Stamp::Disk(self.on_disk.get(uri).copied().unwrap_or(0));
+        open.map_or_else(disk, |open| Stamp::Open(open.edition()))
+    }
+
+    fn lines(&self, uri: &str) -> Option<&Lines> {
+        self.overlays.get(uri).map(Overlay::lines)
     }
 }
 
@@ -454,7 +285,7 @@ impl Source for Session {
     }
 
     fn language(&self, uri: &str) -> Option<Kind> {
-        self.overlays.get(uri)?.kind
+        self.overlays.get(uri)?.kind()
     }
 
     /// An open file is there, and so is a file on disk that can be

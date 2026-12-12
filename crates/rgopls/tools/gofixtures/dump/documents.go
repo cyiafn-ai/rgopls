@@ -55,14 +55,27 @@ func furnish(ws string) {
 		// there, one whose first module file is a directory and whose
 		// second does not parse, one that uses a file, one that uses
 		// nothing, and a module beside the one a workspace uses.
-		"wtwo/go.work":      "use (\n\t./one\n\t./two\n)\n",
-		"wdir/go.work":      "use (\n\t./d\n\t./p\n)\n",
-		"wdir/d/go.mod/":    "",
-		"wdir/p/go.mod":     "module example.com/p\n\nrequire (\n",
-		"wfile/go.work":     "use ./f\n",
-		"wfile/f":           "x\n",
-		"wempty/go.work":    "go 1.27\n",
-		"wout/other/go.mod": "module example.com/other\n",
+		"wtwo/go.work": "use (\n\t./one\n\t./two\n)\n",
+		"wdir/go.work": "use (\n\t./d\n\t./p\n)\n",
+		// A module whose packages have errors of the type checker.
+		"typed/go.mod":           "module example.com/typed\n\ngo 1.27\n",
+		"typed/a.go":             typedA,
+		"typed/b.go":             typedB,
+		"typed/sub/s.go":         typedSub,
+		"typed/use/u.go":         typedUse,
+		"typed/syn/x.go":         typedSynX,
+		"typed/syn/y.go":         typedSynY,
+		"typed/in/go.mod":        "module far.example\n",
+		"typed/in/in.go":         typedIn,
+		"typed/a_test.go":        typedTest,
+		"typed/unsafe/unsafe.go": "package unsafe\n",
+		"typed/testdata/t/t.go":  "package t\n\nvar X int = \"x\"\n",
+		"wdir/d/go.mod/":         "",
+		"wdir/p/go.mod":          "module example.com/p\n\nrequire (\n",
+		"wfile/go.work":          "use ./f\n",
+		"wfile/f":                "x\n",
+		"wempty/go.work":         "go 1.27\n",
+		"wout/other/go.mod":      "module example.com/other\n",
 		// A module with files to fold: one that folds, one with a
 		// syntax error, a text file and a directory with the name of
 		// a Go file.

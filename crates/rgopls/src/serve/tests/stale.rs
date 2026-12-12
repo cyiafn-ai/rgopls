@@ -6,8 +6,8 @@
 use std::fs;
 
 use super::unbuilt::{
-    APART, AT_ONCE, LOAD, MINE, PLAIN, THEIRS, UNCHECKED, changes, count, far, heard, opens, own,
-    package, staged,
+    APART, AT_ONCE, DECLINED, LOAD, MINE, PLAIN, THEIRS, UNCHECKED, changes, count, far, heard,
+    listen_for, opens, own, package, staged,
 };
 use super::views::viewed;
 
@@ -197,15 +197,9 @@ fn asks(settings: &str, (listing, before, change, want): &Change) -> Vec<String>
     let before: Vec<String> = before.iter().map(placed).collect();
     heard(&session, &before, (8, 300));
     let mut got = heard(&session, &[placed(change)], (9, 300));
-    // The diagnosis is due at once after the change, but on a busy
-    // machine it can start after the request that ends `heard`. Wait
-    // a while for the lists the case expects before judging.
-    for id in 10..60 {
-        if asked(&got, &folder).len() >= want.len() {
-            break;
-        }
-        got.extend(heard(&session, &[], (id, 100)));
-    }
+    listen_for(&session, &mut got, |got| {
+        asked(got, &folder).len() >= want.len()
+    });
     assert_eq!(session.end(true).code, 0);
     fs::remove_dir_all(root).unwrap();
     asked(&got, &folder)
@@ -269,11 +263,17 @@ fn a_package_that_stays_away_is_not_worked_on() {
         // Asked about a file, the command lists a package without it.
         let (root, path) = staged(&listing, &far(""));
         fs::write(root.join("again"), "").unwrap();
+        // The file imports `C`, so that the server says where it
+        // would check the types of its package.
+        fs::write(root.join("m/a.go"), "package a\n\nimport \"C\"\n").unwrap();
         let folder = format!("{path}/m");
         let (mut session, _) = viewed(&root, &folder, AT_ONCE);
-        let before = heard(&session, &[opens(&folder, "a.go", PLAIN)], (8, 300));
+        let before = heard(&session, &[opens(&folder, "a.go", DECLINED)], (8, 300));
         let imports = changes(&folder, "a.go", r#"package a\n\nimport \"fmt\"\n"#);
-        let after = heard(&session, &[imports], (9, 300));
+        let mut after = heard(&session, &[imports], (9, 300));
+        listen_for(&session, &mut after, |got| asked(got, &folder).len() >= 2);
+        // What the diagnosis says of types comes after its loads.
+        after.extend(heard(&session, &[], (60, 100)));
         assert_eq!(session.end(true).code, 0);
         assert_eq!(count(&before, UNCHECKED), 1, "{listing} {before:?}");
         assert_eq!(asked(&after, &folder), [OWN, "file=$F/a.go"], "{listing}");

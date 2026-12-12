@@ -40,6 +40,10 @@ type standIn struct {
 	// the first that fits: gopls asks for the packages a change made
 	// stale by their paths, and for those of one file by its name.
 	asked []asked
+	// Whether it runs go mod tidy, which gopls asks for when a view
+	// works on packages: it changes nothing, says nothing and writes
+	// nothing down, because gopls names a directory it makes up.
+	tidies bool
 }
 
 // An asked is what a stand-in says of the packages when its
@@ -143,8 +147,13 @@ func (s standIn) there(r reply) string {
 // where its text is. The notes have the paths and the texts instead,
 // with \n for the end of a line.
 func (s standIn) script() string {
+	tidy := ""
+	if s.tidies {
+		tidy = `case "$1 $2" in "mod tidy") exit 0 ;; esac
+`
+	}
 	return `#!/bin/sh
-tab=$(printf '\t')
+` + tidy + `tab=$(printf '\t')
 line=$PWD
 asked=$1
 for arg in "$@"; do

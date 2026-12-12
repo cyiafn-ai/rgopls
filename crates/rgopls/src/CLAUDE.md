@@ -25,6 +25,9 @@
   `directoryFilters` and the module cache.
 - `metadata/` is the packages of a view as gopls keeps them: what it
   makes of the packages of a load, and the graph they are in.
+- `typecheck/` is the types of the packages of a view, checked with
+  `gocheck` as gopls checks them with `go/types`, and what is wrong
+  with a package: the errors of the parser and of the type checker.
 - `golang/` is what gopls answers about the text of one Go file, a
   question at a time: so far the file as an answer reads it, repaired
   as gopls repairs a broken file, its folding ranges, its selection

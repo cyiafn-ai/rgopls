@@ -3,14 +3,15 @@
 
 use std::io::Write;
 
+use super::checking::UNCHECKED;
 use super::client::Level;
 use super::diagnose;
 use super::diagnostics::{Diagnostic, LIST, Report, WARNING};
 use super::loading;
 use super::lookup::view_of;
-use super::packages::{self, UNCHECKED};
+use super::overlay::Overlay;
+use super::packages;
 use super::server::Server;
-use super::session::Overlay;
 use super::unowned::{self, Listed, Said};
 use super::view::View;
 use crate::kind::Kind;
@@ -62,11 +63,8 @@ fn orphan<W>(server: &Server<W>, uri: &str, (message, data): Said, report: &mut 
         return;
     };
     let diagnostic = Diagnostic {
-        range,
-        severity: WARNING,
-        source: LIST,
-        message,
         data,
+        ..Diagnostic::new(range, WARNING, LIST, message)
     };
     report.insert(uri.to_owned(), vec![diagnostic]);
 }

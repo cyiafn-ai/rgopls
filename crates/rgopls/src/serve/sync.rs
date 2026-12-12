@@ -11,9 +11,10 @@ use protocol::{Lines, Mapper, Position, Range};
 
 use super::changed::{self, Turns};
 use super::client::Level;
+use super::overlay::{Action, Modification};
 use super::progress::DONE;
 use super::server::{Server, State};
-use super::session::{self, Action, Modification};
+use super::session;
 use super::{diagnostics, folders, lookup, round, watch};
 use crate::kind::Kind;
 

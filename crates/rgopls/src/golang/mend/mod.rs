@@ -100,7 +100,8 @@ pub fn parse(src: &[u8]) -> Mended {
 /// Parses `src` in the mode gopls parses a file for an answer: its
 /// `parsego.Full`, without Go's `SkipObjectResolution`, which the parser
 /// here has no need of.
-fn full(src: &[u8]) -> Parsed {
+#[must_use]
+pub fn full(src: &[u8]) -> Parsed {
     parse_file(src, Mode::ALL_ERRORS | Mode::PARSE_COMMENTS)
 }
 

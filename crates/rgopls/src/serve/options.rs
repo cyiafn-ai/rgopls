@@ -22,11 +22,13 @@ pub enum Ability {
     LineFoldingOnly,
     /// It shows the symbols of a file as a tree.
     HierarchicalSymbols,
+    /// It shows the other places a diagnostic is about.
+    RelatedInformation,
 }
 
 impl Ability {
     /// Every ability.
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Configuration,
         Self::DynamicConfiguration,
         Self::DynamicWatchedFiles,
@@ -34,6 +36,7 @@ impl Ability {
         Self::RelativePatterns,
         Self::LineFoldingOnly,
         Self::HierarchicalSymbols,
+        Self::RelatedInformation,
     ];
 
     /// Where the parameters of `initialize` announce the ability.
@@ -71,6 +74,12 @@ impl Ability {
                 "documentSymbol",
                 "hierarchicalDocumentSymbolSupport",
             ],
+            Self::RelatedInformation => &[
+                "capabilities",
+                "textDocument",
+                "publishDiagnostics",
+                "relatedInformation",
+            ],
         }
     }
 
@@ -84,6 +93,7 @@ impl Ability {
             Self::RelativePatterns => 16,
             Self::LineFoldingOnly => 32,
             Self::HierarchicalSymbols => 64,
+            Self::RelatedInformation => 128,
         }
     }
 }

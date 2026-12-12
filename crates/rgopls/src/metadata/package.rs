@@ -66,3 +66,34 @@ pub struct Package {
 pub fn of_arguments(id: &str) -> bool {
     id.contains(ARGUMENTS)
 }
+
+#[cfg(test)]
+impl Package {
+    /// The package `id`, built for the test of the package `tested`
+    /// if that is not empty, with the files `files` for the compiler
+    /// and nothing else: what a test starts from.
+    #[must_use]
+    pub fn plain(id: &str, tested: &str, files: &[&str]) -> Self {
+        let path = id.split(' ').next().unwrap_or(id);
+        let uris = files.iter().map(|file| Uri::of(&Arc::from(*file)));
+        Self {
+            id: Id::of(&Arc::from(id)),
+            pkg_path: PkgPath::of(&Arc::from(path)),
+            name: "a".into(),
+            go_files: Vec::new(),
+            compiled_go_files: uris.collect(),
+            ignored_files: Vec::new(),
+            other_files: Vec::new(),
+            asm_files: Vec::new(),
+            for_test: PkgPath::of(&Arc::from(tested)),
+            sizes: Sizes::DEFAULT,
+            errors: Vec::new(),
+            deps_by_imp_path: Vec::new(),
+            deps_by_pkg_path: Vec::new(),
+            module: None,
+            deps_errors: Vec::new(),
+            load_dir: Arc::from("/"),
+            standalone: false,
+        }
+    }
+}

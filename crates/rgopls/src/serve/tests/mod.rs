@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod checked;
 mod places;
 mod progress;
 #[cfg(unix)]

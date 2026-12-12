@@ -21,9 +21,6 @@ use crate::metadata::{
 use crate::settings::Flag;
 use crate::views::ViewType;
 
-/// What is logged where gopls would check the types of a package.
-pub const UNCHECKED: &str = "rgopls: checking the types of packages is not built yet";
-
 /// The packages of a view.
 #[derive(Debug, Default)]
 pub struct Packages {
@@ -358,38 +355,8 @@ pub fn take(session: &Session, view: &mut View, landed: Landed) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use gotypes::Sizes;
-
     use super::Packages;
-    use crate::metadata::{Graph, Id, Package, PkgPath, Uri};
-
-    /// The package `id`, built for the test of the package `tested`
-    /// if that is not empty, with the files `files` for the compiler.
-    fn package(id: &str, tested: &str, files: &[&str]) -> Package {
-        let path = id.split(' ').next().unwrap_or(id);
-        let uris = files.iter().map(|file| Uri::of(&Arc::from(*file)));
-        Package {
-            id: Id::of(&Arc::from(id)),
-            pkg_path: PkgPath::of(&Arc::from(path)),
-            name: "a".into(),
-            go_files: Vec::new(),
-            compiled_go_files: uris.collect(),
-            ignored_files: Vec::new(),
-            other_files: Vec::new(),
-            asm_files: Vec::new(),
-            for_test: PkgPath::of(&Arc::from(tested)),
-            sizes: Sizes::of("gc", "amd64").unwrap(),
-            errors: Vec::new(),
-            deps_by_imp_path: Vec::new(),
-            deps_by_pkg_path: Vec::new(),
-            module: None,
-            deps_errors: Vec::new(),
-            load_dir: Arc::from("/"),
-            standalone: false,
-        }
-    }
+    use crate::metadata::{Graph, Package};
 
     /// The package of a file is the one with the fewest files, and of
     /// two with as many the one whose ID comes first. A package built
@@ -399,6 +366,7 @@ mod tests {
     #[test]
     fn the_package_of_a_file_has_the_fewest_files() {
         let (a, b, c) = ("file:///a.go", "file:///b.go", "file:///c.go");
+        let package = Package::plain;
         let both = |files: &[&str], other: Package| vec![package("p", "", files), other];
         let cases = [
             (both(&[a, b], package("q", "", &[a])), Some("q")),
