@@ -76,7 +76,8 @@ fn go_files_ask_for_gopath_with_modules_too() {
         assert_eq!(refused, Err(NeedsGo::GopathEntry("rel".into())));
         let inside = listed(&files, ModuleMode::On, &["/r"], &["a.go"]);
         assert_eq!(inside, Ok(1), "GOPATH/src has the files, not GOPATH");
-        // A pattern does not ask.
-        assert_eq!(listed(&files, ModuleMode::On, &["rel"], &["."]), Ok(1));
+        // The `go` command stops over the entry whatever it lists.
+        let refused = listed(&files, ModuleMode::On, &["rel"], &["."]);
+        assert_eq!(refused, Err(NeedsGo::GopathEntry("rel".into())));
     });
 }

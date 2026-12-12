@@ -225,10 +225,26 @@ fn enter<F: Files>(loader: &mut Loader<'_, '_, F>, import: &Import<'_>) -> Step<
     loader.package(id)?.local = is_local_import(path);
     loader.by_path.insert(found.path.clone(), id);
     let Some(opened) = open(loader, id, import, found)? else {
+        check_read_ahead(loader, id)?;
         check_canonical(loader, id, import)?;
         return Ok(Entered::Arrived(Arrival { id, is_checked }));
     };
     Ok(Entered::Open(opened))
+}
+
+/// Leaves the listing to the `go` command where an error ended the
+/// loading of the package `id` before its imports, without modules. The
+/// `go` command reads those imports ahead of its listing or not, by a
+/// race, and a reading may be the first of a directory, which decides
+/// the error of its import comment.
+fn check_read_ahead<F: Files>(loader: &mut Loader<'_, '_, F>, id: PackageId) -> Step<()> {
+    let has_modules = loader.graph.is_some();
+    let imports = &loader.package(id)?.raw_imports;
+    let is_read = |path: &str| !matches!(path, "C" | "unsafe");
+    if has_modules || !imports.iter().any(|path| is_read(path)) {
+        return Ok(());
+    }
+    Err(NeedsGo::ReadAhead)
 }
 
 /// What Go's `load` does with the package `dep` of the import that

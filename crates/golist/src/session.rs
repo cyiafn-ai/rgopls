@@ -1,13 +1,16 @@
 //! What every step of a listing shares: the request, the main modules
 //! and the directories read so far.
 
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use gobuild::{Flavour, Package, Scanned};
 use gopath::{is_abs, join};
 
 use super::files::{Files, Kind};
 use super::gomod::Module;
-use super::gopathmode::sources;
-use super::mains::{Mains, find};
+use super::gopathmode::{check_entries, sources};
+use super::mains::{Mains, find, warning_unread};
 use super::modules::Modules;
 use super::named::{Asked, asked};
 use super::needs::{NeedsGo, Step};
@@ -30,13 +33,20 @@ pub struct Session<'a, F> {
     pub modules: Modules,
     /// `GOROOT/src`.
     pub goroot_src: String,
-    /// The `src` directories of GOPATH, for a listing without modules.
-    pub gopath_src: Vec<String>,
+    /// The `src` directories that a listing without modules looks for
+    /// packages in: the one of GOROOT, then those of GOPATH. With
+    /// modules it is the one of GOROOT alone. They are shared, so a
+    /// step can read directories while it goes over them, and no
+    /// lookup copies them.
+    pub sources: Rc<[String]>,
     /// What the `go` command writes to its standard error as it looks
     /// for packages.
     pub warnings: String,
     /// How many packages of the vendor directory it passed over.
     pub unlisted: usize,
+    /// The error of each package that a listing without modules found
+    /// nowhere, as the first importer got it.
+    pub missed: HashMap<Box<str>, Box<str>>,
 }
 
 /// A directory of a module.
@@ -51,18 +61,22 @@ pub struct InModule {
 impl<'a, F: Files> Session<'a, F> {
     /// Starts a listing: finds the main module of the request.
     pub(crate) fn new(files: &'a F, request: &'a Request<'a>) -> Step<Self> {
+        check_entries(request)?;
         let mut tree = Tree::new(files, request.module_cache);
         let asked = asked(&mut tree, request)?;
         let mut mains = match &asked {
-            // The `go` command answers before it looks for a module.
-            Asked::NotGo(_) => Mains::default(),
+            // The `go` command answers before it reads a module.
+            Asked::NotGo(_) => Mains {
+                warnings: warning_unread(&mut tree, request)?,
+                ..Mains::default()
+            },
             Asked::Patterns | Asked::Files(_) => find(&mut tree, request)?,
         };
-        let gopath_src = if mains.is_empty() {
+        let sources = if mains.is_empty() {
             tree.read_comments();
             sources(request)?
         } else {
-            Vec::new()
+            vec![request.goroot_src()]
         };
         let warnings = std::mem::take(&mut mains.warnings);
         Ok(Self {
@@ -72,9 +86,10 @@ impl<'a, F: Files> Session<'a, F> {
             modules: Modules::new(&mains),
             mains,
             goroot_src: request.goroot_src(),
-            gopath_src,
+            sources: sources.into(),
             warnings,
             unlisted: 0,
+            missed: HashMap::new(),
         })
     }
 
@@ -198,6 +213,21 @@ impl<'a, F: Files> Session<'a, F> {
             dir,
             &scanned.scanned,
         )))
+    }
+
+    /// What the directory `dir` holds for a walk over directories, or
+    /// `None` where there is no such directory: Go's `ImportDir` as
+    /// `MatchDirs` and `MatchPackages` call it, read by `go/build`
+    /// without import comments, with modules and without. A walk asks
+    /// only whether a directory has Go files, so a comment that would
+    /// make its one file invalid does not keep the directory.
+    pub(crate) fn import_walked(&mut self, dir: &str) -> Step<Option<Package>> {
+        let context = self.request.context;
+        let Some(scanned) = self.tree.scan(dir)? else {
+            return Ok(None);
+        };
+        let files = &scanned.scanned;
+        Ok(Some(Package::import(context, Flavour::Build, dir, files)))
     }
 
     /// What the Go files of the command line hold as a package, or

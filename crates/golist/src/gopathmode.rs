@@ -1,79 +1,69 @@
 //! A listing without modules, which the `go` command calls GOPATH mode:
-//! what the patterns name and what an import path resolves to there.
+//! what an import path resolves to there.
 //!
 //! The `go` command works without modules where GO111MODULE is `off`,
 //! or `auto` and no `go.mod` file is above the working directory. There
-//! is no first walk then. A directory is a package of its own, named
-//! after its path, and every other import is looked for in GOROOT and
-//! in the directories of GOPATH. What a directory of GOPATH holds is
-//! left to the `go` command.
+//! is no first walk then. A directory outside GOROOT and GOPATH is a
+//! package of its own, named after its path, and every other import is
+//! looked for in GOROOT and in the directories of GOPATH.
+
+use std::rc::Rc;
 
 use gopath::{clean, is_abs, join};
 use gosyntax::literal::{quote, quote_bytes};
 use gounicode::{is_print, is_space};
 
 use super::fault::DataFault;
-use super::files::{Files, Kind};
+use super::files::Files;
+use super::gopathfind::{Place, find, not_found, resolve_import_path, tried_vendor};
 use super::loader::{Import, Loader};
 use super::needs::{NeedsGo, Step};
 use super::package::{Loading, PackageId};
-use super::paths::{in_dir, is_local_import, parent};
-use super::pattern::Pattern;
+use super::paths::{in_dir, is_local_import};
 use super::request::Request;
 use super::resolve::{Found, Lookup};
-use super::roots::Matched;
 use super::session::Session;
 
-/// The `src` directories of GOPATH for `request`: Go's `gopath` of a
-/// build context. An entry that the `go` command stops at or warns
-/// about is left to it.
-pub fn sources(request: &Request<'_>) -> Step<Vec<String>> {
+/// Leaves the listing to the `go` command where an entry of GOPATH
+/// stops it as it starts, or has it warn: one that is no whole path,
+/// and GOROOT. It looks at them with modules and without.
+pub fn check_entries(request: &Request<'_>) -> Step<()> {
     let goroot = clean(request.toolchain.goroot);
-    let entries = request.gopath.iter().filter(|entry| !entry.is_empty());
-    let source = |entry: &&str| {
-        if !is_abs(entry) || clean(entry) == goroot {
-            return Err(NeedsGo::GopathEntry((*entry).into()));
-        }
-        Ok(join(entry, "src"))
-    };
-    entries.map(source).collect()
+    let is_refused =
+        |entry: &&&str| !entry.is_empty() && (!is_abs(entry) || clean(entry) == goroot);
+    let refused = request.gopath.iter().find(is_refused);
+    refused.map_or(Ok(()), |entry| Err(NeedsGo::GopathEntry((*entry).into())))
 }
 
-/// Leaves a directory in GOROOT or in GOPATH to the `go` command, which
-/// gives it the import path it has there.
+/// The `src` directories of GOROOT and then of GOPATH for `request`:
+/// Go's `SrcDirs` of a build context, for entries that
+/// [`check_entries`] let pass. An entry
+/// whose `src` directory is inside another or has another inside it,
+/// GOROOT's too, is left to the `go` command: a directory has two
+/// import paths there.
+pub fn sources(request: &Request<'_>) -> Step<Vec<String>> {
+    let mut all = vec![request.goroot_src()];
+    for entry in request.gopath.iter().filter(|entry| !entry.is_empty()) {
+        let source = join(entry, "src");
+        let is_nested =
+            |known: &String| in_dir(&source, known).is_some() || in_dir(known, &source).is_some();
+        if all.iter().any(is_nested) {
+            return Err(NeedsGo::GopathEntry((*entry).into()));
+        }
+        all.push(source);
+    }
+    Ok(all)
+}
+
+/// Leaves a directory in GOROOT or in GOPATH that an import names by
+/// its directory to the `go` command. The package keeps the name of the
+/// directory there, and the `go` command stops over what it imports.
 fn outside<F: Files>(session: &Session<'_, F>, dir: &str) -> Step<()> {
-    let goroot = [&session.goroot_src];
-    let mut sources = goroot.into_iter().chain(&session.gopath_src);
-    if sources.any(|source| in_dir(dir, source).is_some()) {
+    let sources = Rc::clone(&session.sources);
+    if sources.iter().any(|source| in_dir(dir, source).is_some()) {
         return Err(NeedsGo::InGopath);
     }
     Ok(())
-}
-
-/// Go's `ImportPathsQuiet`: what the patterns of the request name
-/// without modules. A directory stays as it is written, and the second
-/// walk makes its import path.
-pub fn matches<F: Files>(session: &Session<'_, F>) -> Step<Vec<Matched>> {
-    let written = session.request.patterns;
-    let patterns: Vec<Pattern> = if written.is_empty() {
-        vec![Pattern::clean(".")]
-    } else {
-        written.iter().map(|text| Pattern::clean(text)).collect()
-    };
-    let matched = |pattern: Pattern| {
-        if !pattern.is_literal() {
-            return Err(NeedsGo::Pattern(pattern.text));
-        }
-        if pattern.is_local() {
-            outside(session, &session.request.absolute(&pattern.text))?;
-        }
-        Ok(Matched {
-            packages: vec![pattern.text.clone()],
-            pattern,
-            fault: None,
-        })
-    };
-    patterns.into_iter().map(matched).collect()
 }
 
 /// Go's `makeImportValid`: what a character of a directory is in the
@@ -96,117 +86,19 @@ fn dir_to_import_path(dir: &str) -> String {
     join("_", &mapped)
 }
 
-/// A `vendor` directory above a package of GOROOT, and the directory a
-/// package would have in it.
-struct Vendored {
-    /// How much of the directory of the importer leads to the directory
-    /// that has `vendor`.
-    above: usize,
-    /// The directory of the package.
-    dir: String,
-}
-
-/// Where the `vendor` directories at and above `dir`, a directory under
-/// `GOROOT/src`, would have the package `path`, the nearest first.
-fn vendored<F: Files>(session: &mut Session<'_, F>, dir: &str, path: &str) -> Step<Vec<Vendored>> {
-    let floor = session.goroot_src.len();
-    let mut places = Vec::new();
-    let mut at = dir;
-    while at.len() >= floor {
-        if session.tree.is_dir(&join(at, "vendor"))? {
-            let above = at.len();
-            let dir = join(&join(at, "vendor"), path);
-            places.push(Vendored { above, dir });
+/// Keeps the error `text` of the package `path`, which is nowhere, if
+/// it is the first, and leaves the listing to the `go` command if it is
+/// another than the first. Go keeps one error for a path, the one of
+/// the importer it reads first, and it reads ahead of its listing.
+fn miss<F: Files>(session: &mut Session<'_, F>, path: &str, text: &str) -> Step<()> {
+    match session.missed.get(path) {
+        Some(first) if **first != *text => Err(NeedsGo::Lost),
+        Some(_) => Ok(()),
+        None => {
+            session.missed.insert(path.into(), text.into());
+            Ok(())
         }
-        at = parent(at);
     }
-    Ok(places)
-}
-
-/// Go's `hasGoFiles`: whether an entry of `dir` that is no directory is
-/// named as a Go file.
-fn has_go_files<F: Files>(session: &mut Session<'_, F>, dir: &str) -> Step<bool> {
-    let Some(id) = session.tree.open(dir)? else {
-        return Ok(false);
-    };
-    let entries = session.tree.dir(id).map_or(&[][..], |dir| &dir.entries);
-    let is_go =
-        |entry: &super::files::Entry| entry.kind != Kind::Dir && entry.name.ends_with(".go");
-    Ok(entries.iter().any(is_go))
-}
-
-/// Whether an element of `path` after the first is a major version such
-/// as `v2`: Go's `findVersionElement`.
-fn has_version_element(path: &str) -> bool {
-    let is_version = |element: &str| {
-        let digits = element.strip_prefix('v').unwrap_or_default();
-        !digits.is_empty()
-            && !digits.starts_with('0')
-            && digits != "1"
-            && digits.bytes().all(|digit| digit.is_ascii_digit())
-    };
-    path.split('/').skip(1).any(is_version)
-}
-
-/// Go's `resolveImportPath` without modules: the path of the package
-/// that the import `path` of `importer` names. A package of GOROOT
-/// takes a package from a `vendor` directory above it, and no other
-/// package has one here. Go does not ask whether `path` names a
-/// directory: the second walk does that before it comes here, and the
-/// test imports of a package that is not on the command line do not.
-pub fn resolve_import_path<F: Files>(
-    session: &mut Session<'_, F>,
-    importer: &Loading,
-    path: &str,
-) -> Step<String> {
-    let (from, dir) = (&*importer.public.import_path, &*importer.public.dir);
-    if in_dir(dir, &session.goroot_src).is_none() {
-        return Ok(path.into());
-    }
-    for place in vendored(session, dir, path)? {
-        if !has_go_files(session, &place.dir)? {
-            continue;
-        }
-        // Go cuts from the import path of the importer as many bytes
-        // as it cut from its directory.
-        let chopped = dir.len().saturating_sub(place.above);
-        if chopped == from.len().saturating_add(1) {
-            return Ok(format!("vendor/{path}"));
-        }
-        let kept = from.len().checked_sub(chopped);
-        let kept = kept.and_then(|kept| from.get(..kept));
-        return Ok(format!("{}/vendor/{path}", kept.ok_or(NeedsGo::Internal)?));
-    }
-    // GOROOT has a `go.mod` file, so the `go` command looks for a
-    // module that leaves a version out of the path, unless the path
-    // names a directory as it is.
-    if has_version_element(path) && !session.tree.is_dir(&join(&session.goroot_src, path))? {
-        return Err(NeedsGo::Versioned(path.into()));
-    }
-    Ok(path.into())
-}
-
-/// The error of Go's `build.Import` for a package that neither GOROOT
-/// nor GOPATH has. `goroot` and `gopath` are the directories it looked
-/// in.
-fn not_found(path: &str, goroot: &str, gopath: &[String]) -> String {
-    let mut text = format!("cannot find package {} in any of:", quote(path));
-    let mut add = |dir: &str, origin: &str| {
-        text.push_str("\n\t");
-        text.push_str(dir);
-        text.push_str(origin);
-    };
-    add(goroot, " (from $GOROOT)");
-    for (index, dir) in gopath.iter().enumerate() {
-        add(dir, if index == 0 { " (from $GOPATH)" } else { "" });
-    }
-    if gopath.is_empty() {
-        add(
-            "($GOPATH not set. For more details see: 'go help gopath')",
-            "",
-        );
-    }
-    text
 }
 
 /// What the import `path` of `importer`, or of the command line,
@@ -244,26 +136,20 @@ pub fn lookup<F: Files>(
             "import {quoted}: cannot import absolute path"
         )));
     }
-    let in_goroot = join(&session.goroot_src, &resolved);
-    if session.tree.is_dir(&in_goroot)? {
-        return Ok(found(resolved, in_goroot));
-    }
-    let mut in_gopath = Vec::with_capacity(session.gopath_src.len());
-    for source in &session.gopath_src {
-        let dir = join(source, &resolved);
-        if session.tree.is_dir(&dir)? {
-            return Err(NeedsGo::InGopath);
-        }
-        in_gopath.push(dir);
-    }
-    // For an importer in GOROOT Go's error also names the `vendor`
-    // directories above it. Go keeps one error for a path, the one of
-    // the importer it reads first.
-    let dir = importer.map(|importer| &*importer.public.dir);
-    if dir.is_some_and(|dir| in_dir(dir, &session.goroot_src).is_some()) {
-        return Err(NeedsGo::Lost);
-    }
-    Ok(refused(not_found(&resolved, &in_goroot, &in_gopath)))
+    let tried = match find(session, &resolved)? {
+        Place::Dir(dir) => return Ok(found(resolved, dir)),
+        Place::Nowhere(tried) => tried,
+    };
+    // Where the `go` command found no `vendor` directory with the
+    // package for an importer, `go/build` looks again, and names the
+    // directories in its error.
+    let vendor = match importer {
+        Some(importer) if resolved == path => tried_vendor(session, &importer.public.dir, path)?,
+        Some(_) | None => Vec::new(),
+    };
+    let text = not_found(&resolved, &vendor, &tried);
+    miss(session, &resolved, &text)?;
+    Ok(refused(text))
 }
 
 /// What the import comment of a directory asks of the path it is
@@ -351,7 +237,7 @@ pub fn check_canonical<F: Files>(
 
 #[cfg(test)]
 mod tests {
-    use super::{clean_import, dir_to_import_path, has_version_element, not_found};
+    use super::{clean_import, dir_to_import_path};
 
     #[test]
     fn a_directory_makes_an_import_path() {
@@ -369,24 +255,6 @@ mod tests {
     }
 
     #[test]
-    fn a_version_element_is_a_v_and_a_number_from_two() {
-        for (path, wanted) in [
-            ("a/v2", true),
-            ("a/v2/b", true),
-            ("a/v10", true),
-            ("v2/a", false),
-            ("a/v1", false),
-            ("a/v0", false),
-            ("a/v02", false),
-            ("a/v2x", false),
-            ("a/v", false),
-            ("a/b", false),
-        ] {
-            assert_eq!(has_version_element(path), wanted, "{path}");
-        }
-    }
-
-    #[test]
     fn a_clean_import_keeps_its_dot() {
         // Answers of Go's `cleanImport`.
         for (path, wanted) in [
@@ -400,17 +268,5 @@ mod tests {
         ] {
             assert_eq!(clean_import(path), wanted, "{path}");
         }
-    }
-
-    #[test]
-    fn a_package_that_is_nowhere_names_where_go_looked() {
-        let gopath = ["/p/src/x".to_owned(), "/q/src/x".to_owned()];
-        assert_eq!(
-            not_found("x", "/go/src/x", &gopath),
-            "cannot find package \"x\" in any of:\n\
-             \t/go/src/x (from $GOROOT)\n\
-             \t/p/src/x (from $GOPATH)\n\
-             \t/q/src/x"
-        );
     }
 }

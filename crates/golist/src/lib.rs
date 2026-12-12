@@ -17,6 +17,8 @@ mod files;
 mod glob;
 mod godebug;
 mod gomod;
+mod gopathfind;
+mod gopathmatch;
 mod gopathmode;
 mod ignore;
 mod importer;

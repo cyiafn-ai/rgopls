@@ -138,37 +138,89 @@ impl Mains {
 /// TMPDIR, which a request does not have.
 const TEMP_DIR: &str = "/tmp";
 
+/// The warning of the `go` command for a `go.mod` file in the first
+/// entry of GOPATH: the end of Go's `modload.Init`. It says so once it
+/// works with modules, and goes on with them all the same.
+fn gopath_warning<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<String> {
+    let Some(first) = request.gopath.first().filter(|entry| !entry.is_empty()) else {
+        return Ok(String::new());
+    };
+    let found = tree.kind(&join(first, "go.mod"))?;
+    Ok(found.map_or_else(String::new, |_| {
+        format!("go: warning: ignoring go.mod in $GOPATH {first}\n")
+    }))
+}
+
+/// How the `go` command starts: the choice of Go's `modload.Init`,
+/// which reads no module yet.
+enum Init {
+    /// Without modules.
+    Without,
+    /// With modules and none to read: GO111MODULE is `on`, and no
+    /// directory at or above the working directory has a `go.mod` file.
+    Nowhere,
+    /// With the modules of the `go.work` file `file`. `nearest` is the
+    /// nearest directory with a `go.mod` file at or above the working
+    /// directory.
+    Workspace {
+        file: String,
+        nearest: Option<Box<str>>,
+    },
+    /// With the module of this directory.
+    Alone(Box<str>),
+}
+
+/// Finds how the `go` command starts for a request.
+fn init<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Init> {
+    if request.modules == ModuleMode::Off {
+        return Ok(Init::Without);
+    }
+    let nearest = above(tree, request.dir, "go.mod", "")?;
+    if let Some(file) = work::find_file(tree, request)? {
+        return Ok(Init::Workspace { file, nearest });
+    }
+    match nearest {
+        None if request.modules == ModuleMode::Auto => Ok(Init::Without),
+        None => Ok(Init::Nowhere),
+        Some(root) if *root == *TEMP_DIR => Err(NeedsGo::NoModule),
+        Some(root) => Ok(Init::Alone(root)),
+    }
+}
+
+/// What the `go` command warns of as it starts where it then answers
+/// without reading a module: for Go files of the command line with an
+/// argument that is none.
+pub fn warning_unread<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<String> {
+    match init(tree, request)? {
+        Init::Without => Ok(String::new()),
+        Init::Nowhere | Init::Workspace { .. } | Init::Alone(_) => gopath_warning(tree, request),
+    }
+}
+
 /// Finds and reads the main modules of a request, as the `go` command
 /// does when it starts. There are none where the command works without
 /// modules.
 pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Mains> {
-    if request.modules == ModuleMode::Off {
-        return Ok(Mains::default());
-    }
-    let nearest = above(tree, request.dir, "go.mod", "")?;
-    if let Some(file) = work::find_file(tree, request)? {
-        let work = work::read(tree, request, &file)?;
-        let modules = work.modules;
-        return Ok(Mains {
-            at_cwd: nearest.and_then(|root| modules.iter().position(|module| module.root == root)),
-            modules,
-            work_dir: Some(work.dir),
-            replacements: work.replacements,
-            vendor: work.vendor,
-            needs_change: false,
-            warnings: work.warnings,
-            direct: work.direct,
-        });
-    }
-    let Some(root) = nearest else {
-        return match request.modules {
-            ModuleMode::Auto => Ok(Mains::default()),
-            ModuleMode::On | ModuleMode::Off => Err(NeedsGo::NoModule),
-        };
+    let root = match init(tree, request)? {
+        Init::Without => return Ok(Mains::default()),
+        Init::Nowhere => return Err(NeedsGo::NoModule),
+        Init::Workspace { file, nearest } => {
+            let work = work::read(tree, request, &file)?;
+            let modules = work.modules;
+            return Ok(Mains {
+                at_cwd: nearest
+                    .and_then(|root| modules.iter().position(|module| module.root == root)),
+                modules,
+                work_dir: Some(work.dir),
+                replacements: work.replacements,
+                vendor: work.vendor,
+                needs_change: false,
+                warnings: [gopath_warning(tree, request)?, work.warnings].concat(),
+                direct: work.direct,
+            });
+        }
+        Init::Alone(root) => root,
     };
-    if *root == *TEMP_DIR {
-        return Err(NeedsGo::NoModule);
-    }
     if in_dir(&root, request.toolchain.goroot).is_some() {
         return Err(NeedsGo::InGoroot);
     }
@@ -195,7 +247,7 @@ pub fn find<F: Files>(tree: &mut Tree<'_, F>, request: &Request<'_>) -> Step<Mai
         vendor,
         at_cwd: Some(0),
         needs_change,
-        warnings: String::new(),
+        warnings: gopath_warning(tree, request)?,
         direct,
     })
 }

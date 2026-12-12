@@ -3,7 +3,7 @@
 
 use gopath::{clean, is_abs};
 
-use super::paths::is_local_import;
+use super::paths::{has_path_prefix, is_local_import};
 
 /// What stands for a `vendor` element while a name is matched. A
 /// wildcard does not match it, so `./...` leaves vendored packages out.
@@ -148,9 +148,61 @@ impl Matcher {
     }
 }
 
+/// What a name must start like for it, or a name below it, to match a
+/// pattern: Go's `TreeCanMatchPattern`.
+#[derive(Clone, Debug)]
+pub struct TreeMatcher {
+    /// The pattern up to its first wildcard.
+    head: Box<str>,
+    /// Whether the pattern has a wildcard.
+    is_wild: bool,
+}
+
+impl TreeMatcher {
+    /// The matcher of `pattern`.
+    pub(crate) fn new(pattern: &str) -> Self {
+        let wild = pattern.find("...");
+        let head = pattern.get(..wild.unwrap_or(pattern.len()));
+        Self {
+            head: head.unwrap_or_default().into(),
+            is_wild: wild.is_some(),
+        }
+    }
+
+    /// Whether `name`, or a name below it, can match.
+    pub(crate) fn can_match(&self, name: &str) -> bool {
+        let leads_there = name.len() <= self.head.len() && has_path_prefix(&self.head, name);
+        leads_there || (self.is_wild && name.starts_with(&*self.head))
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Matcher, Pattern};
+    use super::{Matcher, Pattern, TreeMatcher};
+
+    #[test]
+    fn a_tree_can_match_as_go_says_it_can() {
+        // The table of Go's own test of `TreeCanMatchPattern`.
+        for (pattern, matching, others) in [
+            ("...", "foo", ""),
+            ("net", "net", "net/http"),
+            ("net/http", "net net/http", ""),
+            ("net...", "net netchan net/http", "not/http not/net/http"),
+            ("net/...", "net net/http", "not/http netchan"),
+            ("abc.../def", "abcxyz", "xyzabc"),
+            ("x/y/z/...", "x x/y x/y/z x/y/z/w", ""),
+            ("x/y/z", "x x/y x/y/z", "x/y/z/w"),
+            ("x/.../y/z", "x/a/b/c", "y/x/a/b/c"),
+        ] {
+            let matcher = TreeMatcher::new(pattern);
+            for name in matching.split_whitespace() {
+                assert!(matcher.can_match(name), "{pattern} can match {name}");
+            }
+            for name in others.split_whitespace() {
+                assert!(!matcher.can_match(name), "{pattern} cannot match {name}");
+            }
+        }
+    }
 
     #[test]
     fn patterns_are_cleaned_as_go_cleans_them() {

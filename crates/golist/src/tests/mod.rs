@@ -27,6 +27,9 @@ const SEEDS: &[u8] = include_bytes!("testdata/seeds.tsv");
 /// Go's answers for the seeds of the recorder without modules.
 const OUTSIDE: &[u8] = include_bytes!("testdata/outside.tsv");
 
+/// Go's answers for the seeds of the recorder with packages in GOPATH.
+const GOPATHS: &[u8] = include_bytes!("testdata/gopath.tsv");
+
 /// Go's answers for the seeds of the recorder with a `go.work` file.
 const WORKSPACES: &[u8] = include_bytes!("testdata/work.tsv");
 
@@ -182,8 +185,10 @@ fn answer(input: &[u8]) -> String {
     let root = format!("{WORK}/k0");
     memory.add(&root, archive, words[5] == "new");
     // The recorder makes the working directory, also where no file of
-    // the record is in it.
-    memory.add(&root, format!("-- {}/ --\n", words[8]).as_bytes(), false);
+    // the record is in it. It may be the directory of the files itself.
+    let dir = gopath::join(&root, words[8]);
+    memory.enter(&dir, Kind::Dir);
+    memory.dirs.entry(dir.clone()).or_default();
     let goroot = format!("{WORK}/goroot");
     // The mode of a record is GO111MODULE, then GOWORK where it is set,
     // then GOPROXY where it is `off` or the directory `proxy` beside
@@ -208,14 +213,14 @@ fn answer(input: &[u8]) -> String {
             "off" => WorkFile::Off,
             file => WorkFile::At(file),
         },
-        gopath: &[&format!("{root}/gopath")],
+        gopath: &[&format!("{root}/gopath"), &format!("{root}/gopath2")],
         module_cache: &format!("{root}/mc"),
         proxy: match goproxy {
             "off" => Proxy::Off,
             "dir" => Proxy::Dir(&proxy_dir),
             _ => Proxy::Servers,
         },
-        dir: &gopath::join(&root, words[8]),
+        dir: &dir,
         patterns: &words[9..],
         tests: words[6] == "test",
     };
@@ -232,7 +237,12 @@ fn listings_agree_with_go_on_the_seeds() {
 
 #[test]
 fn listings_agree_with_go_on_the_seeds_without_modules() {
-    assert_eq!(compare_within(LIMIT, OUTSIDE, answer), Ok(32));
+    assert_eq!(compare_within(LIMIT, OUTSIDE, answer), Ok(41));
+}
+
+#[test]
+fn listings_agree_with_go_on_the_seeds_in_gopath() {
+    assert_eq!(compare_within(LIMIT, GOPATHS, answer), Ok(58));
 }
 
 #[test]

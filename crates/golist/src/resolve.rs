@@ -14,6 +14,7 @@ use gobuild::{DirImports, ScanFault};
 use gopath::join;
 
 use super::files::Files;
+use super::gopathfind;
 use super::gopathmode;
 use super::importer::Chains;
 use super::locate::{locate, missing_text};
@@ -293,7 +294,7 @@ fn resolved<F: Files>(
         if graph.is_none() {
             // Without modules a path that names a directory stays as
             // it is written.
-            paths.insert(gopathmode::resolve_import_path(session, package, &path)?.into());
+            paths.insert(gopathfind::resolve_import_path(session, package, &path)?.into());
             continue;
         }
         let found = lookup(session, graph, Some(package), &path)?;

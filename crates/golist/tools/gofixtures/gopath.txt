@@ -1,0 +1,774 @@
+The seeds of the recorder for packages in GOPATH: without modules, with
+files beside m under /gopath and /gopath2, the two entries of GOPATH in
+that order. The head of seeds.txt says how a seed is written.
+
+==== gopath/src/x . mode=off test
+-- /gopath/src/x/x.go --
+package x
+
+import (
+	"fmt"
+	"x/a"
+)
+
+var _ = fmt.Sprint(a.A)
+-- /gopath/src/x/x_test.go --
+package x
+
+import "testing"
+
+func TestX(t *testing.T) {}
+-- /gopath/src/x/a/a.go --
+package a
+
+const A = 1
+==== gopath/src/x ./... mode=auto
+-- /gopath/src/x/x.go --
+package x
+-- /gopath/src/x/a/a.go --
+package a
+-- /gopath/src/x/a/deep/d.go --
+package d
+-- /gopath/src/x/nogo/README --
+no Go files
+-- /gopath/src/x/vendor/q/q.go --
+package q
+-- /gopath/src/x/testdata/t/t.go --
+package t
+-- /gopath/src/x/_u/u.go --
+package u
+-- /gopath/src/x/.h/h.go --
+package h
+==== gopath/src/x . ./a mode=off test
+-- /gopath/src/x/x.go --
+package x
+
+import "q"
+-- /gopath/src/x/x_test.go --
+package x_test
+
+import "r"
+-- /gopath/src/x/a/a.go --
+package a
+
+import (
+	"q"
+	"r"
+	"s"
+)
+-- /gopath/src/x/a/a_test.go --
+package a
+
+import "s"
+-- /gopath/src/x/vendor/q/q.go --
+package q
+-- /gopath/src/x/vendor/r/r.go --
+package r
+-- /gopath/src/x/a/vendor/r/r.go --
+package r
+
+import "s"
+-- /gopath/src/x/a/vendor/q/README --
+no Go files, so this is passed over
+-- /gopath/src/x/a/vendor/s/s.go/x --
+a directory named as a Go file is none
+-- /gopath/src/vendor/s/s.go --
+package s
+==== gopath/src/x . mode=auto
+-- /gopath/src/x/x.go --
+package x
+
+import "nosuch/p"
+-- /gopath/src/x/vendor/q/q.go --
+package q
+-- /gopath/src/vendor/README --
+a vendor directory at the top
+==== gopath/src/x ./... mode=auto
+-- /gopath/src/x/x.go --
+package x
+
+import "nosuch/p"
+-- /gopath/src/x/a/a.go --
+package a
+
+import "nosuch/p"
+-- /gopath/src/x/a/vendor/README --
+another vendor directory
+-- /gopath/src/x/vendor/q/q.go --
+package q
+==== gopath/src/x ./... mode=auto test
+-- /gopath/src/x/x.go --
+package x
+
+import "nosuch/p"
+-- /gopath/src/x/x_test.go --
+package x
+
+import "nosuch/t"
+-- /gopath/src/x/a/a.go --
+package a
+
+import "nosuch/p"
+-- /gopath/src/x/a/a_test.go --
+package a_test
+
+import "nosuch/t"
+-- /gopath/src/x/vendor/q/q.go --
+package q
+==== gopath/src/x . nosuch/p mode=auto
+-- /gopath/src/x/x.go --
+package x
+
+import "nosuch/p"
+-- /gopath/src/x/vendor/q/q.go --
+package q
+==== m . mode=auto
+-- a.go --
+package a
+
+import (
+	"nosuch/p"
+	"x"
+)
+-- /gopath/src/x/x.go --
+package x
+
+import "nosuch/p"
+-- /gopath/src/x/vendor/q/q.go --
+package q
+==== gopath/src/x/testdata/t . ../../a mode=off
+-- /gopath/src/x/testdata/t/t.go --
+package t
+
+import (
+	"nosuch/p"
+	"q"
+)
+-- /gopath/src/x/a/a.go --
+package a
+
+import "x/testdata/t"
+-- /gopath/src/x/vendor/q/q.go --
+package q
+==== gopath/src ./x/... y mode=off
+-- /gopath/src/x/a/a.go --
+package a
+
+import (
+	"x/internal/i"
+	"x/a/internal/j"
+)
+-- /gopath/src/x/internal/i/i.go --
+package i
+-- /gopath/src/x/a/internal/j/j.go --
+package j
+-- /gopath/src/y/y.go --
+package y
+
+import (
+	"x/internal/i"
+	"x/a/internal/j"
+)
+==== gopath/src/x . ../y mode=off
+-- /gopath/src/x/x.go --
+package x
+
+import (
+	"x/vendor/q"
+	"q"
+)
+-- /gopath/src/x/vendor/q/q.go --
+package q
+-- /gopath/src/y/y.go --
+package y
+
+import "x/vendor/q"
+-- /gopath/src/y/z/z.go --
+package z
+
+import "vendor/v"
+-- /gopath/src/vendor/v/v.go --
+package v
+==== m . mode=auto test
+-- a.go --
+package a
+
+import "x"
+-- a_test.go --
+package a
+
+import "y"
+-- /gopath/src/x/x.go --
+package x
+
+import (
+	"q"
+	"y"
+)
+-- /gopath/src/x/vendor/q/q.go --
+package q
+-- /gopath2/src/y/y.go --
+package y
+
+import "x"
+-- /gopath2/src/x/x.go --
+package x2
+-- /gopath2/src/x/vendor/q/q.go --
+package q2
+==== gopath2/src/y . x/... mode=off
+-- /gopath/src/x/x.go --
+package x
+-- /gopath/src/x/a/README --
+a directory without Go files hides the one of the second entry
+-- /gopath2/src/x/a/a.go --
+package a
+-- /gopath2/src/x/b/b.go --
+package b
+-- /gopath2/src/y/y.go --
+package y
+
+import (
+	"x/a"
+	"x/b"
+)
+==== gopath2/src/x/a . mode=off
+-- /gopath/src/x/a/README --
+a directory without Go files hides the one of the second entry
+-- /gopath2/src/x/a/a.go --
+package a
+==== gopath/src/fmt . mode=auto
+-- /gopath/src/fmt/f.go --
+package fmt
+==== gopath/src . mode=auto
+-- /gopath/src/a.go --
+package a
+==== gopath/src ./... mode=auto
+-- /gopath/src/x/x.go --
+package x
+-- /gopath/src/y/y.go --
+package y
+==== m $G/src/odd/testdata/t mode=off
+-- a.go --
+package a
+==== m $G/src/odd/... $G/src/cmd/hello mode=off
+-- a.go --
+package a
+==== m x/... mode=auto test
+-- a.go --
+package a
+-- /gopath/src/x/x.go --
+package x
+
+import "x/a"
+-- /gopath/src/x/x_test.go --
+package x
+
+import "testing"
+-- /gopath/src/x/a/a.go --
+package a
+-- /gopath/src/x/vendor/q/q.go --
+package q
+-- /gopath/src/x/vendor/q/vendor/r/r.go --
+package r
+-- /gopath/src/x/testdata/t/t.go --
+package t
+-- /gopath/src/xy/xy.go --
+package xy
+-- /gopath2/src/x/a/a.go --
+package a2
+-- /gopath2/src/x/b/b.go --
+package b
+==== m x... x/vendor/... .../vendor/... mode=off
+-- a.go --
+package a
+-- /gopath/src/x/x.go --
+package x
+-- /gopath/src/x/vendor/q/q.go --
+package q
+-- /gopath/src/x/vendor/q/vendor/r/r.go --
+package r
+-- /gopath/src/xy/xy.go --
+package xy
+-- /gopath/src/xy/vendor/v.go --
+package vendor
+==== gopath/src/x ./vendor/... ./.../q ./a... mode=off
+-- /gopath/src/x/x.go --
+package x
+-- /gopath/src/x/vendor/q/q.go --
+package q
+-- /gopath/src/x/a/q/q.go --
+package q
+-- /gopath/src/x/ab/ab.go --
+package ab
+==== m ... mode=off
+-- a.go --
+package a
+-- /gopath/src/x/x.go --
+package x
+-- /gopath/src/fmt/f.go --
+package hidden
+-- /gopath/src/fmt/sub/s.go --
+package sub
+-- /gopath/src/runtime/cgo/c.go --
+package cgo
+-- /gopath/src/builtin/b.go --
+package builtin
+-- /gopath2/src/x/x.go --
+package x2
+-- /gopath2/src/z/z.go --
+package z
+==== m ... mode=off cgo
+-- a.go --
+package a
+-- /gopath/src/x/x.go --
+package x
+==== m std mode=off
+-- a.go --
+package a
+-- /gopath/src/x/x.go --
+package x
+==== m cmd mode=auto
+-- a.go --
+package a
+-- /gopath/src/cmd/c.go --
+package c
+==== m tool mode=off
+-- a.go --
+package a
+-- /gopath/src/x/x.go --
+package x
+==== m work mode=auto
+-- a.go --
+package a
+-- /gopath/src/x/x.go --
+package x
+==== m zz/... x/... mode=auto
+-- a.go --
+package a
+-- /gopath/src/x/README --
+no packages here
+==== gopath/src/x ./nosuch/... ./nosuch ./nogo ./file/... mode=off
+-- /gopath/src/x/x.go --
+package x
+-- /gopath/src/x/nogo/README --
+no Go files
+-- /gopath/src/x/file --
+a file
+==== gopath/src/x ./b mode=off
+-- /gopath/src/x/b/b.go --
+package b
+
+import "./sub"
+-- /gopath/src/x/b/sub/s.go --
+package sub
+==== gopath/src/x ./b mode=off declined=a directory in GOPATH or GOROOT that keeps the name of a directory
+-- /gopath/src/x/b/b.go --
+package b
+
+import "./sub"
+-- /gopath/src/x/b/sub/s.go --
+package sub
+
+import "fmt"
+==== gopath/src/x ./... mode=off
+-- /gopath/src/x/go.mod --
+module x
+-- /gopath/src/x/x.go --
+package x
+
+import (
+	"y/v2/z"
+	"y/v2"
+	"w/v3/api/v1/foo"
+	"u/v2/z"
+	"t/v2/z"
+	"s/v2/z"
+	"y/v1/z"
+)
+-- /gopath/src/x/a/a.go --
+package a
+
+import "y/v2/z"
+-- /gopath/src/y/go.mod --
+// The module.
+module "y/v2"
+
+go 1.12
+-- /gopath/src/y/y.go --
+package y
+-- /gopath/src/y/z/z.go --
+package z
+-- /gopath/src/w/go.mod --
+module w/v3
+-- /gopath/src/w/api/v1/foo/foo.go --
+package foo
+-- /gopath/src/u/go.mod --
+module u/v3
+-- /gopath/src/u/z/z.go --
+package z
+-- /gopath/src/t/z/z.go --
+package z
+-- /gopath/src/s/go.mod --
+module s/v2
+-- /gopath/src/s/z/z.go --
+package z
+-- /gopath/src/s/v2/z/z.go --
+package z2
+==== gopath/src/x . ../v mode=off
+-- /gopath/src/x/x.go --
+package x
+
+import "y/v2/z"
+-- /gopath/src/y/go.mod --
+module y/v2
+-- /gopath/src/y/z/z.go --
+package z
+-- /gopath/src/v/go.mod --
+go 1.12
+module  v 
+-- /gopath/src/v/v.go --
+package v
+
+import (
+	"y/v2/z"
+	"p/q/v2/r/v3/s"
+)
+-- /gopath/src/p/q/go.mod --
+module p/q/v2
+-- /gopath/src/p/q/r/go.mod --
+module other
+-- /gopath/src/p/q/r/s/s.go --
+package s
+==== gopath/src/x ./... mode=off
+-- /gopath/src/x/x.go --
+package x // import "x"
+
+import (
+	"x/a"
+	"x/b"
+)
+-- /gopath/src/x/a/a.go --
+package a // import "elsewhere/a"
+-- /gopath/src/x/b/b.go --
+package main
+==== m . mode=auto declined=a path under vendor that GOROOT and GOPATH both have
+-- a.go --
+package a
+
+import "net"
+-- b.go --
+package a
+
+import "vendor/golang.org/x/net/idna"
+-- /gopath/src/vendor/golang.org/x/net/idna/idna.go --
+package idna
+==== m . mode=auto
+-- a.go --
+package a
+
+import (
+	"vendor/only"
+	"net"
+)
+-- /gopath/src/vendor/only/only.go --
+package only
+-- /gopath2/src/vendor/only/only.go --
+package second
+==== gopath/src/mod/x . ../../a@b ../../c mode=off
+-- /gopath/src/mod/x/x.go --
+package x
+-- /gopath/src/a@b/a.go --
+package a
+-- /gopath/src/c/c.go --
+package c
+
+import (
+	"x//a"
+	"x/a/"
+	"/abs"
+	"X/a"
+)
+-- /gopath/src/x/a/a.go --
+package a
+-- /gopath/src/X/a/a.go --
+package a
+==== gopath/src/x $R/gopath/src/x/... $R/gopath/src/x/a . mode=auto test
+-- /gopath/src/x/x.go --
+package x
+
+/*
+int x;
+*/
+import "C"
+-- /gopath/src/x/a/a.go --
+package a
+-- /gopath/src/x/a/a_test.go --
+package a
+
+import (
+	"testing"
+	"x"
+)
+
+func TestA(t *testing.T) {}
+==== m ./... ./sub/... ./vendor/... mode=auto
+-- a.go --
+package a
+-- sub/sub.go --
+package sub
+-- sub/deep/deep.go --
+package deep
+-- sub/nogo/README --
+no Go files
+-- vendor/v/v.go --
+package v
+-- testdata/t.go --
+package t
+-- _u/u.go --
+package u
+==== /gopath/src ./x/... ... mode=off
+-- /gopath/src/x/a.go --
+package x // import x
+
+import "C"
+-- /gopath/src/x/in/in.go --
+package in
+-- /gopath/src/y/y.go --
+package y // import y
+
+import "C"
+-- /gopath/src/y/z.go --
+package y // import "elsewhere"
+
+import "C"
+==== /gopath/src . mode=off
+-- /gopath/src/a.go --
+package a
+-- /gopath/src/x/x.go --
+package x
+==== m x/... mode=off
+-- a.go --
+package a
+-- /gopath/src/x/x.go --
+package x
+-- /gopath/src/x/.h/h.go --
+package h
+-- /gopath/src/x/_u/u.go --
+package u
+-- /gopath/src/x/testdata/t/t.go --
+package t
+-- /gopath/src/x/in/in.go --
+package in
+==== m cmd mode=off
+-- a.go --
+package a
+-- /gopath/src/cmd/mine/mine.go --
+package main
+
+func main() {}
+==== m . mode=off
+-- a.go --
+package a
+
+import (
+	"vendor"
+	"vendorx/p"
+)
+-- /gopath/src/vendor/v/v.go --
+package v
+-- /gopath/src/vendorx/p/p.go --
+package p
+-- /gopath2/src/vendorx/p/p.go --
+package p2
+==== m x mode=off
+-- a.go --
+package a
+-- /gopath/src/x/x.go --
+package x
+
+import (
+	"testdata/z"
+	"x/testdata"
+	"x/testdata/y"
+	"x/testdatax"
+)
+-- /gopath/src/x/vendor/v/v.go --
+package v
+-- /gopath/src/vendor/w/w.go --
+package w
+-- /gopath/src/x/testdata/t.go --
+package testdata
+
+import "nosuch/one"
+-- /gopath/src/x/testdata/y/y.go --
+package y
+
+import "nosuch/two"
+-- /gopath/src/x/testdatax/x.go --
+package testdatax
+
+import "nosuch/three"
+-- /gopath/src/testdata/z/z.go --
+package z
+
+import "nosuch/four"
+==== m q r s mode=off
+-- a.go --
+package a
+-- /gopath/go.mod --
+module g
+-- /gopath/src/q/q.go --
+package q
+
+import "y/v2/z"
+-- /gopath/src/s/s.go --
+package s
+
+import "y/v2/z"
+-- /gopath/src/s/go.mod/keep.txt --
+a directory
+-- /gopath/src/y/go.mod --
+module y/v2
+-- /gopath/src/y/z/z.go --
+package z
+-- /gopath2/src/go.mod --
+module h
+-- /gopath2/src/r/r.go --
+package r
+
+import "y/v2/z"
+==== gopath/src/x . mode=off
+-- /gopath/src/x/go.mod --
+module x
+-- /gopath/src/x/x.go --
+package x
+
+import (
+	"a/v2/b/v3/c"
+	"e/v2/f/v3/g"
+)
+-- /gopath/src/a/go.mod --
+module a/v2
+-- /gopath/src/a/v2/b/go.mod --
+module other
+-- /gopath/src/a/v2/b/b.go --
+package b
+-- /gopath/src/a/b/v3/c/c.go --
+package c
+-- /gopath/src/e/go.mod --
+module e/v2
+-- /gopath/src/e/v2/f/f.go --
+package f
+-- /gopath/src/e/f/v3/g/g.go --
+package g
+==== gopath/src/x . mode=off
+-- /gopath/src/x/x.go --
+package x
+
+import (
+	"q"
+	"x/vendor/q"
+)
+-- /gopath/src/x/vendor/q/q.go --
+package q // import "elsewhere"
+==== m $R/gopath/src $R/gopath/src/x/testdata mode=off
+-- a.go --
+package a
+-- /gopath/src/b.go --
+package b
+-- /gopath/src/x/testdata/t.go --
+package t
+==== gopath/src/x . mode=off
+-- /gopath/src/x/x.go --
+package x
+
+import (
+	"y/v2/z"
+	"y/v2/q"
+	"/a/v2/z"
+	"/v2/q"
+)
+-- /gopath/src/x/go.mod --
+module x
+-- /gopath/src/go.mod --
+module /v2
+-- /gopath/src/a/go.mod --
+module /a/v2
+-- /gopath/src/a/z/z.go --
+package z
+-- /gopath/src/x/vendor/keep/k.go --
+package k
+-- /gopath/src/y/go.mod --
+module y/v2
+-- /gopath/src/y/y.go --
+package y
+-- /gopath/src/y/q/q.txt --
+no Go file
+==== m ../../goroot/src mode=off
+-- a.go --
+package a
+-- /gopath/src/b.go --
+package b
+
+==== gopath/src/x . mode=off
+-- /gopath/src/x/x.go --
+package x
+
+import (
+	_ "y/v2/z"
+	_ "y/z"
+)
+-- /gopath/src/x/go.mod --
+module x
+-- /gopath/src/x/vendor/keep/k.go --
+package k
+-- /gopath/src/y/go.mod --
+module y/v2
+
+==== m ./...
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.go --
+package a
+-- /gopath/go.mod --
+module g
+
+==== m a.go x.txt
+-- a.go --
+package a
+-- x.txt --
+hello
+-- /gopath/go.mod --
+module g
+
+==== m a.go x.txt mode=auto
+-- a.go --
+package a
+-- x.txt --
+hello
+-- /gopath/go.mod --
+module g
+
+==== m a.go x.txt mode=auto
+-- go.mod --
+module example.com/m
+
+go 1.27
+-- a.go --
+package a
+-- x.txt --
+hello
+-- /gopath/go.mod --
+module g
+
+==== m a.go x.txt mode=auto
+-- a.go --
+package a
+-- x.txt --
+hello
+-- /go.work --
+go 1.27
+-- /gopath/go.mod --
+module g

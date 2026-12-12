@@ -289,21 +289,28 @@ func workAnswer(work, answer, stderr string, failed bool, saw seen, isSeed bool)
 	reasons := workDeclines(work)
 	if failed {
 		stop := "? " + stderr
+		// The go command may print two complaints before it stops, of
+		// which rgopls gives the one it meets first.
+		var printed []string
+		note := func(why string) {
+			stop = why
+			printed = append(printed, why)
+		}
 		for _, words := range workModuleStops {
 			if strings.Contains(stderr, words) {
-				stop = stops
+				note(stops)
 			}
 		}
 		for _, words := range workFatal {
 			if strings.Contains(stderr, words) {
-				stop = workStops
+				note(workStops)
 			}
 		}
 		if newerDependency.MatchString(stderr) {
-			stop = stops
+			note(stops)
 		}
 		if stopsOverScan(stderr) {
-			stop = filesStop
+			note(filesStop)
 		}
 		// rgopls leaves the input to the go command at a missing hash,
 		// which the go command of the recorder passes over before it
@@ -312,6 +319,11 @@ func workAnswer(work, answer, stderr string, failed bool, saw seen, isSeed bool)
 		saw.wroteSums = saw.wroteSums || (stop == stops || stop == workStops) && saw.lacksSum
 		if !slices.Contains(reasons, stop) {
 			reasons = append([]string{stop}, reasons...)
+		}
+		for _, why := range printed {
+			if !isSeed && !slices.Contains(reasons, why) {
+				reasons = append(reasons, why)
+			}
 		}
 		if stop == workStops && strings.Contains(stderr, "used for two different module paths") {
 			reasons = append(reasons, saw.declares...)

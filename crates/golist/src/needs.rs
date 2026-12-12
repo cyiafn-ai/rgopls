@@ -14,26 +14,38 @@ pub enum NeedsGo {
     /// that is there is in `/tmp`, where the `go` command passes over
     /// it.
     NoModule,
-    /// A listing without modules names something that is in GOROOT or
-    /// in a directory of GOPATH by its directory, or asks for a package
-    /// that a directory of GOPATH has.
+    /// A listing without modules has a directory in GOROOT or in
+    /// GOPATH whose package keeps the name of the directory: one that
+    /// an import names by its directory, a `src` directory itself, a
+    /// directory below a `testdata` directory of GOROOT, one that a
+    /// directory of the same import path in GOROOT or in an earlier
+    /// entry of GOPATH comes before, or the directory of Go files of
+    /// the command line. The `go` command reads some of these another
+    /// way, and stops over what others import.
     InGopath,
-    /// A listing without modules has an import path with an element
-    /// such as `v2` that no directory of GOROOT has. The `go` command
-    /// then looks for `go.mod` files that leave the element out. It
-    /// holds the path.
-    Versioned(Box<str>),
-    /// A listing without modules has a package of GOROOT that imports
-    /// a package that is nowhere. The error of the `go` command names
-    /// the `vendor` directories above the importer that asked first,
-    /// and which that is follows from its read-ahead.
+    /// A listing without modules has a package that is nowhere, and
+    /// two importers of it with other `vendor` directories above
+    /// them. The error of the `go` command names the `vendor`
+    /// directories above the importer that asked first, and which that
+    /// is follows from its read-ahead.
     Lost,
+    /// A listing without modules has an import path that starts with
+    /// `vendor`, and both GOROOT and GOPATH have a directory for it.
+    /// The `go` command takes the one of GOPATH for an importer outside
+    /// GOROOT, and keeps one answer for all importers, the one for the
+    /// importer it reads first.
+    VendorTwice,
     /// A listing without modules has a directory with an import
     /// comment that is imported by two paths, and the comment allows
     /// one of them. The `go` command reports the directory for the
     /// path it reads first, and which that is follows from its
     /// read-ahead.
     ImportComment,
+    /// A listing without modules has a package with imports and an
+    /// error that ends its loading before them. The `go` command reads
+    /// those imports ahead or not, by a race, and what it reads first
+    /// decides the error of an import comment.
+    ReadAhead,
     /// A listing without modules has an import cycle through a package
     /// that is imported by a path that is not clean. The `go` command
     /// gives the package the error of the path in place of the one of
@@ -152,12 +164,19 @@ impl Display for NeedsGo {
         match self {
             Self::NoModule => f.write_str("no go.mod file"),
             Self::InGopath => {
-                f.write_str("a package of GOPATH, or a directory in GOPATH or GOROOT")
+                f.write_str("a directory in GOPATH or GOROOT that keeps the name of a directory")
             }
-            Self::Versioned(path) => write!(f, "the versioned import {path} without modules"),
-            Self::Lost => f.write_str("a package of GOROOT that imports what is nowhere"),
+            Self::Lost => f.write_str(
+                "a package that is nowhere for importers with other vendor directories above",
+            ),
+            Self::VendorTwice => {
+                f.write_str("a path under vendor that GOROOT and GOPATH both have")
+            }
             Self::ImportComment => {
                 f.write_str("an import comment that one of two paths to its package meets")
+            }
+            Self::ReadAhead => {
+                f.write_str("imports that the go command reads ahead or not, behind an error")
             }
             Self::EndlessBuild => {
                 f.write_str("an import cycle that the build of the go command never leaves")

@@ -50,16 +50,22 @@ The steps:
   would never leave.
 - `session.rs` is `Session`, what every step shares: the request,
   what its command line asks for, the main modules and the directories
-  read so far. `import` and `import_named` are Go's `ImportDir`, the
-  second over a directory that shows only the files of the command
-  line.
+  read so far. `import`, `import_walked` and `import_named` are Go's
+  `ImportDir`: the second as a walk over directories calls it, with
+  `go/build` and without import comments, the third over a directory
+  that shows only the files of the command line. `sources` has the
+  `src` directories of GOROOT and GOPATH, and `missed` the error of
+  each package that is nowhere.
 - `tree.rs` is `Tree`, the directories read so far. Each is listed once
   and its source files are scanned once, with their import comments
   after `Tree::read_comments`, which `session.rs` calls without a
   module.
 - `mains.rs` is `Mains`, the main modules of a listing, and `find`,
-  which decides whether the `go` command works with modules at all,
-  with one module or with a workspace: Go's `modload.Init`. It also
+  which reads them. `init` decides whether the `go` command works
+  with modules at all, with one module or with a workspace: Go's
+  `modload.Init`, with its warning for a `go.mod` file in the first
+  entry of GOPATH (`gopath_warning`), which `warning_unread` gives
+  where the command answers without reading a module. It also
   knows the module the command runs in (`at_cwd`), what the vendor
   directory is to the `go` command (`vendor`), and the import path of a directory among the
   main modules (`dir_import_path`, Go's `DirImportPath`), and the
@@ -107,16 +113,29 @@ The steps:
   own `replace` lines replace: Go's `FindGoWork`, `LoadWorkFile` and
   the half of `loadModFile` for a workspace. It looks for what stops the `go` command first and for
   what is not done here after that.
-- `gopathmode.rs` is the listing without modules: what the patterns
-  name (Go's `ImportPathsQuiet`), what an import resolves to (the
-  resolving half of `loadPackageData` and the search of
-  `build.Import`), the `vendor` directories of GOROOT, the import
+- `gopathmode.rs` is the listing without modules: what an import
+  resolves to (`lookup`, the resolving half of `loadPackageData`), the
+  entries of GOPATH (`sources`, and `check_entries` for the ones that
+  stop the `go` command as it starts, with modules too), the import
   comment of a directory (`Expected`) and the check for an import path
   that is not clean.
+- `gopathfind.rs` is where an import path leads without modules: the
+  search of `build.Import` through GOROOT and GOPATH (`find`), the
+  `vendor` directories above an importer (`resolve_import_path`, Go's
+  `vendoredImportPath`), the `go.mod` file that takes a version out
+  of a path (Go's `moduleImportPath` and `goModPath`), and the error
+  for a package that is nowhere (`not_found`, `tried_vendor`).
+- `gopathmatch.rs` is what the patterns name without modules, Go's
+  `ImportPathsQuiet`: the import path of a directory in GOROOT or
+  GOPATH (`import_path_of`, Go's `ImportDir` that only finds) and the
+  walk over GOROOT and GOPATH for `...`, `all`, `std` and `cmd`
+  (`Search`, Go's `MatchPackages`). The walk over the directories of
+  a pattern such as `./...` is `walk_dirs` of `roots.rs`.
 - `named.rs` is the command line that names Go files: `asked` tells
   it from patterns (`Asked`), `first_walk` is Go's `ImportFromFiles`,
   whose roots are what the files import, and `not_go` is the answer
-  for an argument that is no Go file. `COMMAND_LINE` is the import
+  for an argument that is no Go file, behind the warnings of the
+  start. `COMMAND_LINE` is the import
   path of the package the files make.
 - `roots.rs` turns patterns into packages: Go's `MatchDirs` and its
   resolving of a directory to an import path, over every main module
@@ -237,7 +256,8 @@ Ports of small Go packages that the steps use:
   of `golang.org/x/mod`, and the `go` command's checks of a name it
   would hand to a tool.
 - `paths.rs` cuts and compares file paths and import paths.
-- `pattern.rs` cleans the patterns of a command line and matches `...`.
+- `pattern.rs` cleans the patterns of a command line and matches `...`
+  (`Matcher`, and `TreeMatcher` for the directories a walk can skip).
 
 - `tests/` compares with the `go` command.
 
@@ -316,10 +336,13 @@ Ports of small Go packages that the steps use:
 - A directory of the module cache is always read through the module
   index, whatever the times of its files.
 - Without modules (`Session::mains` is empty) there is no first
-  walk and no graph: `list` hands the patterns to `gopathmode` and
+  walk and no graph: `list` hands the patterns to `gopathmatch` and
   the second walk asks `gopathmode::lookup` for every import. Every
   directory is read with `go/build` and its import comments, never
-  through the index.
+  through the index. `Session::sources` is where packages are looked
+  for, the `src` directory of GOROOT and then of each entry of
+  GOPATH, and no two of them are inside each other
+  (`gopathmode::sources` declines that).
 - `Session::main` is the one main module of a listing without a
   `go.work` file. Only the check of `go.mod` after the first walk
   asks for it (`check_requirements` in `tidy.rs`), and a workspace
@@ -358,13 +381,20 @@ Ports of small Go packages that the steps use:
   packages.
 - Without modules the `go` command keeps what it read of a directory
   under the path the directory resolves to, and reads ahead of its
-  listing in goroutines. Two things it keeps depend on who asked
+  listing in goroutines. Three things it keeps depend on who asked
   first: the `vendor` directories named in the error for a package
-  that is nowhere, where the importer is in GOROOT, and whether the
-  import comment of the directory refuses the path it was asked by.
-  `gopathmode` declines both (`NeedsGo::Lost`, `NeedsGo::ImportComment`)
-  wherever a second asker could get the other answer, whatever the
-  order here.
+  that is nowhere, whether the import comment of the directory
+  refuses the path it was asked by, and whether a path whose first
+  element is `vendor` is GOROOT's or GOPATH's. `gopathmode` and `gopathfind`
+  decline them (`NeedsGo::Lost`, `NeedsGo::ImportComment`,
+  `NeedsGo::VendorTwice`) wherever a second asker could get the other
+  answer, whatever the order here. For the first, `Session::missed`
+  keeps the text of the error per path, and a later asker with
+  another text declines. The read-ahead also asks for the imports of
+  a package whose loading an error ended before them, or does not,
+  and nothing here follows those imports: `check_read_ahead` in
+  `load.rs` declines such a package with imports
+  (`NeedsGo::ReadAhead`).
 - The tests of one package are made whole before those of the next.
   Go reads the test files and makes the copies of several packages at
   the same time. That shows in nothing it prints: each such step
