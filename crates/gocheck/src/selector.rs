@@ -66,7 +66,7 @@ fn select(
         // Go looks the name up again as an operand. Here it is found.
         check.looked_up = Some((name, found));
     }
-    expr_or_type(check, x, written.x);
+    expr_or_type(check, x, written.x, false);
     if x.mode == Mode::Builtin {
         let msg = format!(
             "invalid use of {} in selector expression",

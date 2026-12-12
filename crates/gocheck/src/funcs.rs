@@ -170,15 +170,19 @@ fn resolve_base_type_name(check: &Checker<'_>, pending: Pending) -> Option<(bool
             return None;
         }
         let decl = check.decls.get(decl_of(check, found)?)?;
-        let Declares::Type(assign) = decl.what else {
+        let Declares::Type { spec, alias } = decl.what else {
             return None;
         };
-        if !assign.is_valid() {
+        if !alias {
             return Some((ptr, found));
         }
         seen.push(found);
         file = decl.file;
         let tree = &check.files.get(file)?.parsed.tree;
+        // No method is collected for a generic alias.
+        if tree.get(spec).type_params.is_some() {
+            return None;
+        }
         let mut typ = unparen(tree, decl.typ?);
         if let Built::Star(star) = kind(typ) {
             if ptr {

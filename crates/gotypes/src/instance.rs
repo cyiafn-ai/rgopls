@@ -53,6 +53,9 @@ pub enum Need {
     Methods(TypeId),
     /// The method of the instance at this index.
     Method(TypeId, u32),
+    /// The interface that the constraint of this type parameter of a
+    /// checker stands for.
+    Bound(TypeId),
 }
 
 /// A context and the hash of an instance.
@@ -60,6 +63,10 @@ type Key = (CtxId, u64);
 
 /// The bits of the number of an instance in what is wanted.
 const HALF: u32 = 32;
+
+/// The bit of what is wanted that says it is the constraint of a
+/// type parameter.
+const BOUND: u64 = 1 << 63;
 
 /// How deep an expansion may be inside another. Go has no limit and
 /// runs out of stack.
@@ -76,10 +83,13 @@ pub struct Instances {
     entries: Vec<Link>,
     /// What a question needed, or 0: the number of the instance, and
     /// above its 32 bits 1 for all its methods or two more than the
-    /// index of one.
+    /// index of one, or the number of a type parameter and the top
+    /// bit.
     wanted: AtomicU64,
     /// How many expansions are running inside each other.
     depth: u32,
+    /// A question needed something and was not asked again with it.
+    stray: bool,
 }
 
 impl Instances {
@@ -144,6 +154,7 @@ impl Instances {
             Need::Under(typ) => (typ, 0),
             Need::Methods(typ) => (typ, 1),
             Need::Method(typ, index) => (typ, u64::from(index) + 2),
+            Need::Bound(param) => (param, BOUND >> HALF),
         };
         let wanted = more << HALF | u64::from(typ.number());
         self.wanted.store(wanted, Ordering::Relaxed);
@@ -156,11 +167,30 @@ impl Instances {
         let wanted = self.wanted.load(Ordering::Relaxed);
         let number = usize::try_from(wanted & u64::from(u32::MAX)).ok()?;
         let typ = TypeId::at(number.checked_sub(1)?)?;
+        if wanted & BOUND != 0 {
+            return Some(Need::Bound(typ));
+        }
         Some(match wanted >> HALF {
             0 => Need::Under(typ),
             1 => Need::Methods(typ),
             more => Need::Method(typ, u32::try_from(more.checked_sub(2)?).ok()?),
         })
+    }
+
+    /// Starts a question that is asked until it needs nothing. What
+    /// a question before it needed and never got is a stray: that
+    /// question was asked plainly and its answer was not Go's.
+    pub fn begin(&mut self) {
+        self.stray |= *self.wanted.get_mut() != 0;
+    }
+
+    /// Whether a question needed something and was not asked again
+    /// with it since the last call. A checker asks at the end of a
+    /// package and gives no answer for one where that happened.
+    pub fn take_stray(&mut self) -> bool {
+        self.begin();
+        *self.wanted.get_mut() = 0;
+        std::mem::take(&mut self.stray)
     }
 
     /// What a question needed, once.

@@ -18,8 +18,8 @@
 // hash and its length.
 //
 //	go run . -n 300000 > /tmp/gocheck.tsv
-//	go run . -gate hand > /tmp/hand.tsv (its first 1,200 lines are recorded.tsv, the rest recorded2.tsv)
-//	go run . -gate random > /tmp/random.tsv (its halves are random.tsv and random2.tsv)
+//	go run . -gate hand > /tmp/hand.tsv (its first 1,200 lines are recorded.tsv, the next 800 recorded2.tsv, the rest recorded3.tsv)
+//	go run . -gate random > /tmp/random.tsv (its thirds are random.tsv, random2.tsv and random3.tsv)
 //	go run . -run "check v= package%20p"
 package main
 

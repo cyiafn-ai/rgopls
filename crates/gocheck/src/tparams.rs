@@ -1,0 +1,110 @@
+//! Type parameter lists as written: Go's `collectTypeParams`, `bound`
+//! and `declareTypeParam` of `decl.go`.
+
+use gosyntax::ast::{ExprId, FieldList, Id, Ident, Pos, TypeSpec};
+use gosyntax::token::Token;
+use gotypes::{
+    Basic, Interface, ObjKind, Object, TypeId, declare_type_param, is_type_param, new_scope,
+    set_bound, set_type_params,
+};
+
+use crate::built::{Built, kind};
+use crate::checker::Checker;
+use crate::code::Code;
+use crate::interfaces::implicit_interface;
+use crate::report::{error, span};
+use crate::resolve::ident_text;
+use crate::scope::declare;
+use crate::typexpr::type_expr;
+
+/// Opens the scope of the type parameters of the spec `id`, which
+/// reaches over the spec: Go's `openScope` for a type declaration.
+/// The caller returns to the scope it was in.
+pub fn open_scope(check: &mut Checker<'_>, id: Id<TypeSpec>) {
+    let tree = check.tree();
+    let lift = |pos| check.files.lift(check.env.file, pos);
+    let extent = [lift(tree.pos(id)), lift(tree.end(id))];
+    let scope = new_scope(check.store, Some(check.env.scope), extent);
+    if let Some(info) = check.found() {
+        info.record_spec_scope(tree, id, scope);
+    }
+    check.env.scope = scope;
+}
+
+/// Declares the type parameters of `list` in the scope that is open,
+/// makes them the type parameters of the defined type or alias
+/// `owner`, and reads their constraints: Go's `collectTypeParams`.
+///
+/// Every type parameter is declared before the first constraint is
+/// read and is seen from the start of the list on, so that a
+/// constraint can name any of them and the type itself. Until its
+/// constraint is read a type parameter has the invalid type for one.
+pub fn collect_type_params(check: &mut Checker<'_>, owner: TypeId, list: Id<FieldList>) {
+    let tree = check.tree();
+    let fields = tree.list(tree.get(list).list);
+    let scope_pos = check.files.lift(check.env.file, tree.pos(list));
+    let mut tparams = Vec::new();
+    for field in fields {
+        for &name in tree.list(field.names) {
+            tparams.push(declare_param(check, name, scope_pos));
+        }
+    }
+    set_type_params(check.store, owner, &tparams);
+    check.env.in_tparam_list = Some(list);
+    let mut rest = tparams.as_slice();
+    for field in fields {
+        let mut bound = bound(check, field.ty);
+        if is_type_param(check.store, bound) {
+            let msg = "cannot use a type parameter as constraint".to_owned();
+            error(check, span(check, field.ty), Code::MisplacedTypeParam, msg);
+            bound = Basic::Invalid.id();
+        }
+        let count = field.names.len().min(rest.len());
+        let (bounded, others) = rest.split_at(count);
+        for &param in bounded {
+            set_bound(check.store, param, bound);
+        }
+        rest = others;
+    }
+    check.env.in_tparam_list = None;
+}
+
+/// The constraint that the expression `x` is: Go's `bound`. A `~T`
+/// and a union may only be elements of an interface, so each is read
+/// as the one element of an implicit interface.
+fn bound(check: &mut Checker<'_>, x: ExprId) -> TypeId {
+    let tree = check.tree();
+    let element = if let Built::Unary(unary) = kind(x) {
+        tree.get(unary).op == Token::Tilde
+    } else if let Built::Binary(binary) = kind(x) {
+        tree.get(binary).op == Token::Or
+    } else {
+        false
+    };
+    if element {
+        return implicit_interface(check, x);
+    }
+    let typ = type_expr(check, x);
+    // Go writes type parameters that follow each other with one
+    // constraint, and each `interface{}` that is written is a type of
+    // its own there.
+    if typ == check.store.universe.empty_interface {
+        return check.store.types.push_interface(Interface::EMPTY);
+    }
+    typ
+}
+
+/// Declares the type parameter that `name` names in the scope that is
+/// open, where it is seen from `scope_pos` on: Go's
+/// `declareTypeParam`. The checker's `cleanup` makes its constraint
+/// an interface.
+fn declare_param(check: &mut Checker<'_>, name: Id<Ident>, scope_pos: Pos) -> TypeId {
+    let pos = check.files.lift(check.env.file, check.tree().get(name).pos);
+    let text = check.store.names.intern(ident_text(check, name));
+    let object = Object::new(ObjKind::TypeName, pos, Some(check.pkg), text);
+    let obj = check.store.objects.push(object);
+    let param = declare_type_param(check.store, obj);
+    check.declared.push(param);
+    declare(check, check.env.scope, Some(name), obj, scope_pos);
+    param
+}

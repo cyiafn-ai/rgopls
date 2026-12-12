@@ -5,15 +5,15 @@
 use gosyntax::ast::{ExprId, Tree};
 use gosyntax::token::Token;
 use gotypes::{
-    Basic, List, Qualifier, Term, Type, TypeId, append, identical, is_valid, overlapping_term,
-    type_set, type_string, under,
+    Basic, List, Qualifier, Term, Type, TypeId, append, identical, is_type_param, is_valid,
+    overlapping_term, type_set, type_string, under,
 };
 
 use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::delayed::{Delayed, later};
-use crate::operand::{Mode, type_text};
+use crate::operand::{Mode, expr_text, type_text};
 use crate::report::{error, soft_error, span};
 use crate::typexpr::type_expr;
 
@@ -46,6 +46,24 @@ fn tilde(tree: &Tree, x: ExprId) -> Option<ExprId> {
     (unary.op == Token::Tilde).then_some(unary.x)
 }
 
+/// The type of the term `x`, which is `inner` under a `~` if it has
+/// one: the type of Go's `parseTilde`. A type parameter is no term.
+fn term_type(check: &mut Checker<'_>, x: ExprId, inner: Option<ExprId>) -> TypeId {
+    let written = inner.unwrap_or(x);
+    let typ = type_expr(check, written);
+    if !is_type_param(check.store, typ) {
+        return typ;
+    }
+    let msg = if inner.is_some() {
+        let term = expr_text(check, Some(x));
+        format!("type in term {term} cannot be a type parameter")
+    } else {
+        "term cannot be a type parameter".to_owned()
+    };
+    error(check, span(check, written), Code::MisplacedTypeParam, msg);
+    Basic::Invalid.id()
+}
+
 /// The type that the element `e` of an interface is: a type, or the
 /// union of its terms. Go's `parseUnion`, which is the invalid type
 /// for a union of more than 100 terms.
@@ -59,7 +77,7 @@ pub fn parse_union(check: &mut Checker<'_>, e: ExprId) -> TypeId {
     let mut terms = Vec::with_capacity(written.len());
     for (at, &x) in written.iter().enumerate() {
         let inner = tilde(tree, x);
-        let typ = type_expr(check, inner.unwrap_or(x));
+        let typ = term_type(check, x, inner);
         let tilde = inner.is_some();
         if written.len() == 1 && !tilde {
             return typ;

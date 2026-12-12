@@ -82,8 +82,8 @@ files beside the code.
 - [Type errors](./type-errors.md): the diagnostics of the type
   checker for the packages of a folder, on disk and as the editor
   changes a file, with codes, tags and related places, syntax errors,
-  the packages rgopls does not check yet, and the same sessions
-  played to gopls.
+  a package that declares generic types, the packages rgopls does not
+  check yet, and the same sessions played to gopls.
 - [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
   on a tree with one planted violation per check.
 - [Full gate](./full-gate.md): `cargo xtask check`, the hooks-installed rule,

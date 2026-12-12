@@ -20,7 +20,7 @@ use crate::built::Unchecked;
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::delayed::process_delayed;
-use crate::expr::{ExprKind, INVALID_OP, expr, raw_expr};
+use crate::expr::{ExprKind, INVALID_OP, expr, generic_expr, raw_expr};
 use crate::flow::{branch, for_stmt, if_stmt, select_stmt, switch_stmt};
 use crate::ident::lookup;
 use crate::labels::labels;
@@ -235,7 +235,7 @@ pub fn open_scope(check: &mut Checker<'_>, s: StmtId) -> ScopeId {
 /// receive may.
 fn expr_stmt(check: &mut Checker<'_>, e: ExprId) {
     let mut x = Operand::new();
-    let what = raw_expr(check, &mut x, e);
+    let what = raw_expr(check, &mut x, e, false);
     let (code, msg) = if x.mode == Mode::Builtin {
         (Code::UncalledBuiltin, "must be called")
     } else if x.mode == Mode::TypeExpr {
@@ -254,7 +254,7 @@ fn expr_stmt(check: &mut Checker<'_>, e: ExprId) {
 /// value must be used are errors.
 fn suspended_call(check: &mut Checker<'_>, keyword: &str, call: Id<CallExpr>) {
     let mut x = Operand::new();
-    let (code, msg) = match raw_expr(check, &mut x, call.into()) {
+    let (code, msg) = match raw_expr(check, &mut x, call.into(), false) {
         ExprKind::Statement => return,
         ExprKind::Conversion if keyword == "go" => {
             (Code::InvalidGo, "requires function call, not conversion")
@@ -271,7 +271,7 @@ fn send(check: &mut Checker<'_>, id: Id<SendStmt>) {
     let s: SendStmt = check.tree().get(id);
     let (mut ch, mut val) = (Operand::new(), Operand::new());
     expr(check, &mut ch, s.chan);
-    expr(check, &mut val, s.value);
+    generic_expr(check, &mut val, s.value);
     if !ch.is_valid() || !val.is_valid() {
         return;
     }

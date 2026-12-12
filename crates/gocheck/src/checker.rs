@@ -1,10 +1,11 @@
 //! The checker of one package: Go's `Checker`, its `checkFiles` and
 //! `initFiles`.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 use goconstant::Value;
-use gosyntax::ast::{ExprId, Id, Ident, Node, Pos, Tree};
+use gosyntax::ast::{ExprId, FieldList, Id, Ident, Node, Pos, Tree};
 use gotypes::{BuildMix, ObjId, PkgId, Qualifier, ScopeId, Sizes, Store, TypeId, new_package};
 
 use crate::built::{Unchecked, built};
@@ -17,11 +18,11 @@ use crate::funcs::Pending;
 use crate::imports::{Importer, Imports, unused_imports};
 use crate::info::FileInfo;
 use crate::initorder::{InitOrder, init_order};
-use crate::report::{Error, Span, at, error, span};
+use crate::report::{Error, at, error, span};
 use crate::resolve::collect_objects;
 use crate::source::{Files, Source};
 use crate::typesets::{Written, watch};
-use crate::version::{CURRENT, Lang, Since, asked, is_version, of_file, too_new};
+use crate::version::{CURRENT, Lang, asked, is_version, of_file, too_new};
 
 /// How a package is checked: Go's `types.Config`, as far as it is
 /// built.
@@ -108,6 +109,10 @@ pub struct Env<'a> {
     /// one among the statements checked so far: Go's `hasLabel`,
     /// after which the labels of the body are checked.
     pub has_label: bool,
+    /// The type parameter list whose constraints are read, if one
+    /// is: Go's `inTParamList`. A generic type that is reached again
+    /// there is no cycle.
+    pub in_tparam_list: Option<Id<FieldList>>,
 }
 
 /// The state of one check: Go's `Checker`.
@@ -181,6 +186,9 @@ pub struct Checker<'a> {
     pub looked_up: Option<LookedUp>,
     /// Why the package is not checked after all.
     pub unchecked: Option<Unchecked>,
+    /// A text of the source for a message had a byte that is no
+    /// UTF-8, and stands there as `NOT_UTF8`.
+    pub not_utf8: Cell<bool>,
     /// How many steps that lead to themselves the checker is inside.
     pub depth: u32,
 }
@@ -236,6 +244,7 @@ impl<'a> Checker<'a> {
                 call_or_recv: false,
                 results: None,
                 has_label: false,
+                in_tparam_list: None,
             },
             delayed: Vec::new(),
             faces: Vec::new(),
@@ -243,6 +252,7 @@ impl<'a> Checker<'a> {
             hint: None,
             looked_up: None,
             unchecked: None,
+            not_utf8: Cell::new(false),
             depth: 0,
         }
     }
@@ -287,6 +297,7 @@ impl<'a> Checker<'a> {
             call_or_recv: false,
             results: None,
             has_label: false,
+            in_tparam_list: None,
         };
         watch(self);
     }
@@ -315,23 +326,6 @@ impl<'a> Checker<'a> {
     fn package_name(&self) -> &str {
         let package = self.store.packages.get(self.pkg);
         package.map_or("", |package| self.store.names.get(package.name))
-    }
-
-    /// Whether the Go version of the file has the language of `since`,
-    /// and Go's error at `at` for `what` if not: Go's `verifyVersionf`.
-    pub fn verify_version(&mut self, at: Span, since: Since, what: &str) -> bool {
-        let allowed = self.env.lang.allows(since);
-        if !allowed {
-            self.version_error(at, since, what);
-        }
-        allowed
-    }
-
-    /// Go's error at `at` for `what`, which the Go version of the
-    /// file does not have before `since`: Go's `versionErrorf`.
-    pub fn version_error(&mut self, at: Span, since: Since, what: &str) {
-        let msg = format!("{what} requires {} or later", since.name());
-        error(self, at, Code::UnsupportedFeature, msg);
     }
 
     /// Chooses the files of the package and the Go version of each:
@@ -425,6 +419,11 @@ impl<'a> Checker<'a> {
         self.info.iter_mut().for_each(FileInfo::seal);
         self.store.types.watch().read(None);
         seal(self.store, self.pkg, self.conf.go_version)?;
+        // A question about a type parameter that was asked plainly
+        // where it needed its constraint settled first.
+        if self.store.instances.take_stray() {
+            self.decline(Unchecked::Syntax);
+        }
         self.unchecked.map_or(
             Ok(Checked {
                 pkg: self.pkg,

@@ -5,7 +5,7 @@ use gotypes::ObjId;
 
 use crate::checker::Checker;
 use crate::code::Code;
-use crate::operand::Operand;
+use crate::operand::{NOT_UTF8, Operand};
 use crate::typesets::settle;
 
 /// An error of the checker: Go's `types.Error`.
@@ -156,8 +156,45 @@ fn handle(
         pos: at.pos,
         start: at.start,
         end: at.end,
-        msg,
+        msg: strip_annotations(msg, check.not_utf8.get()),
         code,
         soft,
     });
+}
+
+/// The message `msg` as Go reports it: without the subscript digits
+/// that Go writes after the names of type parameters to tell them
+/// apart, also where the source wrote them, as Go's
+/// `stripAnnotations`, and with U+FFFD for each byte of the source
+/// that is no UTF-8, of which the message has some if `marked`.
+///
+/// Go keeps the message as it is unless the stripped one is shorter,
+/// and in the stripped one each byte that is no UTF-8 has become a
+/// character of three bytes.
+fn strip_annotations(msg: String, marked: bool) -> String {
+    // Nearly every message has neither: a subscript digit starts
+    // with the byte that is looked for first.
+    if !marked && !msg.as_bytes().contains(&0xE2) {
+        return msg;
+    }
+    let subscript = |c: char| ('\u{2080}'..='\u{2089}').contains(&c);
+    let subscripts = msg.chars().filter(|&c| subscript(c)).count();
+    let not_utf8 = if marked {
+        msg.matches(NOT_UTF8).count()
+    } else {
+        0
+    };
+    if subscripts == 0 && not_utf8 == 0 {
+        return msg;
+    }
+    let strip = 3 * subscripts > 2 * not_utf8;
+    let kept = msg.chars().filter(|&c| !(strip && subscript(c)));
+    let shown = |c| {
+        if marked && c == NOT_UTF8 {
+            char::REPLACEMENT_CHARACTER
+        } else {
+            c
+        }
+    };
+    kept.map(shown).collect()
 }

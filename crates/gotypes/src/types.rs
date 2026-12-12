@@ -164,6 +164,7 @@ impl Interface {
         methods: List::EMPTY,
         embeddeds: List::EMPTY,
         implicit: false,
+        placed: false,
     };
 }
 
@@ -190,6 +191,11 @@ pub struct Interface {
     /// Whether the interface stands for a constraint written without
     /// `interface{}`, such as `~int | string`.
     pub implicit: bool,
+    /// Whether a checker read the interface from the source it
+    /// checks, so that each embedded element has a place there: Go's
+    /// `embedPos`. Only at a place does the computation of the type
+    /// set ask for the Go version of an element.
+    pub placed: bool,
 }
 
 /// A defined type: `type T U`.

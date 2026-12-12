@@ -96,8 +96,17 @@ pub fn is_type_param(store: &Store, typ: TypeId) -> bool {
 
 /// Whether `typ` is a generic type that has no type arguments, as Go's
 /// `isGeneric`: an alias or a defined type with type parameters.
+///
+/// Nearly every type that is asked is no name, and that answer is
+/// built into the caller.
 #[must_use]
+#[inline]
 pub fn is_generic(store: &Store, typ: TypeId) -> bool {
+    matches!(store.types.get(typ), Type::Alias(_) | Type::Named(_)) && has_type_params(store, typ)
+}
+
+/// Whether the alias or defined type `typ` is generic.
+fn has_type_params(store: &Store, typ: TypeId) -> bool {
     let types = &store.types;
     if let Type::Alias(alias) = types.get(typ)
         && types

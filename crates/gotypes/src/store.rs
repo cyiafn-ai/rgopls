@@ -69,6 +69,11 @@ pub struct Store {
     /// defined type, so that a package gets the answer that the
     /// package of the type was given.
     pub var_sizes: HashMap<TypeId, bool, BuildMix>,
+    /// Whether a checker found a defined type to hold a value of
+    /// itself. Such a type is invalid, but what is under it stays if
+    /// something asked for that before, and then its size has no end:
+    /// see [`crate::is_endless`].
+    pub recursive: bool,
 }
 
 /// What the universe is built in.
@@ -197,6 +202,7 @@ impl Store {
             universe,
             next_pos: 0,
             var_sizes: HashMap::default(),
+            recursive: false,
         }
     }
 

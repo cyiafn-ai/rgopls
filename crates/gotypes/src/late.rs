@@ -11,10 +11,10 @@
 
 use crate::arena::Types;
 use crate::basic::Basic;
-use crate::construct::declare;
+use crate::construct::{declare, set_constraint};
 use crate::id::{AliasRef, NamedRef, ObjId, TypeId};
 use crate::store::Store;
-use crate::types::{Alias, Named, Type};
+use crate::types::{Alias, Named, Type, TypeParam};
 
 /// The type that the alias at `at` stands for, as Go's `unalias`. None
 /// is Go's nil: an alias on the way has no right-hand side yet.
@@ -139,6 +139,49 @@ pub fn declare_alias(store: &mut Store, obj: ObjId) -> TypeId {
     store.types.await_actual();
     declare(store, obj, alias);
     alias
+}
+
+/// Adds the type parameter that `obj` declares before its constraint
+/// is read, as the `declareTypeParam` of Go's checker: the invalid
+/// type stands for the constraint until [`set_bound`] gives it one.
+pub fn declare_type_param(store: &mut Store, obj: ObjId) -> TypeId {
+    let new = TypeParam {
+        obj,
+        index: TypeParam::UNBOUND,
+        bound: Some(Basic::Invalid.id()),
+    };
+    let param = store.types.push(Type::TypeParam(new));
+    declare(store, obj, param);
+    param
+}
+
+/// Sets the constraint of the type parameter `param` of a checker as
+/// it is written. [`settle_bound`] makes an interface of it when
+/// something asks.
+pub fn set_bound(store: &mut Store, param: TypeId, bound: TypeId) {
+    if let Type::TypeParam(old) = store.types.get(param) {
+        let new = TypeParam {
+            bound: Some(bound),
+            ..old
+        };
+        store.types.set(param, Type::TypeParam(new));
+    }
+}
+
+/// Makes the constraint of the type parameter `param` of a checker
+/// the interface that it stands for and computes its type set, as
+/// Go's `TypeParam.iface`. `false` where Go panics.
+///
+/// Go calls it when the underlying type of the type parameter is
+/// first asked for and in its `cleanup`.
+pub fn settle_bound(store: &mut Store, param: TypeId) -> bool {
+    let Type::TypeParam(TypeParam {
+        bound: Some(bound), ..
+    }) = store.types.get(param)
+    else {
+        return false;
+    };
+    set_constraint(store, param, bound)
 }
 
 /// Sets the right-hand side of the declaration of `typ`, a defined type

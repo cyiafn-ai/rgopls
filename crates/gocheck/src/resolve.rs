@@ -249,7 +249,7 @@ pub fn new_object(
             check.store.objects.push_const(object, make_unknown())
         }
         Declares::Var(_) => new_var(check, VarKind::Package, pos, name),
-        Declares::Type(_) => {
+        Declares::Type { .. } => {
             let object = Object::new(ObjKind::TypeName, pos, pkg, name);
             check.store.objects.push(object)
         }
@@ -264,11 +264,15 @@ pub fn new_var(check: &mut Checker<'_>, kind: VarKind, pos: Pos, name: Name) -> 
     check.store.objects.push(object)
 }
 
-/// Declares the type of the spec `spec`, a definition or an alias.
-fn declare_type(check: &mut Checker<'_>, spec: Id<TypeSpec>) {
-    let spec: TypeSpec = check.tree().get(spec);
+/// The spec `id` of a type, its name, and a declaration with a new
+/// object for the type, a definition or an alias.
+pub fn type_spec_decl<'a>(check: &mut Checker<'a>, id: Id<TypeSpec>) -> (TypeSpec, &'a str, Decl) {
+    let spec: TypeSpec = check.tree().get(id);
     let name = ident_text(check, spec.name);
-    let what = Declares::Type(spec.assign);
+    let what = Declares::Type {
+        spec: id,
+        alias: spec.assign.is_valid(),
+    };
     let decl = Decl {
         obj: new_object(check, (spec.name, name), what),
         file: check.env.file,
@@ -278,6 +282,12 @@ fn declare_type(check: &mut Checker<'_>, spec: Id<TypeSpec>) {
         on_path: false,
         deps: Vec::new(),
     };
+    (spec, name, decl)
+}
+
+/// Declares the type of the spec `id`, a definition or an alias.
+fn declare_type(check: &mut Checker<'_>, id: Id<TypeSpec>) {
+    let (spec, name, decl) = type_spec_decl(check, id);
     if let Some(at) = declare_pkg_obj(check, (spec.name, name), decl) {
         check.type_decls.push(u32::try_from(at).unwrap_or(u32::MAX));
     }

@@ -47,6 +47,12 @@ type generator struct {
 	// imports says that its files import packages that the record
 	// brings along and use them: one package of three does.
 	imports bool
+	// generics says that one type declaration in three has type
+	// parameters: one package of three with types does.
+	generics bool
+	// tnames are the type parameters of the type declaration that is
+	// being written, which its types name too.
+	tnames []string
 	// later are the types that a composing file declares after the
 	// one that is being written.
 	later []string
@@ -127,6 +133,9 @@ var (
 func (g *generator) leaf(kind byte) string {
 	if g.chance(4) {
 		return pick(g, names)
+	}
+	if g.chance(60) {
+		return pick(g, subscripted)
 	}
 	if g.imports && g.chance(6) {
 		return g.imported()
@@ -324,6 +333,9 @@ func (g *generator) typ(depth int) string {
 		return g.asserted(pick(g, []string{"a", "x", "T"}))
 	}
 	if depth <= 0 || g.chance(3) {
+		if len(g.tnames) > 0 && g.chance(2) {
+			return pick(g, g.tnames)
+		}
 		if g.chance(2) {
 			return pick(g, declared)
 		}
@@ -361,9 +373,8 @@ func (g *generator) typeSpec() string {
 	if g.chance(30) {
 		return name
 	}
-	if g.chance(40) {
-		name += "[P any]"
-	}
+	name = g.declaring(name)
+	defer func() { g.tnames = nil }()
 	if g.chance(3) {
 		name += " ="
 	}
@@ -536,6 +547,7 @@ func (g *generator) typedDecls() []string {
 		if g.chance(4) {
 			continue
 		}
+		name = g.declaring(name)
 		if g.chance(3) {
 			name += " ="
 		}
@@ -547,6 +559,7 @@ func (g *generator) typedDecls() []string {
 			}
 		}
 		out = append(out, "type "+name+" "+typ)
+		g.tnames = nil
 	}
 	for _, name := range typedVars[:2+g.random.IntN(4)] {
 		typ := g.typ(g.random.IntN(3))
@@ -675,6 +688,7 @@ func (g *generator) pkg() (string, []string) {
 	g.calls = !g.chance(3)
 	g.declares = g.chance(2)
 	g.imports = g.chance(3)
+	g.generics = g.types && g.chance(3)
 	name := "p"
 	if g.chance(15) {
 		name = pick(g, []string{"main", "_", "q", "init"})

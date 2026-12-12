@@ -19,13 +19,13 @@
   types as written: `type_sets`.
 - `ring.rs` is `names_ring`, the recorder's rule for the packages on
   which Go may never end.
-- `recorded.tsv` and `recorded2.tsv` are what the recorder wrote
-  with `-gate hand`, the first 1,200 records and the rest: Go's
-  answers for the 1,206 packages written by hand, each at two Go
-  versions. `random.tsv` and `random2.tsv` are what it wrote with
-  `-gate random`, the first 600 and the last 600 of 1,200 random
-  packages. They are four files because one may not pass a million
-  bytes.
+- `recorded.tsv`, `recorded2.tsv` and `recorded3.tsv` are what the
+  recorder wrote with `-gate hand`, the first 1,200 records, the next
+  800 and the rest: Go's answers for the 1,288 packages written by
+  hand, each at two Go versions. `random.tsv`, `random2.tsv` and
+  `random3.tsv` are what it wrote with `-gate random`, 400 each of
+  1,200 random packages. They are six files because one may not pass
+  a million bytes.
 - `deep.rs` tests nesting past one stack: parentheses, chains of
   operators, constants that refer to the next one, pointer types, and
   the deepest chain that is checked beside the first that is not.
@@ -42,9 +42,10 @@
 - `order.rs` reads the order of the values of the variables as a
   caller does: the steps across two files, one step for variables that
   share a value, and no step for a package without values.
-- `shapes.rs` tests what no record shows of struct and function
-  types: a function type keeps the scope of its parameters, and a
-  field belongs to the package that writes it.
+- `shapes.rs` tests what no record shows of struct, function and
+  generic types: a function type keeps the scope of its parameters,
+  and a field and a type parameter belong to the package that writes
+  them.
 - `faces.rs` tests what no record shows of interface types: when a
   check is done, the store notes nothing more of the type sets that
   are computed.

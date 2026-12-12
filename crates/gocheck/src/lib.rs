@@ -56,6 +56,7 @@ mod structs;
 mod terminating;
 #[cfg(test)]
 mod tests;
+mod tparams;
 mod typesets;
 mod typeswitch;
 mod typexpr;

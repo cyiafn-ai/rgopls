@@ -24,7 +24,10 @@ has after every change.
   types.
 - After a change the package of the changed file is told first, and
   then every package of the folder again.
-- A package that imports `C` or uses type parameters, one that
+- A package that declares generic types and gives none of them type
+  arguments is checked like any other.
+- A package that imports `C`, gives a generic type its type
+  arguments or has a function with type parameters, one that
   imports such a package, and one whose file cannot be read are not
   checked: rgopls logs a message of type 1 `rgopls: checking the
   types of packages is not built yet` once a diagnosis and says
@@ -57,6 +60,9 @@ $C capture "$RUN" type-errors-listing -- sh -c "printf '{\"ImportPath\":\"exampl
 $C capture "$RUN" type-errors-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed.jsonl target/release/rgopls"
 $C capture "$RUN" type-errors-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typed.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" type-errors-same-disk -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typed-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" type-errors-generic-type -- sh -c 'printf "package typed\n\ntype L[T any] struct{ items []T }\n\nvar A int = \"a\"\n" > /tmp/verify-rgopls/typed/a.go'
+$C capture "$RUN" type-errors-generic-checked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
+$C capture "$RUN" type-errors-same-generic -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typed-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" type-errors-generic -- sh -c 'printf "package typed\n\nfunc G[T any](t T) T { return t }\n" > /tmp/verify-rgopls/typed/a.go'
 $C capture "$RUN" type-errors-unchecked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
 $C capture "$RUN" type-errors-clear -- sh -c ': > target/verify-answers/listing'
@@ -87,6 +93,14 @@ Expect, in `type-errors-session`, exit code 0 and 11 lines. The four
 and `type-errors-same-disk` prints `same: 9 lines, the last is "exit
 code 0"`. Both exit 0.
 
+Expect, in `type-errors-generic-checked`, exit code 0 and one
+`textDocument/publishDiagnostics` for
+`file:///tmp/verify-rgopls/typed/a.go` with one diagnostic at
+`4:12`-`4:15`, `"code":"IncompatibleAssign"`, and no log message of
+type 1: the generic type `L` does not keep the package from being
+checked. `type-errors-same-generic` prints `same: 9 lines, the last
+is "exit code 0"` and exits 0.
+
 Expect, in `type-errors-unchecked`, exit code 0 and 8 lines: after the
 log message `go/packages.Load #1` comes the log message of type 1
 `rgopls: checking the types of packages is not built yet`, and no
@@ -97,8 +111,8 @@ there is no `same` drive.
 
 - The stand-in `go` lists one package and nothing of Go's own library,
   so the texts import nothing. A real Go lists the library too, and
-  much of it uses type parameters, so most packages that import it
-  are not checked yet.
+  much of it has generic functions and instances of generic types,
+  so most packages that import it are not checked yet.
 - The texts keep clear of what gopls's analyzers speak of. A variable
   that is assigned the result of a call and not used, or code after
   an endless loop, differs from gopls: see

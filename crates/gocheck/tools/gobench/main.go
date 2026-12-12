@@ -633,4 +633,5 @@ func main() {
 	timed("check/ranges", ranged(count))
 	timedImporting("check/imports", exporting(count/8), importing(count))
 	timed("check/unsafes", sized(count))
+	timed("check/generics", generic(count))
 }

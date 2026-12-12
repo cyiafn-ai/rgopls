@@ -4,7 +4,7 @@
 use goconstant::{Kind, make_from_literal};
 use gosyntax::ast::{BasicLit, ExprId, Id, StarExpr};
 use gosyntax::token::Token;
-use gotypes::{Basic, List, Type, is_typed, under};
+use gotypes::{Basic, List, Type, is_generic, is_typed, under};
 use gounicode::lossy;
 
 use crate::assert::type_assert;
@@ -19,10 +19,10 @@ use crate::deep::nested;
 use crate::ident::ident;
 use crate::index::{Indexed, index_expr, slice_expr};
 use crate::literals::{composite_lit, func_lit};
-use crate::operand::{Mode, Operand, operand_text};
+use crate::operand::{Mode, Operand, expr_text, operand_text, source_text};
 use crate::report::{error, span, span_of};
 use crate::selector::selector;
-use crate::typexpr::{non_generic, type_expr, valid_var_type};
+use crate::typexpr::{type_expr, valid_var_type};
 use crate::unary::unary;
 use crate::version::Since;
 
@@ -55,13 +55,43 @@ pub enum ExprKind {
 
 /// Checks the expression `e` and records what it is: Go's
 /// `rawExpr`. The answer says whether it may stand as a statement.
-pub fn raw_expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) -> ExprKind {
+/// Unless `generic` allows it, a generic type without type arguments
+/// is an error.
+pub fn raw_expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId, generic: bool) -> ExprKind {
     let mut what = ExprKind::Statement;
     nested(check, |checker| {
         what = expr_internal(checker, x, e);
+        if !generic {
+            non_generic(checker, x);
+        }
         record(checker, x);
     });
     what
+}
+
+/// Reports the operand `x` if it is a generic type, which needs type
+/// arguments, and makes it invalid: Go's `nonGeneric`. Asking what an
+/// alias stands for keeps the answer, as in Go: one that is asked
+/// while a type on its way is invalid for a moment, in the report of
+/// a cycle, stays invalid.
+#[inline]
+pub fn non_generic(check: &mut Checker<'_>, x: &mut Operand) {
+    if x.is_valid() && x.mode != Mode::NoValue && is_generic(check.store, x.typ) {
+        not_instantiated(check, x);
+    }
+}
+
+/// Reports the operand `x`, a generic type without type arguments,
+/// and makes it invalid.
+#[cold]
+fn not_instantiated(check: &mut Checker<'_>, x: &mut Operand) {
+    let msg = format!(
+        "cannot use generic type {} without instantiation",
+        expr_text(check, x.expr)
+    );
+    error(check, span_of(check, x), Code::WrongTypeArgCount, msg);
+    x.invalidate();
+    x.typ = Basic::Invalid.id();
 }
 
 /// Records the type and the value of the operand `x` for its
@@ -72,7 +102,6 @@ fn record(check: &mut Checker<'_>, x: &Operand) {
     let (Some(e), true) = (x.expr, x.is_valid()) else {
         return;
     };
-    non_generic(check, x.typ);
     let val = x.is_const().then(|| x.val.clone());
     // Go records no value as the empty tuple, which it writes `()`,
     // and keeps the type the operand had.
@@ -107,8 +136,9 @@ fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) -> ExprKin
             what = Some(ExprKind::Expression);
         }
         Built::BasicLit(lit) => basic_lit(check, x, lit),
-        Built::Paren(paren) => what = Some(raw_expr(check, x, check.tree().get(paren).x)),
-        Built::Call(call) => what = Some(call_expr(check, x, check.tree().get(call), e)),
+        Built::Paren(paren) => what = Some(raw_expr(check, x, check.tree().get(paren).x, false)),
+        // A call gives the operand its expression itself.
+        Built::Call(call) => return call_expr(check, x, check.tree().get(call), e),
         Built::Selector(id) => {
             selector(check, x, id, e, false);
             what = Some(ExprKind::Expression);
@@ -162,7 +192,7 @@ fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) -> ExprKin
 
 /// Checks `*x`: a pointer type, or what a pointer points to.
 fn star(check: &mut Checker<'_>, x: &mut Operand, star: StarExpr) {
-    expr_or_type(check, x, star.x);
+    expr_or_type(check, x, star.x, false);
     if !x.is_valid() {
         return;
     }
@@ -199,15 +229,25 @@ pub enum Wanted {
 
 /// Checks the expression `e`, which must be a value: Go's `expr`.
 pub fn expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
-    raw_expr(check, x, e);
+    raw_expr(check, x, e, false);
+    exclude(check, x, Wanted::Value);
+    single_value(check, x);
+}
+
+/// Checks the expression `e`, which must be a value and may be
+/// generic: Go's `genericExpr`. No value is generic yet, so only the
+/// error for a generic type differs from [`expr`]: it is no
+/// expression.
+pub fn generic_expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
+    raw_expr(check, x, e, true);
     exclude(check, x, Wanted::Value);
     single_value(check, x);
 }
 
 /// Checks the expression `e`, which may be a type: Go's
-/// `exprOrType`.
-pub fn expr_or_type(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
-    raw_expr(check, x, e);
+/// `exprOrType`. With `generic` it may be a generic type.
+pub fn expr_or_type(check: &mut Checker<'_>, x: &mut Operand, e: ExprId, generic: bool) {
+    raw_expr(check, x, e, generic);
     exclude(check, x, Wanted::Any);
     single_value(check, x);
 }
@@ -289,7 +329,7 @@ fn basic_lit(check: &mut Checker<'_>, x: &mut Operand, lit: Id<BasicLit>) {
     let known = val.filter(|val| val.kind() != Kind::Unknown);
     let typ = LITERALS.iter().find(|(token, _)| *token == node.kind);
     let (Some(val), Some((_, typ))) = (known, typ) else {
-        let msg = format!("malformed constant: {}", lossy(&text));
+        let msg = format!("malformed constant: {}", source_text(check, &text));
         error(check, span(check, lit), Code::InvalidConstVal, msg);
         return;
     };

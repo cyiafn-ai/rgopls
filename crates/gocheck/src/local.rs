@@ -7,10 +7,12 @@ use gotypes::{ObjId, VarKind};
 use crate::built::Unchecked;
 use crate::checker::Checker;
 use crate::decl::{const_decl, on_path, type_decl, var_decl};
-use crate::declinfo::{Decl, Declares};
+use crate::declinfo::Declares;
 use crate::delayed::process_delayed;
 use crate::report::span;
-use crate::resolve::{Origin, Walked, ident_text, new_object, new_var, push_decl, walk_specs};
+use crate::resolve::{
+    Origin, Walked, ident_text, new_object, new_var, push_decl, type_spec_decl, walk_specs,
+};
 use crate::scope::declare;
 
 /// Checks the declaration `decl` in a body and declares what it
@@ -34,24 +36,13 @@ pub fn decl_stmt(check: &mut Checker<'_>, decl: DeclId) {
 /// name on, and checks it with the type on the path of the
 /// declarations being checked, as Go's `push` makes it grey.
 fn local_type(check: &mut Checker<'_>, id: Id<TypeSpec>) {
-    let spec: TypeSpec = check.tree().get(id);
-    let name = ident_text(check, spec.name);
-    let what = Declares::Type(spec.assign);
-    let obj = new_object(check, (spec.name, name), what);
+    let (spec, _, decl) = type_spec_decl(check, id);
+    let obj = decl.obj;
     let pos = span(check, spec.name).pos;
     declare(check, check.env.scope, Some(spec.name), obj, pos);
-    let decl = Decl {
-        obj,
-        file: check.env.file,
-        typ: Some(spec.ty),
-        init: None,
-        what,
-        on_path: false,
-        deps: Vec::new(),
-    };
     let at = push_decl(check, decl);
     on_path(check, at, true);
-    type_decl(check, obj, spec.ty, spec.assign);
+    type_decl(check, obj, id);
     on_path(check, at, false);
 }
 

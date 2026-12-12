@@ -6,6 +6,10 @@ use std::cmp::Ordering;
 use gosyntax::ast::{Comment, Tree};
 use gover::version::{compare, lang};
 
+use crate::checker::Checker;
+use crate::code::Code;
+use crate::report::{Span, error};
+
 /// The newest Go version this checker knows: Go's `go_current`.
 pub const CURRENT: &str = "go1.27";
 
@@ -156,5 +160,24 @@ pub fn of_file(package: &str, asked: &str) -> String {
         FILE_FLOOR.to_owned()
     } else {
         asked.into_owned()
+    }
+}
+
+impl Checker<'_> {
+    /// Whether the Go version of the file has the language of `since`,
+    /// and Go's error at `at` for `what` if not: Go's `verifyVersionf`.
+    pub fn verify_version(&mut self, at: Span, since: Since, what: &str) -> bool {
+        let allowed = self.env.lang.allows(since);
+        if !allowed {
+            self.version_error(at, since, what);
+        }
+        allowed
+    }
+
+    /// Go's error at `at` for `what`, which the Go version of the
+    /// file does not have before `since`: Go's `versionErrorf`.
+    pub fn version_error(&mut self, at: Span, since: Since, what: &str) {
+        let msg = format!("{what} requires {} or later", since.name());
+        error(self, at, Code::UnsupportedFeature, msg);
     }
 }

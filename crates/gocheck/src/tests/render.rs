@@ -165,8 +165,8 @@ impl Writer<'_> {
 
     /// What the node `node` declares without a name: the object of a
     /// field, the variable of a clause of a type switch or the name
-    /// of an import, and then the scope of a statement or of a
-    /// function type.
+    /// of an import, and then the scope of a statement, of a
+    /// function type or of the type parameters of a type declaration.
     fn unnamed(&self, (info, tree): (&FileInfo, &Tree), node: Node) -> [Option<String>; 2] {
         let object = |obj: Option<ObjId>| obj.map(|obj| self.object(Some(obj)));
         let scope = |scope: Option<ScopeId>| scope.map(|scope| self.scope(Some(scope)));
@@ -179,13 +179,14 @@ impl Writer<'_> {
                 };
                 [None, scope(info.func_scope(func))]
             }
-            Node::Spec(spec) => {
-                let Spec::Import(spec) = spec.kind() else {
-                    return [None, None];
-                };
-                let named = tree.get(spec).name.is_some();
-                [object(info.import(spec).filter(|_| !named)), None]
-            }
+            Node::Spec(spec) => match spec.kind() {
+                Spec::Import(spec) => {
+                    let named = tree.get(spec).name.is_some();
+                    [object(info.import(spec).filter(|_| !named)), None]
+                }
+                Spec::Type(spec) => [None, scope(info.spec_scope(spec))],
+                Spec::Value(_) => [None, None],
+            },
             Node::Decl(_)
             | Node::FieldList(_)
             | Node::Comment(_)

@@ -170,16 +170,42 @@ impl Gathered {
     }
 }
 
+/// Whether `typ` is a defined type of another package than the one
+/// that a checker reads: the first half of Go's `isImportedConstraint`.
+fn imported(cx: &Compare<'_>, typ: In) -> bool {
+    let store = cx.store();
+    let Type::Named(at) = store.types.get(cx.open(typ).typ) else {
+        return false;
+    };
+    let obj = store
+        .types
+        .named(at)
+        .and_then(|named| store.objects.get(named.obj));
+    let pkg = obj.and_then(|obj| obj.pkg);
+    pkg.is_some_and(|pkg| !store.types.watch().reads(pkg))
+}
+
 /// What the embedded type `typ` adds, the element `index` of the
 /// interface, whose methods go to `all`. None for one that Go leaves
 /// out.
 fn element(cx: &mut Compare<'_>, typ: In, index: u32, all: &mut Gathered) -> Option<Element> {
+    let watch = cx.store().types.watch();
+    // Only at a place in the source that a checker reads does Go ask
+    // whether the Go version has the element.
+    let early = watch.is_early() && cx.store().types.interface(all.interface).placed;
     if let Some((interface, env)) = cx.interface(typ) {
         if cx.is_type_param(typ) {
             cx.fail();
             return None;
         }
         let set = cx.interface_set(interface, env);
+        if early && !set.is_method_set() && imported(cx, typ) {
+            watch.find(Found::Constraint {
+                interface: all.interface,
+                element: index,
+            });
+            return None;
+        }
         for &method in &set.methods {
             all.add(cx.store(), method, Some(index));
         }
@@ -194,9 +220,8 @@ fn element(cx: &mut Compare<'_>, typ: In, index: u32, all: &mut Gathered) -> Opt
     if union.is_none() && under.is_some_and(|under| !cx.is_valid(under)) {
         return None;
     }
-    let watch = cx.store().types.watch();
     let interface = all.interface;
-    if watch.is_early() {
+    if early {
         watch.find(Found::Early {
             interface,
             element: index,

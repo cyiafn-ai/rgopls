@@ -8,17 +8,20 @@ every error with its code and place, and what every expression and
 identifier is.
 
 The checker is built in slices. So far it checks packages of
-constant, variable and type declarations (types without type
-parameters, made of names, pointers, arrays, slices, maps, channels,
-structs, functions and interfaces), with selectors of fields and
+constant, variable and type declarations (types made of names,
+pointers, arrays, slices, maps, channels, structs, functions and
+interfaces, also generic ones with type parameters and their
+constraints, as long as none is given type arguments), with
+selectors of fields and
 methods, composite literals, index and slice expressions, type
 assertions and calls of functions, methods and the built-in
 functions in their values, and functions and methods without type
 parameters, with every statement in their bodies and in those of
 function literals, and imports of packages that were checked into
 the same store and of package `unsafe`. It declines every other
-package, one that imports `C` or has a type parameter, so that it
-never gives half an answer. Nothing calls it yet.
+package, one that imports `C`, gives a generic type its type
+arguments or has a function with type parameters, so that it never
+gives half an answer. Nothing calls it yet.
 
 - `Cargo.toml` inherits everything from the workspace. `gotypes` is
   the types, `goconstant` the values, `gosyntax` the tree,
@@ -48,7 +51,7 @@ never gives half an answer. Nothing calls it yet.
   with labels, `switched.go` those with type switches and `select`, `ranged.go`
   those with `range`, `imported.go` those that import other packages
   and the packages they import, `unsafed.go` those that import
-  package `unsafe`,
+  package `unsafe`, `parametrized.go` those with generic types,
   `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
@@ -60,24 +63,29 @@ never gives half an answer. Nothing calls it yet.
   built-in functions, `declaring.go` their functions and methods,
   `stating.go` the statements of their bodies, `importing.go` their
   imports, their uses of imported packages and of package `unsafe`
-  and the packages that a random record brings along, and
+  and the packages that a random record brings along,
+  `parameters.go` their type parameter lists, constraints and
+  generic declarations, and
   `corpus.go` reads the constant
   declarations of Go's own source for them, and the variable and
   type declarations that are in the slice. It is its own Go module.
   Nothing in the gate builds it.
 - `tools/gobench/` is the benchmark again, for Go's `go/types`:
-  `main.go` is the program and `imports.go` its cases of two packages
-  and of package `unsafe`, with the importer of both.
+  `main.go` is the program, `imports.go` its cases of two packages
+  and of package `unsafe`, with the importer of both, and
+  `generics.go` its case of generic types.
   It is its own Go module.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 3,612 packages
-without needing Go: 1,206 packages written by hand, each at two Go
-versions, in `src/tests/recorded.tsv` (the first 1,200 records) and
-`src/tests/recorded2.tsv`, and 1,200 random ones in
-`src/tests/random.tsv` and `src/tests/random2.tsv`, 600 each. They
-are four files because a file that a test includes may not pass a
+The gate compares with Go's recorded answers for 3,776 packages
+without needing Go: 1,288 packages written by hand, each at two Go
+versions, in `src/tests/recorded.tsv` (the first 1,200 records),
+`src/tests/recorded2.tsv` (the next 800) and
+`src/tests/recorded3.tsv`, and 1,200 random ones in
+`src/tests/random.tsv`, `src/tests/random2.tsv` and
+`src/tests/random3.tsv`, 400 each. They
+are six files because a file that a test includes may not pass a
 million bytes. After a change, compare
 on large recorded files too:
 
@@ -150,6 +158,17 @@ file holds some of a list of declarations that use the packages as a
 program does (`importing.go`). A record is the words of the files of
 the package and, after a word `:path` for each, those of the
 packages that the ones before it can import (`src/tests/CLAUDE.md`).
+One random package in three that declares types has generic ones:
+a type declaration has a list of one to three type parameters one
+time in three (`declaring` in `parameters.go`), with constraints
+that are `any`, `comparable`, a type, a union, `~` types, an
+interface with or without elements, another type parameter, a
+constraint of another package or what is no constraint; the names
+of the type parameters in scope are leaves of the types; a file
+adds some of a list of generic declarations (`genericDecls`), a
+package that a record brings has constraints and generic types
+(`depGeneric`), half of them in a file with a build line, and one
+leaf in sixty is a literal with a subscript digit.
 A large run draws on the
 declarations of the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
@@ -157,10 +176,12 @@ files again:
 ```sh
 /tmp/gocheck-rec -gate hand > /tmp/hand.tsv
 head -1200 /tmp/hand.tsv > ../../src/tests/recorded.tsv
-tail -n +1201 /tmp/hand.tsv > ../../src/tests/recorded2.tsv
+sed -n 1201,2000p /tmp/hand.tsv > ../../src/tests/recorded2.tsv
+tail -n +2001 /tmp/hand.tsv > ../../src/tests/recorded3.tsv
 /tmp/gocheck-rec -gate random > /tmp/random.tsv
-head -600 /tmp/random.tsv > ../../src/tests/random.tsv
-tail -n +601 /tmp/random.tsv > ../../src/tests/random2.tsv
+head -400 /tmp/random.tsv > ../../src/tests/random.tsv
+sed -n 401,800p /tmp/random.tsv > ../../src/tests/random2.tsv
+tail -n +801 /tmp/random.tsv > ../../src/tests/random3.tsv
 ```
 
 `RECORDED_SHORTEST=/tmp/short.tsv` on the comparison writes the
@@ -168,6 +189,41 @@ shortest record that differs. `-run "check v= <words>"` prints Go's
 whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
+
+Later on 2026-12-12, with declarations of generic types in the
+slice, all 1,312,690 answers of the two commands above and of three
+more files of 300,000 (`-seed 3` to `5`) agreed in the end, in one
+more run of the five files against the finished checker. Go answered
+1,261,087 of the packages in full, and 315,332 of those declare a
+generic type. 47,804 are `unbuilt` on both sides (an import of `C`,
+a generic type that is given type arguments, a function with type
+parameters, or a package on the way that is not built), 2,888 are
+`endless`, 627 are `panic`, 31 are `silent`, 47 are `overflow`, and
+203 are a `panic` and 3 an `overflow` that may be `unbuilt`. The
+files found five mistakes that the packages by hand and the gate's
+random ones had not, each a package by hand now (`parametrized.go`,
+`unsafed.go`):
+
+- A generic alias that is given the wrong number of type arguments
+  was reported and the check went on. Go has by then computed the
+  type sets of the interfaces in the alias (it writes them for the
+  hash of the instance), which a struct that holds itself and is
+  embedded there shows. Both sides decline now (`src/CLAUDE.md`,
+  "Type parameters").
+- A generic type among arguments that are only marked used, because
+  the call is wrong already, was reported as used without
+  instantiation. Go's `use` allows a generic operand.
+- The size of a struct type that holds itself, asked where the
+  struct is still under the type, overflowed the stack of the
+  checker, as it does Go's: the test run died. The checker of
+  package `unsafe` had this before; `is_endless` of `gotypes` ends
+  it (`src/CLAUDE.md`, "Package unsafe").
+- An interface with `comparable` beside a struct with a field of a
+  type parameter's type was declined when the constraint of the type
+  parameter is no interface: the type set asked what is under the
+  type parameter outside `settled`.
+- `[P interface{}, Q interface{}]` was written `[P, Q interface{}]`:
+  both constraints were the one empty interface of the universe.
 
 On 2026-12-12, with package `unsafe` in the slice, all 1,312,020
 answers of the two commands above and of three more files of 300,000
@@ -544,6 +600,7 @@ nanoseconds for one check:
 | `check/ranges` | 9,341,388 | 83,862,413 | 9.0 |
 | `check/imports` | 1,105,182 | 11,046,896 | 10.0 |
 | `check/unsafes` | 894,002 | 7,890,271 | 8.8 |
+| `check/generics` | 1,284,789 | 8,810,785 | 6.9 |
 
 `check/asserts` was timed after the others, in five runs of its own
 on 2026-12-10, and `check/builtins` in three runs on 2026-12-11, as
@@ -598,11 +655,37 @@ is a file of 1,000 declarations that imports
 size, of the alignment of a field and of the offset of another, a
 pointer to the variable, the pointer moved by `Add` and converted
 back, a slice made of a pointer to a field, and the pointer as a
-`uintptr`.
+`uintptr`. `check/generics`, three runs on 2026-12-12
+(`check/unsafes` took 0.93 ms and Go 6.7 ms), is a file of 1,000
+declarations of eight kinds: a constraint interface of a union, a
+generic struct type, a map type of two type parameters, a slice type
+with that constraint, a function type, a struct type with a union
+and an interface written in its list, a generic alias, and a generic
+interface type that embeds the constraint. None is given type
+arguments.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
-nothing. With package `unsafe` the instructions of the 23 cases
+nothing. With declarations of generic types the instructions of the
+24 cases before that check one package are -0.38% to +4.43% of those
+of the checker before them (callgrind, 3 rounds each): +4.43% for
+`check/types`, +2.55% for `check/errors` and `check/locals`, +2.45%
+for `check/shapes`, about +2% for `check/faces`, `check/selects` and
+`check/asserts`, and +0.9% to +1.9% for the rest. No old case has a
+type parameter. What they pay is asked of every package now: each
+type declaration reports its version and puts off the question
+whether its right-hand side is a constraint of another package, each
+operand and each type that is read is asked whether it is generic,
+the syntax walk looks at each type spec for a type parameter list,
+and each message is searched for the bytes of a subscript digit. A
+first version cost +1% to +9%: the syntax walk had become recursive
+with a second call site, so that every node cost a call (one loop
+over a list of walks now), the search of the messages decoded every
+character (a search for one byte first now), and the generic
+question was a call for every operand (inlined up to the test for a
+declared type now). The rest was left: an inlining that flips moves
+a case by half a percent either way.
+With package `unsafe` the instructions of the 23 cases
 before that check one package were -0.00% to +0.20% of those of the
 checker before it (callgrind, 3 rounds each): no old case imports
 `unsafe`. The most are +0.20% for `check/labels`, +0.11% for
@@ -1196,6 +1279,68 @@ method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
 
+### Type parameters
+
+The change for declarations of generic types was broken on its
+changed lines alone, on 2026-12-12, in three passes. The first, 409
+one-line breaks of `src/tparams.rs` and of the changed lines of the
+two crates: 278 failed a test, 93 did not compile, 6 never ended and
+32 passed. What passed led to a unit test (a type parameter belongs
+to the package that declares it), packages by hand (a node in an
+array length that is no expression, the mark for bytes that are no
+UTF-8, the Go versions of a declaration and a constraint of another
+package), and two pieces of code that nothing reached and that are
+gone (a filter for an empty type parameter list, which the parser
+never gives, and a second report of the type sets in `cleanup`). One
+break that passed was the mistake about `use` above, seen as a break
+before the large files showed it. The second pass, 74 breaks of the
+lines that had passed or were written since: 51 failed, 12 did not
+compile, 11 passed. The third, 24 breaks by hand of the lines of the
+last fixes (`is_endless` and its callers, the type set inside
+`settled`, the empty interface as a constraint): 18 failed, one
+never ended, 5 passed.
+
+Of the 16 that passed the last two passes, 2 went with the kept
+answers of `is_endless`, which only saved time, and 4 fail since
+packages by hand: methods with a generic alias as the type of the
+receiver, an alias of a constraint that an older file embeds, and
+interfaces with `comparable` that a file with a build line declares
+and an older file converts first. The last of these was called
+harmless by reasoning (`comparable` is invalid before go1.18, so the
+universe's type can never be a constraint of another package in an
+old file) and caught by one record of 300,000: the type set of an
+interface is computed at the version of the file that asks first,
+which need not be the file that wrote it.
+
+The 10 that pass, 9 of them also on 300,000 recorded packages (two
+groups of breaks that cannot meet, the caught group again one by
+one), change nothing that can be seen:
+
+- 3 let a generic operand pass where it is invalid or reported
+  already: the kind of a conversion to a generic type, which only a
+  statement asks and reports the same; the call of `go` and `defer`,
+  whose operand `call_expr` checks itself; and the mode of the
+  operand in `non_generic`, since no value has a generic type.
+- 2 are the alias flag of a local type declaration, which only the
+  order of the package's declarations and the receivers of methods
+  read.
+- 1 is the test for the universe in `is_imported`: `comparable` is
+  the one constraint there, and a file that may not use it has the
+  invalid type for it. (In `gotypes` the same test can be seen: the
+  record above.)
+- 1 is the type set of a constraint that `TypeParam.iface` computes
+  early (`asked` of `gotypes`): nothing in this slice asks what is
+  under a type parameter before the checks that wait have computed
+  it. An array length that names a type parameter would, and is
+  declined.
+- 2 are in the walk of sizes: a type parameter never comes to it
+  (`has_var_size` answers first), and the flag of the store only
+  saves the walk.
+- 1 is the net for a question that needed the constraint of a type
+  parameter and was asked plainly (`take_stray`): no recorded
+  package has one, which is what the net is for. It was not run on
+  the large file, where it could only pass.
+
 ### Package unsafe
 
 The change for package `unsafe` was broken on its changed lines
@@ -1242,7 +1387,9 @@ the path only through a second type whose literal is complete. And a
 type of another package that leads back to itself by value has an
 invalid type under it once its package is checked, so the walk never
 meets one twice: the list of such types is kept only so that the walk
-ends as Go's would.
+ends as Go's would. (The second half is not the whole truth: where
+something asked for the type under it first, the struct stays under
+the type and its size has no end. See "Type parameters" above.)
 
 The 16 one-line breaks and 8 by hand that pass, also on 300,000
 recorded packages (two groups of breaks that cannot meet, the rest

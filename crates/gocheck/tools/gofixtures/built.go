@@ -3,8 +3,10 @@ package main
 import (
 	"go/ast"
 	"go/token"
+	"go/types"
 	"slices"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -20,7 +22,7 @@ func plain(n ast.Node) bool {
 		path, err := strconv.Unquote(n.Path.Value)
 		return err != nil || path != "C"
 	case *ast.TypeSpec:
-		return n.TypeParams == nil
+		return n.TypeParams == nil || !lengthNamesParam(n)
 	case *ast.FuncDecl:
 		return n.Type.TypeParams == nil && !genericRecv(n.Recv)
 	case *ast.BadStmt, *ast.EmptyStmt, *ast.ExprStmt, *ast.SendStmt, *ast.IncDecStmt, *ast.AssignStmt, *ast.GoStmt,
@@ -40,6 +42,36 @@ func plain(n ast.Node) bool {
 		return false
 	}
 	return true
+}
+
+// lengthNamesParam reports whether the length of an array type inside
+// a generic type declaration has the name of one of its type
+// parameters in it, unless the length is that name alone: only there
+// can an expression have a value whose type is a type parameter, which
+// the Rust checker does not check yet.
+func lengthNamesParam(spec *ast.TypeSpec) bool {
+	names := map[string]bool{}
+	for _, field := range spec.TypeParams.List {
+		for _, name := range field.Names {
+			names[name.Name] = true
+		}
+	}
+	found := false
+	named := func(n ast.Node) bool {
+		if id, _ := n.(*ast.Ident); id != nil {
+			found = found || names[id.Name]
+		}
+		return !found
+	}
+	ast.Inspect(spec, func(n ast.Node) bool {
+		if array, _ := n.(*ast.ArrayType); array != nil && array.Len != nil {
+			if _, bare := array.Len.(*ast.Ident); !bare {
+				ast.Inspect(array.Len, named)
+			}
+		}
+		return !found
+	})
+	return found
 }
 
 // genericRecv reports whether a receiver has type arguments, which
@@ -97,22 +129,28 @@ func plainFiles(files []*ast.File) bool {
 const panicked = "panic"
 
 // mayDecline reports whether the files have what the Rust checker
-// declines once it reaches it: a struct tag that is no UTF-8.
-// If go/types panics on such a package, overflows its stack or stays
-// silent, nobody knows whether it would have reached that place, so
-// the Rust checker may also decline the package: the record has both
-// answers.
+// declines once it reaches it: a struct tag that is no UTF-8, or a
+// generic type and an index expression, which may give it type
+// arguments. If go/types panics on such a package, overflows its
+// stack or stays silent, nobody knows whether it would have reached
+// that place, so the Rust checker may also decline the package: the
+// record has both answers.
 func mayDecline(files []*ast.File) bool {
-	found := false
+	found, generic, indexed := false, false, false
 	for _, file := range files {
 		ast.Inspect(file, func(n ast.Node) bool {
-			if field, _ := n.(*ast.Field); field != nil {
-				found = found || field.Tag != nil && !utf8Tag(field.Tag)
+			switch n := n.(type) {
+			case *ast.Field:
+				found = found || n.Tag != nil && !utf8Tag(n.Tag)
+			case *ast.TypeSpec:
+				generic = generic || n.TypeParams != nil
+			case *ast.IndexExpr, *ast.IndexListExpr:
+				indexed = true
 			}
 			return !found
 		})
 	}
-	return found
+	return found || generic && indexed
 }
 
 // utf8Tag reports whether the tag of a field is UTF-8 once it is
@@ -127,12 +165,23 @@ func utf8Tag(lit *ast.BasicLit) bool {
 // records hold both sides to it.
 //
 // A package is built when its files have no import of C, their
-// constant, variable, type and function declarations have no type
-// parameters, their statements, expressions and types are of the
-// kinds of plain, and no struct type that it reached has a tag that
-// is no UTF-8. The syntax is asked before go/types is (plainFiles).
+// function declarations have no type parameters and no receiver with
+// type arguments, no length of an array inside a generic type names
+// a type parameter of it, their statements, expressions and types
+// are of the kinds of plain, go/types made no instance of a generic
+// type and counted no type arguments for one, and no struct type that it reached has a tag that is no
+// UTF-8. The syntax is asked before go/types is
+// (plainFiles).
 func built(c *checked) bool {
-	ok := true
+	// An instance of a generic type: the Rust checker makes none yet
+	// and declines the package where go/types makes one or sets out
+	// to, which for a generic alias ends in an error about the number
+	// of its type arguments: by then go/types has written the alias
+	// for the hash of the instance and so computed type sets.
+	ok := len(c.info.Instances) == 0 && !slices.ContainsFunc(c.errs, func(e types.Error) bool {
+		return strings.HasPrefix(e.Msg, "not enough type arguments for type ") ||
+			strings.HasPrefix(e.Msg, "too many type arguments for type ")
+	})
 	c.walk(func(n ast.Node) {
 		if written, _ := n.(*ast.StructType); written != nil && written.Fields != nil {
 			if _, reached := c.info.Types[written]; reached {

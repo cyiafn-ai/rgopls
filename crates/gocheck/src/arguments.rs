@@ -8,7 +8,7 @@ use gotypes::{Basic, Info, ObjId, Signature, Type, TypeId, is_typed, is_valid};
 use crate::assign::assignment;
 use crate::checker::Checker;
 use crate::code::Code;
-use crate::expr::{Wanted, exclude, expr, raw_expr};
+use crate::expr::{Wanted, exclude, expr, generic_expr, raw_expr};
 use crate::index::{Indexed, index_expr};
 use crate::operand::{Mode, Operand, StandIn, expr_text, type_text};
 use crate::report::{Span, at, report, span, span_of, within};
@@ -21,7 +21,7 @@ use crate::report::{Span, at, report, span, span_of, within};
 /// `StandIn::OkValue`.
 pub fn multi_expr(check: &mut Checker<'_>, e: ExprId, comma_ok: bool) -> Vec<Operand> {
     let mut x = Operand::new();
-    raw_expr(check, &mut x, e);
+    raw_expr(check, &mut x, e, false);
     exclude(check, &mut x, Wanted::Value);
     if let Some(list) = expanded(check, &x, None) {
         let pos = span(check, e).start;
@@ -103,13 +103,13 @@ pub fn generic_expr_list(check: &mut Checker<'_>, list: &[ExprId]) -> Vec<Operan
         }
         let mut x = Operand::new();
         if let &[_] = list {
-            raw_expr(check, &mut x, e);
+            raw_expr(check, &mut x, e, true);
             exclude(check, &mut x, Wanted::Value);
             if let Some(all) = expanded(check, &x, Some(e)) {
                 return all;
             }
         } else {
-            expr(check, &mut x, e);
+            generic_expr(check, &mut x, e);
         }
         values.push(x);
     }

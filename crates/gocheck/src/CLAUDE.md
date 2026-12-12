@@ -22,7 +22,9 @@ takes the `Checker`, because a type has one `impl` block here.
   `validatedImportPath`, the import case and the end of the file loop
   of `collectObjects`, and `unusedImports`.
 - `version.rs` is `Lang` and `Since`, what a Go version allows, the
-  version a `//go:build` line asks for and the version a file gets.
+  version a `//go:build` line asks for and the version a file gets,
+  and Go's `verifyVersionf` and `versionErrorf` as methods of the
+  checker.
 - `resolve.rs` declares the constants, the variables and the types
   of the package scope: Go's `collectObjects`, `arityMatch` and
   `declarePkgObj`.
@@ -53,7 +55,9 @@ takes the `Checker`, because a type has one `impl` block here.
   is declared twice: Go's `declare`.
 - `decl.rs` checks a declaration, also from the middle of another:
   Go's `packageObjects`, `objDecl`, `constDecl`, `varDecl`,
-  `typeDecl` and `cleanup`.
+  `typeDecl`, `isImportedConstraint` and `cleanup`.
+- `tparams.rs` is a type parameter list: Go's `collectTypeParams`,
+  `bound` and `declareTypeParam`, and the scope of the list.
 - `delayed.rs` is `Delayed`, a check that waits until every
   declaration is checked, Go's `later` and `processDelayed`, and
   `validVarType`.
@@ -63,7 +67,8 @@ takes the `Checker`, because a type has one `impl` block here.
 - `initorder.rs` is `InitOrder`, the order in which the variables get
   their values, and reports values that refer to themselves: Go's
   `initOrder`, `findPath` and `reportCycle`.
-- `expr.rs` is `raw_expr`, `expr`, `expr_or_type`, literals and `*x`.
+- `expr.rs` is `raw_expr`, `expr`, `expr_or_type`, `generic_expr`,
+  `non_generic` (Go's `nonGeneric`), literals and `*x`.
 - `ident.rs` is a name as an operand or as a type: Go's `ident`, and
   `use` and `use1`, which mark a local variable used.
 - `selector.rs` is a selector expression `x.f`: Go's `selector` with
@@ -88,14 +93,14 @@ takes the `Checker`, because a type has one `impl` block here.
 - `typexpr.rs` is a type as written: Go's `typ`, `declaredType`
   (`defined_type`, for the right-hand side of a type declaration),
   `varType`, `typInternal`, `arrayLength`, and `instantiatedType` and
-  `genericType` for a type with type arguments, and `non_generic`,
-  the question of Go's `isGeneric`.
+  `genericType` for a type with type arguments.
 - `structs.rs` is a struct type as written: Go's `structType`,
   `embeddedFieldIdent`, `declareInSet` and `tag`.
 - `signature.rs` is a function type as written: Go's `funcType`,
   `collectRecv`, `collectParams` and `declareParams`.
 - `interfaces.rs` is an interface type as written: Go's
-  `interfaceType`.
+  `interfaceType`, and the interface with one element that a
+  constraint such as `~int` stands for.
 - `union.rs` is an element of an interface that is a type or a union
   of terms: Go's `parseUnion`, `parseTilde` and `flattenUnion`, and
   the check of the terms that waits.
@@ -127,9 +132,11 @@ takes the `Checker`, because a type has one `impl` block here.
   `initVar`, and `new_target`, the question of Go's
   `newTarget`.
 - `operand.rs` is `Operand`, `Mode` and the text of an operand in a
-  message: Go's `operandString`.
+  message: Go's `operandString`. `expr_text` and `source_text` are
+  the text of the source in a message, with `NOT_UTF8` for a byte
+  that is no UTF-8.
 - `report.rs` is `Error`, `Span` and how an error is reported: Go's
-  `error_.report` and `handleError`.
+  `error_.report`, `handleError` and `stripAnnotations`.
 - `code.rs` is `Code`, Go's error codes with their numbers.
 - `info.rs` is `FileInfo`, what is recorded for the nodes of a file:
   Go's `types.Info`.
@@ -147,6 +154,8 @@ each file, in the order of the files. A `FileInfo` answers `type_of`
 (the variable of a parameter without a name, Go's `Info.Implicits`),
 `func_scope` (the scope of a function type, Go's `Info.Scopes`),
 `stmt_scope` (the scope of a statement in a body, also `Info.Scopes`),
+`spec_scope` (the scope of the type parameters of a type declaration,
+`Info.Scopes` again),
 `clause_var` (the variable that a clause of a type switch declares,
 also `Info.Implicits`), `import` (the package name that an import
 spec declares, which for a spec without a name is `Info.Implicits`
@@ -170,13 +179,17 @@ file too. Empty, the first file names the package, as in
 ## What is checked so far
 
 `built` allows files whose declarations are imports of any package
-but `C`, `const`, `var` and `type` declarations without
+but `C`, `const`, `var` and `type` declarations, the last also with
 type parameters, and functions and methods without type parameters,
-with every statement and every expression.
-A struct type with a tag that is no UTF-8 is declined while
-it is checked. An interface type with more than 12 methods, two of
+with every statement and every expression. A generic type whose
+type parameter is named in the length of an array, other than as the
+whole length, is declined by `built`: only there could a value have
+the type of a type parameter. A package in which Go sets out to
+make an instance of a generic type is declined while it is checked
+(`instantiated_type`), and so is a struct type with a tag that is no
+UTF-8. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
-else (an import of `C`, a type parameter) is
+else (an import of `C`, a function with type parameters) is
 `Unchecked`, so no answer is ever half right. The
 recorder applies the same rule (`tools/gofixtures/built.go`), and a
 record is Go's whole answer or the word `unbuilt`.
@@ -273,8 +286,9 @@ written as calls that do nothing else:
   `assignment` after the untyped operand has its type, in `var_decl`
   for one variable with a declared type before the value is checked,
   and in a conversion before its argument is checked.
-- `non_generic` (Go's `isGeneric`) asks what an alias stands for: for
-  every type as written and for the type of every valid operand.
+- `declared` and `non_generic` (Go's `isGeneric`) ask what an alias
+  stands for: for every type as written and for the type of every
+  valid operand that may not be generic.
 - `named` in `cycles.rs` (the `name` of Go's `cycleError`) asks the
   same of the type of each object it writes, after the type at the
   start is made invalid. So an alias on a reported cycle stays
@@ -579,10 +593,11 @@ and the elements of a map.
 
 A type with type arguments (`T[int]`) is checked by
 `instantiated_type` as Go's `instantiatedType` and `genericType`: the
-version must allow go1.18, and no type is generic, so a valid type
+version must allow go1.18, and a valid type that is not generic
 is `invalid operation: T[int] (T is not a generic type)` and the
-invalid type. The type arguments are not read. An alias of the
+invalid type, whose type arguments are not read. An alias of the
 invalid type stays the alias, as Go's `isValid` reads through it.
+What a generic type gets is under "Type parameters".
 Any other expression where a type is read (a literal, an operator,
 a call, a composite literal, a slice expression) is `is not a type`,
 and the expression is checked to note what it refers to.
@@ -1030,6 +1045,19 @@ objects of that package have no place, so a clash with one names no
   declaration while its fields are walked; a type of another package
   has no declaration here and is kept in a list for the walk
   (`foreign`), which is what Go's path of objects holds for it.
+- A defined type that is found to hold a value of itself is invalid
+  from then on (`holds_no` of `cycles.rs`), but when something asked
+  for the type under it before, an array length with a literal of a
+  struct that embeds it for one, the struct stays under it. Go's
+  `hasVarSize` walks the invalid right-hand side and calls the size
+  constant, and `Sizeof` and `Alignof` then follow the struct into
+  itself until the stack overflows. `holds_no` notes
+  `Store::recursive`, and in such a store `measured` and `offset_of`
+  ask `gotypes::is_endless` before `Sizes` and decline as too deep,
+  here and in a package that imports the type. `Sizeof` of an array
+  without elements is 0 before Go looks at the element
+  (`is_empty_array`); `Alignof` of one is endless. Before type
+  parameters were built this overflowed the stack of the checker.
 - `Add`, `Slice` and `String` take a length through `is_valid_index`
   with an `IndexRule`: the code, the word `length`, and for `Add` a
   constant that may be negative. `Add` and `Slice` ask for go1.17,
@@ -1042,6 +1070,115 @@ objects of that package have no place, so a clash with one names no
 - The pointer type is written as `unsafe.Pointer` with the qualifier
   of any other package, so with a package of the name `unsafe` at
   another path among the imports it is `"unsafe".Pointer`.
+
+## Type parameters
+
+Generic types can be declared and nothing can be instantiated yet
+("What is checked so far"). What follows is how a declaration with
+type parameters is checked.
+
+- `type_decl` puts off `valid_type_decl` first, reports the version
+  the spec needs (`spec_version`: `generic type alias` at go1.23
+  before `type alias` at go1.9, one error at most; `type parameter`
+  at go1.18), opens the scope of the type parameters over the whole
+  spec (`open_scope`, recorded as `FileInfo::spec_scope`) and reads
+  the list before the right-hand side. A right-hand side that is a
+  type parameter is an error and leaves the invalid type: for an
+  alias only one of its own, for a defined type any.
+- `collect_type_params` declares every name before it reads the
+  first constraint, all seen from the start of the list, each with
+  the invalid type for a constraint (`gotypes::declare_type_param`,
+  `set_bound`). A blank name is in no scope. While the constraints
+  are read `Env::in_tparam_list` is set, and `valid_cycle` lets a
+  generic type that is reached again there pass: Go's `tparCycle`.
+  `obj_decl` gives each declaration an `Env` of its own, so the mark
+  ends where another declaration begins.
+- `bound` reads `~T` and `A | B` as the one element of an interface
+  made here (`implicit_interface`), which has a place for its
+  element. Any other constraint is a type as written, and one that is
+  no interface is put into an interface when the type under the type
+  parameter is first asked for or at `cleanup`, whichever is first
+  (`gotypes::settle_bound`, Go's `TypeParam.iface`). That interface
+  has no place: `Interface::placed` says which is which, and the
+  type sets ask for the Go version only of a placed one. So
+  `[P int]` in a file before go1.18 reports the type parameter
+  alone, and `[P ~int]` also `embedding interface element ~int`.
+  An `interface{}` that is written as a constraint is a type of its
+  own, not the one of the universe: Go writes type parameters that
+  follow each other with one constraint as `[P, Q C]` when the two
+  constraints are one type, and two `interface{}` are two.
+- Asking for the type under a type parameter changes the store, and
+  the questions of `gotypes` take `&Store`: the question notes
+  `Need::Bound` and `gotypes::settled` settles the constraint and
+  asks again. Every question that can meet a type parameter is asked
+  through `settled` (`check_embedded`, the key of a map,
+  `valid_type_decl`, and the type set of an interface that is
+  computed with the checks that wait: `comparable` beside a struct
+  with a field of a type parameter's type asks what is under it). A question that noted a need and was
+  asked plainly leaves a stray (`Instances::take_stray`), and
+  `finish` declines such a package: a wrong answer would otherwise go
+  unseen.
+- `cleanup` settles the constraint of every type parameter and
+  reports what its type set found, in the order of declaration with
+  the other types (`Checker::declared`).
+- A generic type without type arguments is an error wherever one is
+  read: as a type by the end of `type_expr` (`declared`, Go's
+  `declaredType`, which names the type with its type parameters) and
+  as an operand by `non_generic` in `raw_expr` (which names the
+  expression). `raw_expr` takes `generic` for the places where Go
+  allows a generic operand for now: what is called, what is indexed,
+  an argument, an element of a literal, the key of a map index, the
+  value of a send (`generic_expr`), and a name that is only marked
+  used. A conversion asks itself, and when the type is generic the
+  operand keeps the type as its expression and gets the invalid
+  type: `f(1, T(2))` reports the extra argument at `T`, and its
+  types are `unknown type`.
+- `T[int]` with a generic `T` declines the package exactly where Go
+  sets out to make an instance (`check.instance`).
+  `instantiated_type` follows Go up to there: a generic alias of the
+  invalid type is the type itself, every type argument is read
+  (`typeList`) and an invalid one makes the type invalid. The
+  recorder knows that Go came that far by one of three signs: an
+  entry in `Info.Instances`, an error about the number of type
+  arguments of a generic alias (`not enough type arguments for type
+  A: have 1, want 2`), or a panic, which the record allows to be
+  declined (`mayDecline`): Go panics on an alias that is given type
+  arguments before its right-hand side is read. The count of an
+  alias declines because Go has by then written the alias and the
+  type arguments for the hash of the instance, and writing an
+  interface for a hash computes its type set: its errors come
+  earlier than they would, and a defined type that the interface
+  embeds has its underlying type from then on, also when Go finds
+  later that a value of it holds itself
+  (`type A struct{ z A }; type V[P, Q any] = interface{ A }; var _
+  V[int]` leaves `A` a struct). The slice that makes instances must
+  do what the hash does.
+- A type parameter cannot be an embedded field (`check_embedded`,
+  with Go's other error code), a term of a union or what `~` is put
+  before (`term_type`), the key of a map without `comparable` in its
+  constraint (`missing comparable constraint`), or a constraint
+  (`collect_type_params`). `valid_var_type` has nothing to check for
+  one.
+- A constraint of another package, a defined type whose type set is
+  no method set, needs go1.18 in the file that uses it: as the
+  right-hand side of a type declaration it is `using type constraint
+  q.C` (`valid_type_decl`), unless the declaration has reported a
+  version already, and as an element of an interface `embedding
+  constraint interface q.C`, with the element left out
+  (`Found::Constraint`; the watch of `gotypes` knows the package
+  that is read). Both were missing before type parameters were
+  built, since a dependency can have a newer file version than the
+  package.
+- `strip_annotations` takes the subscript digits U+2080 to U+2089
+  out of every message, as Go does to hide the numbers it can write
+  after type parameters, also where the source wrote the digits in a
+  literal. Go strips only if that makes the message shorter, and in
+  the stripped one a byte that is no UTF-8 has become three. So the
+  bytes that are no UTF-8 must be counted apart from U+FFFD that the
+  source wrote, which the value of a string constant with such a
+  byte has: `expr_text` and `source_text` write `NOT_UTF8` for them
+  and note it in `Checker::not_utf8`, and `handle` turns them into
+  U+FFFD.
 
 ## Positions
 
@@ -1167,6 +1304,9 @@ is an error, as in Go.
   have their answer before, so it is not written.
 - A long chain of string concatenations is checked in linear time. Go
   takes quadratic time: 1.3 seconds for 10,000 pieces.
+- A package with a byte that is no UTF-8 in a literal shows U+FDD0,
+  which no text is written with, as U+FFFD in its messages
+  (`NOT_UTF8`).
 
 ## Left out until something can reach it
 
@@ -1178,13 +1318,10 @@ was a deliberate break that no recorded package noticed.
   and `is not a method signature`. The parser gives a method a
   function type without type parameters. A tree that is otherwise is
   declined.
-- `parseUnion` and `parseTilde`: a type parameter as a term or under
-  `~`, and `typeDecl`'s `using type constraint` for a constraint of
-  another package.
-- `operandString`: the words for a generic type.
+- `operandString`: the words for a generic type and for the
+  constraint of a type parameter. No value has such a type.
 - `op`: the error for an operator that Go's tables do not have, which
   the parser does not make.
-- `error_.report`: the subscripts of type parameters that Go strips.
 - `assignment`: the error for an operand that is no value, which
   `expr` refuses before, and the target without a type, which is the
   blank name of an assignment statement.
@@ -1216,7 +1353,7 @@ was a deliberate break that no recorded package noticed.
   and the `...` of an array length with a type, which the parser
   does not make.
 - `exprInternal` for a type assertion: `cannot use type assertion on
-  type parameter value`. No type parameter is built.
+  type parameter value`. No value has the type of a type parameter.
 - The type switch: `cannot use type switch on type parameter value`.
 - `rangeStmt`: the third iteration variable and the constant length
   of an array, which only the compiler's copy of the checker has, and
@@ -1234,8 +1371,8 @@ was a deliberate break that no recorded package noticed.
 - `sliceExpr`: the walk over the type set of a type parameter, and
   `2nd and 3rd index required in 3-index slice`. The parser puts a
   bad expression where one of the two is missing.
-- `instantiatedType`: everything after `genericType` has found a
-  generic type, and `typInternal`'s errors for a key with a value and
+- `instantiatedType`: the instance and what Go checks of it later,
+  which declines the package, and `typInternal`'s errors for a key with a value and
   for `...`, which the parser puts nowhere a type is read. Such a
   tree is declined.
 - `tag`: a tag that is no string. The parser reads only a string
@@ -1251,8 +1388,6 @@ was a deliberate break that no recorded package noticed.
   the order of the values; only a function reaches it.
 - `objDecl`: the test that a constant or a variable reached again
   has no type. `ident` asks only for one without a type.
-- `typeDecl`: type parameters, and the rule that a type parameter
-  cannot be the right-hand side.
 
 `composite_kind` in `operand.rs` and `object_kind` in `ident.rs` keep
 Go's whole tables, though not every kind occurs.
@@ -1324,5 +1459,5 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Type parameters and cgo, and with them the rest of
-Go's `Info`: instances.
+Instances of generic types, functions with type parameters and
+cgo, and with them the rest of Go's `Info`: instances.

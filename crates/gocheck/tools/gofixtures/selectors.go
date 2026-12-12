@@ -122,7 +122,9 @@ func (g *generator) selectingDecls() []string {
 		if g.chance(5) {
 			name += " ="
 		}
+		name = g.declaring(name)
 		out = append(out, "type "+name+" "+g.selectingType())
+		g.tnames = nil
 	}
 	for _, name := range []string{"a", "b", "c", "d"}[:2+g.random.IntN(3)] {
 		out = append(out, "var "+name+" "+pick(g, selectingVars))

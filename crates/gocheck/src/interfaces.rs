@@ -1,6 +1,6 @@
 //! Interface types as written: Go's `interfaceType` of `interface.go`.
 
-use gosyntax::ast::{FieldList, Id, Ident, InterfaceType};
+use gosyntax::ast::{ExprId, FieldList, Id, Ident, InterfaceType};
 use gotypes::{Interface, Name, ObjId, Object, Type, TypeId, VarKind, fill_interface};
 
 use crate::built::Unchecked;
@@ -9,7 +9,7 @@ use crate::code::Code;
 use crate::delayed::{Delayed, later};
 use crate::report::{error, span};
 use crate::resolve::ident_text;
-use crate::typesets::Written;
+use crate::typesets::{Elements, Written};
 use crate::typexpr::type_expr;
 use crate::union::parse_union;
 
@@ -37,15 +37,7 @@ pub fn interface_type(
         return check.store.universe.empty_interface;
     }
     let file = check.env.file;
-    let interface = check.store.types.push_interface(Interface::EMPTY);
-    if let Type::Interface(at) = check.store.types.get(interface) {
-        let interface = at;
-        check.faces.push(Written {
-            interface,
-            file,
-            node: written,
-        });
-    }
+    let interface = placed(check, Elements::Type(written), false);
     let mut methods = Vec::new();
     let mut embeddeds = Vec::new();
     for element in elements {
@@ -67,6 +59,39 @@ pub fn interface_type(
     if !methods.is_empty() || !embeddeds.is_empty() {
         later(check, Delayed::TypeSet { file, interface });
     }
+    interface
+}
+
+/// A new interface type without anything, which is written in the file
+/// in hand with its elements at `elements`.
+fn placed(check: &mut Checker<'_>, elements: Elements, implicit: bool) -> TypeId {
+    let file = check.env.file;
+    let new = Interface {
+        implicit,
+        placed: true,
+        ..Interface::EMPTY
+    };
+    let interface = check.store.types.push_interface(new);
+    if let Type::Interface(at) = check.store.types.get(interface) {
+        let interface = at;
+        check.faces.push(Written {
+            interface,
+            file,
+            elements,
+        });
+    }
+    interface
+}
+
+/// The implicit interface of the constraint `x`, a `~T` or a union
+/// that is written without `interface{}`: what Go's `bound` makes by
+/// reading an interface type with the one element.
+pub fn implicit_interface(check: &mut Checker<'_>, x: ExprId) -> TypeId {
+    let file = check.env.file;
+    let interface = placed(check, Elements::Bound(x), true);
+    let element = parse_union(check, x);
+    fill_interface(check.store, interface, &mut [], &[element]);
+    later(check, Delayed::TypeSet { file, interface });
     interface
 }
 
