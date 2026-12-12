@@ -44,26 +44,50 @@ pub fn type_assert(
         x.invalidate();
         return;
     }
-    impossible(check, x, typ, e);
+    type_assertion(check, x, typ, (e, Assertion::Expr));
     x.mode = Mode::CommaOk;
     x.typ = typ;
 }
 
-/// Reports that a value of the interface type of `x` can never have
-/// the type `typ`, if it cannot: Go's `typeAssertion` outside a type
-/// switch.
-fn impossible(check: &mut Checker<'_>, x: &Operand, typ: TypeId, e: ExprId) {
+/// Where a type is asserted of a value: Go's `typeSwitch` argument.
+#[derive(Clone, Copy)]
+pub enum Assertion {
+    /// A type assertion `x.(T)`.
+    Expr,
+    /// A case of a type switch.
+    Case,
+}
+
+/// Reports that the value `x` of an interface type can never have
+/// the type `typ`, which `e` asserts, if it cannot: Go's
+/// `typeAssertion`.
+pub fn type_assertion(
+    check: &mut Checker<'_>,
+    x: &Operand,
+    typ: TypeId,
+    (e, kind): (ExprId, Assertion),
+) {
     declare_wanted(check, (typ, x.typ), Asker::Assertion);
     let store = &*check.store;
     let Some(lacking) = assertion_lacks(store, x.typ, typ) else {
         return;
     };
     let cause = missing_cause(store, typ, &lacking, check.qualifier()).unwrap_or_default();
-    let msg = format!(
-        "impossible type assertion: {}\n\t{} does not implement {} {cause}",
-        expr_text(check, Some(e)),
-        type_text(check, typ),
-        type_text(check, x.typ),
-    );
+    let asserted = expr_text(check, Some(e));
+    let typ = type_text(check, typ);
+    let msg = match kind {
+        Assertion::Expr => {
+            let face = type_text(check, x.typ);
+            format!(
+                "impossible type assertion: {asserted}\n\t{typ} does not implement {face} {cause}"
+            )
+        }
+        Assertion::Case => {
+            let x = operand_text(check, x);
+            format!(
+                "impossible type switch case: {asserted}\n\t{x} cannot have dynamic type {typ} {cause}"
+            )
+        }
+    };
     error(check, span(check, e), Code::ImpossibleAssert, msg);
 }

@@ -55,6 +55,7 @@ mod terminating;
 #[cfg(test)]
 mod tests;
 mod typesets;
+mod typeswitch;
 mod typexpr;
 mod unary;
 mod union;

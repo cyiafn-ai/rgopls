@@ -17,7 +17,8 @@ functions in their values, and functions and methods without type
 parameters whose body is missing or has statements that go straight
 on: declarations of constants and variables, assignments, `:=`,
 `op=`, `++`, sends, expression statements, `go`, `defer`, blocks and
-`return`, `if`, expression switches, `for` without `range`, labels,
+`return`, `if`, expression and type switches, `select`, `for`
+without `range`, labels,
 `goto`, `break`, `continue` and `fallthrough`, function literals
 whose bodies are such statements, and declarations of local types. It declines every other package, so that it
 never gives half an answer. Nothing calls it yet: the server needs
@@ -48,7 +49,8 @@ function bodies first.
   and `append`, `stated.go` those with bodies of statements and
   `closures.go` those with function literals, `locals.go` those with
   local types, `flows.go` those with control flow, `labeled.go` those
-  with labels, `random.go` makes
+  with labels, `switched.go` those with type switches and `select`,
+  `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
   `selectors.go` their selectors and the declarations that selectors
@@ -67,8 +69,8 @@ function bodies first.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 3,300 packages
-without needing Go: 1,050 packages written by hand, each at two Go
+The gate compares with Go's recorded answers for 3,430 packages
+without needing Go: 1,115 packages written by hand, each at two Go
 versions, in `src/tests/recorded.tsv`, and 1,200 random ones in
 `src/tests/random.tsv` and `src/tests/random2.tsv`, 600 each. They
 are three files because a file that a test includes may not pass a
@@ -127,7 +129,9 @@ with `go` or `defer` a function literal up to two levels deep, and a
 file now and then declares a variable whose value is one
 (`funcLit`). A statement is now and then a declaration of one or two
 local types, the type declarations of a file, an `if`, a `switch`, a
-`for`, a branch with or without a label, or a statement with a label.
+`for`, a branch with or without a label, a statement with a label, a
+type switch or a `select` (`typeSwitch` and `selectStmt` in
+`stating.go`).
 A large run draws on the
 declarations of the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
@@ -144,6 +148,19 @@ shortest record that differs. `-run "check v= <words>"` prints Go's
 whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
+
+On 2026-12-12, with type switches and `select` in the slice, all
+1,311,120 answers of the two commands above and of three more files
+of 300,000 (`-seed 3` to `5`) agreed. Go answered 1,264,020 of the
+packages in full, and about 296,000 of those have a type switch or a
+`select`. 43,159 are `unbuilt` on both sides, 3,178 are `endless`,
+682 are `panic`, 33 are `silent` and 48 are `overflow`. The random
+packages of the gate found one mistake, which had been on `main`
+since labels: Go's `hasLabel` belongs to the body that is checked,
+and the checker here kept it for the whole package. Only a statement
+that is not checked shows it: a label in a clause of a `select` that
+neither sends nor receives, in a body without another label, after
+any body with one.
 
 On 2026-12-11, with labels in the slice, all 1,310,850 answers of the
 two commands above and of three more files of 300,000 (`-seed 3` to
@@ -456,6 +473,7 @@ nanoseconds for one check:
 | `check/locals` | 4,710,547 | 31,099,222 | 6.6 |
 | `check/flow` | 4,378,476 | 43,684,722 | 10.0 |
 | `check/labels` | 5,321,031 | 55,064,479 | 10.3 |
+| `check/switches` | 8,360,382 | 59,896,790 | 7.2 |
 
 `check/asserts` was timed after the others, in five runs of its own
 on 2026-12-10, and `check/builtins` in three runs on 2026-12-11, as
@@ -487,11 +505,18 @@ interface, and make values of them. `check/flow`, five runs on
 continues or breaks, and a switch whose case falls through to the
 default. `check/labels`, five runs on 2026-12-11, is a file of 1,000
 functions with two loops, the inner one continuing or breaking the
-outer one by its label, and a `goto` forward.
+outer one by its label, and a `goto` forward. `check/switches`, five
+runs on 2026-12-12 on a slower day (`check/labels` took 6.7 ms and
+Go 51.0 ms), is a file of 1,000 functions with a type switch that
+names its value and has five clauses, and a `select` that receives
+twice, sends and has a default.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
-nothing. With labels the instructions of the 20 cases before were
+nothing. With type switches and `select` the instructions of the 21
+cases before were -0.50% to +0.22% of those of the checker before
+them (callgrind, 3 rounds each): no old case has either, and what
+moves is where the compiler puts the code. With labels the instructions of the 20 cases before were
 -0.04% to +0.12% of those of the checker before them (callgrind, 3
 rounds each): no old case has a label. What a change costs the old cases is counted in
 instructions (callgrind, a scratch crate for each side that runs one
@@ -1060,6 +1085,42 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Type switches and select
+
+The change for type switches and `select` was broken on its changed
+lines alone, on 2026-12-12: 133 one-line breaks of
+`src/typeswitch.rs` and the changed lines of `src/flow.rs`,
+`src/assert.rs`, `src/terminating.rs`, `src/stmt.rs`,
+`src/checker.rs`, `src/built.rs` and `src/info.rs`. 81 failed a test
+and 39 did not compile. Of the 13 that passed, 5 fail now on two
+packages by hand (an alias of the invalid type as a case twice, a
+`break` in an `if` of a clause that ends in `return`) and on a test
+of the package of a clause's variable (`src/tests/switches.rs`).
+Because so many did not compile, 42 more breaks were made by hand:
+each scope, each place and span, the record of the name and of the
+clause's variable, each part of `case_types`, the two messages of
+`type_assertion`, each test of `communicates`, the context bits and
+each part of the terminating rules. 37 failed a test, and of the 5
+that passed 2 fail now on a package by hand (a `fallthrough` in a
+type switch or `select` that ends a clause of a switch around it).
+The 11 that pass, also on 300,000 recorded packages:
+
+- 9 are trees the parser never makes: a guard that asserts a type, a
+  clause of a type switch that is no case clause (2), a clause of a
+  `select` that is no communication clause (2), an else that is no
+  `if` or block (2), and a clause of a `select` with two values on
+  the right or with a statement that is no send, assignment or
+  expression (2 by hand, counted here).
+- 1 is the label flag of the first `Env`, before any file is
+  entered.
+- 1 hands the label of a `select` to the test of whether a clause
+  ends: a `break` with that label is found by `has_break` right
+  after.
+
+One trap: the hand packages added during the round are not in the
+five large files, which were recorded before. The gate's files hold
+them.
 
 ### Labels
 

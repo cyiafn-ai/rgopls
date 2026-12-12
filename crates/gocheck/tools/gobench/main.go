@@ -356,6 +356,18 @@ func labelled(n int) string {
 	return src.String()
 }
 
+// switched is a file of n functions of type switches and select: a
+// type switch with a name for the value and five clauses, and a
+// select that receives, sends and has a default.
+func switched(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		fmt.Fprintf(&src, "func H%d(x any, in chan int, out chan string) int {\n\tn := 0\n\tswitch v := x.(type) {\n\tcase int:\n\t\tn = v\n\tcase string, []byte:\n\t\tn = len(in)\n\t\t_ = v\n\tcase error:\n\t\tn = len(v.Error())\n\tcase nil:\n\t\treturn -1\n\tdefault:\n\t\tn = 1\n\t}\n\tselect {\n\tcase w := <-in:\n\t\tn += w\n\tcase w, ok := <-in:\n\t\tif ok {\n\t\t\tn -= w\n\t\t}\n\tcase out <- \"s\":\n\t\tn++\n\tdefault:\n\t}\n\treturn n\n}\n", at)
+	}
+	return src.String()
+}
+
 // called is a file of n declarations of eight kinds: a slice and a map
 // that make makes, the length and capacity of the slice, a constant of
 // lengths, the least of three values, a complex number, a pointer that
@@ -596,4 +608,5 @@ func main() {
 	timed("check/locals", localized(count))
 	timed("check/flow", flowing(count))
 	timed("check/labels", labelled(count))
+	timed("check/switches", switched(count))
 }

@@ -3,6 +3,7 @@
 
 use std::fmt::Write as _;
 
+use gosyntax::ast::Tree;
 use gosyntax::parser::{Mode, parse_file};
 use gotypes::Store;
 
@@ -12,6 +13,14 @@ use crate::{Checked, Config, Source, Unchecked, check};
 /// Checks the package of the one file `src` and answers what `read`
 /// makes of the result, or why the package is not checked.
 pub fn checked<R>(src: &str, read: impl FnOnce(&Store, &Checked) -> R) -> Result<R, Unchecked> {
+    checked_tree(src, |store, checked, _| read(store, checked))
+}
+
+/// [`checked`] for a reader that also wants the tree of the file.
+pub fn checked_tree<R>(
+    src: &str,
+    read: impl FnOnce(&Store, &Checked, &Tree) -> R,
+) -> Result<R, Unchecked> {
     let parsed = parse_file(src.as_bytes(), Mode::ALL_ERRORS);
     let source = Source {
         name: "a.go",
@@ -20,7 +29,7 @@ pub fn checked<R>(src: &str, read: impl FnOnce(&Store, &Checked) -> R) -> Result
     };
     let mut store = Store::new();
     let checked = check(&mut store, &Config::default(), "p", &[source])?;
-    Ok(read(&store, &checked))
+    Ok(read(&store, &checked, &parsed.tree))
 }
 
 /// How many errors the package of the one file `src` has and the

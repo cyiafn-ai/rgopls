@@ -107,3 +107,12 @@ pub fn labelled(at: usize) -> String {
         "func G{at}(s [][]int) int {{\n\tn := 0\nRows:\n\tfor i := 0; i < len(s); i++ {{\n\t\tfor j := 0; j < len(s[i]); j++ {{\n\t\t\tswitch {{\n\t\t\tcase s[i][j] < 0:\n\t\t\t\tcontinue Rows\n\t\t\tcase s[i][j] > 9:\n\t\t\t\tbreak Rows\n\t\t\t}}\n\t\t\tn += s[i][j]\n\t\t}}\n\t}}\n\tif n > 100 {{\n\t\tgoto Done\n\t}}\n\tn *= 2\nDone:\n\treturn n\n}}\n"
     )
 }
+
+/// The function `at` of a file of type switches and `select`: a type
+/// switch with a name for the value and five clauses, and a `select`
+/// that receives, sends and has a default.
+pub fn switched(at: usize) -> String {
+    format!(
+        "func H{at}(x any, in chan int, out chan string) int {{\n\tn := 0\n\tswitch v := x.(type) {{\n\tcase int:\n\t\tn = v\n\tcase string, []byte:\n\t\tn = len(in)\n\t\t_ = v\n\tcase error:\n\t\tn = len(v.Error())\n\tcase nil:\n\t\treturn -1\n\tdefault:\n\t\tn = 1\n\t}}\n\tselect {{\n\tcase w := <-in:\n\t\tn += w\n\tcase w, ok := <-in:\n\t\tif ok {{\n\t\t\tn -= w\n\t\t}}\n\tcase out <- \"s\":\n\t\tn++\n\tdefault:\n\t}}\n\treturn n\n}}\n"
+    )
+}
