@@ -56,9 +56,9 @@ func (g *generator) chance(n int) bool { return g.random.IntN(n) == 0 }
 
 var (
 	// versions are the language versions of a package: most have none.
-	versions = []string{"", "", "", "", "", "", "go1.12", "go1.17", "go1.21", "go1.27", "go1.99", "go1.21.3", "go1", "bogus"}
+	versions = []string{"", "", "", "", "", "", "go1.12", "go1.17", "go1.21", "go1.22", "go1.23", "go1.27", "go1.99", "go1.21.3", "go1", "bogus"}
 	// headers are the build lines of a file.
-	headers = []string{"//go:build go1.12\n\n", "//go:build go1.22\n\n", "//go:build go1.99\n\n", "//go:build go1.21 && linux\n\n",
+	headers = []string{"//go:build go1.12\n\n", "//go:build go1.22\n\n", "//go:build go1.23\n\n", "//go:build go1.99\n\n", "//go:build go1.21 && linux\n\n",
 		"//go:build !go1.20\n\n", "// a comment\n//go:build go1.9\n", "//go:build linux\n\n", "//go:build go1.13 || go1.20\n"}
 	// names are the constants and variables of a package and what else
 	// an expression may name.

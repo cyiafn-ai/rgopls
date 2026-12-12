@@ -50,7 +50,8 @@ pub fn if_stmt(check: &mut Checker<'_>, inner: Ctxt, id: Id<IfStmt>) {
     check.env.scope = outer;
 }
 
-/// Checks a `for` statement without `range` in a scope of its own.
+/// Checks a `for` statement with three parts in a scope of its own;
+/// `range.rs` has the one with a `range` clause.
 /// The post statement may not declare.
 pub fn for_stmt(check: &mut Checker<'_>, inner: Ctxt, id: Id<ForStmt>) {
     let inner = inner.with(Ctxt::BREAK_OK).with(Ctxt::CONTINUE_OK);

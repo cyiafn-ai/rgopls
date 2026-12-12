@@ -32,6 +32,10 @@ pub enum Since {
     Go1_20,
     /// `clear`, `min` and `max`.
     Go1_21,
+    /// A range over an integer.
+    Go1_22,
+    /// A range over a function.
+    Go1_23,
     /// `new` of a value.
     Go1_26,
     /// A key of a struct literal that names a promoted field.
@@ -41,7 +45,7 @@ pub enum Since {
 impl Since {
     /// Every version that is asked for, in the order of the bits of
     /// [`Lang`].
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 11] = [
         Self::Go1_9,
         Self::Go1_13,
         Self::Go1_14,
@@ -49,6 +53,8 @@ impl Since {
         Self::Go1_18,
         Self::Go1_20,
         Self::Go1_21,
+        Self::Go1_22,
+        Self::Go1_23,
         Self::Go1_26,
         Self::Go1_27,
     ];
@@ -63,6 +69,8 @@ impl Since {
             Self::Go1_18 => ("go1.18", 8),
             Self::Go1_20 => ("go1.20", 16),
             Self::Go1_21 => ("go1.21", 128),
+            Self::Go1_22 => ("go1.22", 512),
+            Self::Go1_23 => ("go1.23", 1024),
             Self::Go1_26 => ("go1.26", 256),
             Self::Go1_27 => ("go1.27", 64),
         }

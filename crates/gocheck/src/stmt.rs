@@ -26,6 +26,7 @@ use crate::ident::lookup;
 use crate::labels::labels;
 use crate::local::decl_stmt;
 use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
+use crate::range::range_stmt;
 use crate::report::{at, at_obj, error, report, soft_error, span, span_of, within};
 use crate::terminating::is_terminating_list;
 use crate::typeswitch::type_switch;
@@ -206,7 +207,8 @@ pub fn stmt(check: &mut Checker<'_>, ctxt: Ctxt, s: StmtId) {
         Stmt::Branch(id) => branch(check, ctxt, id),
         Stmt::TypeSwitch(id) => type_switch(check, inner, id),
         Stmt::Select(id) => select_stmt(check, inner, id),
-        Stmt::Case(_) | Stmt::Comm(_) | Stmt::Range(_) => {
+        Stmt::Range(id) => range_stmt(check, inner, id),
+        Stmt::Case(_) | Stmt::Comm(_) => {
             check.decline(Unchecked::Syntax);
         }
     }

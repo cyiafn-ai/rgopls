@@ -4,12 +4,22 @@
 use super::render::answer;
 
 /// Go's answers for the packages of the gate that are written by
-/// hand.
-const RECORDED: &[u8] = include_bytes!("recorded.tsv");
+/// hand, in two parts, since a file the gate includes may not pass a
+/// million bytes: the first 1,200 records and the rest.
+const RECORDED: [&[u8]; 2] = [
+    include_bytes!("recorded.tsv"),
+    include_bytes!("recorded2.tsv"),
+];
 
-/// Go's answers for the random packages of the gate, in two halves,
-/// since a file the gate includes may not pass a million bytes.
+/// Go's answers for the random packages of the gate, in two halves
+/// for the same reason.
 const RANDOM: [&[u8]; 2] = [include_bytes!("random.tsv"), include_bytes!("random2.tsv")];
+
+/// How many records of `parts` there are, all of which agree.
+fn agreeing(parts: [&[u8]; 2]) -> usize {
+    let counts = parts.map(|part| recorded::compare_among(part, observed).unwrap());
+    counts.iter().sum()
+}
 
 /// The answer for the record `input`: the word `check`, the Go version
 /// and one word for each file, as the recorder shortens it.
@@ -29,17 +39,13 @@ fn observed(input: &[u8]) -> String {
 
 #[test]
 fn the_recorded_packages_agree() {
-    let count = recorded::compare_among(RECORDED, observed).unwrap();
-    assert!(count > 1000, "{count}");
+    let count = agreeing(RECORDED);
+    assert!(count > 2000, "{count}");
 }
 
 #[test]
 fn the_random_packages_agree() {
-    let mut count = 0;
-    for half in RANDOM {
-        count += recorded::compare_among(half, observed).unwrap();
-    }
-    assert_eq!(count, 1200);
+    assert_eq!(agreeing(RANDOM), 1200);
 }
 
 #[test]

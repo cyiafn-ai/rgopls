@@ -3,7 +3,7 @@
 - `mod.rs` names the test modules.
 - `recorded.rs` compares the checker with Go's recorded answers:
   `the_recorded_packages_agree` and `the_random_packages_agree` on
-  the two files of the gate, `a_recorded_file_agrees` on the file
+  the files of the gate, `a_recorded_file_agrees` on the file
   that `GOCHECK_FIXTURES` names,
   and `one_package_in_full`, which writes the unshortened answer for
   the package of `GOCHECK_ONE` and `GOCHECK_VERSION` to the file of
@@ -15,11 +15,12 @@
   types as written: `type_sets`.
 - `ring.rs` is `names_ring`, the recorder's rule for the packages on
   which Go may never end.
-- `recorded.tsv` is what the recorder wrote with `-gate hand`: Go's
-  answers for the 1,115 packages written by hand, each at two Go
+- `recorded.tsv` and `recorded2.tsv` are what the recorder wrote
+  with `-gate hand`, the first 1,200 records and the rest: Go's
+  answers for the 1,144 packages written by hand, each at two Go
   versions. `random.tsv` and `random2.tsv` are what it wrote with
   `-gate random`, the first 600 and the last 600 of 1,200 random
-  packages. They are three files because one may not pass a million
+  packages. They are four files because one may not pass a million
   bytes.
 - `deep.rs` tests nesting past one stack: parentheses, chains of
   operators, constants that refer to the next one, pointer types, and

@@ -12,7 +12,7 @@ use gosyntax::ast::{
     ArrayType, BasicLit, BinaryExpr, CallExpr, ChanType, CompositeLit, Decl, Ellipsis, Expr,
     ExprId, FieldList, FuncDecl, FuncLit, FuncType, GenDecl, Id, Ident, IndexExpr, IndexListExpr,
     InterfaceType, KeyValueExpr, MapType, Node, ParenExpr, SelectorExpr, SliceExpr, Spec, StarExpr,
-    Stmt, StmtId, StructType, Tree, TypeAssertExpr, TypeSpec, UnaryExpr, children,
+    StructType, Tree, TypeAssertExpr, TypeSpec, UnaryExpr, children,
 };
 use gosyntax::token::Token;
 
@@ -21,14 +21,9 @@ use crate::signature::receiver_base;
 /// Why a package is not checked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unchecked {
-    /// A file has syntax other than declarations of constants,
-    /// variables and types, and of functions without type parameters
-    /// whose bodies have no labels, `goto`, type switches, `select`
-    /// or `range`, whose expressions are names, literals, function literals,
-    /// parentheses, operators, conversions, selectors, composite
-    /// literals, index and slice expressions, type assertions and
-    /// types, or an interface type whose methods Go sorts in an order
-    /// of its own.
+    /// A file has an import, type parameters, a receiver with type
+    /// arguments, or an interface type whose methods Go sorts in an
+    /// order of its own.
     Syntax,
     /// The store has no room for another object, type or scope.
     Full,
@@ -156,12 +151,6 @@ fn sortable(tree: &Tree, src: &[u8], written: Id<InterfaceType>) -> bool {
     names.windows(2).all(|pair| pair.first() != pair.last())
 }
 
-/// Whether the checker checks a statement of this kind: anything but
-/// `range`.
-const fn stmt_built(s: StmtId) -> bool {
-    !matches!(s.kind(), Stmt::Range(_))
-}
-
 /// Whether the checker checks a node of this kind.
 fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
     match node {
@@ -171,7 +160,8 @@ fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
         | Node::Comment(_)
         | Node::CommentGroup(_)
         | Node::Field(_)
-        | Node::FieldList(_) => true,
+        | Node::FieldList(_)
+        | Node::Stmt(_) => true,
         Node::Spec(spec) => match spec.kind() {
             Spec::Value(_) => true,
             Spec::Type(spec) => tree.get::<TypeSpec>(spec).type_params.is_none(),
@@ -205,7 +195,6 @@ fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
                 true
             }
         }
-        Node::Stmt(stmt) => stmt_built(stmt),
     }
 }
 

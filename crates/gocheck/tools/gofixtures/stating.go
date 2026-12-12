@@ -18,6 +18,19 @@ var (
 	switchedTypes = []string{"int", "int", "string", "nil", "nil", "T", "*T", "U", "V", "error", "any", "[]int", "x", "1",
 		"undefined", "interface{ m() }", "struct{ T }", "struct{ m func() }", "(nil)", "(int)", "func()", "map[int]T",
 		"struct{}", "bool", "c", "struct{ U; V }", "*U"}
+	// rangeVars are the iteration variables of a random range: names,
+	// one twice, the blank one and what is no name.
+	rangeVars = []string{"i", "i", "v", "i, v", "i, v", "k, v", "x", "x, y", "a, b", "_", "_, v", "i, _", "_, _", "i, i",
+		"s[0]", "s[0], m[1]", "x.n, y", "*p", "x, ok", "v, 1", "t", "(x)", "r", "z, c", "f()", "T", "len"}
+	// rangedValues are what a random range goes over, or cannot.
+	rangedValues = []string{"s", "s", "s", "m", "m", "ch", "rc", "sc", "x", "y", "z", "3", "10", "'a'", "1.5", "1 << 100",
+		"\"abc\"", "[]int{1, 2}", "[3]string{}", "&[2]int{}", "p", "*p", "map[string]T{}", "f", "f()", "t", "T", "nil",
+		"c", "e", "a", "b", "r", "len(s)", "int8(3)", "uint(1)", "-1", "true", "i", "v", "undefined", "<-ch", "x + 1",
+		"func(yield func(int) bool) {}", "func(yield func(int, string) bool) {}", "func(func() bool) {}",
+		"func(yield func(...int) bool) {}", "func(yield func(int) int) {}", "func() {}", "func(x int) {}",
+		"func(yield func(a, b, c int) bool) {}", "func(yield func(int) bool) int { return 0 }",
+		"func(yield func(int) T) {}", "func(yield func(T) bool) { yield(T{}) }", "[]T{}", "[]undefined{}",
+		"map[T]U{}", "make(chan<- int)", "make(<-chan T)", "s[0]", "m[1]", "t.n", "any(x)", "[][]int{}"}
 	// assignOps are the operators of an assignment.
 	assignOps = []string{"=", "=", ":=", ":=", ":=", "+=", "-=", "*=", "/=", "%=", "<<=", "&^=", "|="}
 )
@@ -52,7 +65,7 @@ func (g *generator) localList(most int) string {
 // stmt is a random statement of a body that goes straight on, with
 // blocks down to depth, or a declaration of local types.
 func (g *generator) stmt(depth int) string {
-	switch g.random.IntN(37) {
+	switch g.random.IntN(41) {
 	case 0, 1, 2:
 		lhs := pick(g, locals)
 		for g.chance(3) {
@@ -134,6 +147,10 @@ func (g *generator) stmt(depth int) string {
 	case 34, 35, 36:
 		if depth > 0 {
 			return g.selectStmt(depth - 1)
+		}
+	case 37, 38, 39, 40:
+		if depth > 0 {
+			return g.rangeStmt(depth - 1)
 		}
 	}
 	return pick(g, []string{"x", "y", "z", "a"}) + " := " + g.localValue()
@@ -261,6 +278,32 @@ func (g *generator) forStmt(depth int) string {
 	}
 	post := pick(g, []string{"", "i++", "i += 2", "x = 1", "f()", "i := 1", "i--"})
 	return "for " + pick(g, []string{"", "i := 0", "i, j := 0, 1", "x = 1"}) + "; " + pick(g, []string{"", "i < 3", "ok", "1"}) + "; " + post + " " + g.block(depth)
+}
+
+// rangeStmt is a random range statement with a body down to depth:
+// with no variables, one or two, declared or assigned, over what a
+// range goes over and what it cannot, and a body that uses the
+// variables or not.
+func (g *generator) rangeStmt(depth int) string {
+	out := "for "
+	if !g.chance(5) {
+		out += pick(g, rangeVars) + pick(g, []string{" := ", " := ", " = "})
+	}
+	out += "range "
+	if g.chance(5) {
+		out += g.localValue()
+	} else {
+		out += pick(g, rangedValues)
+	}
+	out += " {\n"
+	if g.chance(2) {
+		out += "\t" + pick(g, []string{"_ = i", "_ = v", "_, _ = i, v", "_, _ = k, v", "x = v", "v++", "return v", "continue",
+			"break", "i := v", "_ = x", "y = i"}) + "\n"
+	}
+	for range g.random.IntN(4) {
+		out += "\t" + g.stmt(depth) + "\n"
+	}
+	return out + "}"
 }
 
 // block is a random block of statements.
