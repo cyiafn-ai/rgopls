@@ -61,6 +61,7 @@ mod typeswitch;
 mod typexpr;
 mod unary;
 mod union;
+mod unsafes;
 mod untyped;
 mod version;
 

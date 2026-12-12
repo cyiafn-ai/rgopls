@@ -128,9 +128,8 @@ pub const fn kind(x: ExprId) -> Built {
     }
 }
 
-/// The import paths whose packages are not built: `unsafe` with its
-/// functions and its pointer, and the `C` of cgo.
-const NOT_IMPORTED: [&[u8]; 2] = [b"unsafe", b"C"];
+/// The import path whose package is not built: the `C` of cgo.
+const NOT_IMPORTED: &[u8] = b"C";
 
 /// Up to how many items Go's sort leaves two that are equal in their
 /// order: `maxInsertion` of its `pdqsort`.
@@ -172,7 +171,7 @@ fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
             Spec::Type(spec) => tree.get::<TypeSpec>(spec).type_params.is_none(),
             Spec::Import(spec) => {
                 let path = tree.get(tree.get::<ImportSpec>(spec).path).value(src);
-                !unquote_bytes(&path).is_ok_and(|path| NOT_IMPORTED.contains(&&*path))
+                !unquote_bytes(&path).is_ok_and(|path| *path == *NOT_IMPORTED)
             }
         },
         Node::Decl(decl) => match decl.kind() {

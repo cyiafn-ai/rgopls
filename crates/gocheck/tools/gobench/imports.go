@@ -58,14 +58,49 @@ func importing(n int) string {
 	return src.String()
 }
 
-// known is the importer of the one package q.
+// sized is a file of n declarations of eight kinds that use package
+// unsafe: a struct type, a variable of it, constants of its size, of
+// the alignment of a field and of the offset of another, a pointer to
+// the variable, a pointer that is moved and converted back, a slice
+// from the pointer to a field, and the pointer as a number.
+func sized(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\nimport \"unsafe\"\n\n")
+	for at := range n {
+		switch at % 8 {
+		case 0:
+			fmt.Fprintf(&src, "type T%d struct {\n\ta int8\n\tb int64\n\tc [%d]int32\n}\n", at, at%7+1)
+		case 1:
+			fmt.Fprintf(&src, "var v%d T%d\n", at, at-1)
+		case 2:
+			fmt.Fprintf(&src, "const s%d = unsafe.Sizeof(v%d) + unsafe.Alignof(v%d.b)\n", at, at-1, at-1)
+		case 3:
+			fmt.Fprintf(&src, "const o%d = unsafe.Offsetof(v%d.c) + s%d\n", at, at-2, at-1)
+		case 4:
+			fmt.Fprintf(&src, "var p%d = unsafe.Pointer(&v%d)\n", at, at-3)
+		case 5:
+			fmt.Fprintf(&src, "var q%d = (*T%d)(unsafe.Add(p%d, o%d))\n", at, at-5, at-1, at-2)
+		case 6:
+			fmt.Fprintf(&src, "var l%d = unsafe.Slice(&v%d.a, s%d)\n", at, at-5, at-4)
+		default:
+			fmt.Fprintf(&src, "var u%d = uintptr(p%d) + unsafe.Sizeof(l%d)\n", at, at-3, at-1)
+		}
+	}
+	return src.String()
+}
+
+// known is the importer of package unsafe and of the one package q,
+// if there is one.
 type known struct{ q *types.Package }
 
 func (k known) Import(path string) (*types.Package, error) {
-	if path != "q" {
-		return nil, fmt.Errorf("no package %s", path)
+	switch {
+	case path == "unsafe":
+		return types.Unsafe, nil
+	case path == "q" && k.q != nil:
+		return k.q, nil
 	}
-	return k.q, nil
+	return nil, fmt.Errorf("no package %s", path)
 }
 
 // timedImporting times the check of the package of dep at the path q
@@ -76,7 +111,7 @@ func timedImporting(name, dep, text string) {
 	fset := token.NewFileSet()
 	q, p := parseInto(fset, []string{dep}), parseInto(fset, []string{text})
 	stopwatch.Report(name, func() int {
-		checked, _, exported := q.checkAt("q", nil)
+		checked, _, exported := q.checkAt("q", known{})
 		_, _, work := p.checkAt("p", known{checked})
 		return exported + work
 	})

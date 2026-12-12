@@ -559,7 +559,7 @@ func parseInto(fset *token.FileSet, texts []string) *pkg {
 // record. The answer is what the checker found and the work: the errors
 // plus the names of the package.
 func (p *pkg) check() (*types.Package, *types.Info, int) {
-	return p.checkAt("p", nil)
+	return p.checkAt("p", known{})
 }
 
 // checkAt is check for the package at the import path path, whose
@@ -632,4 +632,5 @@ func main() {
 	timed("check/switches", switched(count))
 	timed("check/ranges", ranged(count))
 	timedImporting("check/imports", exporting(count/8), importing(count))
+	timed("check/unsafes", sized(count))
 }

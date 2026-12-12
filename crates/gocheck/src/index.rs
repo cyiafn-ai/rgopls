@@ -338,7 +338,7 @@ fn swapped(check: &mut Checker<'_>, indices: [Option<ExprId>; 3], at: [i64; 3]) 
 pub fn index(check: &mut Checker<'_>, e: ExprId, max: i64) -> Index {
     let mut x = Operand::new();
     expr(check, &mut x, e);
-    if !is_valid_index(check, &mut x) {
+    if !is_valid_index(check, &mut x, INDEX) {
         return Index::Invalid;
     }
     if !x.is_const() {
@@ -357,10 +357,30 @@ pub fn index(check: &mut Checker<'_>, e: ExprId, max: i64) -> Index {
     Index::Constant(x.typ, at)
 }
 
-/// Whether the operand `x` can be an index, with Go's error if not:
-/// Go's `isValidIndex` for an index that must not be negative. An
-/// untyped constant becomes an `int`. The unknown value passes.
-fn is_valid_index(check: &mut Checker<'_>, x: &mut Operand) -> bool {
+/// What an operand that counts or places is called, the code of its
+/// errors, and whether it may be below zero: what Go's `isValidIndex`
+/// is told.
+#[derive(Clone, Copy)]
+pub struct IndexRule {
+    /// The code of the errors.
+    pub code: Code,
+    /// What the errors call the operand.
+    pub what: &'static str,
+    /// Whether a constant below zero passes.
+    pub negative: bool,
+}
+
+/// The rule for an index.
+const INDEX: IndexRule = IndexRule {
+    code: Code::InvalidIndex,
+    what: "index",
+    negative: false,
+};
+
+/// Whether the operand `x` can be an index under `rule`, with Go's
+/// error if not: Go's `isValidIndex`. An untyped constant becomes an
+/// `int`. The unknown value passes.
+pub fn is_valid_index(check: &mut Checker<'_>, x: &mut Operand, rule: IndexRule) -> bool {
     if !x.is_valid() {
         return false;
     }
@@ -372,14 +392,15 @@ fn is_valid_index(check: &mut Checker<'_>, x: &mut Operand) -> bool {
         "must be integer"
     } else if !x.is_const() {
         return true;
-    } else if sign(&x.val).is_ok_and(|sign| sign < 0) {
+    } else if !rule.negative && sign(&x.val).is_ok_and(|sign| sign < 0) {
         "must not be negative"
     } else if representable_const(check, &x.val, Basic::Int).is_ok() {
         return true;
     } else {
         "overflows int"
     };
-    let msg = format!("{INVALID_ARG}index {} {why}", operand_text(check, x));
-    error(check, span_of(check, x), Code::InvalidIndex, msg);
+    let what = rule.what;
+    let msg = format!("{INVALID_ARG}{what} {} {why}", operand_text(check, x));
+    error(check, span_of(check, x), rule.code, msg);
     false
 }

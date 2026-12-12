@@ -18,6 +18,7 @@ use crate::makes::{copy, make, new};
 use crate::numbers::{complex, extreme, part};
 use crate::operand::{Mode, Operand, expr_text, operand_text};
 use crate::report::{at, error, span, span_of, within};
+use crate::unsafes::{add, offsetof, size, slice, slice_data, string, string_data};
 use crate::version::Since;
 
 /// What every message about an argument that cannot be starts with.
@@ -79,7 +80,7 @@ fn checked(
         }
         return false;
     }
-    let reads_own = matches!(id, Builtin::Make | Builtin::New);
+    let reads_own = matches!(id, Builtin::Make | Builtin::New | Builtin::Offsetof);
     let mut args = Vec::new();
     let found = if reads_own {
         written.len()
@@ -151,15 +152,13 @@ fn by_name(check: &mut Checker<'_>, x: &mut Operand, call: &mut Site<'_>) -> boo
             true
         }
         Builtin::Append => append(check, x, call),
-        // The functions of `unsafe` need an import.
-        Builtin::Add
-        | Builtin::Alignof
-        | Builtin::Offsetof
-        | Builtin::Sizeof
-        | Builtin::Slice
-        | Builtin::SliceData
-        | Builtin::String
-        | Builtin::StringData => false,
+        Builtin::Add => add(check, x, call),
+        Builtin::Alignof | Builtin::Sizeof => size(check, x, call),
+        Builtin::Offsetof => offsetof(check, x, call),
+        Builtin::Slice => slice(check, x, call),
+        Builtin::SliceData => slice_data(check, x, call),
+        Builtin::String => string(check, x, call),
+        Builtin::StringData => string_data(check, x, call),
     }
 }
 

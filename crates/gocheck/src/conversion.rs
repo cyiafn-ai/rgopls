@@ -93,9 +93,6 @@ fn slice_to_array(check: &Checker<'_>, elem: TypeId, tu: TypeId) -> Option<Resul
 /// Whether a value of the type of `x` that is no constant can be
 /// converted to the type `target`: Go's `convertibleTo`. A
 /// refusal may come with a cause.
-///
-/// Go's rules for `unsafe.Pointer` are left out: no package that is
-/// built can name it.
 fn convertible_to(check: &mut Checker<'_>, x: &Operand, target: TypeId) -> Result<(), String> {
     let cause = match assignable_to(check, x, target, true) {
         Ok(()) => return Ok(()),
@@ -124,6 +121,14 @@ fn convertible_to(check: &mut Checker<'_>, x: &Operand, target: TypeId) -> Resul
         (is_basic(store, vu, Info::INTEGER) || is_bytes_or_runes(store, vu)) && string(tu);
     let from_string = string(vu) && is_bytes_or_runes(store, tu);
     if both(Info::INTEGER.or(Info::FLOAT)) || both(Info::COMPLEX) || to_string || from_string {
+        return Ok(());
+    }
+    // Package `unsafe`: a pointer or a `uintptr` becomes an
+    // `unsafe.Pointer`, and the other way round.
+    let is = |typ, basic| store.types.get(typ) == Type::Basic(basic);
+    let reaches = |typ| matches!(store.types.get(typ), Type::Pointer(_)) || is(typ, Basic::Uintptr);
+    let unsafe_pointer = |typ| is(typ, Basic::UnsafePointer);
+    if (reaches(vu) && unsafe_pointer(tu)) || (unsafe_pointer(vu) && reaches(tu)) {
         return Ok(());
     }
     if let Type::Slice(elem) = store.types.get(vu)

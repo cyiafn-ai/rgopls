@@ -2,7 +2,7 @@
 //! passes to `later`, and `processDelayed`.
 
 use gosyntax::ast::{BlockStmt, ExprId, Id, Pos};
-use gotypes::{ObjId, Type, TypeId, comparable, deref, settle_type_set, type_set, under};
+use gotypes::{Basic, ObjId, Type, TypeId, comparable, deref, settle_type_set, type_set, under};
 
 use crate::checker::Checker;
 use crate::code::Code;
@@ -233,6 +233,7 @@ fn check_embedded(check: &mut Checker<'_>, expr: ExprId, typ: TypeId) {
     let (base, pointer) = deref(check.store, typ);
     let under = under(check.store, base).map(|under| check.store.types.get(under));
     let msg = match under {
+        Some(Type::Basic(Basic::UnsafePointer)) => "embedded field type cannot be unsafe.Pointer",
         Some(Type::Pointer(_)) => "embedded field type cannot be a pointer",
         Some(Type::Interface(_)) if pointer => {
             "embedded field type cannot be a pointer to an interface"

@@ -59,7 +59,7 @@ takes the `Checker`, because a type has one `impl` block here.
   `validVarType`.
 - `cycles.rs` is the declarations that lead back to themselves: Go's
   `directCycles`, `validCycle`, `cycleError`, `isComplete` and
-  `validType`.
+  `validType`, and `on_the_path`, the cycle that a size asks for.
 - `initorder.rs` is `InitOrder`, the order in which the variables get
   their values, and reports values that refer to themselves: Go's
   `initOrder`, `findPath` and `reportCycle`.
@@ -117,6 +117,8 @@ takes the `Checker`, because a type has one `impl` block here.
   `recordBuiltinType`. `makes.rs` is `make`, `new` and `copy`,
   `appends.rs` is `append` with Go's `sliceElem`, and `numbers.rs`
   `complex`, `real`, `imag`, `min` and `max`.
+- `unsafes.rs` is the functions of package `unsafe`: their cases of
+  Go's `builtin`, `derefStructPtr`, `offsetof` and `hasVarSize`.
 - `constant.rs` is whether a constant fits a type, its rounded value
   and the overflow of an operation: Go's `const.go`.
 - `untyped.rs` gives untyped operands their types: Go's
@@ -163,13 +165,13 @@ first file stands in the store's row of positions ("Imports").
 ## What is checked so far
 
 `built` allows files whose declarations are imports of any package
-but `unsafe` and `C`, `const`, `var` and `type` declarations without
+but `C`, `const`, `var` and `type` declarations without
 type parameters, and functions and methods without type parameters,
 with every statement and every expression.
 A struct type with a tag that is no UTF-8 is declined while
 it is checked. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
-else (an import of `unsafe` or `C`, a type parameter) is
+else (an import of `C`, a type parameter) is
 `Unchecked`, so no answer is ever half right. The
 recorder applies the same rule (`tools/gofixtures/built.go`), and a
 record is Go's whole answer or the word `unbuilt`.
@@ -648,7 +650,7 @@ recorded with the empty tuple, which Go writes `()`.
 - `append` checks its arguments with Go's `arguments` against a
   variadic function type of the slice, but for `append(b, s...)` of a
   string into what can be a `[]byte`, whose arguments are not
-  assigned. The functions of `unsafe` wait for its import.
+  assigned. The functions of `unsafe` are in "Package unsafe".
 - `assignment` takes no target (`None`) for `print`, `println` and an
   untyped argument of `new`: an untyped operand gets its default type
   and nil is `use of untyped nil in argument to ...`.
@@ -989,9 +991,52 @@ fails with `Config.Importer not installed`.
   Go makes the map of those names when the first error needs it; no
   error before the imports are closed writes a type, so the answer is
   the same.
-- `unsafe` and `C` are declined by `built`, by the value of the path
-  literal (`"\x75nsafe"` is `unsafe`). So `cannot rename import
-  "C"` is not written.
+- `C` is declined by `built`, by the value of the path literal
+  (`"\x43"` is `C`). So `cannot rename import "C"` is not written.
+
+## Package unsafe
+
+The checker knows nothing of the path `unsafe`: an importer answers
+it with `Universe::unsafe_pkg` of the store, as Go's importers give
+`types.Unsafe`, and without one it is `could not import unsafe`. The
+objects of that package have no place, so a clash with one names no
+`other declaration of`.
+
+- `qualified` of `selector.rs` gives a function of the package as
+  `Mode::Builtin` with its id, and `builtin` goes on as for any other.
+  `Offsetof` reads its own argument, as `make` and `new` do
+  (`reads_own`): the argument must be a selector under its
+  parentheses, and only what the field is selected from is checked as
+  a value. The selector is recorded all the same, as a field value
+  with its type, a variable if what it selects from is one.
+- `Sizeof`, `Alignof` and `Offsetof` are constants of `Config::sizes`,
+  unless `has_var_size` says that the size is not one. That is Go's
+  `hasVarSize`: a defined type that is being declared still is
+  reported as a cycle (`on_the_path` of `cycles.rs`) and has no
+  constant size, and neither has a type parameter nor the type
+  `_simd` of a package at the path `simd`. Then the call is a value
+  and is recorded like a call of any built-in function. A defined
+  type without a right-hand side, `error` or `comparable`, has a
+  constant size.
+- Go keeps the answer with each defined type it walks through, also
+  with one of another package, so the answer of the package that
+  declares a type holds for those that import it: `Store::var_sizes`
+  of `gotypes`. A type of this package is put on the path of its
+  declaration while its fields are walked; a type of another package
+  has no declaration here and is kept in a list for the walk
+  (`foreign`), which is what Go's path of objects holds for it.
+- `Add`, `Slice` and `String` take a length through `is_valid_index`
+  with an `IndexRule`: the code, the word `length`, and for `Add` a
+  constant that may be negative. `Add` and `Slice` ask for go1.17,
+  `SliceData`, `String` and `StringData` for go1.20, before their
+  arguments are looked at.
+- `convertible_to` has the two rules of the package: a pointer or a
+  `uintptr` by the type under it to `unsafe.Pointer`, and back.
+  `check_embedded` refuses `unsafe.Pointer` as an embedded field, by
+  the type under it, also behind a pointer.
+- The pointer type is written as `unsafe.Pointer` with the qualifier
+  of any other package, so with a package of the name `unsafe` at
+  another path among the imports it is `"unsafe".Pointer`.
 
 ## Positions
 
@@ -1153,16 +1198,14 @@ was a deliberate break that no recorded package noticed.
   name`. The parser gives an embedded field an identifier, a
   selector, either with type arguments, or a pointer to one of them,
   and the blank name where none is written. Such a tree is declined.
-- `selector`: a built-in function of an imported package, which only
-  `unsafe` has, and the names of cgo.
-- `typInternal`: `used as type` for a selector with no value, which
-  only a built-in function of `unsafe` is.
+- `selector`: the names of cgo.
+- `typInternal`: `used as type` for a selector with no value. No
+  selector is one: a function of `unsafe` is a built-in, `is not a
+  type`.
 - `collectObjects`: `cannot rename import "C"`.
 - `errorUnusedPkg`: the import whose name is empty. A package without
   a name is not imported, and the empty one that stands for a path
   without a last part counts as used.
-- `structType`: `embedded field type cannot be unsafe.Pointer`.
-  `unsafe` is not imported yet.
 - `compositeLit`: `cannot assign` for an element that is no value,
   which `expr` refuses before; the core type of a type parameter;
   and the `...` of an array length with a type, which the parser
@@ -1177,11 +1220,9 @@ was a deliberate break that no recorded package noticed.
   of a type parameter (`commonUnder` with a condition) and its cause
   `in yield type`. The type under a type that is no type parameter is
   all there is to ask.
-- `builtin`: the functions of `unsafe`, the type sets of type parameters in every function, and
+- `builtin`: the type sets of type parameters in every function, and
   `mismatched slice element types` of `sliceElem`. `make` reports `no
   specific type` only for a type parameter.
-- `isValidIndex`: the index that may be negative and the words for
-  what the index is of, which the functions of `unsafe` ask for.
 - `indexExpr`: a generic function to instantiate, the type
   parameters whose types all have elements, and the test that the
   type of an element is set. No generic type or function is built.
@@ -1278,5 +1319,5 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Type parameters, package `unsafe` and cgo, and with them the rest of
+Type parameters and cgo, and with them the rest of
 Go's `Info`: instances.

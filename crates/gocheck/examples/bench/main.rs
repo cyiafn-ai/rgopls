@@ -18,7 +18,7 @@ mod funcs;
 mod imports;
 
 use funcs::{bodied, closure, declared, flowing, invoked, labelled, localized, ranged, switched};
-use imports::{EXPORTS, IMPORTS, Known, exporting, importing};
+use imports::{EXPORTS, IMPORTS, Known, exporting, importing, sizes};
 
 /// How many constants the large cases declare.
 const COUNT: usize = 1000;
@@ -351,16 +351,21 @@ impl Package {
         Self { texts, parsed }
     }
 
-    /// Checks the package into `store` at the import path `path`. The
-    /// work is the errors plus the names of the package.
+    /// Checks the package into `store` at the import path `path`, with
+    /// the importer `importer`. The work is the errors plus the names
+    /// of the package.
     fn check_into(
         &self,
         store: &mut Store,
-        conf: &Config<'_>,
+        importer: &Known,
         path: &str,
     ) -> Result<Worked, Box<dyn Error>> {
         let sources: Vec<Source<'_>> = self.texts.iter().zip(&self.parsed).map(source).collect();
-        let checked = check(store, conf, path, &sources)?;
+        let conf = Config {
+            importer: Some(importer),
+            ..Config::default()
+        };
+        let checked = check(store, &conf, path, &sources)?;
         let package = store.packages.get(checked.pkg).ok_or("no package")?;
         let work = checked.errors.len() + names(store, package.scope).len();
         Ok((checked, work))
@@ -369,7 +374,7 @@ impl Package {
     /// Checks the package in a new store.
     fn check(&self) -> Result<Answer, Box<dyn Error>> {
         let mut store = Store::new();
-        let (checked, work) = self.check_into(&mut store, &Config::default(), "p")?;
+        let (checked, work) = self.check_into(&mut store, &Known(None), "p")?;
         Ok((store, checked, work))
     }
 
@@ -377,13 +382,8 @@ impl Package {
     /// which imports it, in a new store. The work is that of both.
     fn check_with(&self, dep: &Self) -> Result<Answer, Box<dyn Error>> {
         let mut store = Store::new();
-        let (q, exported) = dep.check_into(&mut store, &Config::default(), "q")?;
-        let importer = Known(q.pkg);
-        let conf = Config {
-            importer: Some(&importer),
-            ..Config::default()
-        };
-        let (checked, work) = self.check_into(&mut store, &conf, "p")?;
+        let (q, exported) = dep.check_into(&mut store, &Known(None), "q")?;
+        let (checked, work) = self.check_into(&mut store, &Known(Some(q.pkg)), "p")?;
         Ok((store, checked, exported + work))
     }
 }
@@ -471,5 +471,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         "check/imports",
         format!("{EXPORTS}{dep}"),
         format!("{IMPORTS}{text}"),
-    )
+    )?;
+    timed("check/unsafes", vec![sizes(COUNT)])
 }

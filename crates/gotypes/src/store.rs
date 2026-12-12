@@ -1,6 +1,8 @@
 //! Everything a type check makes, in one place, and the universe it
 //! starts with.
 
+use std::collections::HashMap;
+
 use goconstant::{Value, make_bool, make_int64};
 use gosyntax::ast::Pos;
 
@@ -8,7 +10,7 @@ use crate::arena::Types;
 use crate::basic::Basic;
 use crate::id::{ObjId, PkgId, ScopeId, TypeId, append};
 use crate::instance::Instances;
-use crate::names::{Name, Names};
+use crate::names::{BuildMix, Name, Names};
 use crate::object::{Builtin, ObjKind, Object, Objects, VarKind};
 use crate::package::{Package, Packages};
 use crate::scope::Scopes;
@@ -62,6 +64,11 @@ pub struct Store {
     /// positions, as the files of Go's `FileSet` do, so the position
     /// of an object says which file of which package declares it.
     pub next_pos: u32,
+    /// Whether the size of a defined type is not constant, for each
+    /// one that a checker has asked: what Go keeps as `varSize` with a
+    /// defined type, so that a package gets the answer that the
+    /// package of the type was given.
+    pub var_sizes: HashMap<TypeId, bool, BuildMix>,
 }
 
 /// What the universe is built in.
@@ -189,6 +196,7 @@ impl Store {
             instances: Instances::default(),
             universe,
             next_pos: 0,
+            var_sizes: HashMap::default(),
         }
     }
 
