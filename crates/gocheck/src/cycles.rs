@@ -133,6 +133,32 @@ pub fn valid_cycle(check: &mut Checker<'_>, at: usize) -> bool {
     false
 }
 
+/// Whether the defined type that `obj` declares, by the declaration
+/// `decl` if this package declares it, is being checked or looked
+/// into, and reports the cycle that reaching it again closes: the
+/// test of the path in Go's `hasVarSize`. `foreign` are the types of
+/// other packages that are looked into, which Go has on the path too.
+pub fn on_the_path(
+    check: &mut Checker<'_>,
+    (obj, decl): (ObjId, Option<usize>),
+    foreign: &[ObjId],
+) -> bool {
+    let cycle = if let Some(at) = decl {
+        if !check.decls.get(at).is_some_and(|decl| decl.on_path) {
+            return false;
+        }
+        cycle_from(check, at)
+    } else {
+        let start = foreign.iter().position(|&on| on == obj);
+        let Some(cycle) = start.and_then(|start| foreign.get(start..)) else {
+            return false;
+        };
+        cycle.to_vec()
+    };
+    cycle_error(check, &cycle, first_in_src(check, &cycle));
+    true
+}
+
 /// Which object of `cycle` comes first in the source: Go's
 /// `firstInSrc`.
 fn first_in_src(check: &Checker<'_>, cycle: &[ObjId]) -> usize {

@@ -21,13 +21,13 @@ use crate::report::{error, span};
 use crate::resolve::ident_text;
 
 /// What the lookup of a selector found.
-struct Found {
+pub struct Found {
     /// The field, or the function that the method is.
-    obj: ObjId,
+    pub obj: ObjId,
     /// The way to it.
-    index: Path,
+    pub index: Path,
     /// Whether there was a pointer on the way.
-    indirect: bool,
+    pub indirect: bool,
 }
 
 /// Checks the selector expression `id`, which is `e`: Go's
@@ -178,10 +178,13 @@ fn qualified(
         ObjKind::TypeName => Mode::TypeExpr,
         ObjKind::Var { .. } => Mode::Variable,
         ObjKind::Func { .. } => Mode::Value,
-        // The scope of a package that is built has no other kind.
-        ObjKind::PkgName { .. } | ObjKind::Label { .. } | ObjKind::Builtin(_) | ObjKind::Nil => {
-            return;
+        // A function of package `unsafe`.
+        ObjKind::Builtin(id) => {
+            x.id = Some(id);
+            Mode::Builtin
         }
+        // The scope of a package has no other kind.
+        ObjKind::PkgName { .. } | ObjKind::Label { .. } | ObjKind::Nil => return,
     };
     x.typ = object.typ.unwrap_or(Basic::Invalid.id());
     if let Some(val) = check.store.objects.value(exp) {
@@ -235,7 +238,7 @@ fn look_up(check: &mut Checker<'_>, x: &Operand, name: Id<Ident>) -> Option<Foun
 }
 
 /// The selector expression that `e` is.
-const fn id_of(e: ExprId) -> Option<Id<SelectorExpr>> {
+pub const fn id_of(e: ExprId) -> Option<Id<SelectorExpr>> {
     if let Expr::Selector(id) = e.kind() {
         Some(id)
     } else {
@@ -341,7 +344,7 @@ pub fn alternative<'c>(
 
 /// Notes what the selector expression `id` selects, and that its
 /// name refers to the object: Go's `recordSelection`.
-fn record(
+pub fn record_selection(
     check: &mut Checker<'_>,
     id: Option<Id<SelectorExpr>>,
     kind: SelectionKind,
@@ -395,7 +398,7 @@ fn field(
     };
     let recv = x.typ;
     x.typ = typ.unwrap_or(Basic::Invalid.id());
-    record(check, id, SelectionKind::FieldVal, (recv, found));
+    record_selection(check, id, SelectionKind::FieldVal, (recv, found));
 }
 
 /// Makes `x` the method that was found: of a type a function that
@@ -422,7 +425,7 @@ fn method(
     let signature = check.store.types.signature(at);
     let recv = x.typ;
     let typ = if x.mode == Mode::TypeExpr {
-        record(check, id, SelectionKind::MethodExpr, (recv, found));
+        record_selection(check, id, SelectionKind::MethodExpr, (recv, found));
         let Some(typ) = method_expr(check, signature, recv) else {
             let msg = "illegal cycle in method declaration".to_owned();
             error(check, span(check, e), Code::InvalidDeclCycle, msg);
@@ -430,7 +433,7 @@ fn method(
         };
         typ
     } else {
-        record(check, id, SelectionKind::MethodVal, (recv, found));
+        record_selection(check, id, SelectionKind::MethodVal, (recv, found));
         check.store.types.push_signature(Signature {
             recv: None,
             ..signature

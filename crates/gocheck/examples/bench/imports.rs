@@ -1,5 +1,5 @@
-//! The files of the case of imports and the importer of its one
-//! package.
+//! The files of the cases of imports and of package `unsafe`, and the
+//! importer of the two.
 
 use gocheck::Importer;
 use gotypes::{PkgId, Store};
@@ -40,16 +40,66 @@ pub fn importing(at: usize) -> String {
     }
 }
 
-/// The importer of the one package `q`.
+/// The file of `count` declarations that use package `unsafe`.
+pub fn sizes(count: usize) -> String {
+    let text: String = (0..count).map(sized).collect();
+    format!("package p\n\nimport \"unsafe\"\n\n{text}")
+}
+
+/// The declaration `at` of a file that uses package `unsafe`, of
+/// eight kinds: a struct type, a variable of it, constants of its
+/// size, of the alignment of a field and of the offset of another, a
+/// pointer to the variable, a pointer that is moved and converted
+/// back, a slice from the pointer to a field, and the pointer as a
+/// number.
+fn sized(at: usize) -> String {
+    let before = |back: usize| at - back;
+    match at % 8 {
+        0 => format!(
+            "type T{at} struct {{\n\ta int8\n\tb int64\n\tc [{}]int32\n}}\n",
+            at % 7 + 1
+        ),
+        1 => format!("var v{at} T{}\n", before(1)),
+        2 => format!(
+            "const s{at} = unsafe.Sizeof(v{0}) + unsafe.Alignof(v{0}.b)\n",
+            before(1)
+        ),
+        3 => format!(
+            "const o{at} = unsafe.Offsetof(v{}.c) + s{}\n",
+            before(2),
+            before(1)
+        ),
+        4 => format!("var p{at} = unsafe.Pointer(&v{})\n", before(3)),
+        5 => format!(
+            "var q{at} = (*T{})(unsafe.Add(p{}, o{}))\n",
+            before(5),
+            before(1),
+            before(2)
+        ),
+        6 => format!(
+            "var l{at} = unsafe.Slice(&v{}.a, s{})\n",
+            before(5),
+            before(4)
+        ),
+        _ => format!(
+            "var u{at} = uintptr(p{}) + unsafe.Sizeof(l{})\n",
+            before(3),
+            before(1)
+        ),
+    }
+}
+
+/// The importer of package `unsafe` and of the one package `q`, if
+/// there is one.
 #[derive(Debug)]
-pub struct Known(pub PkgId);
+pub struct Known(pub Option<PkgId>);
 
 impl Importer for Known {
-    fn import(&self, _: &mut Store, path: &str, _: &str) -> Result<PkgId, String> {
-        if path == "q" {
-            Ok(self.0)
-        } else {
-            Err(format!("no package {path}"))
+    fn import(&self, store: &mut Store, path: &str, _: &str) -> Result<PkgId, String> {
+        match (path, self.0) {
+            ("unsafe", _) => Ok(store.universe.unsafe_pkg),
+            ("q", Some(q)) => Ok(q),
+            _ => Err(format!("no package {path}")),
         }
     }
 }

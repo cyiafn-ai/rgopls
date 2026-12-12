@@ -16,9 +16,9 @@ func plain(n ast.Node) bool {
 	case *ast.GenDecl:
 		return n.Tok == token.CONST || n.Tok == token.VAR || n.Tok == token.TYPE || n.Tok == token.IMPORT
 	case *ast.ImportSpec:
-		// Package unsafe and the C of cgo are not built.
+		// The C of cgo is not built.
 		path, err := strconv.Unquote(n.Path.Value)
-		return err != nil || path != "unsafe" && path != "C"
+		return err != nil || path != "C"
 	case *ast.TypeSpec:
 		return n.TypeParams == nil
 	case *ast.FuncDecl:
@@ -126,12 +126,11 @@ func utf8Tag(lit *ast.BasicLit) bool {
 // is the same as `built` in the crate's `src/built.rs`, and the
 // records hold both sides to it.
 //
-// A package is built when its files have only imports of other
-// packages than unsafe and C, and constant, variable,
-// type and function declarations without type parameters, their
-// statements, expressions and types are of the kinds of plain, and
-// no struct type that it reached has a tag that is no UTF-8. The
-// syntax is asked before go/types is (plainFiles).
+// A package is built when its files have no import of C, their
+// constant, variable, type and function declarations have no type
+// parameters, their statements, expressions and types are of the
+// kinds of plain, and no struct type that it reached has a tag that
+// is no UTF-8. The syntax is asked before go/types is (plainFiles).
 func built(c *checked) bool {
 	ok := true
 	c.walk(func(n ast.Node) {

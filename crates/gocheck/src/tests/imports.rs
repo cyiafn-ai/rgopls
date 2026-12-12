@@ -1,7 +1,8 @@
-//! What no record shows of imports: a check without an importer, an
-//! importer that gives a package before it is checked to its end, how
-//! often an importer is asked, where a second package stands in the
-//! row of positions, and the package name of each import spec.
+//! What no record shows of imports: a check without an importer, also
+//! of package `unsafe`, an importer that gives a package before it is
+//! checked to its end, how often an importer is asked, where a second
+//! package stands in the row of positions, and the package name of
+//! each import spec.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -105,6 +106,28 @@ fn without_an_importer_every_import_fails() {
         messages(&checked),
         ["could not import q (Config.Importer not installed)"]
     );
+}
+
+#[test]
+fn package_unsafe_comes_from_the_importer_like_any_other() {
+    let mut store = Store::new();
+    let file = (
+        "a.go",
+        "package p\n\nimport \"unsafe\"\n\nconst c = unsafe.Sizeof(0)\n",
+    );
+    let checked = check_into(&mut store, None, "p", &[file]);
+    assert_eq!(
+        messages(&checked),
+        ["could not import unsafe (Config.Importer not installed)"]
+    );
+    // The package of the universe is the one to give, at any path.
+    let importer = One::of(store.universe.unsafe_pkg);
+    let file = (
+        "a.go",
+        "package p\n\nimport \"q\"\n\nvar _ [unsafe.Sizeof(int32(0))]int = [4]int{}\n",
+    );
+    let checked = check_into(&mut store, Some(&importer), "p2", &[file]);
+    assert_eq!(messages(&checked), [""; 0]);
 }
 
 #[test]

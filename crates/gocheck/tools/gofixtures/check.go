@@ -85,6 +85,9 @@ type imports map[string]*types.Package
 func (m imports) Import(path string) (*types.Package, error) { return m.ImportFrom(path, "", 0) }
 
 func (m imports) ImportFrom(path, dir string, _ types.ImportMode) (*types.Package, error) {
+	if path == "unsafe" {
+		return types.Unsafe, nil
+	}
 	if pkg := m[path]; pkg != nil {
 		return pkg, nil
 	}

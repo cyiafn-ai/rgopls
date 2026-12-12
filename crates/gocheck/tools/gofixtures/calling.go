@@ -13,7 +13,10 @@ var (
 	// any number from the first on.
 	arities = map[string][2]int{"len": {1, 1}, "cap": {1, 1}, "min": {1, -1}, "max": {1, -1}, "complex": {2, 2},
 		"real": {1, 1}, "imag": {1, 1}, "make": {1, -1}, "new": {1, 1}, "copy": {2, 2}, "delete": {2, 2}, "clear": {1, 1},
-		"close": {1, 1}, "panic": {1, 1}, "print": {0, -1}, "println": {0, -1}, "recover": {0, 0}, "append": {1, -1}}
+		"close": {1, 1}, "panic": {1, 1}, "print": {0, -1}, "println": {0, -1}, "recover": {0, 0}, "append": {1, -1},
+		"unsafe.Sizeof": {1, 1}, "unsafe.Alignof": {1, 1}, "unsafe.Offsetof": {1, 1}, "unsafe.Add": {2, 2},
+		"unsafe.Slice": {2, 2}, "unsafe.SliceData": {1, 1}, "unsafe.String": {2, 2}, "unsafe.StringData": {1, 1},
+		"unsafe.Pointer": {1, 1}}
 	// madeTypes are what make and new are asked for.
 	madeTypes = []string{"[]int", "[]int", "map[string]int", "map[int]T", "chan int", "<-chan int", "chan<- string", "T",
 		"U", "int", "string", "[2]int", "*T", "[]T", "x", "a", "struct{}", "any", "error", "interface{ m() }", "[]byte",
@@ -71,11 +74,16 @@ var callingDecls = []string{
 
 // called is a call of a built-in function, mostly with as many
 // arguments as it wants, each made by arg, or in a declaring package
-// one time in two a call of a function with up to four.
+// one time in two a call of a function with up to four, or in an
+// importing package one time in four a call of a function of unsafe.
 func (g *generator) called(arg func() string) string {
 	name := pick(g, builtinNames)
 	if g.declares && g.chance(2) {
 		name = pick(g, funcCallees)
+	}
+	unsafe := g.imports && g.chance(4)
+	if unsafe {
+		name = pick(g, unsafeNames)
 	}
 	plain := strings.Trim(name, "()")
 	least, most := 0, 4
@@ -94,6 +102,8 @@ func (g *generator) called(arg func() string) string {
 		switch {
 		case place == 0 && (plain == "make" || plain == "new") && !g.chance(5):
 			args = append(args, pick(g, madeTypes))
+		case unsafe && g.chance(2):
+			args = append(args, pick(g, unsafeArgs))
 		case g.chance(2):
 			args = append(args, pick(g, calledArgs))
 		default:

@@ -1043,11 +1043,7 @@ func (T) Pqr() {}
 	// of the value is.
 	{"package p\n\ntype E struct{}\n\nfunc (*E) Error() {}\nfunc (E) Value()  {}\n\ntype U struct {\n\tE\n\ty int\n}\n\nvar _ = U{Error: 1}\nvar _ = U{error: 1}\nvar _ = U{value: 1}\nvar _ = U{Value: 1}\nvar _ = U{Y: 1}\nvar _ = &U{error: 1}\n"},
 	// Packages that are not built.
-	{"package p\n\nimport \"unsafe\"\n\nvar _ unsafe.Pointer\n"},
 	{"package p\n\nimport \"C\"\n"},
-	{"package p\n\nimport \"\\x75nsafe\"\n"},
 	{"package p\n\nimport `C`\n"},
-	{"package p\n\nimport \"q\"\n\nvar _ = q.C\n", ":q", "package q\n\nimport \"unsafe\"\n\nconst C = 1\n"},
 	{"package p\n\nimport \"q\"\n\nvar _ = q.C\n", ":q", "package q\n\nconst C = 1\n\nfunc f[P any]() {}\n"},
-	{"package p\n\nimport \"unsafe \"\nimport \"c\"\nimport \"Unsafe\"\n"},
 }

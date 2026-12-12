@@ -16,9 +16,9 @@ assertions and calls of functions, methods and the built-in
 functions in their values, and functions and methods without type
 parameters, with every statement in their bodies and in those of
 function literals, and imports of packages that were checked into
-the same store. It declines every other package, one that imports
-`unsafe` or `C` or has a type parameter, so that it never gives half
-an answer. Nothing calls it yet.
+the same store and of package `unsafe`. It declines every other
+package, one that imports `C` or has a type parameter, so that it
+never gives half an answer. Nothing calls it yet.
 
 - `Cargo.toml` inherits everything from the workspace. `gotypes` is
   the types, `goconstant` the values, `gosyntax` the tree,
@@ -47,7 +47,8 @@ an answer. Nothing calls it yet.
   local types, `flows.go` those with control flow, `labeled.go` those
   with labels, `switched.go` those with type switches and `select`, `ranged.go`
   those with `range`, `imported.go` those that import other packages
-  and the packages they import,
+  and the packages they import, `unsafed.go` those that import
+  package `unsafe`,
   `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
@@ -58,20 +59,21 @@ an answer. Nothing calls it yet.
   `asserting.go` their type assertions, `calling.go` their calls of
   built-in functions, `declaring.go` their functions and methods,
   `stating.go` the statements of their bodies, `importing.go` their
-  imports, their uses of imported packages and the packages that a
-  random record brings along, and
+  imports, their uses of imported packages and of package `unsafe`
+  and the packages that a random record brings along, and
   `corpus.go` reads the constant
   declarations of Go's own source for them, and the variable and
   type declarations that are in the slice. It is its own Go module.
   Nothing in the gate builds it.
 - `tools/gobench/` is the benchmark again, for Go's `go/types`:
-  `main.go` is the program and `imports.go` its case of two packages.
+  `main.go` is the program and `imports.go` its cases of two packages
+  and of package `unsafe`, with the importer of both.
   It is its own Go module.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 3,586 packages
-without needing Go: 1,193 packages written by hand, each at two Go
+The gate compares with Go's recorded answers for 3,612 packages
+without needing Go: 1,206 packages written by hand, each at two Go
 versions, in `src/tests/recorded.tsv` (the first 1,200 records) and
 `src/tests/recorded2.tsv`, and 1,200 random ones in
 `src/tests/random.tsv` and `src/tests/random2.tsv`, 600 each. They
@@ -167,7 +169,20 @@ whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
 
-On 2026-12-12, with imports in the slice, all 1,311,874 answers of
+On 2026-12-12, with package `unsafe` in the slice, all 1,312,020
+answers of the two commands above and of three more files of 300,000
+(`-seed 3` to `5`) agreed from the first run on. Go answered
+1,231,169 of the packages in full, and 356,664 of those name package
+`unsafe`. 76,818 are `unbuilt` on both sides (an import of `C`, a
+type parameter, or a package on the way that is not built), 3,209 are
+`endless`, 736 are `panic`, 30 are `silent`, 47 are `overflow` and 11
+are a `panic` that may be `unbuilt`. The random packages import
+`unsafe` in one file of three or more, call its functions with
+arguments of every kind, and one record in seven brings a package
+whose types have sizes that wait for themselves (`depSized` in
+`importing.go`).
+
+Earlier on 2026-12-12, with imports in the slice, all 1,311,874 answers of
 the two commands above and of three more files of 300,000 (`-seed 3`
 to `5`) agreed in the end, in one more run of the five files against
 the finished checker. Go answered 1,199,125 of the packages in
@@ -528,6 +543,7 @@ nanoseconds for one check:
 | `check/switches` | 8,360,382 | 59,896,790 | 7.2 |
 | `check/ranges` | 9,341,388 | 83,862,413 | 9.0 |
 | `check/imports` | 1,105,182 | 11,046,896 | 10.0 |
+| `check/unsafes` | 894,002 | 7,890,271 | 8.8 |
 
 `check/asserts` was timed after the others, in five runs of its own
 on 2026-12-10, and `check/builtins` in three runs on 2026-12-11, as
@@ -575,11 +591,27 @@ type, a method of it, a function and a variable, and a file of 1,000
 declarations that imports it and uses its names: values with its
 constants, variables and literals of its types, fields and methods
 of them, functions over its types, calls of its functions, its
-interface, and structs that embed its types.
+interface, and structs that embed its types. `check/unsafes`, three
+runs on 2026-12-12 (`check/imports` took 1.08 ms and Go 11.3 ms),
+is a file of 1,000 declarations that imports
+`unsafe`: 125 struct types, a variable of each, constants of its
+size, of the alignment of a field and of the offset of another, a
+pointer to the variable, the pointer moved by `Add` and converted
+back, a slice made of a pointer to a field, and the pointer as a
+`uintptr`.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
-nothing. With imports the instructions of the 23 cases before were
+nothing. With package `unsafe` the instructions of the 23 cases
+before that check one package were -0.00% to +0.20% of those of the
+checker before it (callgrind, 3 rounds each): no old case imports
+`unsafe`. The most are +0.20% for `check/labels`, +0.11% for
+`check/indexes` and +0.10% for `check/flow`. The one function of an
+old case that changed is `is_valid_index`, which takes the rule of
+its caller now and is a call where it was part of `index`; the rest
+is taken to be where the compiler puts the code, which was not looked
+into further.
+With imports the instructions of the 23 cases before were
 +0.18% to +0.66% of those of the checker before them, and -1.46% for
 `check/joined` (callgrind, 3 rounds each): no old case imports
 anything. What they pay is in `ident`, about eight instructions for a
@@ -1164,6 +1196,78 @@ method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
 
+### Package unsafe
+
+The change for package `unsafe` was broken on its changed lines
+alone, on 2026-12-12: 318 one-line breaks of `src/unsafes.rs` and the
+changed lines of the other sources of the checker. 229 failed a test,
+55 did not compile and 34 passed. 86 more breaks were made by hand,
+12 of them a second writing of one that did not compile: the order of
+the version and the argument of each function, what each records for
+its name, each result as a value that is no variable, the steps of
+`Offsetof` (the parentheses, the pointer to a struct, the method, the
+way through embedded fields), each step of the walk of `has_var_size`
+and its kept answers, the two conversions, the embedded pointer and
+the arms of `builtin`. Of the first 52 of them, 26 failed a test.
+
+The breaks that passed led to four packages by hand (`unsafed.go`).
+One has what was missing of the functions: an offset through embedded
+structs, through a pointer that is no pointer to a struct, of a method
+of the pointer and of a field behind a field that is too large; the
+sizes of types of no bytes; `nil` as the argument of `Alignof`; a
+size that is asked again once its type is declared, which is a
+constant then; a cycle whose first type in the source is not the one
+the walk comes back to; a size behind an alias; typed lengths that
+overflow `int` and wrong lengths of `String`; the result of each
+function assigned to; and packages that are named `simd` at another
+path or hold a type `_simd` at another. Three are two dot imports
+that bring one name, where Go names the other declaration only if it
+has a place. In the end 247 one-line breaks and 66 by hand fail a
+test.
+
+The step on 300,000 recorded packages caught one break that
+reasoning had called harmless: a defined type without a right-hand
+side was said not to exist once its declaration is checked, and so a
+walk that calls such a type of no constant size to change nothing.
+`error` and `comparable` of the universe are such types, and
+`unsafe.Sizeof` of a value of them is a constant. Two records of
+300,000 had it, and the first package by hand has it now.
+
+Two things were learned about where Go reports. A size inside the
+declaration of its own type is mostly stopped earlier: a literal of a
+type that is not complete is `invalid recursive type` from
+`isComplete`, and a variable of the type in its own declaration is an
+invalid cycle of a value and types, so `hasVarSize` meets a type on
+the path only through a second type whose literal is complete. And a
+type of another package that leads back to itself by value has an
+invalid type under it once its package is checked, so the walk never
+meets one twice: the list of such types is kept only so that the walk
+ends as Go's would.
+
+The 16 one-line breaks and 8 by hand that pass, also on 300,000
+recorded packages (two groups of breaks that cannot meet, the rest
+one by one), change nothing that can be seen:
+
+- 5 say a call is fine whose operand is invalid already: `call_expr`
+  looks at the operand.
+- 8 give another answer where the store, the declarations, the sizes
+  or the arguments have nothing, which they always have: `Sizes` has
+  a size for every type but a type parameter, and `Offsetof` has one
+  argument when its count has passed.
+- 4 are about the types of another package in the walk: the list is
+  not popped, the whole list is the cycle, their answers are not kept
+  or are overwritten. No such type is met twice, and a second walk
+  gives the same answer.
+- 2 change the walk for a type parameter or a field that is no struct
+  on the way of an offset: no type parameter is built, and the way of
+  a field leads through structs.
+- 3 change an order or a test that cannot differ: `_simd` asked
+  before the walk, an alias taken away from a type under a type, and
+  `unsafe.Pointer` converted to itself, which is identical before.
+- 2 are equal by what the universe holds: the last of one argument,
+  and a function of `unsafe` without the type of its object, which is
+  invalid.
+
 ### Imports
 
 The change for imports was broken on its changed lines alone, on
@@ -1215,7 +1319,8 @@ recorded packages, change nothing that can be seen:
 - 4 take the end of a place for its start where only the order, the
   file or whether there is a place is asked.
 - 2 add `other declaration of` for an object without a place: no
-  object that can clash has none until package `unsafe` is built.
+  object that can clash had none until package `unsafe` was built,
+  and both fail a test since.
 - 1 reports a name that a dot import declares twice with the two
   objects exchanged: only the name is printed.
 - 1 goes on after `use of package q not in selector`: nothing is made
@@ -1476,8 +1581,9 @@ one name, `uintptr` under a receiver's type, and a value of
 - 3 are the `...` of a parameter that is not the last: the parser
   never leaves one in the tree.
 - 2 are `unsafe.Pointer` and file names that begin with `_cgo_`: no
-  package imports `unsafe` yet, and the recorder names its files
-  `a.go`, `b.go` and on.
+  package imported `unsafe` then (the receiver of a pointer of
+  `unsafe` fails a test since it is built), and the recorder names
+  its files `a.go`, `b.go` and on.
 - 2 are the file entered for a receiver and for a body: the check of
   the type of the receiver or result, put off just before, entered it.
 - 2 are `any_method`, which only saves time, 1 the start of the
@@ -1527,7 +1633,7 @@ now). The 27 that pass, also against 300,000 recorded packages:
 - 2 are an error of `len` and `make` for a type that has no
   underlying type yet: `is_complete` reports such a type before.
 - 1 is the arm of `by_name` for `append` and the functions of
-  `unsafe`, which nothing reaches.
+  `unsafe`, which nothing reached then.
 - 1 is the cause asked for in the special case of `copy`: speed
   alone.
 

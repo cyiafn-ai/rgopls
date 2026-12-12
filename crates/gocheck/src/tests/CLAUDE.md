@@ -12,15 +12,16 @@
   Go's: its `Writer` writes each of the eight parts of a record.
 - `loading.rs` is the packages of a record: `groups` reads them from
   the words, and `answer` checks them into one store, the last
-  first, with an importer that knows the ones checked, and gives the
-  eight parts for the first, or one of the words below.
+  first, with an importer that knows the ones checked and package
+  `unsafe`, and gives the eight parts for the first, or one of the
+  words below.
 - `sets.rs` writes the seventh part, the type sets of the interface
   types as written: `type_sets`.
 - `ring.rs` is `names_ring`, the recorder's rule for the packages on
   which Go may never end.
 - `recorded.tsv` and `recorded2.tsv` are what the recorder wrote
   with `-gate hand`, the first 1,200 records and the rest: Go's
-  answers for the 1,193 packages written by hand, each at two Go
+  answers for the 1,206 packages written by hand, each at two Go
   versions. `random.tsv` and `random2.tsv` are what it wrote with
   `-gate random`, the first 600 and the last 600 of 1,200 random
   packages. They are four files because one may not pass a million
@@ -54,7 +55,8 @@
 - `switches.rs` tests what no record shows of type switches: the
   variable that a clause declares belongs to the package.
 - `imports.rs` tests what no record shows of imports: a check
-  without an importer, a package that the importer gives before it is
+  without an importer, also of package `unsafe`, which an importer
+  gives from the universe, a package that the importer gives before it is
   checked to its end, how often an importer is asked, where a second
   package stands in the row of positions, the package name of each
   import spec, and an importer that checks the package when it is

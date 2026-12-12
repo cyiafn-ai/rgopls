@@ -92,7 +92,10 @@ struct Loaded {
 }
 
 impl Importer for Loaded {
-    fn import(&self, _: &mut Store, path: &str, dir: &str) -> Result<PkgId, String> {
+    fn import(&self, store: &mut Store, path: &str, dir: &str) -> Result<PkgId, String> {
+        if path == "unsafe" {
+            return Ok(store.universe.unsafe_pkg);
+        }
         let found = self.packages.iter().find(|(at, _)| at == path);
         found.map_or_else(
             || Err(format!("no package {path} in {dir}")),

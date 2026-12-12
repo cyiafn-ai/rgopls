@@ -23,7 +23,10 @@
 - `store.rs` is `Store`, which owns the arenas, and the universe it is
   made with: Go's `universe.go`. Its `next_pos` is the first position
   that no file of a package in the store has: the checker gives every
-  file its place in one row, as Go's `FileSet` does.
+  file its place in one row, as Go's `FileSet` does. Its `var_sizes`
+  is Go's `varSize` of each defined type that a checker has asked
+  for: whether its size is not constant, kept for the packages that
+  import the type.
 - `declare.rs` is what touches more than one arena for a package or a
   scope: `new_package`, `new_scope`, `insert`, `lookup_parent`,
   `innermost`, `names`, and Go's `Id`.
