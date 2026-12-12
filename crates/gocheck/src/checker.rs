@@ -87,6 +87,10 @@ pub struct Env<'a> {
     /// The results of the function whose body is checked, if it has
     /// any: what Go's `sig` is read for.
     pub results: Option<TypeId>,
+    /// Whether the body that is checked has a label or a branch to
+    /// one among the statements checked so far: Go's `hasLabel`,
+    /// after which the labels of the body are checked.
+    pub has_label: bool,
 }
 
 /// The state of one check: Go's `Checker`.
@@ -134,9 +138,6 @@ pub struct Checker<'a> {
     /// The calls of `panic` in bodies of functions with results: Go's
     /// `isPanic`, which a body may end with, by file.
     pub panics: HashSet<(usize, ExprId), BuildMix>,
-    /// Whether a body checked so far has a label or a branch to one:
-    /// Go's `hasLabel`, after which each body's labels are checked.
-    pub has_label: bool,
     /// The methods of each defined type of the package, until the type
     /// is checked: Go's `methods`.
     pub methods: HashMap<ObjId, Vec<ObjId>>,
@@ -196,7 +197,6 @@ impl<'a> Checker<'a> {
             methods: HashMap::new(),
             used: HashSet::default(),
             panics: HashSet::default(),
-            has_label: false,
             any_method: false,
             init_order: InitOrder::default(),
             env: Env {
@@ -209,6 +209,7 @@ impl<'a> Checker<'a> {
                 errpos: None,
                 call_or_recv: false,
                 results: None,
+                has_label: false,
             },
             delayed: Vec::new(),
             faces: Vec::new(),
@@ -258,6 +259,7 @@ impl<'a> Checker<'a> {
             errpos: None,
             call_or_recv: false,
             results: None,
+            has_label: false,
         };
         watch(self);
     }

@@ -101,6 +101,9 @@ pub struct FileInfo {
     /// The scope of each statement that opens one: a block, an `if`,
     /// a `for`, a `switch` and its clauses.
     stmt_scopes: HashMap<StmtId, ScopeId, BuildMix>,
+    /// The variable that each clause of a type switch declares for
+    /// the name of the guard.
+    clause_vars: HashMap<StmtId, ObjId, BuildMix>,
     /// What each selector expression selects. Empty until the first
     /// one is noted.
     selections: Vec<Option<Selection>>,
@@ -123,6 +126,7 @@ impl FileInfo {
             implicits: Vec::new(),
             func_scopes: Vec::new(),
             stmt_scopes: HashMap::default(),
+            clause_vars: HashMap::default(),
             selections: Vec::new(),
         }
     }
@@ -203,6 +207,14 @@ impl FileInfo {
         self.stmt_scopes.get(&stmt).copied()
     }
 
+    /// The variable that the clause `clause` of a type switch
+    /// `switch v := x.(type)` declares for `v`: an entry of Go's
+    /// `Info.Implicits`.
+    #[must_use]
+    pub fn clause_var(&self, clause: StmtId) -> Option<ObjId> {
+        self.clause_vars.get(&clause).copied()
+    }
+
     /// What the selector expression `x` selects: an entry of Go's
     /// `Info.Selections`.
     #[must_use]
@@ -248,6 +260,12 @@ impl FileInfo {
     /// `recordScope`.
     pub(crate) fn record_stmt_scope(&mut self, stmt: StmtId, scope: ScopeId) {
         self.stmt_scopes.insert(stmt, scope);
+    }
+
+    /// Notes the variable `obj` that the clause `clause` of a type
+    /// switch declares, as Go's `recordImplicit`.
+    pub(crate) fn record_clause_var(&mut self, clause: StmtId, obj: ObjId) {
+        self.clause_vars.insert(clause, obj);
     }
 
     /// The value of the constant of `slot`.

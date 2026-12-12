@@ -179,8 +179,11 @@ impl Writer<'_> {
     fn implicits(&self) -> String {
         let mut lines = Vec::new();
         for (file, info, tree) in self.each_file() {
-            let found = |node| Some((node, self.unnamed(info, node)?));
-            for (node, found) in self.nodes(file).into_iter().filter_map(found) {
+            let found = |node| {
+                let found = self.unnamed(info, node).into_iter().flatten();
+                found.map(move |found| (node, found))
+            };
+            for (node, found) in self.nodes(file).into_iter().flat_map(found) {
                 let pos = self.in_file(file, tree.pos(node));
                 let end = self.in_file(file, tree.end(node));
                 lines.push(format!("{pos}:{end} {found}"));
@@ -190,21 +193,27 @@ impl Writer<'_> {
     }
 
     /// What the node `node` declares without a name: the object of a
-    /// field or the scope of a function type.
-    fn unnamed(&self, info: &FileInfo, node: Node) -> Option<String> {
-        if let Node::Field(field) = node {
-            return info.implicit(field).map(|obj| self.object(Some(obj)));
+    /// field, or the variable of a clause of a type switch, and then
+    /// the scope of a statement or of a function type.
+    fn unnamed(&self, info: &FileInfo, node: Node) -> [Option<String>; 2] {
+        let object = |obj: Option<ObjId>| obj.map(|obj| self.object(Some(obj)));
+        let scope = |scope: Option<ScopeId>| scope.map(|scope| self.scope(Some(scope)));
+        match node {
+            Node::Field(field) => [object(info.implicit(field)), None],
+            Node::Stmt(stmt) => [object(info.clause_var(stmt)), scope(info.stmt_scope(stmt))],
+            Node::Expr(x) => {
+                let Expr::FuncType(func) = x.kind() else {
+                    return [None, None];
+                };
+                [None, scope(info.func_scope(func))]
+            }
+            Node::Spec(_)
+            | Node::Decl(_)
+            | Node::FieldList(_)
+            | Node::Comment(_)
+            | Node::CommentGroup(_)
+            | Node::File => [None, None],
         }
-        if let Node::Stmt(stmt) = node {
-            return info.stmt_scope(stmt).map(|scope| self.scope(Some(scope)));
-        }
-        let Node::Expr(x) = node else {
-            return None;
-        };
-        let Expr::FuncType(func) = x.kind() else {
-            return None;
-        };
-        info.func_scope(func).map(|scope| self.scope(Some(scope)))
     }
 
     /// What each selector expression selects: Go's text of the

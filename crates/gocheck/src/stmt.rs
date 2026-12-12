@@ -21,13 +21,14 @@ use crate::checker::Checker;
 use crate::code::Code;
 use crate::delayed::process_delayed;
 use crate::expr::{ExprKind, INVALID_OP, expr, raw_expr};
-use crate::flow::{branch, for_stmt, if_stmt, switch_stmt};
+use crate::flow::{branch, for_stmt, if_stmt, select_stmt, switch_stmt};
 use crate::ident::lookup;
 use crate::labels::labels;
 use crate::local::decl_stmt;
 use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
 use crate::report::{at, at_obj, error, report, soft_error, span, span_of, within};
 use crate::terminating::is_terminating_list;
+use crate::typeswitch::type_switch;
 use crate::unary::chan_elem;
 
 /// Checks the body `body` of a function of the signature `sig`:
@@ -56,7 +57,7 @@ pub fn func_body(
         .filter(|&results| !check.store.types.vars(Some(results)).is_empty());
     let block: BlockStmt = check.tree().get(body);
     stmt_list(check, Ctxt::default(), block.list);
-    if check.has_label {
+    if check.env.has_label {
         labels(check, body);
     }
     if check.env.results.is_some() && !is_terminating_list(check, block.list, None) {
@@ -184,7 +185,7 @@ pub fn stmt(check: &mut Checker<'_>, ctxt: Ctxt, s: StmtId) {
         Stmt::Bad(_) | Stmt::Empty(_) => {}
         Stmt::Decl(decl) => decl_stmt(check, tree.get(decl).decl),
         Stmt::Labeled(id) => {
-            check.has_label = true;
+            check.env.has_label = true;
             stmt(check, ctxt, tree.get(id).stmt);
         }
         Stmt::Expr(id) => expr_stmt(check, tree.get(id).x),
@@ -203,7 +204,9 @@ pub fn stmt(check: &mut Checker<'_>, ctxt: Ctxt, s: StmtId) {
         Stmt::Switch(id) => switch_stmt(check, inner, id),
         Stmt::For(id) => for_stmt(check, inner, id),
         Stmt::Branch(id) => branch(check, ctxt, id),
-        Stmt::Case(_) | Stmt::TypeSwitch(_) | Stmt::Comm(_) | Stmt::Select(_) | Stmt::Range(_) => {
+        Stmt::TypeSwitch(id) => type_switch(check, inner, id),
+        Stmt::Select(id) => select_stmt(check, inner, id),
+        Stmt::Case(_) | Stmt::Comm(_) | Stmt::Range(_) => {
             check.decline(Unchecked::Syntax);
         }
     }

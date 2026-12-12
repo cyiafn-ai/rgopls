@@ -16,7 +16,7 @@
 - `ring.rs` is `names_ring`, the recorder's rule for the packages on
   which Go may never end.
 - `recorded.tsv` is what the recorder wrote with `-gate hand`: Go's
-  answers for the 1,050 packages written by hand, each at two Go
+  answers for the 1,115 packages written by hand, each at two Go
   versions. `random.tsv` and `random2.tsv` are what it wrote with
   `-gate random`, the first 600 and the last 600 of 1,200 random
   packages. They are three files because one may not pass a million
@@ -46,6 +46,8 @@
   value is the method's function type without its receiver, and a
   method expression has a parameter of its own for the receiver, of
   the package and at the place of the receiver.
+- `switches.rs` tests what no record shows of type switches: the
+  variable that a clause declares belongs to the package.
 - `words.rs` tests what no record shows: the texts of `Unchecked`, the
   reason for a package outside the slice, that a package inside it is
   not declined, Go's number and name of each `Mode`, and that many shallow constants are not counted as depth.

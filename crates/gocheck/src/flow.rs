@@ -1,11 +1,11 @@
 //! The statements of control flow in a body: the `if`, expression
-//! `switch`, `for` and branch cases of Go's `stmt`, with
+//! `switch`, `select`, `for` and branch cases of Go's `stmt`, with
 //! `multipleDefaults` and `caseValues`.
 
 use goconstant::{Kind, Value, float64_val, int64_val, make_bool, string_val, uint64_val};
 use gosyntax::ast::{
-    AssignStmt, BranchStmt, CaseClause, ExprId, ForStmt, Id, IfStmt, List, Pos, Stmt, StmtId,
-    SwitchStmt,
+    AssignStmt, BranchStmt, CaseClause, CommClause, Expr, ExprId, ForStmt, Id, IfStmt, List, Pos,
+    SelectStmt, Stmt, StmtId, SwitchStmt, unparen,
 };
 use gosyntax::token::Token;
 use gotypes::{Basic, Info, TypeId, all_basic, comparable, has_nil, identical};
@@ -40,30 +40,11 @@ pub fn if_stmt(check: &mut Checker<'_>, inner: Ctxt, id: Id<IfStmt>) {
     condition(check, s.cond, "if");
     stmt(check, inner, s.body.into());
     if let Some(els) = s.els {
-        match els.kind() {
-            Stmt::If(_) | Stmt::Block(_) => stmt(check, inner, els),
-            Stmt::Bad(_) => {}
-            Stmt::Decl(_)
-            | Stmt::Empty(_)
-            | Stmt::Labeled(_)
-            | Stmt::Expr(_)
-            | Stmt::Send(_)
-            | Stmt::IncDec(_)
-            | Stmt::Assign(_)
-            | Stmt::Go(_)
-            | Stmt::Defer(_)
-            | Stmt::Return(_)
-            | Stmt::Branch(_)
-            | Stmt::Case(_)
-            | Stmt::Switch(_)
-            | Stmt::TypeSwitch(_)
-            | Stmt::Comm(_)
-            | Stmt::Select(_)
-            | Stmt::For(_)
-            | Stmt::Range(_) => {
-                let msg = "invalid else branch in if statement".to_owned();
-                error(check, span(check, els), Code::InvalidSyntaxTree, msg);
-            }
+        if matches!(els.kind(), Stmt::If(_) | Stmt::Block(_)) {
+            stmt(check, inner, els);
+        } else if !matches!(els.kind(), Stmt::Bad(_)) {
+            let msg = "invalid else branch in if statement".to_owned();
+            error(check, span(check, els), Code::InvalidSyntaxTree, msg);
         }
     }
     check.env.scope = outer;
@@ -103,7 +84,7 @@ pub fn branch(check: &mut Checker<'_>, ctxt: Ctxt, id: Id<BranchStmt>) {
     let s: BranchStmt = check.tree().get(id);
     if s.label.is_some() {
         // `labels` checks it once the body is done.
-        check.has_label = true;
+        check.env.has_label = true;
         return;
     }
     // The parser makes a branch statement only of the four branch
@@ -193,17 +174,72 @@ fn switch_tag(check: &mut Checker<'_>, x: &mut Operand, tag: ExprId) {
     }
 }
 
-/// Reports every default clause of `clauses` after the first: Go's
-/// `multipleDefaults`.
-fn multiple_defaults(check: &mut Checker<'_>, clauses: &[StmtId]) {
+/// Checks a `select` statement, each clause in a scope of its own.
+/// A clause sends, receives, with or without an assignment of what
+/// it receives, or is the default.
+pub fn select_stmt(check: &mut Checker<'_>, inner: Ctxt, id: Id<SelectStmt>) {
+    let inner = inner.with(Ctxt::BREAK_OK);
+    let s: SelectStmt = check.tree().get(id);
+    let clauses = check.tree().list(check.tree().get(s.body).list);
+    multiple_defaults(check, clauses);
+    for &c in clauses {
+        // What is no clause is reported above.
+        let Stmt::Comm(clause) = c.kind() else {
+            continue;
+        };
+        let clause: CommClause = check.tree().get(clause);
+        if let Some(comm) = clause.comm
+            && !communicates(check, comm)
+        {
+            let msg = "select case must be send or receive (possibly with assignment)".to_owned();
+            error(check, span(check, comm), Code::InvalidSelectCase, msg);
+            continue;
+        }
+        let outer = open_scope(check, c);
+        if let Some(comm) = clause.comm {
+            stmt(check, inner, comm);
+        }
+        stmt_list(check, inner, clause.body);
+        check.env.scope = outer;
+    }
+}
+
+/// Whether the statement `comm` of a clause of a `select` sends or
+/// receives: a send statement, or a receive operation, alone or as
+/// the one right-hand side of an assignment.
+fn communicates(check: &Checker<'_>, comm: StmtId) -> bool {
+    let tree = check.tree();
+    let received = if let Stmt::Assign(id) = comm.kind()
+        && let [rhs] = *tree.list(tree.get(id).rhs)
+    {
+        rhs
+    } else if let Stmt::Expr(id) = comm.kind() {
+        tree.get(id).x
+    } else {
+        return matches!(comm.kind(), Stmt::Send(_));
+    };
+    let Expr::Unary(unary) = unparen(tree, received).kind() else {
+        return false;
+    };
+    tree.get(unary).op == Token::Arrow
+}
+
+/// Reports every default clause of `clauses` after the first, in a
+/// switch or a `select`: Go's `multipleDefaults`.
+pub fn multiple_defaults(check: &mut Checker<'_>, clauses: &[StmtId]) {
     let mut first: Option<Pos> = None;
     for &c in clauses {
-        let Stmt::Case(clause) = c.kind() else {
+        let tree = check.tree();
+        let default = if let Stmt::Case(clause) = c.kind() {
+            tree.get(clause).list.is_empty()
+        } else if let Stmt::Comm(clause) = c.kind() {
+            tree.get(clause).comm.is_none()
+        } else {
             let msg = "case/communication clause expected".to_owned();
             error(check, span(check, c), Code::InvalidSyntaxTree, msg);
             continue;
         };
-        if !check.tree().get(clause).list.is_empty() {
+        if !default {
             continue;
         }
         let Some(first) = first else {

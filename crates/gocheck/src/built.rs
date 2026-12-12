@@ -157,13 +157,9 @@ fn sortable(tree: &Tree, src: &[u8], written: Id<InterfaceType>) -> bool {
 }
 
 /// Whether the checker checks a statement of this kind: anything but
-/// a type switch, `select` and `range`. A `case` clause is one of an
-/// expression switch then.
+/// `range`.
 const fn stmt_built(s: StmtId) -> bool {
-    !matches!(
-        s.kind(),
-        Stmt::TypeSwitch(_) | Stmt::Comm(_) | Stmt::Select(_) | Stmt::Range(_)
-    )
+    !matches!(s.kind(), Stmt::Range(_))
 }
 
 /// Whether the checker checks a node of this kind.

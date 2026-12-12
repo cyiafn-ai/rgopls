@@ -29,8 +29,10 @@ takes the `Checker`, because a type has one `impl` block here.
   `stmt` for the statements that are built and `suspendedCall`.
 - `flow.rs` is control flow without labels: Go's `if`, `for` without
   `range`, expression `switch` with `caseValues` and
-  `multipleDefaults`, and `break`, `continue` and
+  `multipleDefaults`, `select`, and `break`, `continue` and
   `fallthrough` against the context.
+- `typeswitch.rs` is a type switch: its case of Go's `stmt`,
+  `caseTypes` and `isNil`.
 - `terminating.rs` is Go's `isTerminating`, `isTerminatingSwitch`
   and `hasBreak`.
 - `labels.rs` is the labels of a body and the branches to them: Go's
@@ -69,7 +71,8 @@ takes the `Checker`, because a type has one `impl` block here.
 - `maplit.rs` is the elements of a map literal and the constant keys
   that it has twice: the map case of `compositeLit` and Go's `keyVal`.
 - `assert.rs` is a type assertion `x.(T)`: the case of Go's
-  `exprInternal` for it, and `typeAssertion`.
+  `exprInternal` for it, and `typeAssertion`, also for a case of a
+  type switch.
 - `index.rs` is an index or slice expression and the indices in it:
   Go's `indexExpr`, `sliceExpr`, `singleIndex`, `index` and
   `isValidIndex`. The keys of an array or slice literal are indices
@@ -133,7 +136,9 @@ each file, in the order of the files. A `FileInfo` answers `type_of`
 (Go's `Info.Types`), `def`, `use_of`, `scope`, `version`, `implicit`
 (the variable of a parameter without a name, Go's `Info.Implicits`),
 `func_scope` (the scope of a function type, Go's `Info.Scopes`),
-`stmt_scope` (the scope of a statement in a body, also `Info.Scopes`) and
+`stmt_scope` (the scope of a statement in a body, also `Info.Scopes`),
+`clause_var` (the variable that a clause of a type switch declares,
+also `Info.Implicits`) and
 `selection` (what a selector expression selects, Go's
 `Info.Selections`).
 It reads
@@ -159,7 +164,7 @@ and the types `[N]T`, `[]T`,
 types. A struct type with a tag that is no UTF-8 is declined while
 it is checked. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
-else (`range`, type switches, `select`, a type parameter) is
+else (`range`, a type parameter) is
 `Unchecked`, so no answer is ever half right. The
 recorder applies the same rule (`tools/gofixtures/built.go`), and a
 record is Go's whole answer or the word `unbuilt`.
@@ -673,8 +678,8 @@ order of the values waits for it. `process_delayed` takes a start:
 each statement checks what it put off itself before the next one, as
 Go's `stmt` does with `processDelayed(top)`.
 
-A body is checked only when it has no type switch, `select` or
-`range` (`stmt_built` in `built.rs`); `stmt` declines those too. A function
+A body is checked only when it has no `range` (`stmt_built` in
+`built.rs`); `stmt` declines that too. A function
 with results misses its return unless `is_terminating` says its last
 statement ends it; the calls of `panic` in a function with results
 are noted in `Checker::panics` as Go's `isPanic` map, by file, since
@@ -735,9 +740,11 @@ walks them.
 ## Labels
 
 A label and a branch with a label are left to `labels` (Go's
-`labels`), which runs on the body after its statements when any body
-so far had one (`Checker::has_label`, Go's `hasLabel`, which is never
-reset). It declares each label of the body in a scope of its own,
+`labels`), which runs on the body after its statements when one of
+them was a label or a branch to one (`Env::has_label`, Go's
+`hasLabel`, which each body starts without). A statement that is
+not checked does not count: a label in a clause of a `select` that
+neither sends nor receives is seen only if the body has another. It declares each label of the body in a scope of its own,
 with no parent and the extent of the body, which `Info.Scopes` does
 not list, and walks the blocks as Go's `blockBranches` does: a
 `goto` whose label is not met yet waits for it, and a declaration of
@@ -748,6 +755,44 @@ must leave a switch or loop that `L` labels, `continue L` a loop.
 The labels that nothing uses are reported last, in the order of the
 source: Go's order is a map's, and the recorder sorts them so.
 `is_terminating` and `has_break` take the label of the statement.
+
+## Type switches and select
+
+`type_switch` opens a scope for the statement and one for each
+clause. The guard is `x.(type)` or `v := x.(type)`; `x` must be a
+value of an interface type (`x (variable of type int) is not an
+interface`), and then no case is compared with it. `case_types`
+(Go's `caseTypes`) reads each case: `nil`, also in parentheses, is
+checked as an expression, anything else as the type of a variable. A
+type or `nil` that an earlier clause has is `duplicate case T in type
+switch` with `previous case` at the whole earlier expression, and a
+type that the value can never have is `impossible type switch case`
+(`type_assertion` with `Assertion::Case`, which writes the operand
+where an assertion writes its type).
+
+With a name, each clause declares a variable of its own, at the place
+of the name, seen from the colon of the clause on, and recorded for
+the clause (`FileInfo::clause_var`). Its type is the type of the
+clause if there is exactly one and it is no `nil`, and the type of
+`x` otherwise, which is the invalid type when `x` is no interface.
+The name itself is recorded as declaring nothing. The variables are
+one for whether they are used: `v declared and not used` is reported
+once, at the name, when the switch ends, and `usage` then passes
+them by. `_ := x.(type)` is `no new variable on left side of :=`.
+
+`select_stmt` opens a scope for each clause and none for the
+statement. A clause sends, receives (`<-ch`, also in parentheses,
+alone or as the one value of `=` or `:=`) or is the default; anything
+else is `select case must be send or receive (possibly with
+assignment)`, and such a clause is not checked at all, neither its
+statement nor its body. The statement of a clause is checked as any
+statement, in the scope of the clause, so what `v := <-ch` declares
+is seen in the body.
+
+Both allow `break`. A `fallthrough` in a type switch is `cannot
+fallthrough in type switch`. A type switch ends a function as an
+expression switch does, and a `select` when every clause ends it and
+none breaks, so `select {}` does.
 
 ## Function literals
 
@@ -1005,8 +1050,7 @@ was a deliberate break that no recorded package noticed.
   does not make.
 - `exprInternal` for a type assertion: `cannot use type assertion on
   type parameter value`. No type parameter is built.
-- `typeAssertion`: the words of a type switch, which needs control
-  flow.
+- The type switch: `cannot use type switch on type parameter value`.
 - `builtin`: the functions of `unsafe`, the type sets of type parameters in every function, and
   `mismatched slice element types` of `sliceElem`. `make` reports `no
   specific type` only for a type parameter.
@@ -1108,5 +1152,5 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-`range`, type switches, `select`, type parameters, imports, and with them the rest of Go's `Info`:
-instances, and the implicits other than parameters and receivers.
+`range`, type parameters, imports, and with them the rest of Go's
+`Info`: instances, and the implicits of imports.

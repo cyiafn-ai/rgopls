@@ -10,4 +10,5 @@ mod selects;
 mod sets;
 mod shapes;
 mod stuck;
+mod switches;
 mod words;

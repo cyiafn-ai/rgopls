@@ -55,6 +55,8 @@ fn is_terminating(check: &Checker<'_>, s: StmtId, label: Label<'_>) -> bool {
             })
         }
         Stmt::Switch(id) => is_terminating_switch(check, tree.get(id).body, label),
+        Stmt::TypeSwitch(id) => is_terminating_switch(check, tree.get(id).body, label),
+        Stmt::Select(id) => is_terminating_select(check, tree.get(id).body, label),
         Stmt::For(id) => {
             let s: ForStmt = tree.get(id);
             s.cond.is_none() && !has_break(check, s.body.into(), label, true)
@@ -68,11 +70,23 @@ fn is_terminating(check: &Checker<'_>, s: StmtId, label: Label<'_>) -> bool {
         | Stmt::Go(_)
         | Stmt::Defer(_)
         | Stmt::Case(_)
-        | Stmt::TypeSwitch(_)
         | Stmt::Comm(_)
-        | Stmt::Select(_)
         | Stmt::Range(_) => false,
     }
+}
+
+/// Whether the `select` of the clauses `body`, which has the label
+/// `label`, ends the function: every clause ends it and does not
+/// break, so one without clauses does.
+fn is_terminating_select(check: &Checker<'_>, body: Id<BlockStmt>, label: Label<'_>) -> bool {
+    let tree = check.tree();
+    tree.list(tree.get(body).list).iter().all(|s| {
+        let Stmt::Comm(id) = s.kind() else {
+            return false;
+        };
+        let body = tree.get(id).body;
+        is_terminating_list(check, body, None) && !has_break_list(check, body, label, true)
+    })
 }
 
 /// Whether the switch of the clauses `body`, which has the label

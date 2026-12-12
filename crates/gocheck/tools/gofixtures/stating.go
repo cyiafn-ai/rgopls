@@ -13,6 +13,11 @@ var (
 	localValues = []string{"x", "y", "z", "a", "b", "1", "\"s\"", "nil", "x + 1", "y * 2", "-z", "x == y", "1.5", "'a'",
 		"[]int{1}", "map[int]string{}", "make(chan int)", "&x", "*p", "s[0]", "m[1]", "<-ch", "T{}", "t.n", "r", "ok",
 		"len(s)", "f", "true", "c", "iota", "x.(int)", "any(x)", "_"}
+	// switchedTypes are the types of the clauses of a random type
+	// switch: types, nil and what is neither.
+	switchedTypes = []string{"int", "int", "string", "nil", "nil", "T", "*T", "U", "V", "error", "any", "[]int", "x", "1",
+		"undefined", "interface{ m() }", "struct{ T }", "struct{ m func() }", "(nil)", "(int)", "func()", "map[int]T",
+		"struct{}", "bool", "c", "struct{ U; V }", "*U"}
 	// assignOps are the operators of an assignment.
 	assignOps = []string{"=", "=", ":=", ":=", ":=", "+=", "-=", "*=", "/=", "%=", "<<=", "&^=", "|="}
 )
@@ -47,7 +52,7 @@ func (g *generator) localList(most int) string {
 // stmt is a random statement of a body that goes straight on, with
 // blocks down to depth, or a declaration of local types.
 func (g *generator) stmt(depth int) string {
-	switch g.random.IntN(31) {
+	switch g.random.IntN(37) {
 	case 0, 1, 2:
 		lhs := pick(g, locals)
 		for g.chance(3) {
@@ -122,6 +127,14 @@ func (g *generator) stmt(depth int) string {
 		if depth > 0 {
 			return pick(g, []string{"L", "M", "L", "_"}) + ":" + pick(g, []string{" ", "\n\t"}) + g.stmt(depth-1)
 		}
+	case 31, 32, 33:
+		if depth > 0 {
+			return g.typeSwitch(depth - 1)
+		}
+	case 34, 35, 36:
+		if depth > 0 {
+			return g.selectStmt(depth - 1)
+		}
 	}
 	return pick(g, []string{"x", "y", "z", "a"}) + " := " + g.localValue()
 }
@@ -161,6 +174,74 @@ func (g *generator) switchStmt(depth int) string {
 			out += "\tdefault:\n"
 		} else {
 			out += "\tcase " + g.localList(3) + ":\n"
+		}
+		for range g.random.IntN(3) {
+			out += "\t\t" + g.stmt(depth) + "\n"
+		}
+	}
+	return out + "}"
+}
+
+// typeSwitch is a random type switch with clauses down to depth: with
+// and without a name for the value, on what is an interface or not,
+// with types the value can and cannot have, nil, and what is no type.
+func (g *generator) typeSwitch(depth int) string {
+	name := pick(g, []string{"", "", "v", "v", "x", "_", "t", "T"})
+	out := "switch " + g.header()
+	if name != "" {
+		out += name + " := "
+	}
+	out += pick(g, []string{"x", "a", "b", "c", "e", "any(x)", "r", "error(nil)", "f()", "nil", "1", "y", "T", "t",
+		"interface{ m() }(nil)", "(a)", "a.(any)", "s[0]"}) + ".(type) {\n"
+	for range g.random.IntN(5) {
+		if g.chance(6) {
+			out += "\tdefault:\n"
+		} else {
+			types := pick(g, switchedTypes)
+			for g.chance(3) {
+				types += ", " + pick(g, switchedTypes)
+			}
+			out += "\tcase " + types + ":\n"
+		}
+		if name != "" && g.chance(2) {
+			out += "\t\t" + pick(g, []string{"_ = ", "_ = ", "return ", "x = ", "_ = 1 + ", "y := "}) + name + "\n"
+		}
+		for range g.random.IntN(3) {
+			out += "\t\t" + g.stmt(depth) + "\n"
+		}
+	}
+	return out + "}"
+}
+
+// selectStmt is a random select statement with clauses down to depth
+// that send, receive, assign what they receive or do none of it.
+func (g *generator) selectStmt(depth int) string {
+	out := "select {\n"
+	for range g.random.IntN(5) {
+		ch := pick(g, []string{"ch", "ch", "ch", "rc", "sc", "x", "c", "make(chan int)", "f()", "nil", "(ch)"})
+		switch g.random.IntN(9) {
+		case 0:
+			out += "\tdefault:\n"
+		case 1, 2:
+			out += "\tcase <-" + ch + ":\n"
+		case 3:
+			out += "\tcase " + ch + " <- " + g.localValue() + ":\n"
+		case 4, 5:
+			out += "\tcase " + pick(g, []string{"v", "v, ok", "x", "x, ok", "_", "a, b", "v, _", "s[0]", "*p", "1"}) +
+				pick(g, []string{" := ", " := ", " = "}) + pick(g, []string{"<-", "<-", "<-", "(<-", "-<-", ""}) + ch
+			if strings.HasSuffix(out, "(<-"+ch) {
+				out += ")"
+			}
+			out += ":\n"
+		case 6:
+			out += "\tcase " + g.localValue() + ":\n"
+		case 7:
+			out += "\tcase (<-" + ch + "):\n"
+		case 8:
+			out += "\tcase " + pick(g, locals) + " " + pick(g, assignOps) + " " + g.localList(2) + ":\n"
+		}
+		if g.chance(3) {
+			out += "\t\t" + pick(g, []string{"_ = v", "_ = ok", "return v", "x = v", "break", "_, _ = v, ok"}) + "\n"
 		}
 		for range g.random.IntN(3) {
 			out += "\t\t" + g.stmt(depth) + "\n"
