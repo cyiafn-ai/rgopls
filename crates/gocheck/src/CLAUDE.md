@@ -33,6 +33,8 @@ takes the `Checker`, because a type has one `impl` block here.
   `fallthrough` against the context.
 - `typeswitch.rs` is a type switch: its case of Go's `stmt`,
   `caseTypes` and `isNil`.
+- `range.rs` is a `for` statement with a `range` clause: Go's
+  `rangeStmt` and `rangeKeyVal`.
 - `terminating.rs` is Go's `isTerminating`, `isTerminatingSwitch`
   and `hasBreak`.
 - `labels.rs` is the labels of a body and the branches to them: Go's
@@ -153,18 +155,11 @@ get a value, the file of the value and the value as written.
 
 `built` allows files whose declarations are `const`, `var` and `type`
 declarations without type parameters, and functions and methods
-without type parameters whose body is missing or has only the
-statements of "Statements", and whose
-expressions are names,
-literals, parentheses, operators with one or two operands, `*x`,
-selectors, composite literals, function literals, index and slice
-expressions, type assertions, calls,
-and the types `[N]T`, `[]T`,
-`map[K]V`, channels, struct types, function types and interface
-types. A struct type with a tag that is no UTF-8 is declined while
+without type parameters, with every statement and every expression.
+A struct type with a tag that is no UTF-8 is declined while
 it is checked. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
-else (`range`, a type parameter) is
+else (an import, a type parameter) is
 `Unchecked`, so no answer is ever half right. The
 recorder applies the same rule (`tools/gofixtures/built.go`), and a
 record is Go's whole answer or the word `unbuilt`.
@@ -678,8 +673,7 @@ order of the values waits for it. `process_delayed` takes a start:
 each statement checks what it put off itself before the next one, as
 Go's `stmt` does with `processDelayed(top)`.
 
-A body is checked only when it has no `range` (`stmt_built` in
-`built.rs`); `stmt` declines that too. A function
+Every statement is checked. A function
 with results misses its return unless `is_terminating` says its last
 statement ends it; the calls of `panic` in a function with results
 are noted in `Checker::panics` as Go's `isPanic` map, by file, since
@@ -793,6 +787,47 @@ Both allow `break`. A `fallthrough` in a type switch is `cannot
 fallthrough in type switch`. A type switch ends a function as an
 expression switch does, and a `select` when every clause ends it and
 none breaks, so `select {}` does.
+
+## Range
+
+`range_stmt` checks the value first, in the scope around the
+statement, and opens the scope of the statement after it: `for x :=
+range x` ranges over the outer `x`. `range_key_val` gives the types
+of the two variables by the type under the value's, read through a
+pointer to an array: a string gives `int` and `rune`, an array or
+slice `int` and its element, a map its key and element, a channel
+its element, an integer the type of the value itself (from go1.22),
+and a function the parameters of its yield function (from go1.23),
+none, one or two. Anything else is `cannot range over x`, with a
+cause for a channel that only sends, a version that is too old and a
+function that is no iterator (`yielded`). A variable more than the
+value gives is `range over x permits no iteration variables` or
+`permits only one iteration variable`. All of these are soft.
+
+A variable that the range gives no type, also the invalid type
+itself (an alias of it is a type), is not checked at all: with `:=`
+it gets the invalid type and counts as used, with `=` its expression
+is not even read. With `:=` each name is a new variable, also one
+that the scope around has, seen from the body on and declared after
+both are made, so `for i, i := range s` is `i redeclared in this
+block`. What is no name is `cannot declare s[0]`, an error of the
+syntax tree, and no name at all, or only `_`, is `no new variables
+on left side of :=`. With `=` the left side takes a value of the
+type the range gives (`iterated`, whose expression is the left side
+itself, so the error reads `cannot use i (value of type int) as
+string value in assignment`).
+
+Over an integer the value itself is what is assigned, in the context
+`range clause`: an untyped constant gets the type of the variable or
+its default type, and this is where `1 << 100` overflows. Without
+variables it is assigned to nothing for the same reason. After `=`
+the value must still be an integer: `var f float64; for f = range
+10` is `cannot use iteration variable of type float64`. In a file
+older than go1.22 the range is refused and the assignment without
+variables still happens.
+
+The body is a block of its own inside the scope of the statement,
+and allows `break` and `continue`. A range never ends a function.
 
 ## Function literals
 
@@ -975,7 +1010,8 @@ rule that a line which asks for less than go1.21 gets go1.21). `Lang`
 says what a
 file allows, and the checks so far are the number literals of go1.13,
 the predeclared `any` and `comparable` of go1.18, `min`, `max` and
-`clear` of go1.21, `new` of a value of go1.26, an element of an
+`clear` of go1.21, a range over an integer of go1.22 and over a
+function of go1.23, `new` of a value of go1.26, an element of an
 interface that is no interface (go1.18) and a method that two
 embedded interfaces both bring (go1.14). A version newer than go1.27
 is an error, as in Go.
@@ -1051,6 +1087,13 @@ was a deliberate break that no recorded package noticed.
 - `exprInternal` for a type assertion: `cannot use type assertion on
   type parameter value`. No type parameter is built.
 - The type switch: `cannot use type switch on type parameter value`.
+- `rangeStmt`: the third iteration variable and the constant length
+  of an array, which only the compiler's copy of the checker has, and
+  with the latter the reset of `hasCallOrRecv`, which nothing reads
+  before the next `len` resets it itself. `rangeKeyVal`: the type set
+  of a type parameter (`commonUnder` with a condition) and its cause
+  `in yield type`. The type under a type that is no type parameter is
+  all there is to ask.
 - `builtin`: the functions of `unsafe`, the type sets of type parameters in every function, and
   `mismatched slice element types` of `sliceElem`. `make` reports `no
   specific type` only for a type parameter.
@@ -1152,5 +1195,5 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-`range`, type parameters, imports, and with them the rest of Go's
+Type parameters, imports, and with them the rest of Go's
 `Info`: instances, and the implicits of imports.

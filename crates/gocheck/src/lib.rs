@@ -41,6 +41,7 @@ mod makes;
 mod maplit;
 mod numbers;
 mod operand;
+mod range;
 mod report;
 mod resolve;
 mod scope;

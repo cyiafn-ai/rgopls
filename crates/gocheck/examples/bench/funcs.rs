@@ -116,3 +116,12 @@ pub fn switched(at: usize) -> String {
         "func H{at}(x any, in chan int, out chan string) int {{\n\tn := 0\n\tswitch v := x.(type) {{\n\tcase int:\n\t\tn = v\n\tcase string, []byte:\n\t\tn = len(in)\n\t\t_ = v\n\tcase error:\n\t\tn = len(v.Error())\n\tcase nil:\n\t\treturn -1\n\tdefault:\n\t\tn = 1\n\t}}\n\tselect {{\n\tcase w := <-in:\n\t\tn += w\n\tcase w, ok := <-in:\n\t\tif ok {{\n\t\t\tn -= w\n\t\t}}\n\tcase out <- \"s\":\n\t\tn++\n\tdefault:\n\t}}\n\treturn n\n}}\n"
     )
 }
+
+/// The function `at` of a file of range statements: over a slice, a
+/// map and the slices in it, a string, a channel, an integer and a
+/// function, with variables declared, and one assigned.
+pub fn ranged(at: usize) -> String {
+    format!(
+        "func R{at}(s []int, m map[string][]int, str string, in chan int, seq func(yield func(int, string) bool)) int {{\n\tn := 0\n\tfor i, v := range s {{\n\t\tn += i * v\n\t}}\n\tfor k, list := range m {{\n\t\tfor _, v := range list {{\n\t\t\tn += v + len(k)\n\t\t}}\n\t}}\n\tfor i, c := range str {{\n\t\tn += i + int(c)\n\t}}\n\tfor v := range in {{\n\t\tn -= v\n\t}}\n\tfor i := range 10 {{\n\t\tn += i\n\t}}\n\tfor i, name := range seq {{\n\t\tn += i + len(name)\n\t}}\n\tvar j int\n\tfor j = range s {{\n\t}}\n\treturn n + j\n}}\n"
+    )
+}

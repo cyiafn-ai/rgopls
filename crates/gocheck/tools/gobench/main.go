@@ -368,6 +368,18 @@ func switched(n int) string {
 	return src.String()
 }
 
+// ranged is a file of n functions of range statements: over a slice,
+// a map and the slices in it, a string, a channel, an integer and a
+// function, with variables declared, and one assigned.
+func ranged(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		fmt.Fprintf(&src, "func R%d(s []int, m map[string][]int, str string, in chan int, seq func(yield func(int, string) bool)) int {\n\tn := 0\n\tfor i, v := range s {\n\t\tn += i * v\n\t}\n\tfor k, list := range m {\n\t\tfor _, v := range list {\n\t\t\tn += v + len(k)\n\t\t}\n\t}\n\tfor i, c := range str {\n\t\tn += i + int(c)\n\t}\n\tfor v := range in {\n\t\tn -= v\n\t}\n\tfor i := range 10 {\n\t\tn += i\n\t}\n\tfor i, name := range seq {\n\t\tn += i + len(name)\n\t}\n\tvar j int\n\tfor j = range s {\n\t}\n\treturn n + j\n}\n", at)
+	}
+	return src.String()
+}
+
 // called is a file of n declarations of eight kinds: a slice and a map
 // that make makes, the length and capacity of the slice, a constant of
 // lengths, the least of three values, a complex number, a pointer that
@@ -609,4 +621,5 @@ func main() {
 	timed("check/flow", flowing(count))
 	timed("check/labels", labelled(count))
 	timed("check/switches", switched(count))
+	timed("check/ranges", ranged(count))
 }

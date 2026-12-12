@@ -23,7 +23,7 @@ func plain(n ast.Node) bool {
 		*ast.DeferStmt, *ast.ReturnStmt, *ast.BlockStmt, *ast.DeclStmt:
 		// Statements that go straight on.
 	case *ast.IfStmt, *ast.SwitchStmt, *ast.CaseClause, *ast.ForStmt, *ast.BranchStmt, *ast.LabeledStmt:
-	case *ast.TypeSwitchStmt, *ast.SelectStmt, *ast.CommClause:
+	case *ast.TypeSwitchStmt, *ast.SelectStmt, *ast.CommClause, *ast.RangeStmt:
 	case *ast.BadExpr, *ast.Ident, *ast.BasicLit, *ast.ParenExpr, *ast.UnaryExpr, *ast.BinaryExpr, *ast.StarExpr, *ast.CallExpr:
 	case *ast.SelectorExpr:
 	case *ast.CompositeLit, *ast.KeyValueExpr, *ast.FuncLit:
@@ -94,9 +94,10 @@ const panicked = "panic"
 
 // mayDecline reports whether the files have what the Rust checker
 // declines once it reaches it: a struct tag that is no UTF-8.
-// If go/types panics on such a package, nobody knows whether it would
-// have reached that place, so the Rust checker may also decline the
-// package: the record has both answers.
+// If go/types panics on such a package, overflows its stack or stays
+// silent, nobody knows whether it would have reached that place, so
+// the Rust checker may also decline the package: the record has both
+// answers.
 func mayDecline(files []*ast.File) bool {
 	found := false
 	for _, file := range files {
@@ -122,11 +123,10 @@ func utf8Tag(lit *ast.BasicLit) bool {
 // records hold both sides to it.
 //
 // A package is built when its files have only constant, variable,
-// type and function declarations, functions without type parameters
-// whose bodies go straight on, without function literals, control flow
-// and declarations of types, their expressions and types are of the kinds of
-// plain, and no struct type that it reached has a tag that is no
-// UTF-8. The syntax is asked before go/types is (plainFiles).
+// type and function declarations without type parameters, their
+// statements, expressions and types are of the kinds of plain, and
+// no struct type that it reached has a tag that is no UTF-8. The
+// syntax is asked before go/types is (plainFiles).
 func built(c *checked) bool {
 	ok := true
 	c.walk(func(n ast.Node) {

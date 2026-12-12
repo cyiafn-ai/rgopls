@@ -176,7 +176,7 @@ fn no_value(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>, params: &
 
 /// The type under `typ`, read through a pointer to an array: Go's
 /// `arrayPtrDeref` of the type under it.
-fn under_of(check: &Checker<'_>, typ: TypeId) -> Option<Type> {
+pub fn under_of(check: &Checker<'_>, typ: TypeId) -> Option<Type> {
     let store = &*check.store;
     let node = store.types.get(under(store, typ)?);
     if let Type::Pointer(base) = node

@@ -14,14 +14,9 @@ structs, functions and interfaces), with selectors of fields and
 methods, composite literals, index and slice expressions, type
 assertions and calls of functions, methods and the built-in
 functions in their values, and functions and methods without type
-parameters whose body is missing or has statements that go straight
-on: declarations of constants and variables, assignments, `:=`,
-`op=`, `++`, sends, expression statements, `go`, `defer`, blocks and
-`return`, `if`, expression and type switches, `select`, `for`
-without `range`, labels,
-`goto`, `break`, `continue` and `fallthrough`, function literals
-whose bodies are such statements, and declarations of local types. It declines every other package, so that it
-never gives half an answer. Nothing calls it yet: the server needs
+parameters, with every statement in their bodies and in those of
+function literals. It declines every other package, one with an
+import or a type parameter, so that it never gives half an answer. Nothing calls it yet: the server needs
 function bodies first.
 
 - `Cargo.toml` inherits everything from the workspace. `gotypes` is
@@ -49,7 +44,8 @@ function bodies first.
   and `append`, `stated.go` those with bodies of statements and
   `closures.go` those with function literals, `locals.go` those with
   local types, `flows.go` those with control flow, `labeled.go` those
-  with labels, `switched.go` those with type switches and `select`,
+  with labels, `switched.go` those with type switches and `select`, `ranged.go`
+  those with `range`,
   `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
@@ -69,11 +65,12 @@ function bodies first.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 3,430 packages
-without needing Go: 1,115 packages written by hand, each at two Go
-versions, in `src/tests/recorded.tsv`, and 1,200 random ones in
+The gate compares with Go's recorded answers for 3,488 packages
+without needing Go: 1,144 packages written by hand, each at two Go
+versions, in `src/tests/recorded.tsv` (the first 1,200 records) and
+`src/tests/recorded2.tsv`, and 1,200 random ones in
 `src/tests/random.tsv` and `src/tests/random2.tsv`, 600 each. They
-are three files because a file that a test includes may not pass a
+are four files because a file that a test includes may not pass a
 million bytes. After a change, compare
 on large recorded files too:
 
@@ -130,14 +127,17 @@ file now and then declares a variable whose value is one
 (`funcLit`). A statement is now and then a declaration of one or two
 local types, the type declarations of a file, an `if`, a `switch`, a
 `for`, a branch with or without a label, a statement with a label, a
-type switch or a `select` (`typeSwitch` and `selectStmt` in
-`stating.go`).
+type switch, a `select` or a `range` over what a range goes over
+and what it cannot, with variables declared, assigned or none
+(`typeSwitch`, `selectStmt` and `rangeStmt` in `stating.go`).
 A large run draws on the
 declarations of the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
 
 ```sh
-/tmp/gocheck-rec -gate hand > ../../src/tests/recorded.tsv
+/tmp/gocheck-rec -gate hand > /tmp/hand.tsv
+head -1200 /tmp/hand.tsv > ../../src/tests/recorded.tsv
+tail -n +1201 /tmp/hand.tsv > ../../src/tests/recorded2.tsv
 /tmp/gocheck-rec -gate random > /tmp/random.tsv
 head -600 /tmp/random.tsv > ../../src/tests/random.tsv
 tail -n +601 /tmp/random.tsv > ../../src/tests/random2.tsv
@@ -149,7 +149,20 @@ whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
 
-On 2026-12-12, with type switches and `select` in the slice, all
+On 2026-12-12, with `range` in the slice and with it every
+statement, all 1,311,440 answers of the two commands above and of
+three more files of 300,000 (`-seed 3` to `5`) agreed. Go answered
+1,265,233 of the packages in full, and 261,194 of those have a
+`range`. 42,251 are `unbuilt` on both sides, 3,133 are `endless`, 746
+are `panic`, 30 are `silent` and 47 are `overflow`. The checker
+agreed with every record from the first run on. One record showed a
+gap in the recorder: Go's stack overflowed on a package with a struct
+tag that is no UTF-8, which the checker declines when it reaches it,
+and nobody knows whether Go would have. Such a record now allows both
+answers, `overflow` and `unbuilt`, as one that Go panics on already
+did (`mayDecline` in `built.go`, asked by `survive.go`).
+
+Earlier on 2026-12-12, with type switches and `select` in the slice, all
 1,311,120 answers of the two commands above and of three more files
 of 300,000 (`-seed 3` to `5`) agreed. Go answered 1,264,020 of the
 packages in full, and about 296,000 of those have a type switch or a
@@ -474,6 +487,7 @@ nanoseconds for one check:
 | `check/flow` | 4,378,476 | 43,684,722 | 10.0 |
 | `check/labels` | 5,321,031 | 55,064,479 | 10.3 |
 | `check/switches` | 8,360,382 | 59,896,790 | 7.2 |
+| `check/ranges` | 9,341,388 | 83,862,413 | 9.0 |
 
 `check/asserts` was timed after the others, in five runs of its own
 on 2026-12-10, and `check/builtins` in three runs on 2026-12-11, as
@@ -509,11 +523,17 @@ outer one by its label, and a `goto` forward. `check/switches`, five
 runs on 2026-12-12 on a slower day (`check/labels` took 6.7 ms and
 Go 51.0 ms), is a file of 1,000 functions with a type switch that
 names its value and has five clauses, and a `select` that receives
-twice, sends and has a default.
+twice, sends and has a default. `check/ranges`, five runs on
+2026-12-12 (`check/switches` took 8.6 ms and Go 67.2 ms), is a file
+of 1,000 functions that range over a slice, a map and the slices in
+it, a string, a channel, an integer and a function, with variables
+declared, and over the slice once more with a variable assigned.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
-nothing. With type switches and `select` the instructions of the 21
+nothing. With `range` the instructions of the 22 cases before were
+-0.01% to +0.15% of those of the checker before it (callgrind, 3
+rounds each): no old case has a `range`. With type switches and `select` the instructions of the 21
 cases before were -0.50% to +0.22% of those of the checker before
 them (callgrind, 3 rounds each): no old case has either, and what
 moves is where the compiler puts the code. With labels the instructions of the 20 cases before were
@@ -1085,6 +1105,38 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Range
+
+The change for `range` was broken on its changed lines alone, on
+2026-12-12: 152 one-line breaks of `src/range.rs` and the changed
+lines of `src/version.rs` and `src/built.rs`. 102 failed a test and
+45 did not compile. Because so many did not compile, 44 more breaks
+were made by hand: the scope and where it opens, each place and span,
+which errors are soft, the record of a name, each part of what stands
+for the value a range gives, each arm of `range_key_val`, each test
+of `yielded`, both versions, and the order of making and declaring
+the variables. 41 failed a test. No break led to a new package by
+hand. The 8 that pass, also on 300,000 recorded packages, change
+nothing that can be seen:
+
+- 1 is the room the list of new variables starts with.
+- 1 is the kind of the blank variable that stands for what is no
+  name: it is in no scope and no identifier declares it.
+- 1 is the context `assignment` for a new variable of the type the
+  range gives: a value of a type always fits a variable of it, so no
+  error ever names the context.
+- 1 writes the arm of that case with any second part: the arm before
+  has taken `true`.
+- 1 is the type of the key of a range over an integer: the range
+  itself is assigned, and of the type only whether it is there is
+  asked.
+- 1 declares each variable as soon as it is made: nothing looks a
+  name up before the second is declared.
+- 1 hands the range the context of the statement with its
+  `fallthrough` bits: the body is a block, which drops them.
+- 1 reports `cannot range over` at the range expression instead of
+  the operand's, which is the same expression.
 
 ### Type switches and select
 
