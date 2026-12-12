@@ -12,7 +12,8 @@ mod float;
 mod tests;
 
 pub use decode::{
-    Prefix, UnquoteError, parse_bool, unquote, unquote_bytes, unquote_char, unquote_prefix,
+    Prefix, UnquoteError, parse_bool, unquote, unquote_bytes, unquote_char, unquote_first,
+    unquote_prefix,
 };
 pub use encode::{is_print, quote, quote_bytes, quote_rune};
 pub use float::format_float;

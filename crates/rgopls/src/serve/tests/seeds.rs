@@ -176,6 +176,24 @@ fn the_seeds_with_formatting_get_the_answers_of_gopls() {
     assert_eq!(recorded::compare_on(8, recorded, answer), Ok(9));
 }
 
+/// What the editor sends in the session at `place` of the records
+/// `recorded`, as the recorder wrote it.
+fn input_of(recorded: &[u8], place: usize) -> String {
+    let lines = recorded.split(|&byte| byte == b'\n');
+    let record = lines.filter(|line| !line.is_empty()).nth(place).unwrap();
+    let quoted = record.split(|&byte| byte == b'\t').next().unwrap();
+    let input = gosyntax::literal::unquote_bytes(quoted).unwrap();
+    String::from_utf8(input.into_owned()).unwrap()
+}
+
+/// The answers of the session `input` with every `old` in it replaced
+/// by `new`, which must change it.
+fn answer_after(input: &str, old: &str, new: &str) -> String {
+    let changed = input.replace(old, new);
+    assert_ne!(changed, input, "{old}");
+    answer(changed.as_bytes())
+}
+
 /// gopls formats a Go file without errors with gofumpt when the setting
 /// `gofumpt` is on, which is not ported. The last seed with formatting
 /// has the setting and a broken file, which gofmt formats; made clean,
@@ -183,18 +201,9 @@ fn the_seeds_with_formatting_get_the_answers_of_gopls() {
 #[cfg(unix)]
 #[test]
 fn formatting_with_gofumpt_is_refused() {
-    let recorded = include_bytes!("formatted.tsv");
-    let last = recorded
-        .split(|&byte| byte == b'\n')
-        .rfind(|line| !line.is_empty())
-        .unwrap();
-    let quoted = last.split(|&byte| byte == b'\t').next().unwrap();
-    let input = gosyntax::literal::unquote_bytes(quoted).unwrap();
-    let input = String::from_utf8(input.into_owned()).unwrap();
+    let input = input_of(include_bytes!("formatted.tsv"), 8);
     assert!(input.contains("gofumpt"), "{input}");
-    let clean = input.replacen("if x", "x()", 1);
-    assert_ne!(clean, input);
-    let answered = answer(clean.as_bytes());
+    let answered = answer_after(&input, "if x", "x()");
     assert!(
         answered.contains("rgopls: formatting with gofumpt is not built yet"),
         "{answered}"
@@ -208,4 +217,64 @@ fn formatting_with_gofumpt_is_refused() {
 fn the_seeds_with_types_get_the_answers_of_gopls() {
     let recorded = include_bytes!("typed.tsv");
     assert_eq!(recorded::compare_on(8, recorded, answer), Ok(23));
+}
+
+/// And every seed in which an editor asks for highlights: in every
+/// state of the session, of files on disk and open, with and without
+/// a range, at places outside the file, of files of other kinds and
+/// without a package, in a package made for a test, in broken files,
+/// right after a change, and of each kind of thing gopls highlights.
+#[cfg(unix)]
+#[test]
+fn the_seeds_with_highlights_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("highlit.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(22));
+}
+
+/// gopls highlights assembly and template files with parsers of its
+/// own, checks the types of every package, also of one the `go`
+/// command found something wrong with, and logs the tenth change of
+/// its repair of a file, none of which is built. The seeds ask about
+/// a text file, a Go file opened as plain text and a package without
+/// type parameters that the `go` command lists plainly and that
+/// parses; changed to an assembly file, a template, a function with a
+/// type parameter, a package listed with an error and a file whose
+/// repair does not end, each is refused.
+#[cfg(unix)]
+#[test]
+fn highlights_that_are_not_built_are_refused() {
+    let recorded = include_bytes!("highlit.tsv");
+    let cases = [
+        (
+            4,
+            "typed/f.txt",
+            "typed/x.s",
+            "highlights in assembly files",
+        ),
+        (5, "plaintext", "gotmpl", "highlights in template files"),
+        (
+            2,
+            "func F() int",
+            "func F[T any]() int",
+            "checking the types of packages",
+        ),
+        (
+            2,
+            r#"\"Name\":\"typed\",\"GoFiles\""#,
+            r#"\"Name\":\"typed\",\"Error\":{\"Pos\":\"\",\"Err\":\"wrong\"},\"GoFiles\""#,
+            "checking the types of packages",
+        ),
+        (
+            2,
+            "func F() int { return Helper() }",
+            r"func f() {\\nif a\\nif b\\nif c\\nif d\\nif e\\nif f\\nif g\\nif h\\nif i\\nif j\\nif k\\n}",
+            "highlights in a file that gopls changes ten times",
+        ),
+    ];
+    for (place, old, new, what) in cases {
+        let answered = answer_after(&input_of(recorded, place), old, new);
+        // The answers are quoted as Go quotes a string.
+        let refusal = format!(r#"\"message\":\"rgopls: {what} "#);
+        assert!(answered.contains(&refusal), "{answered}");
+    }
 }

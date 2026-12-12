@@ -14,11 +14,13 @@ use std::thread::{self, ScopedJoinHandle};
 use gosyntax::literal::unquote_bytes;
 
 mod limit;
+mod partial;
 mod program;
 mod wire;
 mod words;
 
 pub use limit::{compare_within, within};
+pub use partial::{Partial, compare_partial};
 pub use program::program;
 pub use wire::Wire;
 pub use words::unescape;
@@ -38,7 +40,15 @@ pub fn compare<F>(recorded: &[u8], answer: F) -> Result<usize, String>
 where
     F: FnMut(&[u8]) -> String,
 {
-    judge(recorded, answer, |go, got| go == got).result()
+    judge(recorded, always(answer), |go, got| go == got).result()
+}
+
+/// `answer` as one that answers every input.
+fn always<F>(mut answer: F) -> impl FnMut(&[u8]) -> Option<String>
+where
+    F: FnMut(&[u8]) -> String,
+{
+    move |input| Some(answer(input))
 }
 
 /// The line between two answers in a record for [`compare_among`].
@@ -58,7 +68,7 @@ pub fn compare_among<F>(recorded: &[u8], answer: F) -> Result<usize, String>
 where
     F: FnMut(&[u8]) -> String,
 {
-    judge(recorded, answer, is_among).result()
+    judge(recorded, always(answer), is_among).result()
 }
 
 /// Whether `got` is one of the answers of Go in `go`, which have a line
@@ -73,6 +83,8 @@ struct Judged<'a> {
     /// How many records there are, and how many of them differ.
     count: usize,
     different: usize,
+    /// How many records the answer left out.
+    unanswered: usize,
     /// The first few that differ, as [`compare`] reports them.
     report: String,
     /// The shortest record that differs and can be read.
@@ -95,15 +107,17 @@ impl Judged<'_> {
 }
 
 /// Compares as [`compare`] does, where `same` says whether Go's answer
-/// in a record and the answer given are the same.
+/// in a record and the answer given are the same. A record without an
+/// answer is counted and not compared.
 fn judge<F, S>(recorded: &[u8], mut answer: F, same: S) -> Judged<'_>
 where
-    F: FnMut(&[u8]) -> String,
+    F: FnMut(&[u8]) -> Option<String>,
     S: Fn(&[u8], &[u8]) -> bool,
 {
     let mut judged = Judged {
         count: 0,
         different: 0,
+        unanswered: 0,
         report: String::new(),
         shortest: None,
     };
@@ -119,7 +133,10 @@ where
             judged.report.push('\n');
             continue;
         };
-        let got = answer(&parts.input);
+        let Some(got) = answer(&parts.input) else {
+            judged.unanswered += 1;
+            continue;
+        };
         if same(&parts.answer, got.as_bytes()) {
             continue;
         }
@@ -289,7 +306,7 @@ where
     let Some(recorded) = file(variable)? else {
         return Ok(None);
     };
-    let judged = judge(&recorded, answer, same);
+    let judged = judge(&recorded, always(answer), same);
     if let Some(record) = judged.shortest
         && let Some(path) = env::var_os(SHORTEST)
     {
@@ -331,8 +348,8 @@ mod tests {
     use std::fs;
 
     use super::{
-        compare, compare_among, compare_file, compare_file_among, compare_on, judge, keep, scratch,
-        shorten,
+        always, compare, compare_among, compare_file, compare_file_among, compare_on, judge, keep,
+        scratch, shorten,
     };
 
     /// What the tests answer: the input in upper case.
@@ -428,10 +445,10 @@ mod tests {
     #[test]
     fn the_shortest_different_record_is_kept() {
         let recorded = b"\"long\"\t\"x\"\n\"a\"\t\"A\"\nnone\n\"b\"\t\"x\"\n\"c\"\t\"x\"\n";
-        let judged = judge(recorded, upper, |go, got| go == got);
+        let judged = judge(recorded, always(upper), |go, got| go == got);
         assert_eq!(judged.shortest, Some(&b"\"b\"\t\"x\""[..]));
         assert_eq!(
-            judge(b"\"a\"\t\"A\"\n", upper, |go, got| go == got).shortest,
+            judge(b"\"a\"\t\"A\"\n", always(upper), |go, got| go == got).shortest,
             None
         );
         // A kept record is a line added to the file.

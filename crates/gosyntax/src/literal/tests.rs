@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 use super::{
     Prefix, UnquoteError, format_float, is_print, parse_bool, quote, quote_bytes, quote_rune,
-    unquote, unquote_bytes, unquote_char, unquote_prefix,
+    unquote, unquote_bytes, unquote_char, unquote_first, unquote_prefix,
 };
 
 /// Bytes and text that belong together: a Go string and its quoted form, or
@@ -413,4 +413,17 @@ fn the_first_character_of_a_literal_has_the_value_go_gives_it() {
         let read = unquote_char(text, b'\'');
         assert_eq!(read, Err(UnquoteError::Syntax), "{}", show(text));
     }
+}
+
+#[test]
+fn the_first_character_of_a_literal_is_as_long_as_go_reads_it() {
+    let length = |text: &[u8]| unquote_first(text, b'"').map(|(_, length)| length);
+    assert_eq!(length(b"ab"), Ok(1));
+    assert_eq!(length("\u{263a}b".as_bytes()), Ok(3));
+    assert_eq!(length(br"\nb"), Ok(2));
+    assert_eq!(length(br"\xffb"), Ok(4));
+    assert_eq!(length(br"\377b"), Ok(4));
+    assert_eq!(length(br"\U0010ffffb"), Ok(10));
+    assert_eq!(length(b"\xffb"), Ok(1));
+    assert_eq!(unquote_first(br"\q", b'`'), Err(UnquoteError::Syntax));
 }

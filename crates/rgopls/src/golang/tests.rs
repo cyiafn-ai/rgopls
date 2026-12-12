@@ -8,6 +8,7 @@ use protocol::{Position, Range};
 
 use super::File;
 use super::enclosing::path;
+use super::find::innermost;
 use super::folding::{Fold, Kind, ranges};
 use super::selection::{self, Unranged};
 
@@ -65,7 +66,7 @@ const SELECTION: &[u8] = include_bytes!("selection.tsv");
 const ENCLOSING: &[u8] = include_bytes!("enclosing.tsv");
 
 /// The question of a record, a line of words and then the text.
-fn question(input: &[u8]) -> (&str, &[u8]) {
+pub(super) fn question(input: &[u8]) -> (&str, &[u8]) {
     let (words, src) = input.split_at(input.iter().position(|&b| b == b'\n').unwrap());
     let (_, src) = src.split_first().unwrap();
     (std::str::from_utf8(words).unwrap(), src)
@@ -186,4 +187,21 @@ fn a_place_one_byte_past_the_end_of_a_file_is_its_end() {
             None
         ]
     );
+}
+
+/// A part of the text is in the file up to its last byte, and in the
+/// file alone where no node below holds it. A part that starts or
+/// ends past the last byte is in nothing.
+#[test]
+fn a_part_past_the_end_of_a_file_is_in_no_node() {
+    let src = b"package p\n\nvar a = 1\n";
+    let file = File::parse(src);
+    let len = src.len();
+    let at = |offset: usize| Pos::at(u32::try_from(offset).unwrap());
+    let nodes = |start, end| innermost(file.tree(), len, at(start), at(end)).len();
+    // The file, the declaration, its one specification and the name.
+    assert_eq!(nodes(15, 16), 4);
+    assert_eq!([nodes(0, len), nodes(len, len)], [1, 1]);
+    assert_eq!([nodes(0, len + 1), nodes(11, len + 1)], [0, 0]);
+    assert_eq!(nodes(len + 1, len + 1), 0);
 }

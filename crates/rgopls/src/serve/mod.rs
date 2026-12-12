@@ -20,6 +20,7 @@ mod format;
 mod fresh;
 mod handshake;
 mod head;
+mod highlight;
 mod lifecycle;
 mod loading;
 mod lookup;

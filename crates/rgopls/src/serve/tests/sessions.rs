@@ -16,7 +16,7 @@ use json::Value;
 use recorded::Wire;
 
 use super::super::{Setup, run};
-use super::places::{PLACE, Places, furnished};
+use super::places::{PLACE, Places, furnished, stand_in};
 use crate::cli::Exit;
 use crate::gocommand::Surroundings;
 
@@ -398,9 +398,7 @@ pub(super) fn answer(input: &[u8]) -> String {
         return played;
     };
     let (home, places) = furnished();
-    let bin = home.join("bin");
-    fs::create_dir_all(&bin).unwrap();
-    recorded::program(&bin.join("go"), &unquote(script).unwrap()).unwrap();
+    let bin = stand_in(&home, &unquote(script).unwrap());
     // gopls runs in the directory of the session, and so do the
     // commands it starts for a folder that has no path.
     // Go tells a program it starts in a directory where it is, with

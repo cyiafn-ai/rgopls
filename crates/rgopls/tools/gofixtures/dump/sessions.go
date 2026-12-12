@@ -763,6 +763,9 @@ func ordered(got []string, gopls, ws string, sent message) []string {
 		case sent.Method == "$/cancelRequest" && m.isResponse() && bytes.Equal(m.ID, sent.ID):
 			early = append(early, body)
 		case m.isResponse():
+			if sent.Method == "textDocument/documentHighlight" {
+				body = sortedHighlights(body)
+			}
 			answers = append(answers, body)
 		case m.Method == publishes:
 			told = append(told, body)
@@ -985,6 +988,7 @@ func seedGroups() map[string][][][]step {
 		"symbolled": {symbolledSeeds()},
 		"formatted": {formattedSeeds()},
 		"typed":     {typedSeeds()},
+		"highlit":   {highlitSeeds()},
 	}
 }
 
@@ -992,7 +996,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)
@@ -1028,6 +1032,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 	// With the group typed named, all have packages whose types
 	// gopls checks.
 	typed := rand.New(rand.NewSource(10))
+	// With the group highlit named, all ask for highlights.
+	highlit := rand.New(rand.NewSource(11))
 	for n := 0; n < count; n++ {
 		script := randomSession(rng)
 		kind := n % 8
@@ -1048,6 +1054,9 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 		}
 		if about == "typed" {
 			kind = 12
+		}
+		if about == "highlit" {
+			kind = 13
 		}
 		switch kind {
 		case 1:
@@ -1070,6 +1079,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 			script = formattedSession(formatted)
 		case 12:
 			script = typedSession(typed)
+		case 13:
+			script = highlitSession(highlit)
 		}
 		scripts = append(scripts, script)
 	}

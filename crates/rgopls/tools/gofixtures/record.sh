@@ -12,16 +12,16 @@
 #                              kept.tsv, files.tsv, asked.tsv,
 #                              taken.tsv, retuned.tsv, landed.tsv,
 #                              reloaded.tsv, folded.tsv, selected.tsv,
-#                              symbolled.tsv, formatted.tsv and
-#                              typed.tsv there,
+#                              symbolled.tsv, formatted.tsv, typed.tsv
+#                              and highlit.tsv there,
 #                              src/settings/tests/seeds.tsv, the seeds
 #                              alone, src/settings/tests/defaults.tsv
 #                              and src/settings/tests/changes.tsv,
 #                              src/load/listed.tsv,
 #                              src/metadata/graphs.tsv,
 #                              src/filters/seeds.tsv,
-#                              src/golang/folding.tsv, selection.tsv
-#                              and enclosing.tsv, and
+#                              src/golang/folding.tsv, selection.tsv,
+#                              enclosing.tsv and highlight.tsv, and
 #                              src/golang/mend/mended.tsv and
 #                              src/golang/symbols/symbols.tsv
 #   record.sh all > FILE       records 30,000 argument lists for RGOPLS_LINES
@@ -39,6 +39,10 @@
 #   record.sh typed > FILE     records 5,000 sessions with packages
 #                              whose types gopls checks, for
 #                              RGOPLS_SESSIONS
+#   record.sh highlit > FILE   records 5,000 sessions with requests
+#                              for highlights, for RGOPLS_SESSIONS
+#   record.sh highlight > FILE records what gopls highlights in 3,000
+#                              files, for RGOPLS_HIGHLIGHT
 #   record.sh settings > FILE  records 100,000 inputs of Options.Set for
 #                              RGOPLS_SETTINGS
 #   record.sh changes > FILE   records whether the options of a folder
@@ -89,9 +93,10 @@ if [ ! -x "$work/gopls" ] || [ ! -d "$work/src" ]; then
     cp -R "$(go env GOMODCACHE)/golang.org/x/tools/gopls@v0.24.0" "$work/src"
     chmod -R u+w "$work/src"
 fi
-if [ ! -x "$work/dump" ] || [ -n "$(find "$here/dump" "$here/cmd" "$here/cache" -name '*.go' -newer "$work/dump")" ]; then
+if [ ! -x "$work/dump" ] || [ -n "$(find "$here/dump" "$here/cmd" "$here/cache" "$here/golang" -name '*.go' -newer "$work/dump")" ]; then
     cp "$here/cmd/rgopls_decide.go" "$work/src/internal/cmd/"
     cp "$here"/cache/*.go "$work/src/internal/cache/"
+    cp "$here"/golang/*.go "$work/src/internal/golang/"
     rm -rf "$work/src/rgoplsdump"
     mkdir "$work/src/rgoplsdump"
     cp "$here"/dump/*.go "$work/src/rgoplsdump/"
@@ -111,7 +116,7 @@ table)
     ;;
 seeds)
     "$work/dump" -gopls "$work/gopls" -seeds > "$crate/src/cli/tests/lines.tsv"
-    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded selected symbolled formatted typed; do
+    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded selected symbolled formatted typed highlit; do
         "$work/dump" -gopls "$work/gopls" -sessions=0 -about="$about" > "$crate/src/serve/tests/$about.tsv"
     done
     "$work/dump" -src "$work/src" -settings=0 > "$crate/src/settings/tests/seeds.tsv"
@@ -125,6 +130,7 @@ seeds)
     "$work/dump" -src "$work/src" -folding=0 > "$crate/src/golang/folding.tsv"
     "$work/dump" -src "$work/src" -selection=0 > "$crate/src/golang/selection.tsv"
     "$work/dump" -src "$work/src" -enclosing=0 > "$crate/src/golang/enclosing.tsv"
+    "$work/dump" -src "$work/src" -highlight=0 > "$crate/src/golang/highlight.tsv"
     "$work/dump" -src "$work/src" -mended=0 > "$crate/src/golang/mend/mended.tsv"
     "$work/dump" -src "$work/src" -symbols=0 > "$crate/src/golang/symbols/symbols.tsv"
     ;;
@@ -137,6 +143,8 @@ selected) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=selected ;;
 symbolled) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=symbolled ;;
 formatted) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=formatted ;;
 typed) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=typed ;;
+highlit) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=highlit ;;
+highlight) "$work/dump" -src "$work/src" -highlight=3000 ;;
 settings) "$work/dump" -src "$work/src" -settings=100000 ;;
 changes) "$work/dump" -src "$work/src" -changes=60000 ;;
 views) "$work/dump" -views=200000 ;;
@@ -150,7 +158,7 @@ enclosing) "$work/dump" -src "$work/src" -enclosing=30000 ;;
 mended) "$work/dump" -src "$work/src" -mended=30000 ;;
 symbols) "$work/dump" -src "$work/src" -symbols=30000 ;;
 *)
-    echo "usage: record.sh table|seeds|all|sessions|landed|folded|selected|symbolled|formatted|typed|settings|changes|views|constraints|listed|graphs|filters|folding|selection|enclosing|mended|symbols|bench" >&2
+    echo "usage: record.sh table|seeds|all|sessions|landed|folded|selected|symbolled|formatted|typed|highlit|settings|changes|views|constraints|listed|graphs|filters|folding|selection|enclosing|mended|symbols|highlight|bench" >&2
     exit 2
     ;;
 esac

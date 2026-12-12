@@ -6,8 +6,8 @@ gopls's `internal/cmd/serve.go`, `internal/lsprpc`, and of
 views of its folders with the packages their loads list, up to where
 gopls checks the types of a package or asks for packages again,
 the diagnosis of those views after each change to the files, and the
-folding ranges, selection ranges, document symbols and formatting of
-a file.
+folding ranges, selection ranges, document symbols, formatting and
+highlights of a file.
 
 - `mod.rs` is `run`: it starts the thread that reads and the thread that
   answers, and returns the exit of the program. `refusal` says why a
@@ -60,7 +60,8 @@ a file.
   a request about a file starts with; `kind_of`, gopls's
   `Snapshot.FileKind`; `read_go`, which reads the Go file of a
   request for an answer, and `parse_go`, gopls's `ParseGo`, its last
-  step.
+  step; `selection`, the range or position of a request about a
+  place.
 - `folding.rs` holds `textDocument/foldingRange`: it finds the file
   and writes what `crate::golang::folding` folds in it.
 - `selection.rs` holds `textDocument/selectionRange`: it writes the
@@ -68,10 +69,16 @@ a file.
   the next one out as its parent.
 - `symbols.rs` holds `textDocument/documentSymbol`: it writes what
   `crate::golang::symbols` finds as a tree or a flat list.
+- `highlight.rs` holds `textDocument/documentHighlight`: it writes
+  what `crate::golang::highlight` highlights in the checked package
+  of the file.
 - `format.rs` holds `textDocument/formatting`: the edits, by
   `godiff`, from the text to what `gofmt` prints for a Go file and
   what `gomodfile` prints for a `go.mod` or `go.work` file.
-- `checking.rs` is the types of the packages a diagnosis is about:
+- `checking.rs` is the types of the packages a diagnosis or a
+  request is about: `package_of` is gopls's
+  `NarrowestPackageForFile`, the checked package of a file for a
+  request, and
   `packages` checks them with `crate::typecheck` and adds what is
   wrong to the report, gopls's `Snapshot.PackageDiagnostics`, and
   `workspace` does so for the packages a view works on, the part of
@@ -777,6 +784,34 @@ of the file holds for every question gopls answers with `FileOf`.
   changed files has happened when a request comes that the editor
   sent after the answer to the change. That shows in the numbers of
   the loads.
+- `textDocument/documentHighlight` and the other requests about a
+  place take gopls's own `range` beside the `position`
+  (`lookup::selection`): a range that is missing or all zero is the
+  position, and a position outside the range is code 0, `position
+  <line>:<character> is outside the provided range
+  <line>:<character>-<line>:<character>.`, before anything else is
+  looked at.
+- Highlights (`highlight.rs`): a file of a kind other than Go,
+  assembly or template answers `null`. For a Go file gopls takes the
+  package of the file with the fewest files for the compiler that is
+  not made for the test of another package, after it asked the `go`
+  command about a file without a package (`checking::package_of`,
+  `orphans::seek`), and checks its types. A file that still has no
+  package is logged with type 1, `no highlight: getting package for
+  Highlight: no package metadata for file <URI>`, and the answer is
+  `null`. So is a selection that is not in the file, with gopls's
+  words for the position. No highlights are `null` too, never an
+  empty list. Each highlight is `{"range":...,"kind":n}` with 1 for
+  text, 2 for a read and 3 for a write. gopls writes them in the
+  order of a Go map; here they are in the order of the text. The
+  package is checked when the request comes unless a check of it
+  stands that kept what the checker found (`Typed::inspect`), so a
+  keystroke and the highlights after it cost one check of the
+  package: 0.34 ms here against 2.32 for gopls in a file of 100
+  functions, 3.58 against 17.05 for 2,000, and 2.87 against 9.39 in
+  a package of 20 files of 100, where every file is parsed again;
+  peak 6, 21 and 19 MB against 127, 185 and 160 (best median of five
+  runs of 100 changes, over a pipe, both with the same answers).
 
 ## Files in a session with views
 
@@ -876,8 +911,21 @@ it is `diagnoseChangedViews` (`round.rs`).
 - Only what is listed above is built. A method that gopls has and this
   does not is answered with code 0 and `rgopls: the method "<Function>"
   is not built yet`. Of the questions about Go code only folding
-  ranges, selection ranges, document symbols and formatting are
-  answered.
+  ranges, selection ranges, document symbols, formatting and
+  highlights are answered.
+- Highlights answer code 0 where they are not built: `rgopls:
+  highlights in assembly files are not built yet` and `rgopls:
+  highlights in template files are not built yet` for files gopls
+  reads with parsers of its own, `rgopls: checking the types of
+  packages is not built yet` for a package that is not checked here
+  (one with type parameters or `import "C"`, one the `go` command
+  found something wrong with, and a file that is not among the files
+  for the compiler of its package), `rgopls: highlights in a file
+  that gopls changes ten times are not built yet`, and `rgopls: a
+  node of the mended tree has no place in the file`, where gopls
+  logs a position of its file set.
+- gopls answers highlights in the order of a Go map, which differs
+  from run to run. Here they are in the order of the text.
 - `initialize` reads the capabilities named above, the settings and
   the folders from its parameters and nothing else.
 - A view is built up to the types of its packages. Where

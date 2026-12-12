@@ -4,6 +4,9 @@
   gives up after a limit, so that work that never ends fails the test
   instead of holding the gate. `compare_within` is `compare` under such
   a limit: use it where a wrong answer can be a loop that does not end.
+- `partial.rs` is `compare_partial`, `compare` for code that declines
+  some inputs: an answer of `None` is counted, not compared, and the
+  test asserts how many there may be.
 - `words.rs` is `unescape`, the bytes of a word of a recorded program,
   for the recorders whose inputs are programs.
 - `program.rs` is `program`, which writes a shell script that a test

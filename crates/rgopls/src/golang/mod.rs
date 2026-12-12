@@ -3,7 +3,10 @@
 
 pub mod enclosing;
 mod file;
+pub mod find;
+pub mod fmtstr;
 pub mod folding;
+pub mod highlight;
 pub mod mend;
 pub mod selection;
 pub mod symbols;

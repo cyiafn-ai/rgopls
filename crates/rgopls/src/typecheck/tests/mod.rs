@@ -4,6 +4,7 @@
 //! same for whole packages.
 
 mod imports;
+mod inspect;
 mod places;
 
 use std::borrow::Cow;
@@ -23,6 +24,8 @@ use crate::views::ViewType;
 struct World {
     files: HashMap<String, Written>,
     changes: u64,
+    /// Whether the files are on disk and not open in an editor.
+    closed: bool,
 }
 
 /// The text of a file and the number of the change that wrote it.
@@ -51,7 +54,12 @@ impl Texts for World {
     }
 
     fn stamp(&self, uri: &str) -> Stamp {
-        Stamp::Open(self.files.get(uri).map_or(0, |written| written.change))
+        let change = self.files.get(uri).map_or(0, |written| written.change);
+        if self.closed {
+            Stamp::Disk(change)
+        } else {
+            Stamp::Open(change)
+        }
     }
 
     fn lines(&self, _: &str) -> Option<&Lines> {
@@ -94,6 +102,16 @@ fn pair() -> (Graph, World) {
     (Graph::default().with(packages), world)
 }
 
+/// A request about the packages of `graph` in a view of a module.
+const fn request(graph: &Graph) -> Request<'_> {
+    Request {
+        graph,
+        kind: ViewType::GoMod,
+        release: 27,
+        related: false,
+    }
+}
+
 /// What is wrong with the packages `ids` of `graph` in a view of a
 /// module, each finding as its range and its words.
 fn found(
@@ -102,12 +120,6 @@ fn found(
     world: &World,
     ids: &[&str],
 ) -> Vec<Option<Vec<String>>> {
-    let request = Request {
-        graph,
-        kind: ViewType::GoMod,
-        release: 27,
-        related: false,
-    };
     let ids: Vec<Id> = ids.iter().map(|id| Id::from(*id)).collect();
     let ids: Vec<&Id> = ids.iter().collect();
     let said = |finding: &Finding| {
@@ -115,7 +127,7 @@ fn found(
         let place = [start.line, start.character, end.line, end.character].map(|n| n.to_string());
         format!("{} {}", place.join(":"), finding.message)
     };
-    let found = typed.diagnose(request, world, &ids);
+    let found = typed.diagnose(request(graph), world, &ids);
     found
         .into_iter()
         .map(|findings| findings.map(|findings| findings.iter().map(said).collect()))
@@ -191,6 +203,11 @@ fn a_store_of_dead_packages_is_given_up() {
     }
 }
 
+/// A text Go's checker panics on: a conversion to a pointer to an
+/// alias whose declaration is not read to its end.
+const BAD_TEXT: &str =
+    "package bad\n\ntype T = A\ntype A = [nil + (*T)(a)]V\ntype V int\nvar a []int\n";
+
 /// Where Go's checker panics, the package has no answer, and those
 /// that import it have none. Every other package is checked, whether
 /// its turn comes before or after, and the package is not looked at
@@ -206,12 +223,7 @@ fn a_package_go_panics_on_does_not_take_the_others_with_it() {
     ];
     let graph = Graph::default().with(packages);
     let mut world = World::default();
-    // A conversion to a pointer to an alias whose declaration is not
-    // read to its end.
-    world.write(
-        BAD,
-        "package bad\n\ntype T = A\ntype A = [nil + (*T)(a)]V\ntype V int\nvar a []int\n",
-    );
+    world.write(BAD, BAD_TEXT);
     world.write(FINE, "package fine\n\nvar A int = \"a\"\n");
     world.write(
         USE,
@@ -238,6 +250,7 @@ fn a_package_go_panics_on_does_not_take_the_others_with_it() {
         let mut world = World {
             files: world.files.clone(),
             changes: world.changes,
+            closed: false,
         };
         world.write(BAD, "package bad\n");
         let got = found(&mut typed, &graph, &world, &ids);

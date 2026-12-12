@@ -1,0 +1,16 @@
+{"jsonrpc":"2.0","id":1,"method":"textDocument/documentHighlight","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/h.go"},"position":{"line":5,"character":2}}}
+{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"workspaceFolders":[{"uri":"file:///tmp/verify-rgopls/typed","name":"typed"}],"initializationOptions":{"diagnosticsDelay":"1h"},"capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/h.go","languageId":"go","version":1,"text":"package typed\n\nfunc logf(format string, args ...any) {}\n\nfunc Count(n int) int {\n\ttotal := 0\n\tfor i := 0; i < n; i++ {\n\t\ttotal += i\n\t}\n\tlogf(\"%d of %d é😀\", total, n)\n\treturn total\n}\n"}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/documentHighlight","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/h.go"},"position":{"line":5,"character":2}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/documentHighlight","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/h.go"},"position":{"line":10,"character":3}}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/documentHighlight","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/h.go"},"position":{"line":9,"character":8}}}
+{"jsonrpc":"2.0","id":6,"method":"textDocument/documentHighlight","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/h.go"},"position":{"line":9,"character":30}}}
+{"jsonrpc":"2.0","id":7,"method":"textDocument/documentHighlight","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/h.go"},"position":{"line":6,"character":2},"range":{"start":{"line":6,"character":1},"end":{"line":6,"character":4}}}}
+{"jsonrpc":"2.0","id":8,"method":"textDocument/documentHighlight","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/h.go"},"position":{"line":5,"character":2},"range":{"start":{"line":6,"character":0},"end":{"line":6,"character":3}}}}
+{"jsonrpc":"2.0","id":9,"method":"textDocument/documentHighlight","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/h.go"},"position":{"line":40,"character":0}}}
+{"jsonrpc":"2.0","id":10,"method":"textDocument/documentHighlight","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/go.mod"},"position":{"line":0,"character":0}}}
+{"jsonrpc":"2.0","id":11,"method":"textDocument/documentHighlight","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/none.go"},"position":{"line":0,"character":0}}}
+{"jsonrpc":"2.0","id":12,"method":"shutdown"}
+{"jsonrpc":"2.0","id":13,"method":"textDocument/documentHighlight","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/h.go"},"position":{"line":5,"character":2}}}
+{"jsonrpc":"2.0","method":"exit","params":{}}
