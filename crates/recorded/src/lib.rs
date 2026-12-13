@@ -20,7 +20,7 @@ mod wire;
 mod words;
 
 pub use limit::{compare_within, within};
-pub use partial::{Partial, compare_partial};
+pub use partial::{Partial, compare_file_partial, compare_partial};
 pub use program::program;
 pub use wire::Wire;
 pub use words::unescape;
