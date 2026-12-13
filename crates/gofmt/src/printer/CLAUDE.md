@@ -5,10 +5,13 @@ type in a crate, so a method of Go's `printer` is a function here that
 takes the `Printer` first and has Go's name in snake case.
 
 - `mod.rs` is the `Printer`, its positions and line marks, the comments
-  it reads, and `attempt`, which prints a file: the walk, the build
-  lines, the tab writer and the trimmer.
-- `deep.rs` is `print_file` and `print`, which give `attempt` a stack:
-  see "Deep trees" below.
+  it reads, and `attempt`, which prints a `Root`, the file or one
+  expression: the walk, the build lines, the tab writer and the
+  trimmer. An expression is printed without the comments of the file,
+  as Go prints a node that is no file: only the comments that its own
+  nodes hold come out.
+- `deep.rs` is `print_file`, `print_expr` and `print`, which give
+  `attempt` a stack: see "Deep trees" below.
 - `decls.rs` is the file and its declarations, `stmts.rs` the simple
   statements and blocks, `control.rs` the statements with a block.
 - `exprs.rs` is `expr0`, which every expression goes through, and the

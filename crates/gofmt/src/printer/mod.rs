@@ -33,12 +33,12 @@ mod trim;
 
 use std::collections::HashMap;
 
-use gosyntax::ast::{Comment, CommentGroup, Node, Pos, Tree};
+use gosyntax::ast::{Comment, CommentGroup, ExprId, Node, Pos, Tree};
 use gosyntax::scanner::line_column;
 use gosyntax::token::Token;
 
 use deep::Stack;
-pub use deep::{TooDeep, print, print_file};
+pub use deep::{TooDeep, print, print_expr, print_file};
 use space::Pending;
 use tabwriter::{Flags, Layout, Sink as _, Writer};
 use trim::Trimmer;
@@ -321,27 +321,52 @@ fn is_line(text: &[u8]) -> bool {
     text.get(1) == Some(&b'/')
 }
 
-/// Prints the file within the stack that `stack` allows. `None` when
+/// The node that a printer starts from: what Go's `Fprint` is given.
+#[derive(Clone, Copy, Debug)]
+pub enum Root<'src> {
+    /// The file, after `ast.SortImports` where that left something.
+    File(Option<&'src Sorted<'src>>),
+    /// One expression, without the comments of the file: only the
+    /// comments that belong to its own nodes are printed, as Go does
+    /// for a node that is no file.
+    Expr(ExprId),
+}
+
+/// Prints `root` within the stack that `stack` allows. `None` when
 /// that is not enough.
 fn attempt<'src>(
     config: Config,
     source: Source<'src>,
-    sorted: Option<&'src Sorted<'src>>,
+    root: Root<'src>,
     stack: Stack,
 ) -> Option<Vec<u8>> {
-    let length = source.src.len();
+    let sorted = match root {
+        Root::File(sorted) => sorted,
+        Root::Expr(_) => None,
+    };
+    let length = match root {
+        Root::File(_) => source.src.len(),
+        Root::Expr(_) => 64,
+    };
     let lines = sorted.map_or(source.lines, Sorted::lines);
     let mut p = Printer::new(config, Source { lines, ..source }, length + length / 4);
     p.sorted = sorted;
     p.stack = stack;
-    let groups = sorted.map_or_else(|| source.tree.all::<CommentGroup>(), Sorted::groups);
-    if !groups.is_empty() {
-        // For a file without comments Go's list is nil, and the
-        // comments of nodes count: there are none.
-        p.comments = Comments::File(groups);
+    match root {
+        Root::File(_) => {
+            let groups = sorted.map_or_else(|| source.tree.all::<CommentGroup>(), Sorted::groups);
+            if !groups.is_empty() {
+                // For a file without comments Go's list is nil, and the
+                // comments of nodes count: there are none.
+                p.comments = Comments::File(groups);
+            }
+            comments::next_comment(&mut p);
+            decls::file(&mut p);
+        }
+        // A printer without the comments of the file has no next
+        // comment to find.
+        Root::Expr(x) => exprs::expr(&mut p, x),
     }
-    comments::next_comment(&mut p);
-    decls::file(&mut p);
     if p.stack.is_spent() {
         return None;
     }

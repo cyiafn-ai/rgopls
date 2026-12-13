@@ -36,6 +36,7 @@ import (
 	"bytes"
 	"flag"
 	"fmt"
+	"go/ast"
 	"go/format"
 	"go/parser"
 	"go/printer"
@@ -79,10 +80,53 @@ func answer(header string, src []byte) (out []byte, ok bool) {
 	}
 	config := printer.Config{Mode: printer.Mode(numbers[0]), Tabwidth: numbers[1], Indent: numbers[2]}
 	var buf bytes.Buffer
+	if fields[0] == "types" {
+		return fieldTypes(&config, fset, file), true
+	}
 	if err := config.Fprint(&buf, fset, file); err != nil {
 		return nil, false
 	}
 	return buf.Bytes(), true
+}
+
+// fieldTypes prints, each alone, the type of every field of the file:
+// of structs, of interfaces, and of the receivers, type parameters,
+// parameters and results of functions. It writes a line for each with
+// where the type starts and ends and what Fprint writes for it, in the
+// order of those places. A place past the end of the text is 0, as a
+// file set has it. gopls prints such a type for the hover of a return
+// statement.
+func fieldTypes(config *printer.Config, fset *token.FileSet, file *ast.File) []byte {
+	type printed struct {
+		pos, end int
+		text     string
+	}
+	var all []printed
+	ast.Inspect(file, func(node ast.Node) bool {
+		field, ok := node.(*ast.Field)
+		if !ok || field.Type == nil {
+			return true
+		}
+		var buf bytes.Buffer
+		text := "error"
+		if err := config.Fprint(&buf, fset, field.Type); err == nil {
+			text = strconv.Quote(buf.String())
+		}
+		pos, end := fset.Position(field.Type.Pos()).Offset, fset.Position(field.Type.End()).Offset
+		all = append(all, printed{pos, end, text})
+		return true
+	})
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].pos != all[j].pos {
+			return all[i].pos < all[j].pos
+		}
+		return all[i].end < all[j].end
+	})
+	var out bytes.Buffer
+	for _, one := range all {
+		fmt.Fprintf(&out, "%d %d %s\n", one.pos, one.end, one.text)
+	}
+	return out.Bytes()
 }
 
 type recorder struct {
@@ -145,6 +189,8 @@ var headers = []string{
 	"print 2 2 3",
 	"print 1073741825 0 2",
 	"print 6 1 0",
+	"types 0 0 0",
+	"types 6 8 0",
 }
 
 // goFiles returns the paths under root of the files that have one of
@@ -184,6 +230,7 @@ func main() {
 		for _, path := range goFiles(goroot, ".go") {
 			r.file("source", path)
 			r.file("print 0 8 0", path)
+			r.file("types 0 0 0", path)
 		}
 		return
 	}
@@ -201,7 +248,8 @@ func main() {
 	}
 	if *onlySeeds {
 		for _, path := range goFiles(r.root, ".go", ".input", ".golden", ".raw", ".norm", ".x") {
-			for _, header := range headers[:4] {
+			// The first four, and the types of signatures.
+			for _, header := range append(headers[:4:4], headers[8:]...) {
 				r.file(header, path)
 			}
 		}
