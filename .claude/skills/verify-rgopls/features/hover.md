@@ -29,6 +29,8 @@ where gopls shows nothing, for a Go file whose package it checks. Everything els
   name T = V`, with the expression that declares it in place of `V`
   and the value in a comment where the two differ; a label `label
   name`. Links as for a variable, a method's naming its receiver type.
+  At a use of a generic function: the signature of the instance, then
+  ` // ` and the generic type, after a line feed past 60 bytes.
 - On a variable: `var name T`, written as the file names packages,
   as the signature, the text of its doc comment, and for an exported
   package-level variable a link `[`pkg.Name` on pkg.go.dev](https://pkg.go.dev/path#Name)`

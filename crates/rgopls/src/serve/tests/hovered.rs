@@ -142,7 +142,7 @@ fn the_seeds_with_hovers_of_fields_get_the_answers_of_gopls() {
 #[test]
 fn the_seeds_with_hovers_of_functions_get_the_answers_of_gopls() {
     let sessions = recorded::compare_on(8, include_bytes!("hoveredfunc.tsv"), answer);
-    assert_eq!(sessions, Ok(4));
+    assert_eq!(sessions, Ok(5));
 }
 
 /// gopls shows the value of a constant expression, the character that
