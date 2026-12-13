@@ -3,6 +3,7 @@ mod checked;
 mod defs;
 mod places;
 mod progress;
+mod refs;
 #[cfg(unix)]
 mod renewed;
 mod seeds;

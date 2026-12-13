@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::defs;
+use super::{defs, refs};
 
 /// What a session calls the directory it has to itself.
 pub(super) const PLACE: &str = "$DIR";
@@ -130,7 +130,7 @@ impl Places {
 pub(super) fn furnished() -> (PathBuf, Places) {
     let home = recorded::scratch("sessions").unwrap();
     let dir = home.join("ws");
-    for (name, text) in FILES.into_iter().chain(defs::FILES) {
+    for (name, text) in FILES.into_iter().chain(defs::FILES).chain(refs::FILES) {
         let path = dir.join(name);
         if name.ends_with('/') {
             fs::create_dir_all(path).unwrap();

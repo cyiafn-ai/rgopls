@@ -41,8 +41,10 @@ impl<'src> File<'src> {
         Self::mapped(src, Some(lines))
     }
 
-    /// The file of `src`, whose lines start as `lines` says if known.
-    fn mapped(given: &'src [u8], lines: Option<&'src Lines>) -> Self {
+    /// [`Self::parse`] for the text `given`, whose lines start as
+    /// `lines` says where that is known.
+    #[must_use]
+    pub fn mapped(given: &'src [u8], lines: Option<&'src Lines>) -> Self {
         let mut mended = mend::parse(given);
         let (src, lines) = mended.src.take().map_or_else(
             || {

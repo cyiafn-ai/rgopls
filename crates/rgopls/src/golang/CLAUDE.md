@@ -33,15 +33,21 @@ can do, and asks here. An answer that needs types is handed what
   `enclosing::path` in that tokens are no children and comments are.
   `inspect` there is Go's `ast.Inspect`, and `function` the type and
   body of a node that is a function.
-- `objects.rs` is `at`, the object at the innermost node of such a
-  path, the first answer of gopls's `objectsAt`, and `object_of`,
-  Go's `Info.ObjectOf`.
+- `objects.rs` is `at`, the objects at the innermost node of
+  such a path with the node that names them, gopls's `objectsAt`,
+  and `object_of`, Go's `Info.ObjectOf`.
+- `header.rs` is what gopls reads of a file in its header mode:
+  `header`, the package clause, `imports`, the imports with it, and
+  `names_package`, whether a selection is in the name of the package
+  clause (gopls's `parsePackageNameDecl`).
 - `definition/` is where a selection leads: gopls's
   `golang.Definition` as far as the file and its types say, and what
   it reads of the texts of other files.
 - `objectpath/` is the name of an object within its package, by
   which gopls finds its uses in other packages: `objectpath.For` of
-  x/tools. No request asks for it yet.
+  x/tools.
+- `references/` is the references to what a selection names:
+  gopls's `golang.References` as far as one file and its types say.
 - `fmtstr.rs` is `parse`, the directives of a format string with the
   arguments they format: `internal/fmtstr` of x/tools, as far as the
   highlights need it.
@@ -134,13 +140,10 @@ can do, and asks here. An answer that needs types is handed what
   blanks next to a node is in its range only when the node encloses
   it, as Go decides.
 
-- `objects::at`: the `*` of `*T` counts as `T`, and the name `v` of
-  `switch v := x.(type)` is the variable of the first clause that
-  has one. gopls gives that variable for a `v` in any clause too;
-  here such a `v` is the variable of its own clause, which is
-  declared at the same name, so a definition is the same. A request
-  that tells the variables apart must change that. gopls also takes
-  the path of an import there, which no caller here asks about yet.
+- `objects::at`: the `*` of `*T` counts as `T`; the name `v` of
+  `switch v := x.(type)`, in the guard or in any clause, is the
+  variables of all the clauses that have one, in their order; and
+  the path of an import is the package name the import declares.
 
 - `FindByPos` takes the innermost node whose `Pos` and `End` hold
   the part, both ends included, in the order of `ast.Inspect`, and
@@ -187,6 +190,7 @@ after the repair was ported.
 
 Highlights: see `highlight/CLAUDE.md`. Definitions: see
 `definition/CLAUDE.md`. Object paths: see `objectpath/CLAUDE.md`.
+References: see `references/CLAUDE.md`.
 
 Folding:
 

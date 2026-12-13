@@ -337,11 +337,9 @@ fn at_once(
             }
         }
         ObjKind::Var { kind, origin, .. } => {
-            if kind == VarKind::Local {
+            // The walk comes to no part of an instance.
+            if kind == VarKind::Local || origin.is_some() {
                 return done(None);
-            }
-            if origin.is_some() {
-                return Err(Unbuilt);
             }
         }
         ObjKind::Func { origin, .. } => {
@@ -352,8 +350,9 @@ fn at_once(
             let Some(recv) = store.types.signature(at).recv else {
                 return done(None);
             };
+            // Nor to a method of one.
             if origin.is_some() {
-                return Err(Unbuilt);
+                return done(None);
             }
             if let Some(path) = concrete_method(store, obj, recv)? {
                 return done(Some(path));

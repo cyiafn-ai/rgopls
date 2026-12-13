@@ -5,21 +5,21 @@
 //! the built-ins and of assembly are read by `serve::definition`,
 //! with what is here for each of them.
 
+mod assembly;
 pub mod builtin;
 #[cfg(test)]
 mod tests;
-mod texts;
 
 use gocheck::FileInfo;
 use gosyntax::ast::{
-    BranchStmt, CommentGroup, Decl, Id, Ident, ImportSpec, Node, Pos, Stmt, StmtId, Tree,
+    BranchStmt, CommentGroup, Decl, Expr, Id, Ident, ImportSpec, Node, Pos, Stmt, StmtId, Tree,
 };
 use gosyntax::literal::unquote_bytes;
 use gosyntax::token::Token;
 use gotypes::{ObjId, ObjKind, Store};
 use protocol::{MapError, Position, Range};
 
-pub use self::texts::{Header, header, in_assembly};
+pub use self::assembly::in_assembly;
 use super::File;
 use super::find::{function, innermost, inspect};
 use super::objects;
@@ -273,9 +273,13 @@ impl Look<'_> {
     /// Where the object at the innermost node of `path` leads: the
     /// general case of gopls's `Definition`.
     fn object(&self, store: &Store, path: &[Node]) -> Target {
-        let Some((mut object, id)) = objects::at(self.tree, self.info, path) else {
+        let Ok((found, Node::Expr(named))) = objects::at(self.tree, self.info, path) else {
             return Target::Nothing;
         };
+        let (Some(&first), Expr::Ident(id)) = (found.first(), named.kind()) else {
+            return Target::Nothing;
+        };
+        let mut object = first;
         // An embedded field leads to its type, which its name uses.
         let kind = store.objects.get(object).map(|object| object.kind);
         if let Some(ObjKind::Var { embedded: true, .. }) = kind

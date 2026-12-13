@@ -102,6 +102,10 @@ func furnish(ws string) {
 		// printer changes: Go's diff counts the byte as three.
 		"fold/testdata/go.mod": "module   example.com/t // \xff\n\ngo   1.27\n",
 	}
+	// The folders to find references in.
+	for name, text := range refsFiles() {
+		files[name] = text
+	}
 	for name, text := range files {
 		path := filepath.Join(ws, filepath.FromSlash(name))
 		if strings.HasSuffix(name, "/") {

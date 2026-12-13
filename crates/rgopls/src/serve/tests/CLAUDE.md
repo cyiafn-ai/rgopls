@@ -13,8 +13,9 @@
   `folders.tsv`, `goenv.tsv`, `loads.tsv`, `kept.tsv`, `files.tsv`,
   `asked.tsv`, `taken.tsv`, `retuned.tsv`, `landed.tsv`,
   `reloaded.tsv`, `folded.tsv`, `selected.tsv`, `symbolled.tsv`,
-  `formatted.tsv`, `typed.tsv`, `highlit.tsv` and `defined.tsv`,
-  eight sessions at a time. It also tests the answers that say
+  `formatted.tsv`, `typed.tsv`, `highlit.tsv`, `defined.tsv`,
+  `referenced.tsv`, `swept.tsv` and `sweptlib.tsv`, eight sessions
+  at a time. It also tests the answers that say
   something is not built by changing a seed: formatting with gofumpt,
   and highlights in an assembly file, a template, a package with
   type parameters, a package the `go` command lists with an error
@@ -23,7 +24,12 @@
   comment with a bracket, at an import of a package with a file
   without a package clause, of a built-in without the package
   `builtin`, and of the method of `error` where the file of the
-  built-ins has none.
+  built-ins has none; and references in assembly, template and
+  `go.mod` files, to a method, to a name of a package scope where a
+  package to search has assembly files, where a package to search is
+  not checked, and in a file whose repair does not end. And it tests
+  that a package to search is left unchecked when no file of it
+  holds the name asked about.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths. `stand_in` writes the `go`
@@ -31,6 +37,19 @@
 - `defs.rs` holds the files of the folder `defs` of that directory,
   in which definitions are asked for. The second file of the library
   and the second assembly file are listed in one session.
+- `refs.rs` holds the files of the folders `refs` and `far` of that
+  directory, in which references are asked for. It includes them
+  from `folders/`, which the recorder writes (`dump -files`, part of
+  `record.sh seeds`), so their text is kept once.
+- `folders/` is those files: the module `example.com/refs` with a
+  library, its test files inside and outside the package, a package
+  between, a package on top that reaches the library only through
+  the one between, a root package of two files, a package with a
+  type parameter, which rgopls does not check and the `go` command
+  of the recorded sessions does not list: a test lists it in place
+  of another package; a type with a parameter and a package that
+  uses two instances of it, listed in one session; and the module
+  `far.example` beside it, which the workspace does not hold.
 - `unrecorded.rs` tests what the recorder cannot record of a session:
   requests that pile up behind one that waits for the editor, one of
   them cancelled before its turn, the parameters gopls dies of, a
@@ -172,7 +191,29 @@
   and type switches inside one another, ranges of two lines from a
   directive, a file named the long way round, a library of two files
   and a package with two assembly files, and an import whose path
-  is no string. All twenty-five
+  is no string. `referenced.tsv` is for `textDocument/references`,
+  in the folder `refs`: without a view, files on disk, names in
+  their package, in the packages that import it and in those
+  further off, with the declarations and without, a package by its
+  name, the tests of a package listed (the package made for the
+  test, the test outside it and the package between), gopls's range
+  beside the position and requests without a context, places
+  outside the file, files of other kinds and without a package, a
+  file named the long way round, what the editor calls an open
+  file, files that do not parse, an import path Go refuses, a type
+  switch without a clause, and right after changes: to a
+  file with uses, to the library, and after the files are closed again,
+  when gopls asks for the stale packages before it answers about a
+  name other packages can use or about a package, and does not for
+  a field they cannot name or a test without a package under test;
+  and a field of a type with a parameter, which gopls finds through
+  instances in its package only.
+  `swept.tsv` asks for the references at every token of the files
+  that use the library (the root package, the package on top and
+  the module beside the folder), and `sweptlib.tsv` at every token
+  of the library, its tests and the package between, with the
+  declarations, and of the library once more without, in sessions
+  of at most 100 requests. All twenty-four
   are written by
   `../../../tools/gofixtures/record.sh seeds`, never by hand. They are
   separate files because a test may include at most a megabyte, so a
