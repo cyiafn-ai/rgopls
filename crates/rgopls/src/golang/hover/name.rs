@@ -12,7 +12,9 @@ use gotypes::{
 
 use super::super::objects;
 use super::decl::Declared;
-use super::{File, Hover, Told, Types, Unbuilt, decl, field, renamed, signature, size};
+use super::{
+    File, Hover, Standing, Told, Types, Unbuilt, builtin, decl, field, renamed, signature, size,
+};
 
 /// Where an object is declared, as the server knows it.
 #[derive(Debug)]
@@ -51,6 +53,14 @@ pub trait Sources: std::fmt::Debug {
     fn private(&self, path: &str) -> bool;
     /// The sizes of types for the hovered package.
     fn sizes(&self) -> Sizes;
+    /// The file that stands for Go's `builtin.go` or `unsafe.go` and
+    /// declares the built-in `obj`.
+    ///
+    /// # Errors
+    ///
+    /// What the hover is where there is no such file: gopls's error,
+    /// or what is not built.
+    fn built_in(&self, obj: ObjId) -> Standing;
 }
 
 /// Whether `obj` is declared in the scope of its package: x/tools'
@@ -374,15 +384,18 @@ pub fn named(
         return Hover::Nothing;
     };
     let told = match object.kind {
-        _ if object.pos == Pos::NONE => Err(Unbuilt::Builtin),
-        ObjKind::TypeName | ObjKind::PkgName { .. } => Err(Unbuilt::Object),
-        ObjKind::Builtin(_) | ObjKind::Nil => Err(Unbuilt::Builtin),
+        // A built-in has no place.
+        _ if object.pos == Pos::NONE => builtin::told(store, obj, || types.sources.built_in(obj)),
+        ObjKind::Builtin(_) | ObjKind::Nil => {
+            builtin::told(store, obj, || types.sources.built_in(obj))
+        }
+        ObjKind::TypeName | ObjKind::PkgName { .. } => Err(Hover::Unbuilt(Unbuilt::Object)),
         ObjKind::Var { .. } | ObjKind::Func { .. } | ObjKind::Const(_) | ObjKind::Label { .. } => {
-            described(file, info, types, obj, path)
+            described(file, info, types, obj, path).map_err(Hover::Unbuilt)
         }
     };
     match told {
         Ok(told) => Hover::Told(range, Box::new(told)),
-        Err(unbuilt) => Hover::Unbuilt(unbuilt),
+        Err(hover) => hover,
     }
 }

@@ -225,11 +225,9 @@ pub fn of(
     store: &Store,
     selection: Range,
 ) -> Result<Vec<Highlight>, Unlit> {
-    let offsets = file.mapper().range_offsets(selection);
-    let (start, end) = offsets.map_err(Unlit::Position)?;
-    let pos = |offset: usize| Pos::at(u32::try_from(offset).unwrap_or(u32::MAX));
+    let (start, end) = file.positions(selection).map_err(Unlit::Position)?;
     let tree = file.tree();
-    let path = innermost(tree, file.src().len(), pos(start), pos(end));
+    let path = innermost(tree, file.src().len(), start, end);
     let mut look = Look {
         tree,
         src: file.src(),
@@ -243,7 +241,7 @@ pub fn of(
             && let Expr::Call(call) = x.kind()
             && let Some(found) = formatted(&look, tree.get(call))
         {
-            printf(&mut look, &found, pos(start), pos(end));
+            printf(&mut look, &found, start, end);
         }
     }
     along(&mut look, &path);

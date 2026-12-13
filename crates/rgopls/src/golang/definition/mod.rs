@@ -312,15 +312,14 @@ pub fn of(
     store: &Store,
     selection: Range,
 ) -> Result<Target, MapError> {
-    let (start, end) = file.mapper().range_offsets(selection)?;
-    let pos = |offset: usize| Pos::at(u32::try_from(offset).unwrap_or(u32::MAX));
+    let (start, end) = file.positions(selection)?;
     let tree = file.tree();
     let look = Look {
         file,
         tree,
         info,
-        start: pos(start),
-        end: pos(end),
+        start,
+        end,
     };
     if let Some(path) = look.import() {
         return Ok(Target::Import(path));

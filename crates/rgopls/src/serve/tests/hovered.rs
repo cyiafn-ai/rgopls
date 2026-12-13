@@ -18,8 +18,7 @@ fn the_seeds_with_hovers_get_the_answers_of_gopls() {
 }
 
 /// gopls shows something in assembly, template, `go.mod` and
-/// `go.work` files with readers of its own, and the documentation of
-/// a built-in in the file of the built-ins. It checks every package
+/// `go.work` files with readers of its own. It checks every package
 /// and logs the tenth change of its repair of a file. None of that
 /// is built. The seeds ask about none of them; changed to one, each
 /// is refused.
@@ -29,17 +28,11 @@ fn hovers_in_files_that_are_not_built_are_refused() {
     let stuck = r"func none() {\\nif a\\nif b\\nif c\\nif d\\nif e\\nif f\\nif g\\nif h\\nif i\\nif j\\nif k\\n}";
     let unchecked = "checking the types of packages";
     let one = seeds::unchecked("func one() int");
-    let cases: [Case<'_>; 7] = [
+    let cases: [Case<'_>; 6] = [
         (6, "defs/f.txt", "defs/x.s", "hovers in assembly files"),
         (7, "plaintext", "gotmpl", "hovers in template files"),
         (6, "defs/f.txt", "defs/go.mod", "hovers in go.mod files"),
         (6, "defs/f.txt", "defs/go.work", "hovers in go.work files"),
-        (
-            6,
-            "defs/none.go",
-            "defs/builtin/builtin.go",
-            "hovers in the file of the built-ins",
-        ),
         (2, "func one() int", &one, unchecked),
         (
             2,
@@ -146,15 +139,26 @@ fn the_seeds_with_hovers_of_functions_get_the_answers_of_gopls() {
     assert_eq!(sessions, Ok(5));
 }
 
+/// The seed sessions of `hoveredbuiltin.tsv` get gopls's hovers of
+/// built-ins: their declarations in the file of the built-ins, opened
+/// by the editor or read from disk, with the comments of their specs
+/// and fields, the made-up types written as common ones, the method
+/// of `error`, names of `unsafe`, a name the file does not declare,
+/// and names in that file itself.
+#[test]
+fn the_seeds_with_hovers_of_built_ins_get_the_answers_of_gopls() {
+    let sessions = recorded::compare_on(8, include_bytes!("hoveredbuiltin.tsv"), answer);
+    assert_eq!(sessions, Ok(6));
+}
+
 /// gopls shows the value of a constant expression, the character that
-/// a literal stands for, the declaration of a type and the
-/// documentation of a built-in. None of that is built.
+/// a literal stands for and the declaration of a type. None of that is built.
 #[test]
 fn hovers_of_constants_and_names_are_refused() {
     let recorded = include_bytes!("hovered.tsv");
     let last = r#"\\t\\t\\\"b\\\"\\n"#;
     let constant = "hovers of constants";
-    let cases: [Case<'_>; 7] = [
+    let cases: [Case<'_>; 5] = [
         (2, last, r"\\t\\t0x10\\n", constant),
         (2, last, r"\\t\\t'b'\\n", constant),
         (2, last, r"\\t\\t(1)\\n", constant),
@@ -165,8 +169,6 @@ fn hovers_of_constants_and_names_are_refused() {
             r"\\t\\tT\\n",
             "hovers of names of types and packages",
         ),
-        (2, last, r"\\t\\tnil\\n", "hovers of built-ins"),
-        (2, last, r"\\t\\ttrue\\n", "hovers of built-ins"),
     ];
     refused(recorded, &cases);
 }

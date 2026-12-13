@@ -7,6 +7,7 @@
 //! selections that have none. What gopls shows for anything else is
 //! named by [`Unbuilt`].
 
+mod builtin;
 mod decl;
 mod expr;
 mod field;
@@ -14,6 +15,8 @@ mod name;
 mod signature;
 mod size;
 mod told;
+
+use std::borrow::Cow;
 
 use gocheck::FileInfo;
 use goconstant::Kind;
@@ -24,6 +27,7 @@ use gosyntax::token::Token;
 use gotypes::{PkgId, Store};
 use protocol::{MapError, Range};
 
+pub use builtin::{Standing, in_file as in_builtin_file};
 pub use name::{Belongs, Declaring, Sources};
 pub use told::{Detail, Form, Format, Told};
 
@@ -59,7 +63,8 @@ pub enum Unbuilt {
     Constant,
     /// A name that means a type or a package.
     Object,
-    /// A built-in, which gopls shows from the file of the built-ins.
+    /// A built-in of a view that did not load the package
+    /// `builtin`, whose folder gopls names as the editor does.
     Builtin,
     /// A name whose doc comment may hold a doc link, which gopls
     /// resolves to a place.
@@ -79,7 +84,7 @@ pub enum Hover {
     /// Nothing.
     Nothing,
     /// gopls's error.
-    Failed(&'static str),
+    Failed(Cow<'static, str>),
     /// What gopls tells, and the part of the file it is about.
     Told(Range, Box<Told>),
     /// What is not built.
@@ -235,9 +240,7 @@ pub fn of(
     types: Types<'_>,
     selection: Range,
 ) -> Result<Hover, MapError> {
-    let (start, end) = file.mapper().range_offsets(selection)?;
-    let pos = |offset: usize| Pos::at(u32::try_from(offset).unwrap_or(u32::MAX));
-    let (start, end) = (pos(start), pos(end));
+    let (start, end) = file.positions(selection)?;
     let tree = file.tree();
     let named = tree.file().name.map(|name| tree.get(name));
     if named.is_some_and(|name| name.pos <= start && end <= name.end()) {
@@ -248,7 +251,7 @@ pub fn of(
     }
     let path = innermost(tree, file.src().len(), start, end);
     if path.is_empty() {
-        return Ok(Hover::Failed("hover position not within file"));
+        return Ok(Hover::Failed("hover position not within file".into()));
     }
     if in_import(tree, start, end) {
         return Ok(Hover::Unbuilt(Unbuilt::Import));

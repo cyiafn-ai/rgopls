@@ -25,9 +25,11 @@ printer.
 ## What is ported
 
 `print_file` is `printer.Config.Fprint` for an `*ast.File`, with syntax
-errors or without, and `source` is `format.Source`. Not ported: printing
-one node of a file (an expression, a statement, a declaration,
-`printer.CommentedNode`), which `format.Node` offers, the `SourcePos`
+errors or without, and `source` is `format.Source`. Of the nodes of a
+file printed alone, an expression is (`print_expr`, `print_bare`) and
+so is a declaration without its doc comment (`print_decl`), as gopls
+prints them. Not ported: a statement, a spec, a declaration that keeps
+its doc, `printer.CommentedNode`, which `format.Node` offers, the `SourcePos`
 mode, which writes `//line` comments, and `ast.FileExports`, so no tree
 here is incomplete. Whoever needs a node printed adds a root beside
 `decls::file` in `src/printer`, and records Go's answers for such roots:

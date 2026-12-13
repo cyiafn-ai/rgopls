@@ -7,15 +7,16 @@ use gosyntax::ast::Pos;
 use gotypes::{ObjId, Sizes};
 use jsonrpc::{Reply, ResponseError};
 use lsptypes::Value;
-use protocol::Range;
+use protocol::{MapError, Range};
 
+use super::definition::{Lacking, standing_for};
 use super::diagnostics::write_range;
 use super::location::failed;
 use super::lookup::{self, Asked, At, Read, UNPLACED};
 use super::server::Server;
 use crate::golang::definition::Unbuilt as Beside;
 use crate::golang::hover::{
-    self, Belongs, Declaring, Detail, Form, Format, Hover, Sources, Told, Types, Unbuilt,
+    self, Belongs, Declaring, Detail, Form, Format, Hover, Sources, Standing, Told, Types, Unbuilt,
 };
 use crate::kind::Kind;
 use crate::load::Module;
@@ -44,10 +45,6 @@ const UNBUILT: [(Kind, &str); 4] = [
     ),
 ];
 
-/// What rgopls answers in the file that stands for Go's built-ins,
-/// where gopls shows the documentation of a built-in.
-const BUILTIN: &str = "rgopls: hovers in the file of the built-ins are not built yet";
-
 /// What rgopls answers for a file whose text gopls changes ten times
 /// and then logs.
 const STUCK: &str = "rgopls: hovers in a file that gopls changes ten times are not built yet";
@@ -69,7 +66,9 @@ const fn refusal(unbuilt: Unbuilt) -> &'static str {
         Unbuilt::TypeCase => "rgopls: hovers of the cases of a type switch are not built yet",
         Unbuilt::Constant => "rgopls: hovers of constants are not built yet",
         Unbuilt::Object => "rgopls: hovers of names of types and packages are not built yet",
-        Unbuilt::Builtin => "rgopls: hovers of built-ins are not built yet",
+        Unbuilt::Builtin => {
+            "rgopls: hovers of built-ins without the package builtin are not built yet"
+        }
         Unbuilt::DocLinks => {
             "rgopls: hovers of names whose doc comment may hold a doc link are not built yet"
         }
@@ -193,6 +192,18 @@ impl<W: Write + Send> Sources for Around<'_, W> {
     fn sizes(&self) -> Sizes {
         self.0.held.package().sizes
     }
+
+    fn built_in(&self, obj: ObjId) -> Standing {
+        let At { server, view, .. } = self.0;
+        let object = view.typed.store().objects.get(obj).ok_or(Hover::Nothing)?;
+        let uri = match standing_for(view, object) {
+            Ok(uri) => uri,
+            Err(Lacking::Said(error)) => return Err(Hover::Failed(error.into())),
+            Err(Lacking::Builtin) => return Err(Hover::Unbuilt(Unbuilt::Builtin)),
+        };
+        let file = server.session.go_file(uri);
+        file.map_err(|error| Hover::Failed(error.into()))
+    }
 }
 
 /// What the selection in a Go file that `asked` names gets, after
@@ -203,15 +214,15 @@ fn in_go<W: Write + Send>(
     asked: Asked<'_>,
 ) -> Result<Shown, ResponseError<'static>> {
     let Asked { selection, uri, .. } = asked;
-    let builtin = |server: &Server<W>| {
-        let view = server.views.get(asked.view)?;
-        view.packages
-            .builtin
-            .as_deref()
-            .map(|builtin| builtin == uri)
-    };
-    if builtin(server) == Some(true) {
-        return failed(BUILTIN);
+    let view = server.views.get(asked.view);
+    if let Some(view) = view.filter(|view| view.packages.builtin.as_deref() == Some(uri)) {
+        // gopls looks up a name of the file of the built-ins in the
+        // universe, before it looks for a package of the file.
+        let file = match server.session.go_file(uri) {
+            Ok(file) => file,
+            Err(error) => return failed(error),
+        };
+        return answered(hover::in_builtin_file(&file, view.typed.store(), selection));
     }
     let (found, _) = lookup::in_checked(server, &asked, |file, at| {
         let types = Types {
@@ -222,13 +233,22 @@ fn in_go<W: Write + Send>(
         hover::of(file, at.info, types, selection)
     })?;
     match found {
-        Read::Go(Some(Ok(Hover::Told(range, told)))) => Ok(Some((range, *told))),
-        Read::Go(Some(Ok(Hover::Nothing))) | Read::Other(_) => Ok(None),
-        Read::Go(Some(Ok(Hover::Failed(error)))) => failed(error),
-        Read::Go(Some(Ok(Hover::Unbuilt(unbuilt)))) => failed(refusal(unbuilt)),
-        Read::Go(Some(Err(error))) => failed(error.to_string()),
+        Read::Go(Some(hover)) => answered(hover),
+        Read::Other(_) => Ok(None),
         Read::Go(None) => failed(STUCK),
         Read::Unread(error) => failed(error),
+    }
+}
+
+/// The answer for the hover `hover`, or for gopls's error where the
+/// selection is not in the file.
+fn answered(hover: Result<Hover, MapError>) -> Result<Shown, ResponseError<'static>> {
+    match hover {
+        Ok(Hover::Told(range, told)) => Ok(Some((range, *told))),
+        Ok(Hover::Nothing) => Ok(None),
+        Ok(Hover::Failed(error)) => failed(error),
+        Ok(Hover::Unbuilt(unbuilt)) => failed(refusal(unbuilt)),
+        Err(error) => failed(error.to_string()),
     }
 }
 

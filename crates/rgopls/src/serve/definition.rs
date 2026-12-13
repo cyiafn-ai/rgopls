@@ -76,6 +76,36 @@ type Headed = (Header, Vec<u8>);
 /// The places a request finds, or what it says instead.
 type Found = Result<Vec<Location>, ResponseError<'static>>;
 
+/// Why a view has no file for a built-in.
+#[derive(Clone, Copy, Debug)]
+pub enum Lacking {
+    /// gopls's error.
+    Said(&'static str),
+    /// The view did not load the package `builtin`: gopls names the
+    /// folder as the editor does, which the view does not keep.
+    Builtin,
+}
+
+/// The URI of the file that stands for Go's `unsafe.go` or
+/// `builtin.go` and declares the built-in `object`, as gopls's
+/// `builtinDecl` finds it.
+///
+/// # Errors
+///
+/// Why the view has no such file.
+pub fn standing_for<'a>(view: &'a View, object: &Object) -> Result<&'a str, Lacking> {
+    if object.pkg == Some(view.typed.store().universe.unsafe_pkg) {
+        let mut listed = view.packages.graph.for_package_path("unsafe");
+        let package = listed
+            .next()
+            .ok_or(Lacking::Said("no metadata for package 'unsafe'"))?;
+        let uri = package.go_files.first();
+        let uri = uri.ok_or(Lacking::Said("no files for package 'unsafe'"))?;
+        return Ok(uri.as_str());
+    }
+    view.packages.builtin.as_deref().ok_or(Lacking::Builtin)
+}
+
 /// The file `uri` is in the view and the package that a request asks
 /// about, with the session that reads their files.
 struct Seek<'a, W> {
@@ -179,20 +209,13 @@ impl<W: Write + Send> Seek<'_, W> {
     fn builtin(&self, object: &Object) -> Found {
         let store = self.view.typed.store();
         let name = store.names.get(object.name);
-        if object.pkg == Some(store.universe.unsafe_pkg) {
-            let mut listed = self.view.packages.graph.for_package_path("unsafe");
-            let Some(package) = listed.next() else {
-                return failed("no metadata for package 'unsafe'");
-            };
-            let Some(uri) = package.go_files.first() else {
-                return failed("no files for package 'unsafe'");
-            };
-            return self.declared(uri.as_str(), name, false);
-        }
-        let Some(uri) = self.view.packages.builtin.as_deref() else {
-            return failed(NO_BUILTIN);
+        let uri = match standing_for(self.view, object) {
+            Ok(uri) => uri,
+            Err(Lacking::Said(error)) => return failed(error),
+            Err(Lacking::Builtin) => return failed(NO_BUILTIN),
         };
-        if object.parent == Some(store.universe.scope) {
+        let unsafe_pkg = object.pkg == Some(store.universe.unsafe_pkg);
+        if unsafe_pkg || object.parent == Some(store.universe.scope) {
             self.declared(uri, name, false)
         } else if name == "Error" {
             self.declared(uri, "error", true)
