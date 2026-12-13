@@ -33,12 +33,12 @@ mod trim;
 
 use std::collections::HashMap;
 
-use gosyntax::ast::{Comment, CommentGroup, ExprId, Node, Pos, Tree};
+use gosyntax::ast::{Comment, CommentGroup, DeclId, ExprId, Node, Pos, Tree};
 use gosyntax::scanner::line_column;
 use gosyntax::token::Token;
 
 use deep::Stack;
-pub use deep::{TooDeep, print, print_bare, print_expr, print_file};
+pub use deep::{TooDeep, print, print_bare, print_decl, print_expr, print_file};
 use space::Pending;
 use tabwriter::{Flags, Layout, Sink as _, Writer};
 use trim::Trimmer;
@@ -346,6 +346,9 @@ pub enum Root<'src> {
     /// set that knows no file, so that no node has a line: Go's
     /// `Fprint` with a file set of its own.
     Bare(ExprId),
+    /// One declaration without its doc comment, and without the
+    /// comments of the file as [`Root::Expr`] has it.
+    Decl(DeclId),
 }
 
 /// Prints `root` within the stack that `stack` allows. `None` when
@@ -358,11 +361,11 @@ fn attempt<'src>(
 ) -> Option<Vec<u8>> {
     let sorted = match root {
         Root::File(sorted) => sorted,
-        Root::Expr(_) | Root::Bare(_) => None,
+        Root::Expr(_) | Root::Bare(_) | Root::Decl(_) => None,
     };
     let length = match root {
         Root::File(_) => source.src.len(),
-        Root::Expr(_) | Root::Bare(_) => 64,
+        Root::Expr(_) | Root::Bare(_) | Root::Decl(_) => 64,
     };
     let lines = sorted.map_or(source.lines, Sorted::lines);
     let mut p = Printer::new(config, Source { lines, ..source }, length + length / 4);
@@ -385,6 +388,7 @@ fn attempt<'src>(
         // A printer without the comments of the file has no next
         // comment to find.
         Root::Expr(x) | Root::Bare(x) => exprs::expr(&mut p, x),
+        Root::Decl(d) => decls::undocumented(&mut p, d),
     }
     if p.stack.is_spent() {
         return None;

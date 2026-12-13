@@ -12,7 +12,9 @@ use gosyntax::ast::{ExprId, Node, Pos, children};
 use gosyntax::literal::quote_bytes;
 use gosyntax::parser::{Mode as ParseMode, parse_file};
 
-use crate::{Config, Mode, Source, TooDeep, print_bare, print_expr, print_file, source};
+use crate::{
+    Config, Mode, Source, TooDeep, print_bare, print_decl, print_expr, print_file, source,
+};
 
 /// Go's answers for the files and texts of its own tests, for the texts
 /// that the recorder lists, and for 300 random texts.
@@ -24,8 +26,9 @@ const THIRD_PARTY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../third_part
 /// What a `print` header asks for: the file of `src` printed with the
 /// mode, the tab width and the indentation that `numbers` gives. A
 /// `types` or a `bare` header asks for the types of its fields
-/// instead, each printed by `alone`.
-fn print(numbers: &str, src: &[u8], alone: Option<Alone>) -> Option<Vec<u8>> {
+/// instead, each printed alone, and a `decls` header for its
+/// declarations.
+fn print(numbers: &str, src: &[u8], asked: Asked) -> Option<Vec<u8>> {
     let mut numbers = numbers.split(' ').map(str::parse::<u32>);
     let mode = numbers.next()?.ok()?;
     let tabwidth = usize::try_from(numbers.next()?.ok()?).ok()?;
@@ -42,26 +45,56 @@ fn print(numbers: &str, src: &[u8], alone: Option<Alone>) -> Option<Vec<u8>> {
         tree: &parsed.tree,
         lines: &parsed.lines,
     };
-    alone.map_or_else(
-        || print_file(config, source).ok(),
-        |alone| Some(field_types(config, source, alone)),
-    )
+    match asked {
+        Asked::File => print_file(config, source).ok(),
+        Asked::Fields(alone) => Some(field_types(config, source, alone)),
+        Asked::Decls => Some(decls_alone(config, source)),
+    }
+}
+
+/// What a header asks to be printed.
+#[derive(Clone, Copy)]
+enum Asked {
+    /// The file.
+    File,
+    /// The type of every field, each by the function given.
+    Fields(Alone),
+    /// Every declaration without its doc comment.
+    Decls,
+}
+
+/// Where `pos` is in a file set of Go: 0 past the end of the text.
+fn place(source: Source<'_>, pos: Pos) -> usize {
+    Some(pos.offset())
+        .filter(|&at| at <= source.src.len())
+        .unwrap_or(0)
+}
+
+/// What the recorder's `declsAlone` writes: every declaration of the
+/// file printed by [`print_decl`], with where it starts and ends.
+fn decls_alone(config: Config, source: Source<'_>) -> Vec<u8> {
+    let tree = source.tree;
+    let lines = tree.list(tree.file().decls).iter().map(|&d| {
+        let printed = print_decl(config, source, d);
+        let text = printed.map_or_else(|_| "error".to_owned(), |out| quote_bytes(&out));
+        let (pos, end) = (place(source, tree.pos(d)), place(source, tree.end(d)));
+        format!("{pos} {end} {text}\n")
+    });
+    lines.collect::<Vec<_>>().concat().into_bytes()
 }
 
 /// What prints one expression alone: [`print_expr`] for a `types`
 /// header, [`print_bare`] for a `bare` one.
 type Alone = fn(Config, Source<'_>, ExprId) -> Result<Vec<u8>, TooDeep>;
 
-/// The start of a header, and what prints one expression alone for
-/// it, if it asks for that.
-type Kind = (&'static str, Option<Alone>);
+/// The start of a header, and what it asks to be printed.
+type Kind = (&'static str, Asked);
 
 /// What the recorder's `fieldTypes` writes: the type of every field
 /// of the file, each printed by `alone`, in the order of their places.
 /// A place past the end of the text is 0, as in a file set of Go.
 fn field_types(config: Config, source: Source<'_>, alone: Alone) -> Vec<u8> {
     let tree = source.tree;
-    let place = |pos: Pos| Some(pos.offset()).filter(|&at| at <= source.src.len());
     let mut all = Vec::new();
     // Only what the file holds: the parser also keeps nodes that it
     // made and then gave up.
@@ -75,8 +108,11 @@ fn field_types(config: Config, source: Source<'_>, alone: Alone) -> Vec<u8> {
             let ty = tree.get(field).ty;
             let printed = alone(config, source, ty);
             let text = printed.map_or_else(|_| "error".to_owned(), |out| quote_bytes(&out));
-            let (pos, end) = (place(tree.pos(ty)), place(tree.end(ty)));
-            all.push((pos.unwrap_or(0), end.unwrap_or(0), text));
+            all.push((
+                place(source, tree.pos(ty)),
+                place(source, tree.end(ty)),
+                text,
+            ));
         }
         level.clear();
         mem::swap(&mut level, &mut held);
@@ -100,17 +136,18 @@ fn answer(input: &[u8]) -> String {
         || Cow::Borrowed(text.get(1..).unwrap_or_default()),
         |(_, path)| Cow::Owned(std::fs::read(Path::new(THIRD_PARTY).join(path)).unwrap()),
     );
-    let kinds: [Kind; 3] = [
-        ("print ", None),
-        ("types ", Some(print_expr)),
-        ("bare ", Some(print_bare)),
+    let kinds: [Kind; 4] = [
+        ("print ", Asked::File),
+        ("types ", Asked::Fields(print_expr)),
+        ("bare ", Asked::Fields(print_bare)),
+        ("decls ", Asked::Decls),
     ];
     let asked = kinds
         .into_iter()
-        .find_map(|(kind, alone)| Some((header.strip_prefix(kind)?, alone)));
+        .find_map(|(kind, asked)| Some((header.strip_prefix(kind)?, asked)));
     let out = asked.map_or_else(
         || source(&src).ok(),
-        |(numbers, alone)| print(numbers, &src, alone),
+        |(numbers, asked)| print(numbers, &src, asked),
     );
     let text = out.map_or_else(|| "error".to_owned(), |out| quote_bytes(&out));
     if path.is_some() {
@@ -138,7 +175,7 @@ where
 #[test]
 fn the_seeds_come_out_as_go_formats_them() {
     let compared = limited(|| recorded::compare(SEEDS, answer));
-    assert_eq!(compared, Ok(3650));
+    assert_eq!(compared, Ok(4200));
 }
 
 #[test]
