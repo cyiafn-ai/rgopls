@@ -4,7 +4,7 @@
 use gosyntax::ast::Pos;
 use gotypes::{
     Basic, ObjId, ObjKind, Store, Type, TypeId, instance_of, is_alias, is_generic, resolve_alias,
-    set_rhs,
+    set_rhs, unalias,
 };
 
 use crate::built::{Built, Unchecked, kind};
@@ -124,7 +124,7 @@ impl Member {
     /// has its type arguments.
     fn link(self, check: &Checker<'_>) -> Link {
         let name = match self {
-            Self::Decl(obj) => named(check, obj).to_owned(),
+            Self::Decl(obj) => named(check, obj),
             Self::Instance(typ) => type_text(check, typ),
         };
         (Span::at(self.pos(check)), name)
@@ -221,15 +221,22 @@ fn first_in_src(check: &Checker<'_>, cycle: &[Member]) -> usize {
 }
 
 /// The name of `obj` in the report of a cycle: the `name` of Go's
-/// `cycleError`. Go asks the object for its defined type first, to
-/// write an instance with its type arguments, and an alias keeps
-/// what it stands for when it is asked: the alias that a report
-/// starts with is invalid for good.
-fn named<'c>(check: &'c Checker<'_>, obj: ObjId) -> &'c str {
+/// `cycleError`. Go asks the object for its defined type first, and
+/// an object of any kind whose type is an instance is written as
+/// that instance, with its type arguments: a variable of type
+/// `U[int]` is `U[int]`. An alias keeps what it stands for when it is
+/// asked: the alias that a report starts with is invalid for good.
+fn named(check: &Checker<'_>, obj: ObjId) -> String {
     if let Some(typ) = type_of(check, obj) {
         resolve_alias(check.store, typ);
+        let typ = unalias(check.store, typ);
+        let instance = matches!(check.store.types.get(typ), Type::Named(_))
+            && instance_of(check.store, typ).is_some();
+        if instance {
+            return type_text(check, typ);
+        }
     }
-    check.name_of(obj)
+    check.name_of(obj).to_owned()
 }
 
 /// Reports the cycle of declarations `cycle`, starting with the

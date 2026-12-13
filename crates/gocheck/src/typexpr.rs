@@ -231,27 +231,33 @@ fn instantiated_type(check: &mut Checker<'_>, e: ExprId) -> TypeId {
         Since::Go1_18,
         "type instantiation",
     );
-    let mut typ = Basic::Invalid.id();
-    nested(check, |checker| typ = typ_internal(checker, ix.x));
-    if !is_valid(check.store, typ) {
-        // An alias of the invalid type stays what it is.
-        return recorded(check, ix.x, typ);
-    }
-    if !is_generic(check.store, typ) {
-        recorded(check, ix.x, Basic::Invalid.id());
-        let msg = format!(
-            "{INVALID_OP}{} ({} is not a generic type)",
-            expr_text(check, Some(e)),
-            type_text(check, typ)
-        );
+    let (typ, cause) = generic_type(check, ix.x);
+    if let Some(cause) = cause {
+        let msg = format!("{INVALID_OP}{} ({cause})", expr_text(check, Some(e)));
         error(check, span(check, e), Code::NotAGenericType, msg);
-        return Basic::Invalid.id();
     }
-    recorded(check, ix.x, typ);
+    // An alias of the invalid type stays what it is.
+    if !is_valid(check.store, typ) {
+        return typ;
+    }
     let Some(targs) = type_list(check, ix) else {
         return Basic::Invalid.id();
     };
     instantiated(check, ix, typ, &targs)
+}
+
+/// The generic type that the expression `e` is, recorded for it, or
+/// the invalid type with the cause if it is a valid type that is not
+/// generic: Go's `genericType`.
+pub fn generic_type(check: &mut Checker<'_>, e: ExprId) -> (TypeId, Option<String>) {
+    let mut typ = Basic::Invalid.id();
+    nested(check, |checker| typ = typ_internal(checker, e));
+    let mut cause = None;
+    if is_valid(check.store, typ) && !is_generic(check.store, typ) {
+        cause = Some(format!("{} is not a generic type", type_text(check, typ)));
+        typ = Basic::Invalid.id();
+    }
+    (recorded(check, e, typ), cause)
 }
 
 /// The type arguments that the indices of `ix` are, or none if one is

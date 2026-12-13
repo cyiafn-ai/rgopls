@@ -41,7 +41,7 @@ pub fn new_struct(store: &mut Store, fields: &[ObjId], tags: &[Name]) -> Option<
 
 /// Gives each type parameter of `list` its place in the list, as Go's
 /// `bindTParams`. `None` where Go panics: one of them has a place.
-fn bind(store: &mut Store, list: &[TypeId]) -> Option<List<TypeId>> {
+pub fn bind_type_params(store: &mut Store, list: &[TypeId]) -> Option<List<TypeId>> {
     for (&typ, index) in list.iter().zip(0..) {
         let Type::TypeParam(param) = store.types.get(typ) else {
             return None;
@@ -107,8 +107,8 @@ pub fn new_signature(
     if !recv_tparams.is_empty() && signature.recv.is_none() {
         return None;
     }
-    let rparams = bind(store, recv_tparams)?;
-    let tparams = bind(store, tparams)?;
+    let rparams = bind_type_params(store, recv_tparams)?;
+    let tparams = bind_type_params(store, tparams)?;
     Some(store.types.push_signature(Signature {
         tparams,
         rparams,
@@ -285,7 +285,7 @@ pub fn set_type_params(store: &mut Store, typ: TypeId, tparams: &[TypeId]) -> bo
     if !matches!(node, Type::Named(_) | Type::Alias(_) | Type::Signature(_)) {
         return false;
     }
-    let Some(list) = bind(store, tparams) else {
+    let Some(list) = bind_type_params(store, tparams) else {
         return false;
     };
     if let Type::Named(at) = node

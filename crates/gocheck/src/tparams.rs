@@ -4,8 +4,8 @@
 use gosyntax::ast::{ExprId, Field, FieldList, Id, Ident, Pos, TypeSpec};
 use gosyntax::token::Token;
 use gotypes::{
-    Basic, Interface, ObjKind, Object, TypeId, declare_type_param, is_type_param, new_scope,
-    set_bound, set_type_params,
+    Basic, Interface, Name, ObjId, ObjKind, Object, TypeId, declare_type_param, is_type_param,
+    new_scope, set_bound, set_type_params,
 };
 
 use crate::built::{Built, kind};
@@ -99,15 +99,28 @@ fn bound(check: &mut Checker<'_>, x: ExprId) -> TypeId {
 /// open, where it is seen from `scope_pos` on: Go's
 /// `declareTypeParam`. The checker's `cleanup` makes its constraint
 /// an interface.
-fn declare_param(check: &mut Checker<'_>, name: Id<Ident>, scope_pos: Pos) -> TypeId {
+pub fn declare_param(check: &mut Checker<'_>, name: Id<Ident>, scope_pos: Pos) -> TypeId {
     let pos = check.files.lift(check.env.file, check.tree().get(name).pos);
     let text = check.store.names.intern(ident_text(check, name));
+    let (obj, param) = type_param(check, pos, text);
+    declare(check, check.env.scope, Some(name), obj, scope_pos);
+    param
+}
+
+/// A type parameter named `_` at `pos`, which no scope holds: what Go
+/// declares for a receiver type parameter that is no name.
+pub fn blank_param(check: &mut Checker<'_>, pos: Pos) -> TypeId {
+    let text = check.store.names.intern("_");
+    type_param(check, pos, text).1
+}
+
+/// A new type parameter `text` at `pos`, with its type name.
+fn type_param(check: &mut Checker<'_>, pos: Pos, text: Name) -> (ObjId, TypeId) {
     let object = Object::new(ObjKind::TypeName, pos, Some(check.pkg), text);
     let obj = check.store.objects.push(object);
     let param = declare_type_param(check.store, obj);
     check.store.instances.needs_cleanup(param);
-    declare(check, check.env.scope, Some(name), obj, scope_pos);
-    param
+    (obj, param)
 }
 
 /// The first field of the type parameter list `list`, if it has one:

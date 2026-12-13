@@ -19,10 +19,11 @@ use crate::decl::{decl_of, obj_decl, set_type, type_of};
 use crate::declinfo::{Decl, Declares};
 use crate::delayed::{Delayed, later};
 use crate::operand::type_text;
+use crate::recv::Unpacked;
 use crate::report::{Span, at_obj, error, report, soft_error, span};
 use crate::resolve::{ident_text, new_object, package_is_main, push_decl};
 use crate::scope::declare;
-use crate::signature::{receiver_base, signature};
+use crate::signature::signature;
 use crate::tparams::own_type_params;
 
 /// A method whose receiver names its base type, waiting until every
@@ -101,7 +102,7 @@ pub fn declare_func(check: &mut Checker<'_>, id: Id<FuncDecl>) {
             && name != "_"
         {
             check.any_method = true;
-            let (base, ptr) = receiver_base(tree, field.ty);
+            let Unpacked { base, ptr, .. } = Unpacked::of(tree, field.ty);
             if let Built::Ident(recv) = kind(base) {
                 let file = check.env.file;
                 check.pending.push(Pending {

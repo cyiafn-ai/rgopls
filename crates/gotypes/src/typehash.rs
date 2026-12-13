@@ -61,7 +61,13 @@ impl<'c, 's> Hash<'c, 's> {
         discriminant(case).hash(&mut self.mix);
     }
 
+    /// Hashes `typ`, unless Go has panicked already: it stops at the
+    /// first type that is inside itself, which a term, hashed afresh,
+    /// would otherwise follow without end.
     fn typ(&mut self, typ: Option<TypeId>) {
+        if self.failed {
+            return;
+        }
         let Some(typ) = typ.filter(|&typ| !self.inside.has(typ)) else {
             self.failed = true;
             return;
@@ -205,6 +211,9 @@ impl<'c, 's> Hash<'c, 's> {
         // The terms are in no order, so their hashes are sorted. Go
         // starts a new writer for each, which forgets the type
         // parameters of a function type around the interface.
+        if self.failed {
+            return;
+        }
         let terms = set.terms.terms().iter().map(|term| {
             let mut inner = Hash::new(self.cx);
             inner.typ(Some(term.at.typ));

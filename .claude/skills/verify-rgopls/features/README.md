@@ -84,7 +84,7 @@ files beside the code.
   checker for the packages of a folder, on disk and as the editor
   changes a file, with codes, tags and related places, syntax errors,
   generic types and aliases with their instances, generic functions
-  and their calls,
+  and their calls, methods of generic types,
   the packages rgopls does not check yet, and the same sessions played to gopls.
 - [Highlights](./highlights.md): `textDocument/documentHighlight`
   on names, keywords, import paths and format verbs, with a position

@@ -39,7 +39,7 @@ fn hovers_in_files_that_are_not_built_are_refused() {
             "defs/builtin/builtin.go",
             "hovers in the file of the built-ins",
         ),
-        (2, "func one() int", "func (X[T]) one() int", unchecked),
+        (2, "func one() int", "func (X) one[T any]() int", unchecked),
         (
             2,
             r"func none() {\\n\\treturn\\n}",

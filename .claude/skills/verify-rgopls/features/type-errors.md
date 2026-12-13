@@ -35,8 +35,12 @@ has after every change.
   with its type arguments inferred from the function type it is
   assigned to: a type argument that does not satisfy its constraint
   and one that cannot be inferred are errors.
-- A package that imports `C` or has a method with type parameters or
-  a receiver with type arguments, one that
+- A method of a generic type, whose receiver has type arguments, is
+  checked with the type parameters its receiver declares, and its
+  instances have it: a receiver that declares too many or too few
+  type parameters is an error.
+- A package that imports `C` or has a method with type parameters,
+  one that
   imports such a package, and one whose file cannot be read are not
   checked: rgopls logs a message of type 1 `rgopls: checking the
   types of packages is not built yet` once a diagnosis and says
@@ -84,7 +88,10 @@ $C capture "$RUN" type-errors-same-func -- sh -c "LSP_SERVER_PATH=\$PWD/target/v
 $C capture "$RUN" type-errors-call -- sh -c 'printf "package typed\n\nfunc G[T ~int](t T) T { return t }\n\nvar A = G(\"a\")\n\nvar B func(int8) int8 = G\n\nfunc N[T any]() T { var t T; return t }\n\nvar C = N()\n" > /tmp/verify-rgopls/typed/a.go'
 $C capture "$RUN" type-errors-call-checked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
 $C capture "$RUN" type-errors-same-call -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typed-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
-$C capture "$RUN" type-errors-generic -- sh -c 'printf "package typed\n\ntype L[T any] int\n\nfunc (L[T]) m() {}\n" > /tmp/verify-rgopls/typed/a.go'
+$C capture "$RUN" type-errors-recv -- sh -c 'printf "package typed\n\ntype L[T any] struct{ x T }\n\nfunc (l L[T]) Get() T { return l.x }\n\nvar A string = L[int]{}.Get()\n\nfunc (L[T, U]) m() {}\n" > /tmp/verify-rgopls/typed/a.go'
+$C capture "$RUN" type-errors-recv-checked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
+$C capture "$RUN" type-errors-same-recv -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typed-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" type-errors-generic -- sh -c 'printf "package typed\n\ntype L int\n\nfunc (L) m[T any]() {}\n" > /tmp/verify-rgopls/typed/a.go'
 $C capture "$RUN" type-errors-unchecked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
 $C capture "$RUN" type-errors-clear -- sh -c ': > target/verify-answers/listing'
 ```
@@ -162,6 +169,16 @@ argument inferred from `"a"`), at `6:24`-`6:25`
 `type-errors-same-call` prints `same: 9 lines, the last is "exit code
 0"` and exits 0.
 
+Expect, in `type-errors-recv-checked`, exit code 0 and one
+`textDocument/publishDiagnostics` for
+`file:///tmp/verify-rgopls/typed/a.go` with two diagnostics and no
+log message of type 1: the type of `L[int]{}.Get()` is `int`, which
+is refused for a `string` (`"code":"IncompatibleAssign"`), and
+`L[T, U]` declares one type parameter too many
+(`"code":"BadRecv"`, `receiver declares 2 type parameters, but
+receiver base type declares 1`). `type-errors-same-recv` prints
+`same: 9 lines, the last is "exit code 0"` and exits 0.
+
 Expect, in `type-errors-unchecked`, exit code 0 and 8 lines: after the
 log message `go/packages.Load #1` comes the log message of type 1
 `rgopls: checking the types of packages is not built yet`, and no
@@ -172,9 +189,8 @@ there is no `same` drive.
 
 - The stand-in `go` lists one package and nothing of Go's own library,
   so the texts import nothing. A real Go lists the library too, and
-  much of it has methods of generic types (`sync/atomic`'s
-  `Pointer[T]`, for one), so most packages that import it are not
-  checked yet.
+  much of it is checked now that methods of generic types are
+  (`sync/atomic`'s `Pointer[T]`, for one).
 - The texts keep clear of what gopls's analyzers speak of. A variable
   that is assigned the result of a call and not used, or code after
   an endless loop, differs from gopls: see

@@ -168,3 +168,36 @@ func genericCalls(n int) string {
 	}
 	return src.String()
 }
+
+// genericMethods is a file of n declarations of methods of generic
+// types, in groups of eight: a generic struct type, a method of a
+// value and one of a pointer receiver, a method that calls the
+// others, a generic map type, a method with two receiver type
+// parameters, a variable that calls methods of an instance, and a
+// method value of one.
+func genericMethods(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		g := at - at%8
+		switch at % 8 {
+		case 0:
+			fmt.Fprintf(&src, "type T%d[P any] struct{ x P; n int }\n", g)
+		case 1:
+			fmt.Fprintf(&src, "func (t T%d[P]) Get() P { return t.x }\n", g)
+		case 2:
+			fmt.Fprintf(&src, "func (t *T%d[P]) Set(x P) { t.x = x; t.n++ }\n", g)
+		case 3:
+			fmt.Fprintf(&src, "func (t *T%d[Q]) Swap(x Q) Q { old := t.Get(); t.Set(x); return old }\n", g)
+		case 4:
+			fmt.Fprintf(&src, "type M%d[K comparable, V any] map[K]V\n", g)
+		case 5:
+			fmt.Fprintf(&src, "func (m M%d[K, V]) Keys() []K { r := make([]K, 0, len(m)); for k := range m { r = append(r, k) }; return r }\n", g)
+		case 6:
+			fmt.Fprintf(&src, "var v%d = len(M%d[string, int]{}.Keys()) + (&T%d[int]{}).Swap(1) + T%d[int]{}.Get()\n", g, g, g, g)
+		default:
+			fmt.Fprintf(&src, "var f%d = (*T%d[string]).Set\n", g, g)
+		}
+	}
+	return src.String()
+}

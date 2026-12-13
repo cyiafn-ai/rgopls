@@ -20,10 +20,10 @@ functions in their values, functions with and without type
 parameters and methods without, with every statement in their
 bodies and in those of function literals, also on values whose type
 is a type parameter, and imports of packages that were checked into
-the same store and of package `unsafe`. It declines every other
-package, one that imports `C`, names a generic function anywhere but
-in its declaration, or has a receiver with type arguments or a
-method with type parameters, so
+the same store and of package `unsafe`, and methods of generic
+types. It declines every other
+package, one that imports `C` or has a method with type
+parameters, so
 that it never gives half an answer. The server checks the packages
 of a folder with it.
 
@@ -61,6 +61,7 @@ of a folder with it.
   `genericfuncs.go` those with generic functions, and what the
   random ones draw their generic functions from,
   `genericcalls.go` those that call and name generic functions,
+  `genericrecvs.go` those with receivers with type arguments,
   `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
@@ -88,8 +89,8 @@ of a folder with it.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 4,395 packages
-without needing Go: 1,593 packages written by hand, each at two Go
+The gate compares with Go's recorded answers for 4,457 packages
+without needing Go: 1,624 packages written by hand, each at two Go
 versions (none and go1.12), and 9 at a version of their own
 (`versionedPackages`: what shows only between go1.12 and the
 newest version, such as `comparable` for a type that is comparable
@@ -204,7 +205,12 @@ six statements, most of them from lists of values and statements
 that do to a value of type-parameter type what each rule is about
 (`boundValues`, `boundStmts`), the rest random statements with the
 type parameters among their types. A random call now and then names
-such a function, and is checked as any call is.
+such a function, and is checked as any call is. In a package with
+generic types one function in four is a method whose receiver has
+type arguments (`recvArgs` in `declaring.go`, `genericMethod`): on
+the package's generic types with one to three type parameters,
+blank ones, and what is no name or no generic type, with a
+signature and a body like those of a generic function.
 A large run draws on the
 declarations of the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
@@ -227,7 +233,26 @@ whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
 
-Last on 2026-12-13, with calls of generic functions in the slice,
+Last on 2026-12-13, with receivers with type arguments in the
+slice, all 1,316,235 answers of the two commands above and of three
+more files of 300,000 (`-seed 3` to `5`) agreed against the finished
+checker. Go answered 1,242,063 of the packages in full. 67,062 are
+`unbuilt` on both sides (an import of `C`, a method with type
+parameters, or a package on the way that is not built), where 89,288
+were before: a receiver with type arguments is checked now. 2,713
+are `endless`, 3,942 are `panic`, 146 are `overflow` and 309 may be
+one of two. The first runs of seeds 3 to 5 found five faults older
+than the slice, in packages it no longer declines: an instance hash
+that went on after a type inside itself (Go stops at the first) and
+type sets computed inside each other without end both overflowed
+the stack, a variable in a cycle is named by the instance that is
+its type, two embedded interfaces of an instance that bring one
+method are no error before go1.14 (the instance's elements have no
+place in Go), and an unknown constant that becomes an
+`unsafe.Pointer` is a panic of Go. Each has a package by hand at the
+end of `genericrecvs.go`.
+
+Before that, with calls of generic functions in the slice,
 all 1,315,905 answers of the two commands above and of three more
 files of 300,000 (`-seed 3` to `5`) agreed against the finished
 checker. Go answered 1,219,814 of the packages in full. 89,288 are
@@ -769,6 +794,7 @@ nanoseconds for one check:
 | `check/aliases` | 1,379,072 | 10,377,516 | 7.5 |
 | `check/tparams` | 4,849,402 | 26,555,087 | 5.5 |
 | `check/gcalls` | 4,350,284 | 37,611,292 | 8.6 |
+| `check/gmethods` | 2,562,192 | 30,982,349 | 12.1 |
 
 `check/asserts` was timed after the others, in five runs of its own
 on 2026-12-10, and `check/builtins` in three runs on 2026-12-11, as
@@ -855,10 +881,24 @@ eight: two generic functions, a call that infers its type arguments,
 one that gives them, a function value inferred from the type of its
 variable, a generic function as an argument, a generic function that
 calls one in its body, and a call with type arguments given in part.
+`check/gmethods`, one run on 2026-12-13 while two recordings ran, is
+a file of 1,000 declarations in groups of eight: a generic struct
+type, a method of a value and one of a pointer receiver, a method
+that calls both, a generic map type, a method with two receiver type
+parameters, a variable that calls methods of instances, and a method
+value of an instance.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
-nothing. With calls of generic functions the instructions of the
+nothing. With receivers with type arguments the instructions of the
+29 cases before that check one package are -0.00% to +0.73% of those
+of the checker before them (callgrind, 3 rounds each): +0.73% for
+`check/closures`, +0.58% for `check/literals`, +0.54% for
+`check/faces`, under +0.5% for the rest; a receiver is read by a
+function of its own now (`collect_recv`), and a type set computed
+inside others counts how deep it is.
+
+With calls of generic functions the instructions of the
 28 cases before that check one package are +0.48% to +3.14% of those
 of the checker before them (callgrind, 3 rounds each): +3.1% for
 `check/bodies` and `check/closures`, +2.8% for `check/calls` and
@@ -1515,6 +1555,25 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Receivers with type arguments
+
+The change for receivers with type arguments was broken on its
+changed lines alone, on 2026-12-13: 146 one-line breaks of
+`src/recv.rs` and of the changed lines of the two crates, at most
+two to a line. 69 failed a test, 63 did not compile, 4 did not end
+and 10 passed. One of those was caught by two more packages by hand
+(`genericrecvs.go`: an index in parentheses, which is no name, and
+one that does not parse, which the parser reported). Two were of a
+call that does nothing, `unpack` of a base type that is never an
+instance, which is gone. The 7 left change nothing that can be
+seen: the package of the receiver variable (no record shows it, as
+before the slice), the place an instance of the receiver is made
+for and that of a type parameter `_` that stands for an index that
+is no name (Go's object there is in no file and no record names
+it), the type a stuck instance stands for, a default for a
+constraint that is never missing, and the first value of a type
+that only a Deep decline reads.
 
 ### Calls of generic functions
 
