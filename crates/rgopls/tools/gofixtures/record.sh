@@ -16,7 +16,7 @@
 #                              highlit.tsv, defined.tsv,
 #                              referenced.tsv, swept.tsv,
 #                              sweptlib.tsv, hovered.tsv,
-#                              hoveredexpr.tsv, hoveredvar.tsv and hoveredfield.tsv there,
+#                              hoveredexpr.tsv, hoveredvar.tsv, hoveredfield.tsv and hoveredfunc.tsv there,
 #                              the files of
 #                              src/serve/tests/folders,
 #                              src/settings/tests/seeds.tsv, the seeds
@@ -131,7 +131,7 @@ table)
     ;;
 seeds)
     "$work/dump" -gopls "$work/gopls" -seeds > "$crate/src/cli/tests/lines.tsv"
-    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded selected symbolled formatted typed highlit defined referenced swept sweptlib hovered hoveredexpr hoveredvar hoveredfield; do
+    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded selected symbolled formatted typed highlit defined referenced swept sweptlib hovered hoveredexpr hoveredvar hoveredfield hoveredfunc; do
         "$work/dump" -gopls "$work/gopls" -sessions=0 -about="$about" > "$crate/src/serve/tests/$about.tsv"
     done
     "$work/dump" -files "$crate/src/serve/tests/folders"

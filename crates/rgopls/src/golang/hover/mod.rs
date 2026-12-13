@@ -11,6 +11,7 @@ mod decl;
 mod expr;
 mod field;
 mod name;
+mod signature;
 mod size;
 mod told;
 
@@ -56,8 +57,13 @@ pub enum Unbuilt {
     /// An expression that is no name and has a value: gopls shows
     /// the value, or the character that a literal stands for.
     Constant,
-    /// A name that means an object other than a variable.
+    /// A name that means a type or a package.
     Object,
+    /// A built-in, which gopls shows from the file of the built-ins.
+    Builtin,
+    /// A use of a function with type parameters, where gopls shows the
+    /// signature of the instance.
+    Generic,
     /// A name whose doc comment may hold a doc link, which gopls
     /// resolves to a place.
     DocLinks,

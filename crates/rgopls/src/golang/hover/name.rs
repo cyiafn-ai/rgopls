@@ -6,10 +6,11 @@ use std::sync::Arc;
 use gocheck::FileInfo;
 use gosyntax::ast::{CommentGroup, ExprId, Id, Ident, Node, Pos};
 use gotypes::path as import_path;
-use gotypes::{ObjId, ObjKind, Sizes, Spelling, Store, TypeId, object_string, object_string_as};
+use gotypes::{ObjId, ObjKind, Sizes, Spelling, Store, Type, TypeId, object_string_as};
 
 use super::super::objects;
-use super::{File, Hover, Told, Types, Unbuilt, decl, field, renamed, size};
+use super::decl::Declared;
+use super::{File, Hover, Told, Types, Unbuilt, decl, field, renamed, signature, size};
 
 /// Where an object is declared, as the server knows it.
 #[derive(Debug)]
@@ -66,12 +67,11 @@ fn package_level(store: &Store, obj: ObjId) -> bool {
 /// The exported defined type that `typ` is, or points to: a defined
 /// pointer type is itself, as with x/tools' `Unpointer`.
 fn exported_named(store: &Store, typ: TypeId) -> Option<ObjId> {
-    let pointed =
-        if let gotypes::Type::Pointer(elem) = store.types.get(gotypes::unalias(store, typ)) {
-            elem
-        } else {
-            typ
-        };
+    let pointed = if let Type::Pointer(elem) = store.types.get(gotypes::unalias(store, typ)) {
+        elem
+    } else {
+        typ
+    };
     let named = gotypes::as_named(store, pointed)?;
     let obj = store.types.named(named)?.obj;
     let name = store.objects.get(obj)?.name;
@@ -95,8 +95,8 @@ fn enclosing(info: &FileInfo, store: &Store, path: &[Node]) -> Option<ObjId> {
 type Link = (String, String, String);
 
 /// The name of the link, its path and its anchor for the object
-/// `obj` of the package `pkg`, as gopls computes them before it asks
-/// whether the path is private.
+/// `obj`, as gopls computes them before it asks whether the path is
+/// private.
 fn link(store: &Store, obj: ObjId, recv: Option<ObjId>) -> Link {
     let Some(object) = store.objects.get(obj) else {
         return Default::default();
@@ -171,7 +171,8 @@ fn linked(
     // standard library, which it knows by the path of its package.
     let dotless = !pkg_path.split('/').next().unwrap_or_default().contains('.');
     let std = matches!(declaring.module, Belongs::Nothing) && dotless;
-    if exported && (object.is_field() || package_level(store, obj)) && std {
+    let member = object.is_field() || matches!(object.kind, ObjKind::Func { .. });
+    if exported && (member || package_level(store, obj)) && std {
         return Err(Unbuilt::Std);
     }
     let (symbol_name, link_path, link_anchor) = link(store, obj, recv);
@@ -185,9 +186,77 @@ fn linked(
     Ok((symbol_name, link_path, link_anchor))
 }
 
-/// The hover of the variable `obj`, a field or not, named at `path`
-/// of `file`.
-fn variable(
+/// The type name gopls's `typeToObjects` finds for the type of a
+/// receiver: the defined type or alias it is, or its element, or none.
+fn type_to_object(store: &Store, typ: TypeId) -> Option<ObjId> {
+    match store.types.get(typ) {
+        Type::Alias(at) => store.types.alias(at).map(|alias| alias.obj),
+        Type::Named(at) => store.types.named(at).map(|named| named.obj),
+        Type::Pointer(elem) | Type::Slice(elem) => type_to_object(store, elem),
+        Type::Array(array) => type_to_object(store, array.elem),
+        Type::Chan(chan) => type_to_object(store, chan.elem),
+        // No receiver has a basic type, nor any other, in a package
+        // without errors: gopls finds none or several there.
+        Type::Basic(_)
+        | Type::Map(_)
+        | Type::Tuple(_)
+        | Type::Struct(_)
+        | Type::Union(_)
+        | Type::TypeParam(_)
+        | Type::Signature(_)
+        | Type::Interface(_) => None,
+    }
+}
+
+/// The type that the link of `obj` names it a member of before gopls
+/// looks at the selector around it: the declaring type of a field,
+/// the type of the receiver of a method.
+fn member_of(
+    store: &Store,
+    obj: ObjId,
+    declaring: &Declaring,
+    declared: Declared,
+) -> Option<ObjId> {
+    let object = store.objects.get(obj)?;
+    match object.kind {
+        ObjKind::Var { .. } if object.is_field() => {
+            field::declaring_type(store, obj, &declaring.file, declared)
+        }
+        ObjKind::Func { .. } => {
+            let Type::Signature(at) = store.types.get(object.typ?) else {
+                return None;
+            };
+            let recv = store.types.signature(at).recv?;
+            type_to_object(store, store.objects.get(recv)?.typ?)
+        }
+        ObjKind::Var { .. }
+        | ObjKind::PkgName { .. }
+        | ObjKind::Const(_)
+        | ObjKind::TypeName
+        | ObjKind::Label { .. }
+        | ObjKind::Builtin(_)
+        | ObjKind::Nil => None,
+    }
+}
+
+/// Whether `obj` is a function with type parameters named elsewhere
+/// than at its declaration `at`, where gopls shows the signature of
+/// the instance, which the checker does not keep.
+fn generic_use(store: &Store, obj: ObjId, at: bool) -> bool {
+    let Some(Type::Signature(sig)) = store
+        .objects
+        .get(obj)
+        .and_then(|object| object.typ)
+        .map(|typ| store.types.get(typ))
+    else {
+        return false;
+    };
+    !at && !store.types.signature(sig).tparams.is_empty()
+}
+
+/// The hover of the object `obj`, which is no type, no package name
+/// and no built-in, named at `path` of `file`.
+fn described(
     file: &File,
     info: &FileInfo,
     types: Types<'_>,
@@ -195,37 +264,44 @@ fn variable(
     path: &[Node],
 ) -> Result<Told, Unbuilt> {
     let store = types.store;
+    let tree = file.tree();
     let declaring = types.sources.declaring(obj).ok_or(Unbuilt::Unplaced)?;
+    let at_declaration = path
+        .last()
+        .is_some_and(|&node| tree.pos(node) == declaring.pos);
+    if generic_use(store, obj, at_declaration) {
+        return Err(Unbuilt::Generic);
+    }
     let declared = decl::declared(&declaring.file, declaring.pos);
     let documentation = doc_text(&declaring.file, declared.doc)?;
     let renamed = renamed(file);
     let spelling = Spelling::file(types.pkg, &renamed);
-    let mut signature = object_string(store, obj, spelling);
-    let is_field = store
-        .objects
-        .get(obj)
-        .is_some_and(gotypes::Object::is_field);
-    let recv = if is_field {
-        signature.push_str(&field::through(store, info, path, spelling));
-        field::declaring_type(store, obj, &declaring.file, declared).filter(|&recv| {
-            store
-                .objects
-                .get(recv)
-                .is_some_and(|object| store.names.is_exported(object.name))
-        })
-    } else {
-        None
+    let place = signature::Place {
+        file: &declaring.file,
+        declared,
+        pos: declaring.pos,
     };
-    let recv = recv.or_else(|| enclosing(info, store, path));
+    let mut signature = signature::object(store, obj, spelling, place);
+    let object = store.objects.get(obj);
+    let is_field = object.is_some_and(gotypes::Object::is_field);
+    let is_method = object.is_some_and(|object| matches!(object.kind, ObjKind::Func { .. }));
+    if is_field || is_method {
+        signature.push_str(&field::through(store, info, path, spelling));
+    }
+    let exported = |recv: &ObjId| {
+        store
+            .objects
+            .get(*recv)
+            .is_some_and(|object| store.names.is_exported(object.name))
+    };
+    let recv = member_of(store, obj, &declaring, declared)
+        .filter(exported)
+        .or_else(|| enclosing(info, store, path));
     let single_line = signature.clone();
     if let Some(tag) = field::tag(&declaring.file, declared) {
         signature.push(' ');
         signature.push_str(&tag);
     }
-    let tree = file.tree();
-    let at_declaration = path
-        .last()
-        .is_some_and(|&node| tree.pos(node) == declaring.pos);
     if is_field && declaring.here && at_declaration {
         let fields = field::struct_fields(store, info, path);
         let shown = size::size_offset(store, types.sources.sizes(), obj, fields);
@@ -283,10 +359,13 @@ pub fn named(
     let Some(object) = store.objects.get(obj) else {
         return Hover::Nothing;
     };
-    let told = if matches!(object.kind, ObjKind::Var { .. }) {
-        variable(file, info, types, obj, path)
-    } else {
-        Err(Unbuilt::Object)
+    let told = match object.kind {
+        _ if object.pos == Pos::NONE => Err(Unbuilt::Builtin),
+        ObjKind::TypeName | ObjKind::PkgName { .. } => Err(Unbuilt::Object),
+        ObjKind::Builtin(_) | ObjKind::Nil => Err(Unbuilt::Builtin),
+        ObjKind::Var { .. } | ObjKind::Func { .. } | ObjKind::Const(_) | ObjKind::Label { .. } => {
+            described(file, info, types, obj, path)
+        }
     };
     match told {
         Ok(told) => Hover::Told(range, Box::new(told)),

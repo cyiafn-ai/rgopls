@@ -942,8 +942,18 @@ of the file holds for every question gopls answers with `FileOf`.
   no size or offset past a type that holds a type parameter of its
   own). Its link names the type whose declaration holds it when that
   is exported, else the last exported type on the way of the selector
-  around it. The variable of a type-switch case gets `var v T`, its type in that
-  clause, with no package.
+  around it. A function gets `func name(params) results`, a method
+  `func (r T) name(params) results` with the name of its receiver (none
+  for `_` or no name, `interface` for a receiver that is an interface
+  type) and the same ` // through` comment; its link names the type
+  of its receiver when that is exported, else the type the selector
+  finds. A constant gets `const name T = V`: `V` is Go's short text
+  of the value, or for a constant that is not a string the expression
+  that declares it as Go's printer writes it with the lines of its
+  file, with the value after ` // ` where the two differ; a
+  `time.Duration` shows the duration there. A label gets `label name`
+  and no link. The variable of a type-switch case gets `var v T`, its
+  type in that clause, with no package.
   A function without results, a node that is no name and no
   expression, an expression the checker gave no type, and a literal
   that says what it is (a decimal number, a float, a string without
@@ -1133,10 +1143,13 @@ it is `diagnoseChangedViews` (`round.rs`).
   the cases of a type switch`, `of constants` (an expression with a
   value that gopls shows: any
   but a literal, a character, a number to another base than ten, a
-  string with a backslash), `of names other than variables`, `of names
+  string with a backslash), `of names of types and packages`, `of built-ins`, `of uses of
+  functions with type parameters` (a name of such a function away from
+  its declaration, which no checked package has yet), `of names
   whose doc comment may hold a doc link` (any `[` in the comment), `of
-  exported names of the standard library` (a package outside every
-  module whose path has no dot), and the links of the
+  exported names of the standard library` (exported package-level
+  names, fields and methods of a package outside every module whose
+  path has no dot), and the links of the
   documentation viewer of gopls (`linksInHover` set to `gopls`);
   `rgopls: hovers in a file that gopls changes ten times are not
   built yet`; the message for a node without a place; and `rgopls:
