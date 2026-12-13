@@ -89,6 +89,9 @@ func answer(header string, src []byte) (out []byte, ok bool) {
 	if fields[0] == "decls" {
 		return declsAlone(&config, fset, file), true
 	}
+	if fields[0] == "specs" {
+		return typeSpecsAlone(&config, fset, file), true
+	}
 	if err := config.Fprint(&buf, fset, file); err != nil {
 		return nil, false
 	}
@@ -164,6 +167,32 @@ func declsAlone(config *printer.Config, fset *token.FileSet, file *ast.File) []b
 	return out.Bytes()
 }
 
+// typeSpecsAlone prints, each alone, every type spec of the file with
+// its Doc and Comment set to nil, as gopls's typeDeclContent prints the
+// declaration of a type. It writes a line for each with where it starts
+// and ends and what Fprint writes for it, in the order of ast.Inspect.
+func typeSpecsAlone(config *printer.Config, fset *token.FileSet, file *ast.File) []byte {
+	var out bytes.Buffer
+	ast.Inspect(file, func(node ast.Node) bool {
+		spec, ok := node.(*ast.TypeSpec)
+		if !ok {
+			return true
+		}
+		copied := *spec
+		copied.Doc = nil
+		copied.Comment = nil
+		var buf bytes.Buffer
+		text := "error"
+		if err := config.Fprint(&buf, fset, &copied); err == nil {
+			text = strconv.Quote(buf.String())
+		}
+		pos, end := fset.Position(spec.Pos()).Offset, fset.Position(spec.End()).Offset
+		fmt.Fprintf(&out, "%d %d %s\n", pos, end, text)
+		return true
+	})
+	return out.Bytes()
+}
+
 type recorder struct {
 	out *bufio.Writer
 	// root is the directory that the paths of file records are in.
@@ -230,6 +259,8 @@ var headers = []string{
 	"bare 6 8 0",
 	"decls 0 8 0",
 	"decls 6 8 0",
+	"specs 1073741830 8 0",
+	"specs 0 8 0",
 }
 
 // goFiles returns the paths under root of the files that have one of
@@ -272,6 +303,7 @@ func main() {
 			r.file("types 0 0 0", path)
 			r.file("bare 0 0 0", path)
 			r.file("decls 0 8 0", path)
+			r.file("specs 1073741830 8 0", path)
 		}
 		return
 	}

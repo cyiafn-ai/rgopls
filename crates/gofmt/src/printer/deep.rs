@@ -9,7 +9,7 @@
 use std::error::Error;
 use std::{fmt, mem, ptr, thread};
 
-use gosyntax::ast::{DeclId, ExprId, Node, Tree, children};
+use gosyntax::ast::{DeclId, ExprId, Id, Node, Tree, TypeSpec, children};
 
 use super::{Root, Source, attempt};
 use crate::Config;
@@ -151,6 +151,25 @@ pub fn print_bare(config: Config, source: Source<'_>, x: ExprId) -> Result<Vec<u
 /// [`TooDeep`], as [`print_file`].
 pub fn print_decl(config: Config, source: Source<'_>, d: DeclId) -> Result<Vec<u8>, TooDeep> {
     print(config, source, Root::Decl(d))
+}
+
+/// Go's `Config.Fprint` for an `*ast.TypeSpec` whose `Doc` and
+/// `Comment` are nil.
+///
+/// That is the type spec `s` of the file of `source` alone, as gopls
+/// prints one for the hover of a type. The comments of the file are
+/// left out, as for [`print_expr`], and those of the fields inside are
+/// printed.
+///
+/// # Errors
+///
+/// [`TooDeep`], as [`print_file`].
+pub fn print_type_spec(
+    config: Config,
+    source: Source<'_>,
+    s: Id<TypeSpec>,
+) -> Result<Vec<u8>, TooDeep> {
+    print(config, source, Root::TypeSpec(s))
 }
 
 /// What Go's `Config.Fprint` writes for `root`.

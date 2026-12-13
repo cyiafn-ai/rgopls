@@ -1,7 +1,7 @@
 //! Declarations and the file.
 
 use gosyntax::ast::{
-    Decl, DeclId, FuncDecl, GenDecl, ImportSpec, Pos, Spec, SpecId, Tree, TypeSpec, ValueSpec,
+    Decl, DeclId, FuncDecl, GenDecl, Id, ImportSpec, Pos, Spec, SpecId, Tree, TypeSpec, ValueSpec,
 };
 use gosyntax::token::Token;
 
@@ -314,6 +314,21 @@ pub fn undocumented(p: &mut Printer<'_>, d: DeclId) {
             },
         ),
     }
+}
+
+/// Go's `spec` for a copy of the type spec `s` whose `Doc` and
+/// `Comment` are nil, alone in its declaration.
+pub fn uncommented(p: &mut Printer<'_>, s: Id<TypeSpec>) {
+    let spec = p.source.tree.get(s);
+    type_spec(
+        p,
+        TypeSpec {
+            doc: None,
+            comment: None,
+            ..spec
+        },
+        true,
+    );
 }
 
 /// Go's `numLines`: how many lines of the source `d` is on. The parser

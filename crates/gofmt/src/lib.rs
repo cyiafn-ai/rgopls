@@ -12,7 +12,9 @@ mod printer;
 mod tests;
 
 pub use format::{FormatError, source};
-pub use printer::{Source, TooDeep, print_bare, print_decl, print_expr, print_file};
+pub use printer::{
+    Source, TooDeep, print_bare, print_decl, print_expr, print_file, print_type_spec,
+};
 
 /// Go's `printer.Mode`: flags that change the output.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -8,12 +8,13 @@ use std::mem;
 use std::path::Path;
 use std::time::Duration;
 
-use gosyntax::ast::{ExprId, Node, Pos, children};
+use gosyntax::ast::{ExprId, Node, Pos, Spec, children};
 use gosyntax::literal::quote_bytes;
 use gosyntax::parser::{Mode as ParseMode, parse_file};
 
 use crate::{
-    Config, Mode, Source, TooDeep, print_bare, print_decl, print_expr, print_file, source,
+    Config, Mode, Source, TooDeep, print_bare, print_decl, print_expr, print_file, print_type_spec,
+    source,
 };
 
 /// Go's answers for the files and texts of its own tests, for the texts
@@ -49,6 +50,7 @@ fn print(numbers: &str, src: &[u8], asked: Asked) -> Option<Vec<u8>> {
         Asked::File => print_file(config, source).ok(),
         Asked::Fields(alone) => Some(field_types(config, source, alone)),
         Asked::Decls => Some(decls_alone(config, source)),
+        Asked::TypeSpecs => Some(type_specs_alone(config, source)),
     }
 }
 
@@ -61,6 +63,8 @@ enum Asked {
     Fields(Alone),
     /// Every declaration without its doc comment.
     Decls,
+    /// Every type spec without its comments.
+    TypeSpecs,
 }
 
 /// Where `pos` is in a file set of Go: 0 past the end of the text.
@@ -86,6 +90,32 @@ fn decls_alone(config: Config, source: Source<'_>) -> Vec<u8> {
 /// What prints one expression alone: [`print_expr`] for a `types`
 /// header, [`print_bare`] for a `bare` one.
 type Alone = fn(Config, Source<'_>, ExprId) -> Result<Vec<u8>, TooDeep>;
+
+/// What the recorder's `typeSpecsAlone` writes: every type spec of the
+/// file printed by [`print_type_spec`], with where it starts and ends,
+/// in the order of Go's `ast.Inspect`.
+fn type_specs_alone(config: Config, source: Source<'_>) -> Vec<u8> {
+    let tree = source.tree;
+    let mut lines = Vec::new();
+    // Go's `ast.Inspect`: a node, then what it holds, in order.
+    let mut ahead = vec![Node::File];
+    while let Some(node) = ahead.pop() {
+        let first = ahead.len();
+        children(tree, node, &mut ahead);
+        ahead.get_mut(first..).unwrap_or_default().reverse();
+        let Node::Spec(spec) = node else {
+            continue;
+        };
+        let Spec::Type(s) = spec.kind() else {
+            continue;
+        };
+        let printed = print_type_spec(config, source, s);
+        let text = printed.map_or_else(|_| "error".to_owned(), |out| quote_bytes(&out));
+        let (pos, end) = (place(source, tree.pos(node)), place(source, tree.end(node)));
+        lines.push(format!("{pos} {end} {text}\n"));
+    }
+    lines.concat().into_bytes()
+}
 
 /// The start of a header, and what it asks to be printed.
 type Kind = (&'static str, Asked);
@@ -136,11 +166,12 @@ fn answer(input: &[u8]) -> String {
         || Cow::Borrowed(text.get(1..).unwrap_or_default()),
         |(_, path)| Cow::Owned(std::fs::read(Path::new(THIRD_PARTY).join(path)).unwrap()),
     );
-    let kinds: [Kind; 4] = [
+    let kinds: [Kind; 5] = [
         ("print ", Asked::File),
         ("types ", Asked::Fields(print_expr)),
         ("bare ", Asked::Fields(print_bare)),
         ("decls ", Asked::Decls),
+        ("specs ", Asked::TypeSpecs),
     ];
     let asked = kinds
         .into_iter()
@@ -175,7 +206,7 @@ where
 #[test]
 fn the_seeds_come_out_as_go_formats_them() {
     let compared = limited(|| recorded::compare(SEEDS, answer));
-    assert_eq!(compared, Ok(4200));
+    assert_eq!(compared, Ok(4750));
 }
 
 #[test]
