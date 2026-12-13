@@ -204,9 +204,8 @@ type parameters, and functions and methods without type parameters,
 with every statement and every expression. A generic type whose
 type parameter is named in the length of an array, other than as the
 whole length, is declined by `built`: only there could a value have
-the type of a type parameter. A package that gives a generic alias
-its type arguments is declined while it is checked (`instantiated`),
-and so is a struct type with a tag that is no UTF-8. An interface type with more than 12 methods, two of
+the type of a type parameter. A struct type with a tag that is no
+UTF-8 is declined while it is checked. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
 else (an import of `C`, a function with type parameters) is
 `Unchecked`, so no answer is ever half right. The
@@ -1310,20 +1309,24 @@ was made of the same type with identical arguments again, and puts
   (`monomorph`, after the unused imports). Go's vertices for
   defined types are for types declared in generic functions, which
   are not built.
-- An instance of a generic alias declines the package
-  (`instantiated`). The recorder knows it by an index expression
-  whose operand is a generic alias and that has an entry in
-  `Info.Instances` or a count error (`aliasGiven` in `built.go`), or
-  by a panic, which a record allows to be declined (`mayDecline`):
-  Go panics on an alias that is given type arguments before its
-  right-hand side is read. Go writes the alias and the type
-  arguments for the hash of the instance, and writing an interface
-  for a hash computes its type set: its errors come earlier than
-  they would, and a defined type that the interface embeds has its
-  underlying type from then on, also when Go finds later that a
-  value of it holds itself (`type A struct{ z A }; type V[P, Q any]
-  = interface{ A }; var _ V[int]` leaves `A` a struct). The slice
-  that makes instances of aliases must do what the hash does.
+- An instance of a generic alias is made at once (`instantiated`,
+  `new_alias` of `gotypes`): Go puts the type arguments into the
+  right-hand side of the alias where the instance is written, so
+  the instance is an alias of the result and nothing is unpacked
+  later. Go first writes the alias and the type arguments for the
+  hash of the instance (`hashes`), and panics there on an alias
+  whose right-hand side is not read yet (`type T[P any, Q T[int]] =
+  P`): the types are stuck. Writing an interface for a hash computes
+  its type set: its errors come earlier than they would, and a
+  defined type that the interface embeds has its underlying type
+  from then on, also when Go finds later that a value of it holds
+  itself (`type A struct{ z A }; type V[P, Q any] = interface{ A };
+  var _ V[int]` leaves `A` a struct). Then Go counts the type
+  arguments, for an alias at once and not with the delayed checks:
+  a wrong count is reported where the instance is written, and the
+  type is invalid. The delayed check (`check_instance`) notes the
+  instance, verifies the constraints and tells `mono` as for a
+  defined type; the generic type of either kind is `origin`.
 
 ## Positions
 

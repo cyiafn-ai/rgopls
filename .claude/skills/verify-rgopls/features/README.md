@@ -82,7 +82,7 @@ files beside the code.
 - [Type errors](./type-errors.md): the diagnostics of the type
   checker for the packages of a folder, on disk and as the editor
   changes a file, with codes, tags and related places, syntax errors,
-  a package with generic types and their instances, the packages rgopls does not
+  generic types and aliases with their instances, the packages rgopls does not
   check yet, and the same sessions played to gopls.
 - [Highlights](./highlights.md): `textDocument/documentHighlight`
   on names, keywords, import paths and format verbs, with a position

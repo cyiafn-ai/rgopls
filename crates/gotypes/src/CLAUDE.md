@@ -502,7 +502,10 @@ is Go's `Instantiate` without validation, which needs `implements`.
   and whether it failed. Its type parameters are those of the generic
   type, which `type_params` reads.
 - An instance of an alias is made whole, because Go substitutes the
-  right-hand side at once.
+  right-hand side at once. A checker counts the type arguments of
+  an alias itself, after `hashes` has written the hash of the
+  instance as Go does first, which panics on an alias that is not
+  read to its end.
 - An instance of a function type is the function type with the
   arguments in place and without type parameters.
 

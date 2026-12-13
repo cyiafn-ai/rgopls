@@ -2,7 +2,7 @@
 //! writes them: the last part of an answer.
 
 use gosyntax::ast::Expr;
-use gotypes::{Qualifier, Store, TypeId, expand, type_string};
+use gotypes::{Qualifier, Store, Type, TypeId, expand, type_string, unalias, under};
 
 use super::render::Writer;
 use crate::Instantiation;
@@ -30,7 +30,15 @@ pub(super) fn written(writer: &Writer<'_>) -> Vec<Made> {
 /// The type under each of the instances `made`, which is found when
 /// it is asked for, as the recorder asks: none where Go panics.
 pub(super) fn unders(store: &mut Store, made: &[Made]) -> Vec<Option<TypeId>> {
-    let under = |&(_, _, instance): &Made| expand(store, instance.typ);
+    let under = |&(_, _, instance): &Made| {
+        // An instance of an alias is what it stands for.
+        let typ = unalias(store, instance.typ);
+        if matches!(store.types.get(typ), Type::Named(_)) {
+            expand(store, typ)
+        } else {
+            under(store, typ)
+        }
+    };
     made.iter().map(under).collect()
 }
 

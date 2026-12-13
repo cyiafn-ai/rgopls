@@ -25,7 +25,7 @@
   which Go may never end.
 - `recorded.tsv`, `recorded2.tsv` and `recorded3.tsv` are what the
   recorder wrote with `-gate hand`, the first 1,200 records, the next
-  800 and the rest: Go's answers for the 1,421 packages written by
+  800 and the rest: Go's answers for the 1,478 packages written by
   hand, each at two Go versions, and for 3 at a version of their
   own. `random.tsv`, `random2.tsv` and
   `random3.tsv` are what it wrote with `-gate random`, 400 each of

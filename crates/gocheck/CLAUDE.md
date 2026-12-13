@@ -11,7 +11,8 @@ The checker is built in slices. So far it checks packages of
 constant, variable and type declarations (types made of names,
 pointers, arrays, slices, maps, channels, structs, functions and
 interfaces, also generic ones with type parameters and their
-constraints, and instances of generic defined types), with
+constraints, and instances of generic defined types and of
+generic aliases), with
 selectors of fields and
 methods, composite literals, index and slice expressions, type
 assertions and calls of functions, methods and the built-in
@@ -19,8 +20,8 @@ functions in their values, and functions and methods without type
 parameters, with every statement in their bodies and in those of
 function literals, and imports of packages that were checked into
 the same store and of package `unsafe`. It declines every other
-package, one that imports `C`, gives a generic alias its type
-arguments or has a function or a receiver with type parameters, so
+package, one that imports `C` or has a function or a receiver with
+type parameters, so
 that it never gives half an answer. The server checks the packages
 of a folder with it.
 
@@ -54,6 +55,7 @@ of a folder with it.
   and the packages they import, `unsafed.go` those that import
   package `unsafe`, `parametrized.go` those with generic types,
   `instanced.go` those with instances of generic types,
+  `aliased.go` those with instances of generic aliases,
   `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
@@ -75,13 +77,14 @@ of a folder with it.
 - `tools/gobench/` is the benchmark again, for Go's `go/types`:
   `main.go` is the program, `imports.go` its cases of two packages
   and of package `unsafe`, with the importer of both, and
-  `generics.go` its case of generic types.
+  `generics.go` its cases of generic types, of their instances and
+  of instances of aliases.
   It is its own Go module.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 4,045 packages
-without needing Go: 1,421 packages written by hand, each at two Go
+The gate compares with Go's recorded answers for 4,159 packages
+without needing Go: 1,478 packages written by hand, each at two Go
 versions (none and go1.12), and 3 at a version of their own
 (`versionedPackages`: what shows only between go1.12 and the
 newest version, such as `comparable` for a type that is comparable
@@ -202,6 +205,25 @@ shortest record that differs. `-run "check v= <words>"` prints Go's
 whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
+
+Later on 2026-12-13, with instances of generic aliases in the
+slice, all 1,314,735 answers of the two commands above and of three
+more files of 300,000 (`-seed 3` to `5`) agreed from the first run
+on. Go answered 1,241,244 of the packages in full, 320,812 of those
+declare a generic type. 66,487 are `unbuilt` on both sides (an
+import of `C`, a function or a receiver with type parameters, or a
+package on the way that is not built), where 74,380 were before:
+the rest gave a generic alias its type arguments. 2,727 are
+`endless`, 3,842 are `panic`, 200 are `silent`, 138 are `overflow`,
+and 97 are one of those three that may be `unbuilt`. Before this
+slice a record of a package with a generic type and an index
+expression allowed `unbuilt` beside a `panic`, an `overflow` or a
+`silent`, 3,522 records in all: now only a struct tag that is no
+UTF-8 does (`mayDecline`), so the checker is held to Go's panic on
+every other of them. The files found nothing that 57 packages by
+hand (`aliased.go`) had not: `gotypes` made instances of aliases
+before, proven by its own files, and the checker only had to count
+the type arguments where Go does.
 
 On 2026-12-13, with instances of generic defined types in the
 slice, all 1,313,810 answers of the two commands above and of three
@@ -676,6 +698,7 @@ nanoseconds for one check:
 | `check/unsafes` | 894,002 | 7,890,271 | 8.8 |
 | `check/generics` | 1,284,789 | 8,810,785 | 6.9 |
 | `check/instances` | 1,624,959 | 11,838,918 | 7.3 |
+| `check/aliases` | 1,379,072 | 10,377,516 | 7.5 |
 
 `check/asserts` was timed after the others, in five runs of its own
 on 2026-12-10, and `check/builtins` in three runs on 2026-12-11, as
@@ -742,11 +765,18 @@ arguments. `check/instances`, three runs on 2026-12-13
 declarations of eight kinds: a constraint interface, generic struct,
 map and slice types, variables and composite literals of their
 instances, struct types that embed and hold instances, and values
-that select through them.
+that select through them. `check/aliases`, three runs on 2026-12-13
+while a recording ran (`check/instances` took 1.64 ms and Go
+12.9 ms), is the same file with generic aliases of a struct, a map
+and a slice type in place of the generic defined types.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
-nothing. With instances of generic types the instructions of the 25
+nothing. With instances of generic aliases the instructions of the
+26 cases before that check one package are -0.07% to +0.03% of
+those of the checker before them (callgrind, 3 rounds each): an
+older case reaches one new test, whether the generic type of an
+instance is an alias. With instances of generic types the instructions of the 25
 cases before that check one package are -1.75% to +1.29% of those of
 the checker before them (callgrind, 3 rounds each): -1.75% for
 `check/asserts`, -1.73% for `check/selects`, -1.66% for
@@ -1371,6 +1401,32 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Instances of aliases
+
+The change for instances of generic aliases was broken on
+2026-12-13 in 22 places: each line that `src/instances.rs` got for
+an alias (the count before the instance is made, the hash before the
+count, the stuck types, the invalid type, the generic type and the
+name of an alias in `origin` and `counted`), and the lines of
+`gotypes` that only an instance of an alias reaches and that no
+checker reached before (`new_alias`, `hashes`, the alias in a
+substitution, in the hash and in `Compare::open`). 20 fail the
+gate's tests and 2 pass, also against 300,000 recorded packages:
+
+- 1 is `origin` giving the instance of an alias in place of its
+  generic alias: both have the same type parameters and the same
+  name, and nothing else is asked of it.
+- 1 is the hash of an instance of an alias written with what the
+  generic alias stands for in place of what the instance stands
+  for: two instances then share a hash more often, and the
+  comparison that follows tells them apart.
+
+The first round had one more that passed: the hash written without
+the type arguments where their count is wrong. A package by hand
+has it now, a type argument that is an alias whose right-hand side
+is not read yet beside a wrong count, where Go panics before it
+counts.
 
 ### Instances
 
