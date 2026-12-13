@@ -95,7 +95,8 @@ highlights of a file.
   names. Its `Around` gives the hover what it asks of the session
   (`hover::Sources`): the parse of the file that declares an object,
   whether that package is a test variant, the module of the package,
-  found as gopls's `findFileInDeps` walks the held packages, and
+  found as gopls's `findFileInDeps` walks the held packages, whether
+  that file is the hovered one, the sizes of types of the package, and
   `globs_match_path`, Go's `GOPRIVATE` test.
 - `references.rs` holds `textDocument/references`: the answer, and
   the references to an object, for which it works out the packages
@@ -932,8 +933,16 @@ of the file holds for every question gopls answers with `FileOf`.
   an exported named receiver that the innermost enclosing selector
   reaches, as `(pkg.Recv).name`. No link when `linksInHover` is off,
   `linkTarget` is empty, `GOPRIVATE` matches the path or the package is
-  a test variant; a module with a version names `path@version`. The
-  variable of a type-switch case gets `var v T`, its type in that
+  a test variant; a module with a version names `path@version`. A
+  field gets `field name T` and, after the one line is taken, ` //
+  through T1, T2` where the selector around it goes through embedded
+  fields, its tag as written, and at its declaration in the hovered
+  file ` // size=S, class=C, offset=O` (a number from ten on written
+  `N (0xN)`, the class only where Go's allocator rounds the size up,
+  no size or offset past a type that holds a type parameter of its
+  own). Its link names the type whose declaration holds it when that
+  is exported, else the last exported type on the way of the selector
+  around it. The variable of a type-switch case gets `var v T`, its type in that
   clause, with no package.
   A function without results, a node that is no name and no
   expression, an expression the checker gave no type, and a literal
@@ -1124,10 +1133,10 @@ it is `diagnoseChangedViews` (`round.rs`).
   the cases of a type switch`, `of constants` (an expression with a
   value that gopls shows: any
   but a literal, a character, a number to another base than ten, a
-  string with a backslash), `of names other than variables`, `of
-  fields`, `of names in selections through embedded fields`, `of names
+  string with a backslash), `of names other than variables`, `of names
   whose doc comment may hold a doc link` (any `[` in the comment), `of
-  exported names of the standard library`, and the links of the
+  exported names of the standard library` (a package outside every
+  module whose path has no dot), and the links of the
   documentation viewer of gopls (`linksInHover` set to `gopls`);
   `rgopls: hovers in a file that gopls changes ten times are not
   built yet`; the message for a node without a place; and `rgopls:

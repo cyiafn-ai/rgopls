@@ -47,8 +47,9 @@ can do, and asks here. An answer that needs types is handed what
   it reads of the texts of other files.
 - `hover/` is what an editor shows for a selection: gopls's
   `golang.Hover` as far as it is built, which is the order gopls
-  looks at a selection in, the hover of a `return` and of an
-  expression that is no name and no constant, the selections without
+  looks at a selection in, the hover of a `return`, of an
+  expression that is no name and no constant and of a variable or a
+  field, the selections without
   one, and `Told::text`, gopls's `formatHover`. Everything else
   gopls shows is an `Unbuilt`.
 - `objectpath/` is the name of an object within its package, by
@@ -257,6 +258,21 @@ that every checked object has. Keystroke plus hover of a parameter
 takes 0.23 ms against 1.63 for gopls in a file of 100 functions,
 2.67 against 17.70 for 2,000 and 2.09 against 9.80 in a package of
 20 files of 100; peak 6, 21 and 19 MB against 128, 184 and 162.
+
+Hovers of fields, 2026-12-13: the same 5,000 random sessions show
+10,507 of gopls's 13,437 hovers, every field among them, and the six
+seed sessions of `hoveredfield.tsv` are answered as gopls answers.
+The size classes equal what Go 1.27 gives for all 65,537 sizes up to
+64 KiB. Of 28 deliberate breaks of `hover/field.rs`, `hover/size.rs`
+and the request the gate catches 27, after seeds were added for
+fields whose type holds a type parameter, a recursive type, an
+offset of ten, a use at the offset of the declaration in another
+file and a module whose path has no dot. The one that passes is the
+refusal of fields of the standard library, which no recorded session
+can check. Keystroke plus hover of a field takes 0.25 ms against 1.97
+for gopls in a file of 100 functions, 3.14 against 19.27 for 2,000
+and 3.08 against 11.67 in a package of 20 files of 100; peak 6, 22
+and 21 MB against 128, 282 and 166.
 
 Folding:
 

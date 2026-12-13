@@ -13,16 +13,25 @@ the rules as the request sees them.
   `findDeclInfo` and `chooseDocComment`, the comment of the
   specification, of its declaration, or the one ending on the line
   above an assignment.
+- `field.rs` is what the hover of a field adds: the embedded
+  fields a selection goes through (x/tools'
+  `ImplicitFieldSelections`), the type its link names, its tag, and
+  the fields of the struct around its declaration.
 - `expr.rs` is the hover of an expression that is no name and no
   constant: its kind in the words of x/tools' `NodeDescription`, and
   its type as the file would write it, with the names its imports
   give.
-- `name.rs` is the hover of a name with an object: a variable (its
+- `name.rs` is the hover of a name with an object: a variable or a
+  field (its
   `ObjectString`, doc comment, synopsis and pkg.go.dev link, with the
   receiver gopls finds in the enclosing selector) and the variable of
   a type-switch case. `Sources` is what it asks of the server: the
   file that declares an object, whether it is a test variant, its
   module, and whether `GOPRIVATE` matches a path.
+- `size.rs` is the size, size class and offset gopls shows at the
+  declaration of a field (`computeSizeOffsetInfo`, `sizeClass`, with
+  Go 1.27's size classes), and x/tools' `typeparams.Free`, without
+  the terms of an interface: no type that has a size holds one.
 - `told.rs` is `Told`, gopls's `hoverResult`, and `Told::text`,
   gopls's `formatHover`: the text for each `hoverKind`, with the
   documentation as Markdown where the editor reads it.
@@ -33,8 +42,10 @@ show an empty text for it with its range, as in gopls. A variable has
 a signature, documentation and a link: `Told::text` writes the
 sections of `formatHover` with a rule between them in Markdown.
 
-Refused by name in `name.rs`: names that are not variables, fields,
-a receiver reached through embedded fields (gopls's
-`searchForEnclosing` walks the path), doc comments that may hold a
-doc link (gopls appends link definitions), and exported package-level
-names of the standard library (gopls adds the "Added in" footer).
+Refused by name in `name.rs`: names that are not variables, doc
+comments that may hold a doc link (gopls appends link definitions),
+and exported package-level names and fields of the standard library
+(gopls adds the "Added in" footer). gopls knows the standard library
+by a list of its package paths; rgopls takes a package outside every
+module whose path has no dot for one, so it also refuses such a
+package of GOPATH mode, where gopls answers.

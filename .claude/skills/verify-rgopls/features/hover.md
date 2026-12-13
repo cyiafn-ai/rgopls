@@ -19,6 +19,10 @@ variable, and where gopls shows nothing, for a Go file whose package it checks. 
   With `hoverKind` `SynopsisDocumentation` the text is the kind of
   expression, such as `binary + operation`; with `SingleLine` and
   `NoDocumentation` it is empty.
+- On a field: `field name T`, with ` // through T1` after it where a
+  selection goes through embedded fields, its tag, and at its
+  declaration ` // size=S, offset=O`; its link names the struct type,
+  `(pkg.T).name`.
 - On a variable: `var name T`, written as the file names packages,
   as the signature, the text of its doc comment, and for an exported
   package-level variable a link `[`pkg.Name` on pkg.go.dev](https://pkg.go.dev/path#Name)`
@@ -42,7 +46,7 @@ variable, and where gopls shows nothing, for a Go file whose package it checks. 
   a file of a kind without hovers `null`.
 - A session without a view answers code 0, `no views`, and after
   `shutdown` it is `session is shut down`.
-- On a name that is not a variable, a field, an import, the package name, a constant that gopls
+- On a name that is not a variable, an import, the package name, a constant that gopls
   shows, a case of a type switch, a directive
   and a doc link, and in assembly, template, `go.mod` and `go.work`
   files: code 0, `rgopls: hovers ... are not built yet`. A file of a
@@ -120,8 +124,12 @@ Expect, in `hover-var`: id 2, on `sum` in `return sum`, the value
 `Name` in `lib.Name`, the signature `var lib.Name string`, a rule,
 `Name is a name.`, a rule and
 "[`lib.Name` on pkg.go.dev](https://pkg.go.dev/example.com/typed/lib#Name)";
-id 4, on `t`, `var t T`; id 5, on `ts`, `var ts []T`.
-`hover-same-var` prints `same: 12 lines, the last is "exit code 0"`.
+id 4, on `t`, `var t T`; id 5, on `ts`, `var ts []T`; id 6, on
+`Count` in `t.Count`, "```go\nfield Count int\n```", a rule and
+"[`(typed.T).Count` on pkg.go.dev](https://pkg.go.dev/example.com/typed#T.Count)";
+id 7, on `Count` in the declaration of `T`, the same with
+` // size=8, offset=0` after `int`.
+`hover-same-var` prints `same: 14 lines, the last is "exit code 0"`.
 
 Expect, in `hover-name`: id 2, on `total`, `rgopls: hovers of names
 other than variables are not built yet`; id 3, on `lib`, the same; id 4, on the import path,
@@ -138,7 +146,7 @@ so there is no `same` drive.
   functions, so a package that imports it is not checked yet and
   answers the refusal.
 - The recorded proof is the seed sessions of
-  `crates/rgopls/src/serve/tests/hovered.tsv`, `hoveredexpr.tsv` and
-  `hoveredvar.tsv`
+  `crates/rgopls/src/serve/tests/hovered.tsv`, `hoveredexpr.tsv`,
+  `hoveredvar.tsv` and `hoveredfield.tsv`
   and the random ones of
   `record.sh hovered`. This drive shows the binary.
