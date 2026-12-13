@@ -26,6 +26,7 @@ highlight/issue68918.txt
 highlight/issue79335.txt
 highlight/switchbreak.txt
 hover/aliaspointer.txt
+hover/embeddedmethods.txt
 hover/issue74361.txt
 hover/issue75975.txt
 hover/issue78553.txt

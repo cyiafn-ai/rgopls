@@ -62,24 +62,74 @@ fn write_prefix(store: &Store, out: &mut String, object: &Object, spelling: Spel
     }
 }
 
+/// How a receiver is written before the name of a method.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Receiver {
+    /// As Go writes it: `(T).`.
+    Go,
+    /// As gopls's hover writes it: with the name of the receiver, if it
+    /// has one that is not `_`, and a space after it: `(r T) `.
+    Named,
+}
+
+/// Appends the receiver `recv` of a method in parentheses, as `style`
+/// says, with what follows it before the name.
+fn write_receiver(
+    store: &Store,
+    out: &mut String,
+    recv: &Object,
+    spelling: Spelling<'_>,
+    style: Receiver,
+) {
+    out.push('(');
+    if let Some(Type::Interface(_)) = recv.typ.map(|typ| store.types.get(typ)) {
+        out.push_str("interface");
+    } else {
+        let name = store.names.get(recv.name);
+        if style == Receiver::Named && !name.is_empty() && name != "_" {
+            out.push_str(name);
+            out.push(' ');
+        }
+        write_type(store, out, recv.typ, spelling);
+    }
+    out.push_str(if style == Receiver::Named { ") " } else { ")." });
+}
+
 /// Appends the name of the function `object` with its receiver or its
-/// package, as Go's `writeFuncName`.
-fn write_func_name(store: &Store, out: &mut String, object: &Object, spelling: Spelling<'_>) {
+/// package, as Go's `writeFuncName`, with the receiver written as
+/// `style` says.
+fn write_func_name(
+    store: &Store,
+    out: &mut String,
+    object: &Object,
+    spelling: Spelling<'_>,
+    style: Receiver,
+) {
     if let Some(signature) = signature_of(store, object) {
         let recv = signature.recv.and_then(|recv| store.objects.get(recv));
         if let Some(recv) = recv {
-            out.push('(');
-            if let Some(Type::Interface(_)) = recv.typ.map(|typ| store.types.get(typ)) {
-                out.push_str("interface");
-            } else {
-                write_type(store, out, recv.typ, spelling);
-            }
-            out.push_str(").");
+            write_receiver(store, out, recv, spelling, style);
         } else {
             write_prefix(store, out, object, spelling);
         }
     }
     out.push_str(store.names.get(object.name));
+}
+
+/// Appends the text of the function `object`: `func`, its name with
+/// its receiver written as `style` says, and its signature.
+fn write_func(
+    store: &Store,
+    out: &mut String,
+    object: &Object,
+    spelling: Spelling<'_>,
+    style: Receiver,
+) {
+    out.push_str("func ");
+    write_func_name(store, out, object, spelling, style);
+    if let Some(signature) = signature_of(store, object) {
+        write_signature(store, out, signature, spelling);
+    }
 }
 
 /// The name of the function `obj` with its receiver or its package, as
@@ -88,7 +138,13 @@ fn write_func_name(store: &Store, out: &mut String, object: &Object, spelling: S
 pub fn full_name(store: &Store, obj: ObjId) -> String {
     let mut out = String::new();
     if let Some(object) = store.objects.get(obj) {
-        write_func_name(store, &mut out, object, Qualifier::Path.into());
+        write_func_name(
+            store,
+            &mut out,
+            object,
+            Qualifier::Path.into(),
+            Receiver::Go,
+        );
     }
     out
 }
@@ -112,6 +168,23 @@ pub fn func_string(
     let mut out = String::with_capacity(ROOM);
     out.push_str(store.names.get(object.name));
     write_bare_signature(store, &mut out, signature, qualifier).then_some(out)
+}
+
+/// The text of the function `obj` as gopls's hover writes it: as Go's
+/// `ObjectString`, but with the name of the receiver and a space in
+/// place of the dot after it.
+#[must_use]
+pub fn method_string<'a, S: Into<Spelling<'a>>>(
+    store: &'a Store,
+    obj: ObjId,
+    spelling: S,
+) -> String {
+    let mut out = String::with_capacity(ROOM);
+    let Some(object) = store.objects.get(obj) else {
+        return out;
+    };
+    write_func(store, &mut out, object, spelling.into(), Receiver::Named);
+    out
 }
 
 /// The text of `obj`, as Go's `ObjectString`.
@@ -164,11 +237,7 @@ fn write_kind(store: &Store, out: &mut String, object: &Object, qf: Spelling<'_>
             return false;
         }
         ObjKind::Func { .. } => {
-            out.push_str("func ");
-            write_func_name(store, out, object, qf);
-            if let Some(signature) = signature_of(store, object) {
-                write_signature(store, out, signature, qf);
-            }
+            write_func(store, out, object, qf, Receiver::Go);
             return false;
         }
         ObjKind::Nil => {

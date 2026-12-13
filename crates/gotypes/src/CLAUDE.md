@@ -89,8 +89,10 @@
   whose terms a question about a type parameter goes through.
 - `objstring.rs` is the text of an object and `is_alias`: Go's
   `ObjectString`, `object_string_as`, an object written with
-  another type (gopls's hover of a type-switch variable), and
-  `func_string`, how an error message writes a method.
+  another type (gopls's hover of a type-switch variable),
+  `method_string`, a function as gopls's hover writes it (with the
+  name of its receiver and a space after it), and `func_string`, how
+  an error message writes a method.
 - `sizes.rs` is `Sizes`, the size and the alignment of a type and the
   offsets of fields for a compiler and an architecture: Go's
   `sizes.go`, `gcsizes.go` and `gccgosizes.go`. `is_endless` says

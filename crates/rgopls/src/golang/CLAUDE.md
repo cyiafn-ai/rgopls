@@ -48,8 +48,8 @@ can do, and asks here. An answer that needs types is handed what
 - `hover/` is what an editor shows for a selection: gopls's
   `golang.Hover` as far as it is built, which is the order gopls
   looks at a selection in, the hover of a `return`, of an
-  expression that is no name and no constant and of a variable or a
-  field, the selections without
+  expression that is no name and no constant and of a variable, a
+  field, a function, a constant or a label, the selections without
   one, and `Told::text`, gopls's `formatHover`. Everything else
   gopls shows is an `Unbuilt`.
 - `objectpath/` is the name of an object within its package, by
@@ -273,6 +273,23 @@ can check. Keystroke plus hover of a field takes 0.25 ms against 1.97
 for gopls in a file of 100 functions, 3.14 against 19.27 for 2,000
 and 3.08 against 11.67 in a package of 20 files of 100; peak 6, 22
 and 21 MB against 128, 282 and 166.
+
+Hovers of functions, methods, constants and labels, 2026-12-13: the
+same 5,000 random sessions show 10,838 of gopls's 13,437 hovers; of
+the rest 1,313 are built-ins and 549 types and package names, refused
+by name. The four seed sessions of `hoveredfunc.tsv` show all 204 of
+gopls's hovers the same. Of 20 deliberate breaks of
+`hover/signature.rs` and `hover/name.rs` the gate catches 16, after
+seeds were added for a method of an interface literal and a constant
+over two lines; two broke code that did nothing and is gone (a second
+check that a constant's declaration differs from its value, a package
+for labels, which the checker gives them). The two that pass need the
+standard library, which no recorded session has: a constant of type
+`time.Duration` and the refusal of its methods. Keystroke plus hover
+of a function at its declaration takes 0.26 ms against 2.12 for gopls
+in a file of 100 functions, 4.33 against 19.78 for 2,000 and 3.45
+against 13.46 in a package of 20 files of 100; peak 6, 22 and 20 MB
+against 128, 188 and 168.
 
 Folding:
 

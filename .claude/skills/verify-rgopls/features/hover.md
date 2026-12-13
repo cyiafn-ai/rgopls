@@ -3,7 +3,8 @@
 What an editor shows when the pointer rests on a place is
 `textDocument/hover`. rgopls answers it as gopls v0.24.0 does on a
 `return`, on an expression that is no name and no constant, on a
-variable, and where gopls shows nothing, for a Go file whose package it checks. Everything else gopls shows there is refused by name.
+variable, a field, a function, a method, a constant or a label, and
+where gopls shows nothing, for a Go file whose package it checks. Everything else gopls shows there is refused by name.
 
 ## Sub-features
 
@@ -23,6 +24,11 @@ variable, and where gopls shows nothing, for a Go file whose package it checks. 
   selection goes through embedded fields, its tag, and at its
   declaration ` // size=S, offset=O`; its link names the struct type,
   `(pkg.T).name`.
+- On a function: `func name(params) results`, a method `func (r T)
+  name(params) results` with its receiver's name; a constant `const
+  name T = V`, with the expression that declares it in place of `V`
+  and the value in a comment where the two differ; a label `label
+  name`. Links as for a variable, a method's naming its receiver type.
 - On a variable: `var name T`, written as the file names packages,
   as the signature, the text of its doc comment, and for an exported
   package-level variable a link `[`pkg.Name` on pkg.go.dev](https://pkg.go.dev/path#Name)`
@@ -46,7 +52,7 @@ variable, and where gopls shows nothing, for a Go file whose package it checks. 
   a file of a kind without hovers `null`.
 - A session without a view answers code 0, `no views`, and after
   `shutdown` it is `session is shut down`.
-- On a name that is not a variable, an import, the package name, a constant that gopls
+- On a type, a package name, a built-in, an import, the package name, a constant that gopls
   shows, a case of a type switch, a directive
   and a doc link, and in assembly, template, `go.mod` and `go.work`
   files: code 0, `rgopls: hovers ... are not built yet`. A file of a
@@ -80,6 +86,8 @@ $C capture "$RUN" hover-same-expr -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-
 $C capture "$RUN" hover-name -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-name.jsonl target/release/rgopls"
 $C capture "$RUN" hover-var -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-var.jsonl target/release/rgopls"
 $C capture "$RUN" hover-same-var -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-var.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" hover-func -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-func.jsonl target/release/rgopls"
+$C capture "$RUN" hover-same-func -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-func.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" hover-clear -- sh -c ': > target/verify-answers/listing'
 ```
 
@@ -131,8 +139,14 @@ id 7, on `Count` in the declaration of `T`, the same with
 ` // size=8, offset=0` after `int`.
 `hover-same-var` prints `same: 14 lines, the last is "exit code 0"`.
 
-Expect, in `hover-name`: id 2, on `total`, `rgopls: hovers of names
-other than variables are not built yet`; id 3, on `lib`, the same; id 4, on the import path,
+Expect, in `hover-func`: id 2, on `total`, "```go\nfunc total(ts []T)
+(sum int)\n```" with the range 7:5 to 7:10; id 3, on `asm`, "```go\nfunc
+asm() int\n```", no link since it is not exported.
+`hover-same-func` prints `same: 10 lines, the last is "exit code 0"`.
+
+Expect, in `hover-name`: id 2, on `T` in its declaration, `rgopls:
+hovers of names of types and packages are not built yet`; id 3, on
+`lib`, the same; id 4, on the import path,
 `rgopls: hovers of imports are not built yet`. gopls answers there,
 so there is no `same` drive.
 
@@ -147,6 +161,6 @@ so there is no `same` drive.
   answers the refusal.
 - The recorded proof is the seed sessions of
   `crates/rgopls/src/serve/tests/hovered.tsv`, `hoveredexpr.tsv`,
-  `hoveredvar.tsv` and `hoveredfield.tsv`
+  `hoveredvar.tsv`, `hoveredfield.tsv` and `hoveredfunc.tsv`
   and the random ones of
   `record.sh hovered`. This drive shows the binary.

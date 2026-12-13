@@ -136,15 +136,24 @@ fn the_seeds_with_hovers_of_fields_get_the_answers_of_gopls() {
     assert_eq!(sessions, Ok(6));
 }
 
-/// gopls shows the value of a constant, the character that a literal
-/// stands for and the declaration of what a name means. None of that
-/// is built.
+/// The seeds in which an editor asks for the hovers of functions,
+/// methods, constants and labels: the receivers of methods, the
+/// declarations of constants beside their values, and their links.
+#[test]
+fn the_seeds_with_hovers_of_functions_get_the_answers_of_gopls() {
+    let sessions = recorded::compare_on(8, include_bytes!("hoveredfunc.tsv"), answer);
+    assert_eq!(sessions, Ok(4));
+}
+
+/// gopls shows the value of a constant expression, the character that
+/// a literal stands for, the declaration of a type and the
+/// documentation of a built-in. None of that is built.
 #[test]
 fn hovers_of_constants_and_names_are_refused() {
     let recorded = include_bytes!("hovered.tsv");
     let last = r#"\\t\\t\\\"b\\\"\\n"#;
     let constant = "hovers of constants";
-    let cases: [Case<'_>; 5] = [
+    let cases: [Case<'_>; 7] = [
         (2, last, r"\\t\\t0x10\\n", constant),
         (2, last, r"\\t\\t'b'\\n", constant),
         (2, last, r"\\t\\t(1)\\n", constant),
@@ -152,9 +161,11 @@ fn hovers_of_constants_and_names_are_refused() {
         (
             2,
             last,
-            r"\\t\\tplain\\n",
-            "hovers of names other than variables",
+            r"\\t\\tT\\n",
+            "hovers of names of types and packages",
         ),
+        (2, last, r"\\t\\tnil\\n", "hovers of built-ins"),
+        (2, last, r"\\t\\ttrue\\n", "hovers of built-ins"),
     ];
     refused(recorded, &cases);
 }

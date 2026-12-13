@@ -237,8 +237,7 @@ pub struct Object {
     pub name: Name,
     /// The type.
     pub typ: Option<TypeId>,
-    /// The package it belongs to: none for a label and for an object of
-    /// the universe.
+    /// The package it belongs to: none for an object of the universe.
     pub pkg: Option<PkgId>,
     /// The scope it is declared in: none for a method and a field.
     pub parent: Option<ScopeId>,

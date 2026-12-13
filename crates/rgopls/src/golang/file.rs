@@ -128,6 +128,17 @@ impl File {
         }
     }
 
+    /// The file as Go's printer reads it with the file set of the
+    /// file: the text, the tree and where its lines start.
+    #[must_use]
+    pub fn source(&self) -> gofmt::Source<'_> {
+        gofmt::Source {
+            src: self.src(),
+            tree: self.tree(),
+            lines: &self.mended.parsed.lines,
+        }
+    }
+
     /// The line of `pos` from 1: gopls's `safetoken.Line`, which
     /// counts the lines of the text and reads no `//line` comment.
     #[must_use]
