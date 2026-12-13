@@ -86,6 +86,9 @@ func answer(header string, src []byte) (out []byte, ok bool) {
 	if fields[0] == "bare" {
 		return fieldTypes(&config, fset, token.NewFileSet(), file), true
 	}
+	if fields[0] == "decls" {
+		return declsAlone(&config, fset, file), true
+	}
 	if err := config.Fprint(&buf, fset, file); err != nil {
 		return nil, false
 	}
@@ -129,6 +132,34 @@ func fieldTypes(config *printer.Config, fset, shown *token.FileSet, file *ast.Fi
 	var out bytes.Buffer
 	for _, one := range all {
 		fmt.Fprintf(&out, "%d %d %s\n", one.pos, one.end, one.text)
+	}
+	return out.Bytes()
+}
+
+// declsAlone prints, each alone, every declaration of the file with
+// its Doc set to nil, as gopls's hoverBuiltin prints the declaration of
+// a built-in. It writes a line for each with where it starts and ends
+// and what Fprint writes for it.
+func declsAlone(config *printer.Config, fset *token.FileSet, file *ast.File) []byte {
+	var out bytes.Buffer
+	for _, decl := range file.Decls {
+		switch d := decl.(type) {
+		case *ast.GenDecl:
+			copied := *d
+			copied.Doc = nil
+			decl = &copied
+		case *ast.FuncDecl:
+			copied := *d
+			copied.Doc = nil
+			decl = &copied
+		}
+		var buf bytes.Buffer
+		text := "error"
+		if err := config.Fprint(&buf, fset, decl); err == nil {
+			text = strconv.Quote(buf.String())
+		}
+		pos, end := fset.Position(decl.Pos()).Offset, fset.Position(decl.End()).Offset
+		fmt.Fprintf(&out, "%d %d %s\n", pos, end, text)
 	}
 	return out.Bytes()
 }
@@ -197,6 +228,8 @@ var headers = []string{
 	"types 6 8 0",
 	"bare 0 0 0",
 	"bare 6 8 0",
+	"decls 0 8 0",
+	"decls 6 8 0",
 }
 
 // goFiles returns the paths under root of the files that have one of
@@ -238,6 +271,7 @@ func main() {
 			r.file("print 0 8 0", path)
 			r.file("types 0 0 0", path)
 			r.file("bare 0 0 0", path)
+			r.file("decls 0 8 0", path)
 		}
 		return
 	}

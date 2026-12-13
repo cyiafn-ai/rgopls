@@ -293,6 +293,29 @@ pub fn decl(p: &mut Printer<'_>, d: DeclId) {
     }
 }
 
+/// Go's `decl` for a copy of `d` whose `Doc` is nil.
+pub fn undocumented(p: &mut Printer<'_>, d: DeclId) {
+    let tree = p.source.tree;
+    match d.kind() {
+        Decl::Bad(_) => decl(p, d),
+        Decl::Gen(id) => gen_decl(
+            p,
+            GenDecl {
+                doc: None,
+                ..tree.get(id)
+            },
+        ),
+        Decl::Func(id) => func_decl(
+            p,
+            d,
+            FuncDecl {
+                doc: None,
+                ..tree.get(id)
+            },
+        ),
+    }
+}
+
 /// Go's `numLines`: how many lines of the source `d` is on. The parser
 /// gives every declaration a start and an end.
 fn num_lines(p: &Printer<'_>, d: DeclId) -> usize {
