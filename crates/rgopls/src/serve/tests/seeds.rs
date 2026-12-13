@@ -231,6 +231,20 @@ fn the_seeds_with_highlights_get_the_answers_of_gopls() {
     assert_eq!(recorded::compare_on(8, recorded, answer), Ok(22));
 }
 
+/// And every seed in which an editor asks for definitions: in every
+/// state of the session, of files on disk and open, with and without
+/// a range, at places outside the file, of files of other kinds and
+/// without a package, in a package made for a test, in a broken
+/// file, right after a change, at imports that are not listed, and
+/// at every token of a package that imports a library, `unsafe` and
+/// a function in assembly.
+#[cfg(unix)]
+#[test]
+fn the_seeds_with_definitions_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("defined.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(19));
+}
+
 /// gopls highlights assembly and template files with parsers of its
 /// own, checks the types of every package, also of one the `go`
 /// command found something wrong with, and logs the tenth change of
@@ -276,5 +290,79 @@ fn highlights_that_are_not_built_are_refused() {
         // The answers are quoted as Go quotes a string.
         let refusal = format!(r#"\"message\":\"rgopls: {what} "#);
         assert!(answered.contains(&refusal), "{answered}");
+    }
+}
+
+/// gopls finds definitions in assembly and template files with
+/// parsers of its own, looks for the names of linkname and embed
+/// directives and of doc links, checks the types of every package,
+/// logs the tenth change of its repair of a file, names the folder
+/// of a view without the package `builtin` as the editor wrote it,
+/// answers with positions of its own for a file whose package clause
+/// is broken, and dies of a `builtin` file whose `error` has no
+/// method, none of which is built. The seeds ask about none of them; changed to one,
+/// each is refused.
+#[cfg(unix)]
+#[test]
+fn definitions_that_are_not_built_are_refused() {
+    let recorded = include_bytes!("defined.tsv");
+    let line = r"\\t\\treturn t.N + n, nil";
+    let cases = [
+        (4, "defs/f.txt", "defs/x.s", "definitions in assembly files"),
+        (5, "plaintext", "gotmpl", "definitions in template files"),
+        (
+            2,
+            line,
+            "//go:linknames t.N + n, nil",
+            "definitions of linkname directives",
+        ),
+        (
+            2,
+            line,
+            "//go:embed t.N + n, nil",
+            "definitions of embed directives",
+        ),
+        (
+            2,
+            line,
+            "// [t.N] + n, nil",
+            "definitions of doc links in comments",
+        ),
+        (
+            2,
+            "func sum(xs ...int)",
+            "func sum[S any](xs ...int)",
+            "checking the types of packages",
+        ),
+        (
+            2,
+            "// E is embedded.",
+            r"func f() {\\nif a\\nif b\\nif c\\nif d\\nif e\\nif f\\nif g\\nif h\\nif i\\nif j\\nif k\\n}",
+            "definitions in a file that gopls changes ten times",
+        ),
+        (
+            1,
+            r#"\"ImportPath\":\"builtin\""#,
+            r#"\"ImportPath\":\"built/in\""#,
+            "definitions of built-ins without the package builtin",
+        ),
+        (
+            8,
+            r"\\npackage lib\\n\\n// Named has a name.",
+            r"\\nackage lib\\n\\n// Named has a name.",
+            "definitions in a file without a package clause",
+        ),
+        (
+            10,
+            r"type error interface {\\n\\tError() string\\n\\tMore()\\n}",
+            "type error int",
+            "gopls dies of a builtin file",
+        ),
+    ];
+    for (place, old, new, what) in cases {
+        let answered = answer_after(&input_of(recorded, place), old, new);
+        // The answers are quoted as Go quotes a string.
+        let refusal = format!(r#"\"message\":\"rgopls: {what} "#);
+        assert!(answered.contains(&refusal), "{what}: {answered}");
     }
 }

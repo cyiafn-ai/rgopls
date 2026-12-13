@@ -60,8 +60,10 @@ highlights of a file.
   a request about a file starts with; `kind_of`, gopls's
   `Snapshot.FileKind`; `read_go`, which reads the Go file of a
   request for an answer, and `parse_go`, gopls's `ParseGo`, its last
-  step; `selection`, the range or position of a request about a
-  place.
+  step; `place`, which a request about a place starts with, and
+  `Asked`, what it finds: the range or position, the file, its view
+  and its kind; `UNPLACED`, the refusal for a node of a mended tree that
+  has no place.
 - `folding.rs` holds `textDocument/foldingRange`: it finds the file
   and writes what `crate::golang::folding` folds in it.
 - `selection.rs` holds `textDocument/selectionRange`: it writes the
@@ -72,13 +74,18 @@ highlights of a file.
 - `highlight.rs` holds `textDocument/documentHighlight`: it writes
   what `crate::golang::highlight` highlights in the checked package
   of the file.
+- `definition.rs` holds `textDocument/definition`: it asks
+  `crate::golang::definition` where the selection leads and reads
+  what that names: the files of an imported package, the package
+  clauses of the package, the file that declares an object
+  (`Typed::place`), the files of the built-ins and the assembly.
 - `format.rs` holds `textDocument/formatting`: the edits, by
   `godiff`, from the text to what `gofmt` prints for a Go file and
   what `gomodfile` prints for a `go.mod` or `go.work` file.
 - `checking.rs` is the types of the packages a diagnosis or a
   request is about: `package_of` is gopls's
   `NarrowestPackageForFile`, the checked package of a file for a
-  request, and
+  request, with what the `go` command listed of it, and
   `packages` checks them with `crate::typecheck` and adds what is
   wrong to the report, gopls's `Snapshot.PackageDiagnostics`, and
   `workspace` does so for the packages a view works on, the part of
@@ -786,7 +793,7 @@ of the file holds for every question gopls answers with `FileOf`.
   the loads.
 - `textDocument/documentHighlight` and the other requests about a
   place take gopls's own `range` beside the `position`
-  (`lookup::selection`): a range that is missing or all zero is the
+  (`lookup::place`, which such a request starts with): a range that is missing or all zero is the
   position, and a position outside the range is code 0, `position
   <line>:<character> is outside the provided range
   <line>:<character>-<line>:<character>.`, before anything else is
@@ -796,7 +803,9 @@ of the file holds for every question gopls answers with `FileOf`.
   package of the file with the fewest files for the compiler that is
   not made for the test of another package, after it asked the `go`
   command about a file without a package (`checking::package_of`,
-  `orphans::seek`), and checks its types. A file that still has no
+  `orphans::seek`), and checks its types. The package is looked up
+  by the name of the file as the editor wrote it, so a file named
+  the long way round, `lib/../a.go`, has none. A file that still has no
   package is logged with type 1, `no highlight: getting package for
   Highlight: no package metadata for file <URI>`, and the answer is
   `null`. So is a selection that is not in the file, with gopls's
@@ -812,6 +821,35 @@ of the file holds for every question gopls answers with `FileOf`.
   a package of 20 files of 100, where every file is parsed again;
   peak 6, 21 and 19 MB against 127, 185 and 160 (best median of five
   runs of 100 changes, over a pipe, both with the same answers).
+
+- Definitions (`definition.rs`): a template or assembly file is
+  refused, and a file of any other kind but Go is code 0, `can't
+  find definitions for file type <kind>`. For a Go file the package
+  is found and checked as for highlights; a file without one is code
+  0, `no package metadata for file <URI>`, and so is a selection
+  that is not in the file, with gopls's words. The answer is a list
+  of `{"uri":...,"range":...}` or `null`, never an empty list. An
+  import path leads to every file for the compiler of the imported
+  package that can be read, each from its `package` to the end of
+  its imports or of its name; an import that the `go` command did
+  not list, or listed without a package, is `failed to resolve
+  import "<path>"`, and a package without such a file, as `unsafe`
+  is when its file is not Go's, `package "<id>" has no readable
+  files`. The package name leads to the name in the first file of
+  the package with a package comment, or else in the file itself.
+  An object leads to its name in the file that declares it, found
+  by the position the checker gave it (`Typed::place`) in the text
+  the file has now: a file on disk that gopls mended is named at the
+  offsets of the mended text, as in gopls. The name of an import is
+  as long as the quoted path when it is the name of the package,
+  which is gopls's guess that the name is not written; where it is
+  written the range is wrong in the same way. A built-in leads to
+  the file of the package `builtin` that the view loaded, or the
+  first Go file of the package `unsafe`, read as the editor has it;
+  a name it does not declare is `internal error: no object for
+  <name>`. A function without a body leads to its `TEXT` line in the
+  first assembly file of the package that has one, or `can't find
+  non-Go definition of <name>`.
 
 ## Files in a session with views
 
@@ -911,8 +949,8 @@ it is `diagnoseChangedViews` (`round.rs`).
 - Only what is listed above is built. A method that gopls has and this
   does not is answered with code 0 and `rgopls: the method "<Function>"
   is not built yet`. Of the questions about Go code only folding
-  ranges, selection ranges, document symbols, formatting and
-  highlights are answered.
+  ranges, selection ranges, document symbols, formatting,
+  highlights and definitions are answered.
 - Highlights answer code 0 where they are not built: `rgopls:
   highlights in assembly files are not built yet` and `rgopls:
   highlights in template files are not built yet` for files gopls
@@ -926,6 +964,34 @@ it is `diagnoseChangedViews` (`round.rs`).
   logs a position of its file set.
 - gopls answers highlights in the order of a Go map, which differs
   from run to run. Here they are in the order of the text.
+- Definitions answer code 0 where they are not built: `rgopls:
+  definitions in assembly files are not built yet` and `rgopls:
+  definitions in template files are not built yet`; the message for
+  a package that is not checked; `rgopls: definitions of linkname
+  directives are not built yet` for any selection on a line that
+  starts with `//go:linkname`, `rgopls: definitions of embed
+  directives are not built yet` for one that starts with
+  `//go:embed`, and `rgopls: definitions of doc links in comments
+  are not built yet` for any selection in a comment group with a
+  `[`, each of which gopls answers when the selection is not in the
+  directive's argument or in a link; `rgopls: definitions in a file
+  that gopls changes ten times are not built yet`; and where gopls
+  answers with positions of its file set or reports a bug: the
+  message for a node without a place, `rgopls: definitions in a file
+  without a package clause are not built yet` for an import or a
+  package name that leads to such a file, and `rgopls: definitions
+  of objects without a place in a file are not built yet`. A
+  built-in in a view that did not load the package `builtin` is
+  `rgopls: definitions of built-ins without the package builtin are
+  not built yet`, where gopls says `no builtin package for view
+  <name>` with the name the editor gave the folder. Where gopls dies
+  because the file of the built-ins has no method of `error`, the
+  answer is `rgopls: gopls dies of a builtin file without the method
+  of error`.
+- A file on disk is read when a definition leads to it. gopls keeps
+  the text it read for the check until it is told of a change, so a
+  file that changed on disk without a word to the server is named at
+  the old offsets in the old text there, and in the new text here.
 - `initialize` reads the capabilities named above, the settings and
   the folders from its parameters and nothing else.
 - A view is built up to the types of its packages. Where

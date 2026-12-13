@@ -70,12 +70,26 @@ func furnish(ws string) {
 		"typed/a_test.go":        typedTest,
 		"typed/unsafe/unsafe.go": "package unsafe\n",
 		"typed/testdata/t/t.go":  "package t\n\nvar X int = \"x\"\n",
-		"wdir/d/go.mod/":         "",
-		"wdir/p/go.mod":          "module example.com/p\n\nrequire (\n",
-		"wfile/go.work":          "use ./f\n",
-		"wfile/f":                "x\n",
-		"wempty/go.work":         "go 1.27\n",
-		"wout/other/go.mod":      "module example.com/other\n",
+		// A module to find definitions in, with files that stand in
+		// for Go's builtin and unsafe packages.
+		"defs/go.mod":             "module example.com/defs\n\ngo 1.27\n",
+		"defs/d.go":               defsD,
+		"defs/e.go":               defsE,
+		"defs/d_test.go":          defsTest,
+		"defs/a.s":                defsAsm,
+		"defs/b.s":                defsAsmMore,
+		"defs/lib/l.go":           defsLib,
+		"defs/lib/m.go":           defsLibMore,
+		"defs/in/in.go":           defsIn,
+		"defs/f.txt":              "text\n",
+		"defs/builtin/builtin.go": defsBuiltin,
+		"defs/unsafe/unsafe.go":   defsUnsafe,
+		"wdir/d/go.mod/":          "",
+		"wdir/p/go.mod":           "module example.com/p\n\nrequire (\n",
+		"wfile/go.work":           "use ./f\n",
+		"wfile/f":                 "x\n",
+		"wempty/go.work":          "go 1.27\n",
+		"wout/other/go.mod":       "module example.com/other\n",
 		// A module with files to fold: one that folds, one with a
 		// syntax error, a text file and a directory with the name of
 		// a Go file.

@@ -17,6 +17,13 @@ diagnostics, and asks for the package of a request about a file.
   from another, and `Request` is what a check depends on besides the
   texts: the graph, the kind of view, the Go release, and whether the
   editor shows related places.
+  `Typed::place` is the file and offset of a position of the store,
+  for the place of an object.
+- `rows.rs` is `Rows`, where the files of a checked package lie in
+  the store's row of positions: what Go's `FileSet` knows of them.
+  Each check keeps its own.
+- `version.rs` is `go_version`, the Go version a package is checked
+  at.
 - `findings.rs` is `Finding`, one thing wrong with a file, and `of`,
   gopls's `parseErrorDiagnostics` and `typeErrorsToDiagnostics`: the
   first syntax error of each file, and the errors of the checker with
@@ -103,7 +110,10 @@ diagnostics, and asks for the package of a request about a file.
 
 - `gocheck` declines the package (today `import "C"` and anything
   with type parameters), or a package it imports is declined.
-- A file for the compiler cannot be read, or there is none.
+- A file for the compiler cannot be read, or there is none, or an
+  assembly file of the package cannot be read: gopls reads those in
+  a check too (`parseAsmFiles`) and fails every request about the
+  package with Go's error. A check stands by the texts of both.
 - The first syntax error of a file is where a line directive names a
   file (`File::displaced`). gopls looks for the place of the error in
   the file of that name, which fails with a log message or puts the

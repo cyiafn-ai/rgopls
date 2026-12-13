@@ -12,7 +12,7 @@ use gosyntax::ast::{
 use gosyntax::token::Token;
 
 use super::{Kind, Look};
-use crate::golang::find::inspect;
+use crate::golang::find::{function, inspect};
 
 /// The `return` statement around a selection.
 type Exit = Option<(StmtId, ReturnStmt)>;
@@ -29,21 +29,8 @@ struct Func {
 /// The function that `node` is, if it is a declaration of one or a
 /// function literal, with `exit` for its `return` statement.
 fn func_of(tree: &Tree, node: Node, exit: Exit) -> Option<Func> {
-    if let Node::Expr(x) = node
-        && let Expr::FuncLit(lit) = x.kind()
-    {
-        let lit = tree.get(lit);
-        let (ty, body) = (tree.get(lit.ty), Some(lit.body));
-        return Some(Func { ty, body, exit });
-    }
-    if let Node::Decl(decl) = node
-        && let Decl::Func(decl) = decl.kind()
-    {
-        let decl = tree.get(decl);
-        let (ty, body) = (tree.get(decl.ty), decl.body);
-        return Some(Func { ty, body, exit });
-    }
-    None
+    let (ty, body) = function(tree, node)?;
+    Some(Func { ty, body, exit })
 }
 
 /// The function around the innermost node of `path` with the

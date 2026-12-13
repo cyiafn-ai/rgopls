@@ -13,16 +13,24 @@
   `folders.tsv`, `goenv.tsv`, `loads.tsv`, `kept.tsv`, `files.tsv`,
   `asked.tsv`, `taken.tsv`, `retuned.tsv`, `landed.tsv`,
   `reloaded.tsv`, `folded.tsv`, `selected.tsv`, `symbolled.tsv`,
-  `formatted.tsv`, `typed.tsv` and `highlit.tsv`,
+  `formatted.tsv`, `typed.tsv`, `highlit.tsv` and `defined.tsv`,
   eight sessions at a time. It also tests the answers that say
   something is not built by changing a seed: formatting with gofumpt,
   and highlights in an assembly file, a template, a package with
   type parameters, a package the `go` command lists with an error
-  and a file whose repair does not end.
+  and a file whose repair does not end; and definitions in such
+  files and packages, on a linkname line, an embed line and a
+  comment with a bracket, at an import of a package with a file
+  without a package clause, of a built-in without the package
+  `builtin`, and of the method of `error` where the file of the
+  built-ins has none.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths. `stand_in` writes the `go`
   command of a session.
+- `defs.rs` holds the files of the folder `defs` of that directory,
+  in which definitions are asked for. The second file of the library
+  and the second assembly file are listed in one session.
 - `unrecorded.rs` tests what the recorder cannot record of a session:
   requests that pile up behind one that waits for the editor, one of
   them cancelled before its turn, the parameters gopls dies of, a
@@ -147,7 +155,24 @@
   package name, a change in an imported package, characters of two
   UTF-16 units, and each of the eight texts of the highlight rules at
   places an editor may ask about. The highlights of an answer are in
-  the order of the text: the recorder sorts gopls's. All twenty-five
+  the order of the text: the recorder sorts gopls's. `defined.tsv`
+  is for `textDocument/definition`, in the folder `defs`, whose
+  packages the `go` command lists with files that stand for Go's
+  `builtin.go` and `unsafe.go`: without a view, files on disk and
+  open, gopls's range beside the position, places outside the file,
+  files of other kinds and without a package, a package made for a
+  test, files that do not parse, right after a change to the file
+  asked about and to the file the definition is in, an import the
+  `go` command did not list, characters of two UTF-16 units, the
+  files of the built-ins open with other texts, every token of
+  the package and of its library, in sessions of at most 100
+  requests because gopls logs a refresh of its imports cache 30
+  seconds into a session, every token of a file with a comment in
+  square brackets, directives, labelled loops, a function literal
+  and type switches inside one another, ranges of two lines from a
+  directive, a file named the long way round, a library of two files
+  and a package with two assembly files, and an import whose path
+  is no string. All twenty-five
   are written by
   `../../../tools/gofixtures/record.sh seeds`, never by hand. They are
   separate files because a test may include at most a megabyte, so a

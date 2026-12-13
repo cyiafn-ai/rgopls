@@ -7,6 +7,7 @@ use gosyntax::scanner::{Mode, Scanner, literal_text, strip_carriage_returns};
 use gosyntax::token::Token;
 use protocol::Range;
 
+use super::rows::Rows;
 use crate::golang::File;
 use crate::metadata::Uri;
 
@@ -93,36 +94,21 @@ pub struct Sources<'a> {
     uris: &'a [Uri],
     /// The files, in the same order.
     files: &'a [File<'a>],
-    /// Where the positions of each file start in the row.
-    shifts: Vec<usize>,
+    /// Where the files lie in the row.
+    rows: Rows,
 }
 
 impl<'a> Sources<'a> {
     /// The files `files` at `uris` of a package whose first file
     /// stands `base` positions into the row.
     pub fn new(uris: &'a [Uri], files: &'a [File<'a>], base: u32) -> Self {
-        let mut shifts = Vec::with_capacity(files.len());
-        let mut end = usize::try_from(base).unwrap_or(usize::MAX);
-        for file in files {
-            shifts.push(end);
-            // One position lies between two files, as in Go.
-            end = end.saturating_add(file.src().len()).saturating_add(1);
-        }
-        Self {
-            uris,
-            files,
-            shifts,
-        }
+        let rows = Rows::new(base, files.iter().map(|file| file.src().len()));
+        Self { uris, files, rows }
     }
 
-    /// The file that the position at `at` of the row is in, and the
-    /// offset in its text, which may be one past the end: Go's
-    /// `FileSet.File`.
-    fn locate(&self, at: usize) -> Option<(usize, usize)> {
-        let file = self.shifts.partition_point(|&shift| shift <= at);
-        let file = file.checked_sub(1)?;
-        let offset = at.checked_sub(*self.shifts.get(file)?)?;
-        (offset <= self.files.get(file)?.src().len()).then_some((file, offset))
+    /// Where the files lie in the row.
+    pub fn into_rows(self) -> Rows {
+        self.rows
     }
 
     /// The file and the range of the error `error` as the editor is
@@ -140,7 +126,7 @@ impl<'a> Sources<'a> {
         if !start.is_valid() {
             return None;
         }
-        let (file, from) = self.locate(start.offset())?;
+        let (file, from) = self.rows.locate(start.offset())?;
         let source = self.files.get(file)?;
         let len = source.src().len();
         let to = if end == start {
@@ -148,7 +134,7 @@ impl<'a> Sources<'a> {
         } else {
             // gopls's `safetoken.Offset` takes the position after the
             // end of the file for the end.
-            let shift = *self.shifts.get(file)?;
+            let shift = self.rows.start(file)?;
             let to = end.offset().checked_sub(shift)?;
             if to > len + 1 {
                 return None;

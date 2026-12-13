@@ -4,6 +4,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::defs;
+
 /// What a session calls the directory it has to itself.
 pub(super) const PLACE: &str = "$DIR";
 
@@ -13,7 +15,7 @@ pub(super) const ABOVE: &str = "$HOME";
 
 /// A file of the directory: its name and its text, which need not be
 /// UTF-8.
-type Furnished = (&'static str, &'static [u8]);
+pub(super) type Furnished = (&'static str, &'static [u8]);
 
 /// The files of the directory, each with its text. A name that ends in
 /// a slash is a directory.
@@ -128,7 +130,7 @@ impl Places {
 pub(super) fn furnished() -> (PathBuf, Places) {
     let home = recorded::scratch("sessions").unwrap();
     let dir = home.join("ws");
-    for (name, text) in FILES {
+    for (name, text) in FILES.into_iter().chain(defs::FILES) {
         let path = dir.join(name);
         if name.ends_with('/') {
             fs::create_dir_all(path).unwrap();

@@ -89,6 +89,11 @@ files beside the code.
   or a range, the answers that are `null` and the errors, the
   packages rgopls does not check yet, and the same sessions played
   to gopls.
+- [Definitions](./definitions.md): `textDocument/definition` on
+  names, import paths, the package name, built-ins, `return`,
+  `break`, `continue` and functions in assembly, with a position or
+  a range, the errors, the packages rgopls does not check yet, and
+  the same sessions played to gopls.
 - [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
   on a tree with one planted violation per check.
 - [Full gate](./full-gate.md): `cargo xtask check`, the hooks-installed rule,
@@ -102,9 +107,9 @@ files beside the code.
 ## Not mapped
 
 - What a language server answers about Go code beyond folding ranges,
-  selection ranges, document symbols, formatting, highlights and the
-  errors of types: hover, completion, what gopls's analyzers find and
-  the rest.
+  selection ranges, document symbols, formatting, highlights,
+  definitions and the errors of types: hover, completion, what
+  gopls's analyzers find and the rest.
   rgopls refuses those methods for now, and the language server
   feature shows the refusal.
 - The `gate` workflow on GitHub. It runs `cargo xtask check`, which the full

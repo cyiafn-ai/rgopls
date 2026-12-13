@@ -31,7 +31,14 @@ can do, and asks here. An answer that needs types is handed what
   innermost one that holds a part of the text: `Cursor.FindByPos` of
   x/tools, which gopls's newer answers start from. It differs from
   `enclosing::path` in that tokens are no children and comments are.
-  `inspect` there is Go's `ast.Inspect`.
+  `inspect` there is Go's `ast.Inspect`, and `function` the type and
+  body of a node that is a function.
+- `objects.rs` is `at`, the object at the innermost node of such a
+  path, the first answer of gopls's `objectsAt`, and `object_of`,
+  Go's `Info.ObjectOf`.
+- `definition/` is where a selection leads: gopls's
+  `golang.Definition` as far as the file and its types say, and what
+  it reads of the texts of other files.
 - `fmtstr.rs` is `parse`, the directives of a format string with the
   arguments they format: `internal/fmtstr` of x/tools, as far as the
   highlights need it.
@@ -124,6 +131,14 @@ can do, and asks here. An answer that needs types is handed what
   blanks next to a node is in its range only when the node encloses
   it, as Go decides.
 
+- `objects::at`: the `*` of `*T` counts as `T`, and the name `v` of
+  `switch v := x.(type)` is the variable of the first clause that
+  has one. gopls gives that variable for a `v` in any clause too;
+  here such a `v` is the variable of its own clause, which is
+  declared at the same name, so a definition is the same. A request
+  that tells the variables apart must change that. gopls also takes
+  the path of an import there, which no caller here asks about yet.
+
 - `FindByPos` takes the innermost node whose `Pos` and `End` hold
   the part, both ends included, in the order of `ast.Inspect`, and
   the file counts from its first byte to its last. A node after one
@@ -167,7 +182,8 @@ files of `enclosing.tsv` show it now. `selection::ranges` agreed with
 gopls on all 30,399 files of `record.sh selection`, broken or not,
 after the repair was ported.
 
-Highlights: see `highlight/CLAUDE.md`.
+Highlights: see `highlight/CLAUDE.md`. Definitions: see
+`definition/CLAUDE.md`.
 
 Folding:
 
