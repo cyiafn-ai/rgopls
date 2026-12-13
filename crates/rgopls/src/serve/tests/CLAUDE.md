@@ -32,7 +32,7 @@
   holds the name asked about.
 - `hovered.rs` does the same with `hovered.tsv`,
   `hoveredexpr.tsv`, `hoveredvar.tsv`, `hoveredfield.tsv`,
-  `hoveredfunc.tsv` and `hoveredbuiltin.tsv`, the seeds in which an editor asks for hovers,
+  `hoveredfunc.tsv`, `hoveredbuiltin.tsv` and `hoveredtype.tsv`, the seeds in which an editor asks for hovers,
   and tests each answer that says a hover is not built by changing a
   seed.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
@@ -239,6 +239,15 @@
   writes as common ones and no `append`, at uses of functions, types,
   constants, `nil`, the method of `error` and names of `unsafe`, and
   at names in that file itself, in five formats and details.
+  `hoveredtype.tsv` is for the hover of a type: structs with
+  comments, tags and unexported fields, one that wastes space,
+  promoted fields (through a pointer, an unexported type, a cycle),
+  methods of values and pointers, interfaces with methods of their
+  own and embedded ones, aliases of defined types in this file,
+  another file and another package and of a basic type, generic
+  types, a type parameter, a defined pointer type, sizes with and
+  without a class and a local type, at declarations and uses, in
+  five formats and details.
   `referenced.tsv` is for `textDocument/references`,
   in the folder `refs`: without a view, files on disk, names in
   their package, in the packages that import it and in those

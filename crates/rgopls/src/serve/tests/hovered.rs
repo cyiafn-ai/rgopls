@@ -130,6 +130,18 @@ fn the_seeds_with_hovers_of_fields_get_the_answers_of_gopls() {
     assert_eq!(sessions, Ok(6));
 }
 
+/// The seed sessions of `hoveredtype.tsv` get gopls's hovers of types:
+/// their declarations with comments, tags and sizes, waste, promoted
+/// fields, methods of values and pointers, interfaces with embedded
+/// ones, aliases of defined types in this file, another file and
+/// another package, generic types, a type parameter and a local type,
+/// in each detail and in plain text.
+#[test]
+fn the_seeds_with_hovers_of_types_get_the_answers_of_gopls() {
+    let sessions = recorded::compare_on(8, include_bytes!("hoveredtype.tsv"), answer);
+    assert_eq!(sessions, Ok(5));
+}
+
 /// The seeds in which an editor asks for the hovers of functions,
 /// methods, constants and labels: the receivers of methods, the
 /// declarations of constants beside their values, and their links.
@@ -152,7 +164,8 @@ fn the_seeds_with_hovers_of_built_ins_get_the_answers_of_gopls() {
 }
 
 /// gopls shows the value of a constant expression, the character that
-/// a literal stands for and the declaration of a type. None of that is built.
+/// a literal stands for and the documentation of an imported package.
+/// None of that is built.
 #[test]
 fn hovers_of_constants_and_names_are_refused() {
     let recorded = include_bytes!("hovered.tsv");
@@ -166,8 +179,8 @@ fn hovers_of_constants_and_names_are_refused() {
         (
             2,
             last,
-            r"\\t\\tT\\n",
-            "hovers of names of types and packages",
+            r"\\t\\tlib.Other\\n",
+            "hovers of names of packages",
         ),
     ];
     refused(recorded, &cases);

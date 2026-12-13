@@ -90,7 +90,7 @@ pub use late::{
 };
 pub use lookup::{Lookup, deref, lookup_any_case, lookup_field_or_method, lookup_impl};
 pub use methods::{expand_method, num_methods};
-pub use methodset::{MethodSet, method_set};
+pub use methodset::{MethodSet, method_set, pointer_method_set};
 pub use missing::{Missing, Why, missing_method};
 pub use names::{BuildMix, Mix, Name, Names};
 pub use object::{Builtin, ObjKind, Object, Objects, VarKind};

@@ -19,7 +19,8 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   to the printed text as gopls's diff does. `gocheck` checks the
   types of a package as go/types does, `goconstant` tells the kind of
   the value it gives a constant, `doccomment` writes the
-  documentation of a hover as Markdown, and `gover` compares the Go
+  documentation of a hover as Markdown, `tabwriter` lines up the
+  promoted fields of a type in a hover, and `gover` compares the Go
   versions it is checked at. For tests only, `recorded`
   compares with what gopls answered, `goregexp` matches the patterns
   of gopls's own tests and `marker` runs gopls's marker tests, and
@@ -123,7 +124,8 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   `dump/hoveredexpr.go` has the seeds for expressions,
   `dump/hoveredvar.go` those for variables, `dump/hoveredfield.go`
   those for fields, `dump/hoveredfunc.go` those for functions,
-  constants and labels, `dump/hoveredbuiltin.go` those for built-ins).
+  constants and labels, `dump/hoveredbuiltin.go` those for built-ins,
+  `dump/hoveredtype.go` those for types).
   `record.sh highlight > FILE` records what gopls highlights for the
   selections of 3,000 such files, each a package of its own
   (`dump/highlight.go`, with the seeds in `dump/highlightseeds.go`),

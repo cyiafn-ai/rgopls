@@ -3,6 +3,7 @@
 # `crates/marker/ported.txt`, the tests that gopls itself passes.
 definition/branch.txt
 definition/branch_issue73797.txt
+definition/embed.txt
 definition/issue78553.txt
 definition/nearby.txt
 definition/return.txt
@@ -33,11 +34,21 @@ highlight/issue68918.txt
 highlight/issue79335.txt
 highlight/switchbreak.txt
 hover/aliaspointer.txt
+hover/embed.txt
 hover/embeddedmethods.txt
+hover/genericmethods.txt
+hover/godef.txt
+hover/goprivate.txt
+hover/hover_alias.txt
 hover/issue74361.txt
 hover/issue75975.txt
 hover/issue78553.txt
+hover/json.txt
+hover/linkable.txt
+hover/linkable_generics.txt
+hover/methods.txt
 hover/return.txt
+hover/sizeoffset.txt
 hover/structfield.txt
 modfile/godebug_bad.txt
 quickfix/undeclared/diag.txt

@@ -26,6 +26,7 @@ json = { path = "../json" }
 jsonrpc = { path = "../jsonrpc" }
 lsptypes = { path = "../lsptypes" }
 protocol = { path = "../protocol" }
+tabwriter = { path = "../tabwriter" }
 
 [dev-dependencies]
 goregexp = { path = "../goregexp" }

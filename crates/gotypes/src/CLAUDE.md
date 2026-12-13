@@ -122,7 +122,9 @@
   method of a value, or a method of a type, which only a checker
   notes), with `lookup_selection` and `selection_string`: Go's
   `selection.go`.
-- `methodset.rs` is `MethodSet` and `method_set`: Go's `methodset.go`.
+- `methodset.rs` is `MethodSet` and `method_set`: Go's `methodset.go`,
+  and `pointer_method_set`, the method set of a pointer to a type
+  without a pointer type pushed into a store that is shared.
 - `instance.rs` is `Instances`, what a store keeps about instances:
   what each was made from, the contexts that find one again, and
   `Need`, what a question needed that was not made yet, of an

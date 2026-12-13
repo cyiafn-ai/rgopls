@@ -313,6 +313,7 @@ dependencies = [
  "protocol",
  "recorded",
  "stopwatch",
+ "tabwriter",
 ]
 
 [[package]]
