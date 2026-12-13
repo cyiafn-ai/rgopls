@@ -7,11 +7,14 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::mem;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use protocol::{Lines, MapError, Mapper, Range};
+use protocol::{MapError, Mapper, Range};
 
 use super::head::{Head, Marks};
 use super::overlay::{Action, Modification, Overlay, Splice};
+use super::parses::Parses;
+use crate::golang;
 use crate::kind::Kind;
 use crate::oserror::path_error;
 use crate::typecheck::{Stamp, Texts};
@@ -37,6 +40,8 @@ pub struct Session {
     /// with the number of the last such change: what was read of the
     /// file on disk before does not hold any more.
     on_disk: HashMap<Box<str>, u64>,
+    /// The Go files parsed so far whose texts still stand.
+    parses: Mutex<Parses>,
 }
 
 /// Whether the last element of the path of `uri` is one of `names`.
@@ -90,6 +95,35 @@ impl Session {
         // gopls looks at a file before it reads it.
         fs::metadata(&*path).map_err(|error| path_error("stat", &path, &error))?;
         read(&path).map(Cow::Owned)
+    }
+
+    /// The Go file `uri` as gopls parses it, in the text the editor
+    /// has or else the one on disk. A file is parsed once for each
+    /// text of it: as gopls does, the server takes a file on disk for
+    /// unchanged until it is told otherwise.
+    ///
+    /// # Errors
+    ///
+    /// Go's, where the file is not open and cannot be read.
+    pub fn go_file(&self, uri: &str) -> Result<Arc<golang::File>, String> {
+        let stamp = self.stamp(uri);
+        let kept = self.parses().get(uri, stamp);
+        if let Some(file) = kept {
+            return Ok(file);
+        }
+        let file = match self.overlays.get(uri) {
+            Some(open) => golang::File::mapped(Cow::Borrowed(open.text()), Some(open.lines())),
+            None => golang::File::mapped(self.text(uri)?, None),
+        };
+        let file = Arc::new(file);
+        self.parses().keep(uri, stamp, &file);
+        Ok(file)
+    }
+
+    /// The kept parses. Nothing panics while they are held, so a
+    /// lock that another holder left broken still holds them whole.
+    fn parses(&self) -> MutexGuard<'_, Parses> {
+        self.parses.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The edit that puts `new` in place of `range` in the open file
@@ -272,8 +306,8 @@ impl Texts for Session {
         open.map_or_else(disk, |open| Stamp::Open(open.edition()))
     }
 
-    fn lines(&self, uri: &str) -> Option<&Lines> {
-        self.overlays.get(uri).map(Overlay::lines)
+    fn parsed(&self, uri: &str) -> Option<Arc<golang::File>> {
+        self.go_file(uri).ok()
     }
 }
 

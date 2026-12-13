@@ -3,6 +3,8 @@
 //! closed output, what follows `exit`, input that breaks while a
 //! request waits, and an edit that no range of a text gives.
 
+use std::fs;
+use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
@@ -12,6 +14,7 @@ use protocol::{Position, Range};
 use super::sessions::{LIMIT, Session, done, framed, request};
 use crate::serve::overlay::{Action, Modification, Splice};
 use crate::serve::session as files;
+use crate::typecheck::Texts;
 
 /// The recorder sends gopls nothing while it waits for an answer,
 /// because gopls answers what has piled up in an order of its own
@@ -203,4 +206,67 @@ fn an_edit_past_the_end_of_a_text_ends_there() {
         assert_eq!(made(Action::Edit(3, upper)), Ok(false));
         assert_eq!(session.text(uri).as_deref(), Ok(want.as_bytes()), "{start}");
     }
+}
+
+/// A Go file is parsed once for each text of it. An open file has a
+/// new text after every change. A file on disk has the text that was
+/// read first until the server is told of a change, as in gopls,
+/// which reads a file on disk once and waits for the editor to say
+/// that it changed.
+#[test]
+fn a_file_is_parsed_once_for_each_text() {
+    let dir = recorded::scratch("parsed").expect("the directory is made");
+    let path = dir.join("a.go");
+    let write = |text: &str| fs::write(&path, text).expect("the file is written");
+    let uri = &*format!("file://{}", path.display());
+    let mut session = files::Session::default();
+    let parsed = |session: &files::Session| session.go_file(uri).expect("the file is read");
+    let text =
+        |session: &files::Session| String::from_utf8_lossy(parsed(session).src()).into_owned();
+
+    write("package disk\n");
+    let first = parsed(&session);
+    assert!(Arc::ptr_eq(&first, &parsed(&session)));
+    // The type check gets the same parse.
+    let checked = Texts::parsed(&session, uri);
+    assert!(checked.is_some_and(|checked| Arc::ptr_eq(&first, &checked)));
+    write("package changed\n");
+    assert!(Arc::ptr_eq(&first, &parsed(&session)));
+    let made = |session: &mut files::Session, action| {
+        session
+            .modify(&mut [Modification { uri, action }])
+            .expect("the change fits")
+    };
+    made(&mut session, Action::OnDisk);
+    assert_eq!(text(&session), "package changed\n");
+
+    made(
+        &mut session,
+        Action::Open(1, b"package open\n".to_vec(), None),
+    );
+    let open = parsed(&session);
+    assert_eq!(open.src(), b"package open\n");
+    assert!(Arc::ptr_eq(&open, &parsed(&session)));
+    made(
+        &mut session,
+        Action::Change(2, b"package edited\n".to_vec()),
+    );
+    assert_eq!(text(&session), "package edited\n");
+    // The text an open file had before is not kept beside the new one.
+    assert_eq!(Arc::strong_count(&open), 1);
+
+    made(&mut session, Action::Close);
+    assert_eq!(text(&session), "package changed\n");
+    fs::remove_file(&path).expect("the file is removed");
+    assert_eq!(text(&session), "package changed\n");
+    made(&mut session, Action::OnDisk);
+    let gone = session.go_file(uri).map(|_| ());
+    assert_eq!(
+        gone,
+        Err(format!(
+            "stat {}: no such file or directory",
+            path.display()
+        ))
+    );
+    fs::remove_dir_all(&dir).expect("the directory is removed");
 }

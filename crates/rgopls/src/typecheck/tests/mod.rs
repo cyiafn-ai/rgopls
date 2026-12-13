@@ -8,13 +8,15 @@ mod inspect;
 mod places;
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::slice;
 use std::sync::Arc;
 
-use protocol::{Lines, Range};
+use protocol::Range;
 
 use super::{Finding, Request, SPARE, Stamp, Texts, Typed, go_version};
+use crate::golang::File;
 use crate::load::Module;
 use crate::metadata::{Graph, Id, Import, ImportPath, Package, Uri};
 use crate::views::ViewType;
@@ -26,6 +28,8 @@ struct World {
     changes: u64,
     /// Whether the files are on disk and not open in an editor.
     closed: bool,
+    /// The files the checks asked for, parsed, in order.
+    parsed: RefCell<Vec<String>>,
 }
 
 /// The text of a file and the number of the change that wrote it.
@@ -53,6 +57,11 @@ impl Texts for World {
         Some(Cow::Borrowed(&*written.text))
     }
 
+    fn parsed(&self, uri: &str) -> Option<Arc<File>> {
+        self.parsed.borrow_mut().push(uri.to_owned());
+        Some(Arc::new(File::parse(&self.files.get(uri)?.text)))
+    }
+
     fn stamp(&self, uri: &str) -> Stamp {
         let change = self.files.get(uri).map_or(0, |written| written.change);
         if self.closed {
@@ -60,10 +69,6 @@ impl Texts for World {
         } else {
             Stamp::Open(change)
         }
-    }
-
-    fn lines(&self, _: &str) -> Option<&Lines> {
-        None
     }
 }
 
@@ -151,6 +156,19 @@ fn a_package_is_checked_with_what_it_imports() {
     let misused = MISUSED.map(str::to_owned).to_vec();
     assert_eq!(got, [Some(misused), Some(vec![])]);
     assert_eq!(typed.checks, 2);
+}
+
+/// A check takes each file as its texts give it parsed, once, so that
+/// texts that keep what they parsed are parsed once for the check and
+/// for the requests after it.
+#[test]
+fn a_check_asks_for_each_file_parsed_once() {
+    let (graph, world) = pair();
+    let mut typed = Typed::default();
+    found(&mut typed, &graph, &world, &["m/use"]);
+    assert_eq!(*world.parsed.borrow(), [SUB, USE]);
+    found(&mut typed, &graph, &world, &["m/use", "m/sub"]);
+    assert_eq!(world.parsed.borrow().len(), 2);
 }
 
 /// A check stands while the texts it read and the list of its package
@@ -250,7 +268,7 @@ fn a_package_go_panics_on_does_not_take_the_others_with_it() {
         let mut world = World {
             files: world.files.clone(),
             changes: world.changes,
-            closed: false,
+            ..World::default()
         };
         world.write(BAD, "package bad\n");
         let got = found(&mut typed, &graph, &world, &ids);

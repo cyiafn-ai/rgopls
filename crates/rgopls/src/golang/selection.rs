@@ -24,7 +24,7 @@ pub enum Unranged {
 ///
 /// When the position is not in the file, or a node on the way has no
 /// range.
-pub fn ranges(file: &File<'_>, position: Position) -> Result<Vec<Range>, Unranged> {
+pub fn ranges(file: &File, position: Position) -> Result<Vec<Range>, Unranged> {
     let offset = file.offset_of(position).map_err(Unranged::Position)?;
     let pos = Pos::at(u32::try_from(offset).unwrap_or(u32::MAX));
     let tree = file.tree();

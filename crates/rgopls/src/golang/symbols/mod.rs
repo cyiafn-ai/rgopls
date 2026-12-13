@@ -102,7 +102,7 @@ struct Details {
 /// the types are read in a loop, children first, since a tree can be
 /// 100,000 nodes deep.
 #[must_use]
-pub fn symbols(file: &File<'_>) -> Symbols {
+pub fn symbols(file: &File) -> Symbols {
     let mut out = Builder {
         file,
         tree: file.tree(),
@@ -124,7 +124,7 @@ pub fn symbols(file: &File<'_>) -> Symbols {
 /// The symbols found so far, and what the struct and interface types
 /// read so far give the symbols declared with them.
 struct Builder<'a> {
-    file: &'a File<'a>,
+    file: &'a File,
     tree: &'a Tree,
     src: &'a [u8],
     symbols: Symbols,

@@ -32,7 +32,7 @@ const STUCK: &str =
 pub fn ranges<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_, '_>>) -> Reply {
     let positions = params.and_then(|params| params.field("positions"));
     let positions = positions.into_iter().flat_map(Value::items);
-    let answer = |file: &File<'_>| {
+    let answer = |file: &File| {
         if file.stuck() {
             return Err(ResponseError::new(0, STUCK.to_owned()));
         }

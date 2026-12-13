@@ -33,6 +33,10 @@ highlights of a file.
   `typecheck::Texts`, where the type checker does: each text of an
   open file has a number of its own, and a file on disk the number of
   the last time it was saved, closed or changed there.
+  `Session::go_file` is the Go file of a URI as gopls parses it, kept
+  for that number.
+- `parses.rs` is `Parses`, the Go files parsed so far by their URIs,
+  each in one text: what gopls's `parseCache` is for.
 - `overlay.rs` is `Overlay`, the text of one open file with what was
   read from it, `Splice`, one edit of a range, which an overlay makes
   in place, and `Action` and `Modification`, what can happen to a
@@ -718,6 +722,18 @@ of the file holds for every question gopls answers with `FileOf`.
   `shutdown` it is `session is shut down`.
 - The view is found for the cleaned URI, so `a/../b/x.go` is asked
   of the view of `b`.
+- A Go file is parsed once for each text of it
+  (`Session::go_file`), by the type check or by the first question
+  about it, and every later question about the same text reads that
+  parse: the tree a question walks is the one the check walked. An
+  open file has a new text after every change. A file on disk has
+  the text that was read first until the editor says that it
+  changed, with a save, a close or `workspace/didChangeWatchedFiles`:
+  gopls reads a file on disk once and waits to be told too. The
+  parses of at most 4 MiB of text are kept (`parses::LIMIT`), the
+  ones used last; one that went is read and parsed again. The place
+  of an object in another file is counted in the text that was
+  checked, as given, which is what gopls's `ObjectLocation` does.
 - The view reads the file under the URI as it is written and knows
   it from then on, whether it is there or not: an editor that
   watches directories one by one is told of its directory at the
@@ -1215,6 +1231,14 @@ it is `diagnoseChangedViews` (`round.rs`).
   in gopls either. Any other flag that is given a value other than its
   default ends the program with 1 and `rgopls: the flag -<name> is not
   built yet`.
+- gopls keeps the text of every file it read until it is told of a
+  change. Here that holds for the type check and for a Go file whose
+  parse is kept. What reads a text without parsing the file reads
+  the disk each time: the package clause and imports of a file for
+  a definition or the references to a package, the look for a name
+  before a package is searched, and a parse that went for room. So
+  after a file changed on disk without a word from the editor, such
+  an answer can be of the new text where gopls's is of the old one.
 - The time of a log message is UTC. gopls writes local time.
 - gopls sends log messages from a goroutine of their own, so they come
   after the answer they belong to, or not at all when `exit` follows

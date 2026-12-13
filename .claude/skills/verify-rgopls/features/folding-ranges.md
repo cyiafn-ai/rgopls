@@ -24,6 +24,10 @@ rgopls answers.
 - A file that is not open is read from disk. One that cannot be read
   is an error with code 0 and Go's words, such as `stat <path>: no
   such file or directory`.
+- A file on disk is read once. Its ranges stay those of the text
+  read first, also after the file changes on disk, until the editor
+  says so with `workspace/didChangeWatchedFiles`, a save or a close:
+  then they are those of the new text. gopls does the same.
 - A session without a view answers code 0, `no views`, and after
   `shutdown` it is `session is shut down`.
 
@@ -49,6 +53,7 @@ $C capture "$RUN" folding-ranges-any -- sh -c "LSP_SERVER_PATH=\$PWD/target/veri
 $C capture "$RUN" folding-ranges-lines -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/folding-lines.jsonl target/release/rgopls"
 $C capture "$RUN" folding-ranges-same-any -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/folding.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" folding-ranges-same-lines -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/folding-lines.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" folding-ranges-kept -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-rewrite.sh $V/sessions/folding-kept.jsonl /tmp/verify-rgopls/fold/k.go 'package fold\n\nfunc K() {\n\tprintln(\n\t\t1,\n\t)\n}\n' 'package fold\n\n\n\nfunc K() {\n\tprintln(\n\t\t1,\n\t)\n}\n' target/release/rgopls $HOME/ref/bin/gopls"
 ```
 
 Expect, in `folding-ranges-any`, by the ids of the session:
@@ -74,6 +79,15 @@ to `10:5`. The other answers are as above.
 Both `same` drives print `same: 21 lines, the last is "exit code 0"`
 and exit 0.
 
+`folding-ranges-kept` plays one message a second to rgopls and then
+to gopls, and rewrites `k.go` with two more empty lines above its
+function three and a half seconds into each session. Under the name
+of each server it prints the same five answers: ids 2, 3 and 4 with
+the ranges `2:10` to `6:0` and `3:9` to `5:1`, where id 4 comes
+after the file changed on disk, id 5, after the editor told of the
+change, with `4:10` to `8:0` and `5:9` to `7:1`, and id 6 `null`.
+The last line is `same`, and the exit code is 0.
+
 ## Gotchas
 
 - The stand-in `go` lists what the file `listing` beside it holds.
@@ -82,3 +96,6 @@ and exit 0.
   that ran before may have left packages there.
 - `lsp-same.sh` sorts the lines of both servers, so it does not show
   an order that differs.
+- `lsp-rewrite.sh` goes by the clock: a machine so slow that a
+  server takes more than half a second to answer id 3 shows the new
+  ranges for it. Run the drive again.

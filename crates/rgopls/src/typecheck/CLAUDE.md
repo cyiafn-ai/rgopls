@@ -69,8 +69,11 @@ diagnostics, and asks for the package of a request about a file.
   and dropped for the others, whose findings are all a diagnosis
   needs. A check that kept nothing does not stand for a request
   about its package, which is then checked once more. The trees are
-  not kept: a request parses its file again, which gives the same
-  tree, so the identifiers found mean the same.
+  not kept here: a check asks its `Texts` for each file parsed
+  (`Texts::parsed`), and the session keeps the parse for the text,
+  so a request about the file walks the tree the check walked, or
+  one parsed again from the same text, in which the identifiers
+  mean the same.
 - The package gets the name `go list` gave it (`Config::name`): a
   file of another name, or without one, is `package X; expected
   package Y`, and a package whose files all have another name is

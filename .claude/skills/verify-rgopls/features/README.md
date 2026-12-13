@@ -65,7 +65,8 @@ files beside the code.
 - [Folding ranges](./folding-ranges.md): `textDocument/foldingRange`
   for files that are open and files on disk, for editors that fold
   any text and those that fold whole lines, the answers that are
-  `null` and the errors, and the same sessions played to gopls.
+  `null` and the errors, a file on disk that changes without a word
+  from the editor, and the same sessions played to gopls.
 - [Selection ranges](./selection-ranges.md):
   `textDocument/selectionRange` for open files and files on disk,
   positions in UTF-16 and outside the file, files of other kinds, files

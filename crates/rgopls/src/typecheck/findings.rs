@@ -2,6 +2,8 @@
 //! editor is told of it: gopls's `typeErrorsToDiagnostics` and
 //! `parseErrorDiagnostics`.
 
+use std::sync::Arc;
+
 use gocheck::{Checked, Code, Error};
 use gosyntax::scanner::{Mode, Scanner, literal_text, strip_carriage_returns};
 use gosyntax::token::Token;
@@ -93,7 +95,7 @@ pub struct Sources<'a> {
     /// The URIs of the files.
     uris: &'a [Uri],
     /// The files, in the same order.
-    files: &'a [File<'a>],
+    files: &'a [Arc<File>],
     /// Where the files lie in the row.
     rows: Rows,
 }
@@ -101,7 +103,7 @@ pub struct Sources<'a> {
 impl<'a> Sources<'a> {
     /// The files `files` at `uris` of a package whose first file
     /// stands `base` positions into the row.
-    pub fn new(uris: &'a [Uri], files: &'a [File<'a>], base: u32) -> Self {
+    pub fn new(uris: &'a [Uri], files: &'a [Arc<File>], base: u32) -> Self {
         let rows = Rows::new(base, files.iter().map(|file| file.src().len()));
         Self { uris, files, rows }
     }

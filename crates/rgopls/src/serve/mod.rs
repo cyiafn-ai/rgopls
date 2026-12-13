@@ -32,6 +32,7 @@ mod orphans;
 mod overlay;
 mod package_references;
 mod packages;
+mod parses;
 mod progress;
 mod references;
 mod round;

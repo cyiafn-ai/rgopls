@@ -63,7 +63,7 @@ pub enum Target {
 
 /// A file with what the checker found in it, and a selection.
 struct Look<'a> {
-    file: &'a File<'a>,
+    file: &'a File,
     tree: &'a Tree,
     info: &'a FileInfo,
     start: Pos,
@@ -300,7 +300,7 @@ impl Look<'_> {
 ///
 /// gopls's, when the selection is not in the file.
 pub fn of(
-    file: &File<'_>,
+    file: &File,
     info: &FileInfo,
     store: &Store,
     selection: Range,

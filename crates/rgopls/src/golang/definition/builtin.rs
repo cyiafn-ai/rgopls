@@ -87,7 +87,7 @@ fn first_method(tree: &Tree, spec: Option<SpecId>) -> Option<Id<Ident>> {
 /// # Errors
 ///
 /// Why there is no such place.
-pub fn place(file: &File<'_>, name: &str, method: bool) -> Result<Range, Lost> {
+pub fn place(file: &File, name: &str, method: bool) -> Result<Range, Lost> {
     let tree = file.tree();
     let found = declaring(tree, file.src(), name.as_bytes());
     let id = if method {

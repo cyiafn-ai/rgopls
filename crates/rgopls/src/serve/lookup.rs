@@ -144,7 +144,7 @@ pub fn read_go<W, T, F>(
 ) -> Result<Read<T>, ResponseError<'static>>
 where
     W: Write + Send,
-    F: FnOnce(&File<'_>) -> T,
+    F: FnOnce(&File) -> T,
 {
     let uri = params.and_then(|params| params.at(&["textDocument", "uri"]));
     let uri = uri.map_or("", Value::text);
@@ -179,12 +179,10 @@ where
 /// cannot be read is [`Read::Unread`].
 pub fn parse_go<W, T, F>(server: &Server<W>, uri: &str, answer: F) -> Read<T>
 where
-    F: FnOnce(&File<'_>) -> T,
+    F: FnOnce(&File) -> T,
 {
-    let parsed = with_text(server, uri, |text, lines| {
-        answer(&File::mapped(text, lines))
-    });
-    parsed.map_or_else(Read::Unread, Read::Go)
+    let parsed = server.session.go_file(uri);
+    parsed.map_or_else(Read::Unread, |file| Read::Go(answer(&file)))
 }
 
 /// What a request about a place in a file names, and the view that

@@ -233,7 +233,7 @@ impl Search {
             if other == at || !holds(scan.server, file.as_str(), &declared.name)? {
                 continue;
             }
-            let search = |file: &File<'_>, info: &FileInfo, uses: &mut Vec<Range>| {
+            let search = |file: &File, info: &FileInfo, uses: &mut Vec<Range>| {
                 references::uses(file, info, store, &declared, uses)
             };
             found.extend(scan.file(other, search)?.1);
@@ -276,7 +276,7 @@ impl<'a, W> Scan<'a, W> {
     /// references.
     fn file<T, F>(&self, at: usize, answer: F) -> Scanned<T>
     where
-        F: FnOnce(&File<'_>, &FileInfo, &mut Vec<Range>) -> Result<T, Lost>,
+        F: FnOnce(&File, &FileInfo, &mut Vec<Range>) -> Result<T, Lost>,
     {
         let file = self.package.compiled_go_files.get(at);
         let Some((uri, info)) = file.zip(self.checked.files.get(at)) else {
@@ -314,7 +314,7 @@ fn of_object<W: Write + Send>(server: &mut Server<W>, asked: Asked<'_>) -> Found
         let Some((view, info)) = found else {
             return failed(UNCHECKED);
         };
-        let subject = |file: &File<'_>| {
+        let subject = |file: &File| {
             let subject = references::subject(file, info, view.typed.store(), selection);
             (!file.stuck()).then_some(subject)
         };
