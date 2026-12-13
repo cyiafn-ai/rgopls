@@ -46,9 +46,10 @@
 - `typestring.rs` is the text of a type: Go's `typestring.go`, with
   the two ways its error messages write a function type,
   `Qualifier`, how the package of a name is written, and
-  `file_type_string`, the text a file would write, with the names
-  its imports give to packages (x/tools' `FileQualifier`, for the
-  server's hover).
+  `Spelling`, a qualifier or the way a file would write a package,
+  with the names its imports give to packages (x/tools'
+  `FileQualifier`, for the server's hover). Every writer of types
+  and objects takes `impl Into<Spelling>`.
 - `typesteps.rs` is `Step`, a piece of the work of that writer, and
   what each kind of type plans.
 - `tparams.rs` is `type_params`, the type parameters of a type, and
@@ -87,8 +88,9 @@
   the crate `specific`, the type set
   whose terms a question about a type parameter goes through.
 - `objstring.rs` is the text of an object and `is_alias`: Go's
-  `ObjectString`, and `func_string`, how an error message writes a
-  method.
+  `ObjectString`, `object_string_as`, an object written with
+  another type (gopls's hover of a type-switch variable), and
+  `func_string`, how an error message writes a method.
 - `sizes.rs` is `Sizes`, the size and the alignment of a type and the
   offsets of fields for a compiler and an architecture: Go's
   `sizes.go`, `gcsizes.go` and `gccgosizes.go`. `is_endless` says

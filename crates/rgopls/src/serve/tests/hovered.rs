@@ -115,6 +115,18 @@ fn the_seeds_with_hovers_of_expressions_get_the_answers_of_gopls() {
     assert_eq!(recorded::compare_on(8, recorded, answer), Ok(21));
 }
 
+/// Every seed in which an editor asks for the hover of a variable:
+/// of the package with each place of a doc comment, local ones of
+/// every kind of declaration, of a library imported by two names and
+/// by one, the name of a type switch and its clauses, variables in
+/// selectors, in every format and with every detail, with links off
+/// and to other sites, and in a test file, which gopls links nowhere.
+#[test]
+fn the_seeds_with_hovers_of_variables_get_the_answers_of_gopls() {
+    let sessions = recorded::compare_on(8, include_bytes!("hoveredvar.tsv"), answer);
+    assert_eq!(sessions, Ok(17));
+}
+
 /// gopls shows the value of a constant, the character that a literal
 /// stands for and the declaration of what a name means. None of that
 /// is built.
@@ -128,7 +140,48 @@ fn hovers_of_constants_and_names_are_refused() {
         (2, last, r"\\t\\t'b'\\n", constant),
         (2, last, r"\\t\\t(1)\\n", constant),
         (2, last, r#"\\t\\t\\\"\\\\\\\\n\\\"\\n"#, constant),
-        (2, last, r"\\t\\tb\\n", "hovers of names"),
+        (
+            2,
+            last,
+            r"\\t\\tplain\\n",
+            "hovers of names other than variables",
+        ),
+    ];
+    refused(recorded, &cases);
+}
+
+/// gopls shows fields with their tags, sizes and offsets, links a
+/// name in a selection through embedded fields to the type it is
+/// promoted from, resolves the doc links of a doc comment to places,
+/// and links to the documentation it serves itself. None of that is
+/// built. The seeds have none of them; changed to one, each is
+/// refused.
+#[test]
+fn hovers_of_fields_and_resolved_links_are_refused() {
+    let recorded = include_bytes!("hoveredvar.tsv");
+    let shown = r#"// Shown is a package variable.\\n// It has two sentences, e.g. this one.\\nvar Shown = lib.New(\\\"x\\\")"#;
+    let field = r"var _ = struct {\\n\\tA int\\n    Shown int\\n}{}";
+    let off = r#"\"linksInHover\":false"#;
+    let cases: [Case<'_>; 4] = [
+        (0, shown, field, "hovers of fields"),
+        (
+            0,
+            "Five.N = 1",
+            "Five.Name = 1",
+            "hovers of names in selections through embedded fields",
+        ),
+        (
+            0,
+            "// x is local.",
+            "// x is [Local].",
+            "hovers of names whose doc comment",
+        ),
+        (
+            7,
+            off,
+            r#"\"linksInHover\":\"gopls\""#,
+            "links to the documentation gopls serves",
+        ),
     ];
     refused(recorded, &cases);
 }

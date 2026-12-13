@@ -10,7 +10,7 @@ use crate::object::{ObjKind, Object};
 use crate::store::Store;
 use crate::types::{Signature, Type};
 use crate::typestring::{
-    Qualifier, ROOM, write_bare_signature, write_signature, write_type, write_type_params,
+    Qualifier, ROOM, Spelling, write_bare_signature, write_signature, write_type, write_type_params,
 };
 use crate::under::{unalias, under};
 
@@ -51,11 +51,11 @@ fn signature_of(store: &Store, object: &Object) -> Option<Signature> {
 }
 
 /// How `pkg` is written before a name: nothing, or its path and a dot.
-fn write_prefix(store: &Store, out: &mut String, object: &Object, qualifier: Qualifier) {
+fn write_prefix(store: &Store, out: &mut String, object: &Object, spelling: Spelling<'_>) {
     let Some(pkg) = object.pkg else {
         return;
     };
-    let prefix = qualifier.prefix(store, pkg);
+    let prefix = spelling.prefix(store, pkg);
     if !prefix.is_empty() {
         out.push_str(&prefix);
         out.push('.');
@@ -64,7 +64,7 @@ fn write_prefix(store: &Store, out: &mut String, object: &Object, qualifier: Qua
 
 /// Appends the name of the function `object` with its receiver or its
 /// package, as Go's `writeFuncName`.
-fn write_func_name(store: &Store, out: &mut String, object: &Object, qualifier: Qualifier) {
+fn write_func_name(store: &Store, out: &mut String, object: &Object, spelling: Spelling<'_>) {
     if let Some(signature) = signature_of(store, object) {
         let recv = signature.recv.and_then(|recv| store.objects.get(recv));
         if let Some(recv) = recv {
@@ -72,11 +72,11 @@ fn write_func_name(store: &Store, out: &mut String, object: &Object, qualifier: 
             if let Some(Type::Interface(_)) = recv.typ.map(|typ| store.types.get(typ)) {
                 out.push_str("interface");
             } else {
-                write_type(store, out, recv.typ, qualifier);
+                write_type(store, out, recv.typ, spelling);
             }
             out.push_str(").");
         } else {
-            write_prefix(store, out, object, qualifier);
+            write_prefix(store, out, object, spelling);
         }
     }
     out.push_str(store.names.get(object.name));
@@ -88,7 +88,7 @@ fn write_func_name(store: &Store, out: &mut String, object: &Object, qualifier: 
 pub fn full_name(store: &Store, obj: ObjId) -> String {
     let mut out = String::new();
     if let Some(object) = store.objects.get(obj) {
-        write_func_name(store, &mut out, object, Qualifier::Path);
+        write_func_name(store, &mut out, object, Qualifier::Path.into());
     }
     out
 }
@@ -116,10 +116,32 @@ pub fn func_string(
 
 /// The text of `obj`, as Go's `ObjectString`.
 #[must_use]
-pub fn object_string(store: &Store, obj: ObjId, qualifier: Qualifier) -> String {
+pub fn object_string<'a, S: Into<Spelling<'a>>>(
+    store: &'a Store,
+    obj: ObjId,
+    spelling: S,
+) -> String {
     let mut out = String::with_capacity(ROOM);
     if let Some(object) = store.objects.get(obj) {
-        write_object(store, &mut out, obj, object, qualifier);
+        write_object(store, &mut out, obj, object, spelling.into());
+    }
+    out
+}
+
+/// The text of an object like `obj` but of the type `typ`, as Go's
+/// `ObjectString` of a variable made anew with the name, the place
+/// and the package of another.
+#[must_use]
+pub fn object_string_as<'a, S: Into<Spelling<'a>>>(
+    store: &'a Store,
+    obj: ObjId,
+    typ: TypeId,
+    spelling: S,
+) -> String {
+    let mut out = String::with_capacity(ROOM);
+    if let Some(object) = store.objects.get(obj) {
+        let object = object.of(Some(typ));
+        write_object(store, &mut out, obj, &object, spelling.into());
     }
     out
 }
@@ -127,7 +149,7 @@ pub fn object_string(store: &Store, obj: ObjId, qualifier: Qualifier) -> String 
 /// Appends what the text of `object` starts with: its kind, or all of it
 /// for the kinds that have no type to show. The answer is whether the
 /// name and the type follow.
-fn write_kind(store: &Store, out: &mut String, object: &Object, qf: Qualifier) -> bool {
+fn write_kind(store: &Store, out: &mut String, object: &Object, qf: Spelling<'_>) -> bool {
     let is_param = |typ| matches!(store.types.get(unalias(store, typ)), Type::TypeParam(_));
     match object.kind {
         ObjKind::PkgName { imported } => {
@@ -165,7 +187,7 @@ fn write_kind(store: &Store, out: &mut String, object: &Object, qf: Qualifier) -
 }
 
 /// Appends the text of the object `obj`, which is `object`.
-fn write_object(store: &Store, out: &mut String, obj: ObjId, object: &Object, qf: Qualifier) {
+fn write_object(store: &Store, out: &mut String, obj: ObjId, object: &Object, qf: Spelling<'_>) {
     if !write_kind(store, out, object, qf) {
         return;
     }
@@ -207,7 +229,7 @@ fn behind_name(
     out: &mut String,
     obj: ObjId,
     typ: TypeId,
-    qf: Qualifier,
+    qf: Spelling<'_>,
 ) -> Option<TypeId> {
     let node = store.types.get(typ);
     let tparams = if let Type::Named(at) = node {

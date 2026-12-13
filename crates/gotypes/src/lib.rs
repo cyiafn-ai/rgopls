@@ -94,7 +94,7 @@ pub use methodset::{MethodSet, method_set};
 pub use missing::{Missing, Why, missing_method};
 pub use names::{BuildMix, Mix, Name, Names};
 pub use object::{Builtin, ObjKind, Object, Objects, VarKind};
-pub use objstring::{full_name, func_string, is_alias, object_string};
+pub use objstring::{full_name, func_string, is_alias, object_string, object_string_as};
 pub use package::{Package, Packages};
 pub use path::Path;
 pub use predicates::{
@@ -114,7 +114,7 @@ pub use types::{
 };
 pub use typeset::{Method, TypeSet, has_empty_type_set, settle_type_set, type_set};
 pub use typestring::{
-    Qualifier, file_type_string, type_string, write_signature, write_type, write_type_params,
+    Qualifier, Spelling, type_string, write_signature, write_type, write_type_params,
 };
 pub use under::{as_named, unalias, under};
 pub use unify::{Mode, Unifier};

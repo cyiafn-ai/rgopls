@@ -19,7 +19,8 @@ errors of types in the packages of a folder, and of the questions about
 Go code it answers eight: the folding ranges, the selection ranges,
 the document symbols, the formatting and the highlights of a file,
 the definition at a place, the references to what a place names and
-the hover of a `return` and of an expression that is no name.
+the hover of a `return`, of an expression that is no name and of a
+variable.
 That is the primary surface. `scripts/lsp.sh` plays a file of messages to a server
 and prints what it sends, and `scripts/lsp-same.sh` plays one file to
 rgopls and to the real gopls and compares.

@@ -279,8 +279,8 @@ impl<W: Write + Send> Seek<'_, W> {
 /// the package of the file is checked.
 fn in_go<W: Write + Send>(server: &mut Server<W>, asked: Asked<'_>) -> Found {
     let Asked { selection, uri, .. } = asked;
-    let (target, held) = lookup::in_checked(server, &asked, |file, info, view, _| {
-        definition::of(file, info, view.typed.store(), selection)
+    let (target, held) = lookup::in_checked(server, &asked, |file, at| {
+        definition::of(file, at.info, at.view.typed.store(), selection)
     })?;
     let server = &*server;
     let Some(view) = server.views.get(asked.view) else {

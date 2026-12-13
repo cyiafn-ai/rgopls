@@ -34,8 +34,57 @@ pub enum Qualifier {
     Name(PkgId),
     /// Not at all for this package and by its name for another: what
     /// x/tools' `FileQualifier` writes for a file that gives no
-    /// import a name of its own. See [`file_type_string`].
+    /// import a name of its own. See [`Spelling::file`].
     Called(PkgId),
+}
+
+/// How packages are written: by a qualifier and, before it, by the
+/// names a file gives its imports.
+#[derive(Clone, Copy, Debug)]
+pub struct Spelling<'a> {
+    /// How a package is written that the file gives no name.
+    qualifier: Qualifier,
+    /// The names a file gives to imports, each after the import path,
+    /// which go before the qualifier for any package but its own.
+    renamed: &'a [(String, String)],
+}
+
+impl From<Qualifier> for Spelling<'_> {
+    fn from(qualifier: Qualifier) -> Self {
+        Self {
+            qualifier,
+            renamed: &[],
+        }
+    }
+}
+
+impl<'a> Spelling<'a> {
+    /// As a file of the package `this` would write it: x/tools'
+    /// `FileQualifier`. `renamed` are the imports of the file that
+    /// have a name other than `_`: the import path and the name, in
+    /// the order of the file.
+    #[must_use]
+    pub const fn file(this: PkgId, renamed: &'a [(String, String)]) -> Self {
+        Self {
+            qualifier: Qualifier::Called(this),
+            renamed,
+        }
+    }
+
+    /// What is written before a name of the package `pkg` and a dot,
+    /// and nothing where no package is written.
+    #[must_use]
+    pub fn prefix(self, store: &'a Store, pkg: PkgId) -> Cow<'a, str> {
+        let renamed = |&(path, _): &&(String, String)| path == self::path(store, pkg);
+        let own = self.qualifier == Qualifier::Called(pkg);
+        // The last import of a path names it, and a dot leaves the
+        // names bare.
+        match self.renamed.iter().rfind(renamed).filter(|_| !own) {
+            Some((_, name)) if name == "." => Cow::Borrowed(""),
+            Some((_, name)) => Cow::Borrowed(name),
+            None => self.qualifier.prefix(store, pkg),
+        }
+    }
 }
 
 impl Qualifier {
@@ -96,10 +145,7 @@ struct Writer<'a> {
     /// Where the text goes.
     out: &'a mut String,
     /// How packages are written.
-    qualifier: Qualifier,
-    /// The names a file gives to imports, each after the import path,
-    /// which go before the qualifier for any package but its own.
-    renamed: &'a [(&'a str, &'a str)],
+    spelling: Spelling<'a>,
     /// The types that are being written.
     path: Nesting,
     /// The work that is left, last piece first.
@@ -126,45 +172,35 @@ pub const ROOM: usize = 64;
 
 /// The text of `typ`, as Go's `TypeString`.
 #[must_use]
-pub fn type_string(store: &Store, typ: Option<TypeId>, qualifier: Qualifier) -> String {
-    let mut out = String::with_capacity(ROOM);
-    write_type(store, &mut out, typ, qualifier);
-    out
-}
-
-/// The text of `typ` as a file of the package `this` would write it:
-/// Go's `TypeString` with x/tools' `FileQualifier`.
-///
-/// `renamed` are the imports of the file that have a name other than
-/// `_`: the import path and the name, in the order of the file.
-#[must_use]
-pub fn file_type_string(
-    store: &Store,
+pub fn type_string<'a, S: Into<Spelling<'a>>>(
+    store: &'a Store,
     typ: Option<TypeId>,
-    this: PkgId,
-    renamed: &[(&str, &str)],
+    spelling: S,
 ) -> String {
     let mut out = String::with_capacity(ROOM);
-    let mut writer = Writer::new(store, &mut out, Qualifier::Called(this));
-    writer.renamed = renamed;
-    writer.run(|writer| writer.step(Step::Type(typ)));
+    write_type(store, &mut out, typ, spelling);
     out
 }
 
 /// Appends the text of `typ` to `out`, as Go's `WriteType`.
-pub fn write_type(store: &Store, out: &mut String, typ: Option<TypeId>, qualifier: Qualifier) {
-    Writer::new(store, out, qualifier).run(|writer| writer.step(Step::Type(typ)));
+pub fn write_type<'a, S: Into<Spelling<'a>>>(
+    store: &'a Store,
+    out: &mut String,
+    typ: Option<TypeId>,
+    spelling: S,
+) {
+    Writer::new(store, out, spelling.into()).run(|writer| writer.step(Step::Type(typ)));
 }
 
 /// Appends the text of the function type `signature` to `out` without
 /// `func`, as Go's `WriteSignature`.
-pub fn write_signature(
-    store: &Store,
+pub fn write_signature<'a, S: Into<Spelling<'a>>>(
+    store: &'a Store,
     out: &mut String,
     signature: Signature,
-    qualifier: Qualifier,
+    spelling: S,
 ) {
-    Writer::new(store, out, qualifier).run(|writer| {
+    Writer::new(store, out, spelling.into()).run(|writer| {
         signature_steps(store, signature, &mut writer.todo);
     });
 }
@@ -181,7 +217,7 @@ pub fn write_bare_signature(
     signature: Signature,
     qualifier: Option<Qualifier>,
 ) -> bool {
-    let mut writer = Writer::new(store, out, qualifier.unwrap_or(Qualifier::Path));
+    let mut writer = Writer::new(store, out, qualifier.unwrap_or(Qualifier::Path).into());
     writer.names = false;
     if qualifier.is_none() {
         writer.mark = Mark::Next;
@@ -190,25 +226,24 @@ pub fn write_bare_signature(
 }
 
 /// Appends the text of a list of type parameters to `out`, in brackets.
-pub fn write_type_params(
-    store: &Store,
+pub fn write_type_params<'a, S: Into<Spelling<'a>>>(
+    store: &'a Store,
     out: &mut String,
     tparams: List<TypeId>,
-    qualifier: Qualifier,
+    spelling: S,
 ) {
-    Writer::new(store, out, qualifier).run(|writer| {
+    Writer::new(store, out, spelling.into()).run(|writer| {
         type_params_steps(store, tparams, &mut writer.todo);
     });
 }
 
 impl<'a> Writer<'a> {
     /// A writer of Go's default text.
-    fn new(store: &'a Store, out: &'a mut String, qualifier: Qualifier) -> Self {
+    fn new(store: &'a Store, out: &'a mut String, spelling: Spelling<'a>) -> Self {
         Self {
             store,
             out,
-            qualifier,
-            renamed: &[],
+            spelling,
             path: Nesting::default(),
             todo: Vec::new(),
             names: true,
@@ -301,15 +336,7 @@ impl<'a> Writer<'a> {
             return;
         };
         let prefix = object.pkg.map_or(Cow::Borrowed(""), |pkg| {
-            let renamed = |&&(path, _): &&(&str, &str)| path == self::path(self.store, pkg);
-            let own = self.qualifier == Qualifier::Called(pkg);
-            // The last import of a path names it, and a dot leaves
-            // the names bare.
-            match self.renamed.iter().rfind(renamed).filter(|_| !own) {
-                Some(&(_, ".")) => Cow::Borrowed(""),
-                Some(&(_, name)) => Cow::Borrowed(name),
-                None => self.qualifier.prefix(self.store, pkg),
-            }
+            self.spelling.prefix(self.store, pkg)
         });
         if !prefix.is_empty() {
             self.out.push_str(&prefix);

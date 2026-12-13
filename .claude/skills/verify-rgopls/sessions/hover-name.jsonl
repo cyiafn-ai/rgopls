@@ -1,6 +1,6 @@
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":"file:///tmp/verify-rgopls/typed","name":"typed"}],"initializationOptions":{"diagnosticsDelay":"1h"},"capabilities":{}}}
 {"jsonrpc":"2.0","method":"initialized","params":{}}
-{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":14,"character":9}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":7,"character":6}}}
 {"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":12,"character":24}}}
 {"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":2,"character":10}}}
 {"jsonrpc":"2.0","id":5,"method":"shutdown"}

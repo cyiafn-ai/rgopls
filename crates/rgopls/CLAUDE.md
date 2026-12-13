@@ -120,7 +120,8 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   folders `refs` and `far`, which `dump -files DIR` writes for the
   tests of `src/serve`), and `record.sh hovered > FILE` 5,000 in
   which it asks for hovers (`dump/hovered.go`, with their seeds;
-  `dump/hoveredexpr.go` has the seeds for expressions).
+  `dump/hoveredexpr.go` has the seeds for expressions,
+  `dump/hoveredvar.go` those for variables).
   `record.sh highlight > FILE` records what gopls highlights for the
   selections of 3,000 such files, each a package of its own
   (`dump/highlight.go`, with the seeds in `dump/highlightseeds.go`),

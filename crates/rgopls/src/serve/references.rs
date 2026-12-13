@@ -305,8 +305,8 @@ impl<'a, W> Scan<'a, W> {
 /// its Go file: gopls's `ordinaryReferences`.
 fn of_object<W: Write + Send>(server: &mut Server<W>, asked: Asked<'_>) -> Found {
     let selection = asked.selection;
-    let (subject, _) = lookup::in_checked(server, &asked, |file, info, view, _| {
-        references::subject(file, info, view.typed.store(), selection)
+    let (subject, _) = lookup::in_checked(server, &asked, |file, at| {
+        references::subject(file, at.info, at.view.typed.store(), selection)
     })?;
     let subject = match subject {
         Read::Go(Some(subject)) => subject.map_err(lost)?,
