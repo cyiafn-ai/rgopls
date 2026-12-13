@@ -44,6 +44,10 @@ pub struct Config<'a> {
     /// The name of the package as Go's `NewChecker` is handed one: a
     /// file of another name is left out. Empty, the first file names it.
     pub name: &'a str,
+    /// Whether the bodies of functions and function literals are left
+    /// unchecked, and with them the report of unused imports: Go's
+    /// `Config.IgnoreFuncBodies`, for packages that are only imported.
+    pub ignore_func_bodies: bool,
 }
 
 impl Default for Config<'_> {
@@ -53,6 +57,7 @@ impl Default for Config<'_> {
             sizes: Sizes::DEFAULT,
             importer: None,
             name: "",
+            ignore_func_bodies: false,
         }
     }
 }

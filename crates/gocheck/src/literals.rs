@@ -290,6 +290,11 @@ pub fn func_lit(check: &mut Checker<'_>, x: &mut Operand, (lit, e): (Id<FuncLit>
     let read = signature(check, written.ty, extent, None, None);
     let sig = check.store.types.push_signature(read);
     recorded(check, written.ty.into(), sig);
+    x.mode = Mode::Value;
+    x.typ = sig;
+    if check.conf.ignore_func_bodies {
+        return;
+    }
     let iota = check
         .env
         .iota
@@ -304,6 +309,4 @@ pub fn func_lit(check: &mut Checker<'_>, x: &mut Operand, (lit, e): (Id<FuncLit>
         iota,
     };
     later(check, action);
-    x.mode = Mode::Value;
-    x.typ = sig;
 }

@@ -1800,6 +1800,15 @@ Go's whole tables, though not every kind occurs.
 - `[]byte(s)` asks for elements whose kind is `uint8` or `int32`:
   `byte` and `rune` are their own basic types in the table.
 
+## Function bodies left out
+
+`Config::ignore_func_bodies` is Go's `IgnoreFuncBodies`, for a
+package that is only imported: no body of a function or a function
+literal is checked (`funcs.rs`, `literals.rs`; the literal still has
+its type) and unused imports are not reported (`imports.rs`), since
+most uses are in bodies. Nothing in a body is then recorded, and the
+init order has no dependencies through bodies.
+
 ## Not here yet
 
-Methods with type parameters and cgo.
+cgo.

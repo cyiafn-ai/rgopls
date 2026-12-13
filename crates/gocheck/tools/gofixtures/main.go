@@ -20,6 +20,7 @@
 //	go run . -n 300000 > /tmp/gocheck.tsv
 //	go run . -gate hand > /tmp/hand.tsv (its first 1,200 lines are recorded.tsv, the next 800 recorded2.tsv, the rest recorded3.tsv)
 //	go run . -gate random > /tmp/random.tsv (its thirds are random.tsv, random2.tsv and random3.tsv)
+//	go run . -gate bodiless > ../../src/tests/bodiless.tsv (packages by hand and 400 random ones without bodies)
 //	go run . -run "check v= package%20p"
 package main
 
@@ -89,6 +90,9 @@ func unescape(word string) string {
 // the files after it are, for the packages before it to import.
 func program(version string, sources []string) []string {
 	words := []string{"v=" + version}
+	if bodiless {
+		words = append(words, noBodies)
+	}
 	for _, source := range sources {
 		if path, ok := strings.CutPrefix(source, ":"); ok {
 			words = append(words, ":"+escape(path))
@@ -98,6 +102,14 @@ func program(version string, sources []string) []string {
 	}
 	return words
 }
+
+// noBodies is the word of a record after the version that says that
+// function bodies are not checked, as Go's IgnoreFuncBodies.
+const noBodies = "nobodies"
+
+// bodiless says that the records of this run do not check function
+// bodies: -nobodies, or the gate file of such records.
+var bodiless bool
 
 // write writes a record: the package and the answer for it.
 func write(out *bufio.Writer, words []string, answer string) {
@@ -116,24 +128,28 @@ func sequence(gate string, count int, seed uint64) func() (string, []string, boo
 		own = versionedPackages
 	}
 	g := &generator{random: rand.New(rand.NewPCG(seed, 41))}
+	versions := []string{"", "go1.12"}
 	switch gate {
 	case "hand":
 		count = 0
 	case "random":
 		count = 1200
+	case "bodiless":
+		versions, own, count = versions[:1], nil, 400
 	default:
 		g.corpus = fromGo()
 	}
 	at := 0
 	return func() (string, []string, bool) {
 		at++
-		if i := at - 1; i < 2*len(hand) {
-			return []string{"", "go1.12"}[i%2], hand[i/2], true
+		n := len(versions) * len(hand)
+		if i := at - 1; i < n {
+			return versions[i%len(versions)], hand[i/len(versions)], true
 		}
-		if i := at - 1 - 2*len(hand); i < len(own) {
+		if i := at - 1 - n; i < len(own) {
 			return own[i].version, own[i].files, true
 		}
-		if at > 2*len(hand)+len(own)+count {
+		if at > n+len(own)+count {
 			return "", nil, false
 		}
 		version, sources := g.pkg()
@@ -144,11 +160,13 @@ func sequence(gate string, count int, seed uint64) func() (string, []string, boo
 func main() {
 	count := flag.Int("n", 100000, "how many random packages")
 	seed := flag.Uint64("seed", 1, "the seed of the random packages")
-	gate := flag.String("gate", "", "record a file of the gate: hand or random")
+	gate := flag.String("gate", "", "record a file of the gate: hand, random or bodiless")
+	flag.BoolVar(&bodiless, "nobodies", false, "check no function bodies, as Go's IgnoreFuncBodies")
 	one := flag.String("run", "", "print the answer of this record and stop")
 	from := flag.Int("from", -1, "record the packages from this one on, in this process: what survive asks")
 	show := flag.Int("show", -1, "print the package of this number without asking Go, and stop: for a recording that hangs")
 	flag.Parse()
+	bodiless = bodiless || *gate == "bodiless"
 	if what, words, ok := strings.Cut(*one, " "); ok {
 		full = true
 		fmt.Println(observeCheck(what, strings.Fields(words)))

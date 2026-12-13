@@ -102,8 +102,11 @@ function without them need), in `src/tests/recorded.tsv` (the first 1,200 record
 `src/tests/recorded3.tsv` (the next 600) and
 `src/tests/recorded4.tsv`, and 1,200 random ones in
 `src/tests/random.tsv`, `src/tests/random2.tsv` and
-`src/tests/random3.tsv`, 400 each. They
-are seven files because a file that a test includes may not pass a
+`src/tests/random3.tsv`, 400 each, and the packages by hand at the
+newest version with 400 random ones, checked without function
+bodies (Go's `IgnoreFuncBodies`), in `src/tests/bodiless.tsv`,
+`src/tests/bodiless2.tsv` and `src/tests/bodiless3.tsv`. They are
+ten files because a file that a test includes may not pass a
 million bytes. After a change, compare
 on large recorded files too:
 
@@ -226,7 +229,15 @@ tail -n +2601 /tmp/hand.tsv > ../../src/tests/recorded4.tsv
 head -400 /tmp/random.tsv > ../../src/tests/random.tsv
 sed -n 401,800p /tmp/random.tsv > ../../src/tests/random2.tsv
 tail -n +801 /tmp/random.tsv > ../../src/tests/random3.tsv
+/tmp/gocheck-rec -gate bodiless > /tmp/bodiless.tsv
+split -n l/3 -d /tmp/bodiless.tsv /tmp/bl.
+mv /tmp/bl.00 ../../src/tests/bodiless.tsv
+mv /tmp/bl.01 ../../src/tests/bodiless2.tsv
+mv /tmp/bl.02 ../../src/tests/bodiless3.tsv
 ```
+
+`-nobodies` records any run without function bodies: the word
+`nobodies` after the version says so in each record.
 
 `RECORDED_SHORTEST=/tmp/short.tsv` on the comparison writes the
 shortest record that differs. `-run "check v= <words>"` prints Go's
