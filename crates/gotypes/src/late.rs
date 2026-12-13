@@ -110,17 +110,28 @@ pub fn resolve_under(store: &Store, typ: TypeId) {
     }
 }
 
+/// [`resolve_under`] for the defined type or alias `typ`, with its
+/// underlying type.
+///
+/// None where that is not known yet, and for an alias of what is no
+/// defined type: [`crate::under()`] answers those.
+#[must_use]
+pub fn resolved_under(store: &Store, typ: TypeId) -> Option<TypeId> {
+    resolve_name(store, typ)
+}
+
 /// [`resolve_under`] for a defined type or an alias.
 #[inline(never)]
-fn resolve_name(store: &Store, typ: TypeId) {
+fn resolve_name(store: &Store, typ: TypeId) -> Option<TypeId> {
     let typ = if let Type::Alias(at) = store.types.get(typ) {
         actual(&store.types, at)
     } else {
         Some(typ)
     };
     if let Some((typ, Type::Named(at))) = typ.map(|typ| (typ, store.types.get(typ))) {
-        under(store, at, typ);
+        return under(store, at, typ);
     }
+    None
 }
 
 /// Finds what the type `typ` stands for if it is an alias, for the
@@ -165,6 +176,7 @@ pub fn declare_type_param(store: &mut Store, obj: ObjId) -> TypeId {
         obj,
         index: TypeParam::UNBOUND,
         bound: Some(Basic::Invalid.id()),
+        checked: true,
     };
     let param = store.types.push(Type::TypeParam(new));
     declare(store, obj, param);

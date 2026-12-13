@@ -248,16 +248,24 @@ fn instantiated_type(check: &mut Checker<'_>, e: ExprId) -> TypeId {
         return Basic::Invalid.id();
     }
     recorded(check, ix.x, typ);
-    // Go's `typeList`: every argument is read, also after one that
-    // is invalid.
+    let Some(targs) = type_list(check, ix) else {
+        return Basic::Invalid.id();
+    };
+    instantiated(check, ix, typ, &targs)
+}
+
+/// The type arguments that the indices of `ix` are, or none if one is
+/// invalid: Go's `typeList`, which reads every one, also after one
+/// that is invalid.
+pub fn type_list(check: &mut Checker<'_>, ix: Indexed<'_>) -> Option<Vec<TypeId>> {
     let mut targs = Vec::with_capacity(1 + ix.rest.len());
-    for &arg in std::iter::once(&ix.first).chain(ix.rest) {
+    for arg in ix.indices() {
         targs.push(var_type(check, arg));
     }
-    if !targs.iter().all(|&targ| is_valid(check.store, targ)) {
-        return Basic::Invalid.id();
-    }
-    instantiated(check, ix, typ, &targs)
+    targs
+        .iter()
+        .all(|&targ| is_valid(check.store, targ))
+        .then_some(targs)
 }
 
 /// The channel type that `chan` is.

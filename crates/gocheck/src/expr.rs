@@ -4,11 +4,12 @@
 use goconstant::{Kind, make_from_literal};
 use gosyntax::ast::{BasicLit, ExprId, Id, StarExpr};
 use gosyntax::token::Token;
-use gotypes::{Basic, List, Type, is_generic, is_typed};
+use gotypes::{Basic, List, ObjId, Store, Type, TypeId, is_generic, is_typed};
 use gounicode::lossy;
 
 use crate::ask::{identical, unders};
 use crate::assert::type_assert;
+use crate::assign::new_target;
 use crate::binary::binary;
 use crate::built::{Built, Unchecked, kind};
 use crate::call::call_expr;
@@ -17,6 +18,7 @@ use crate::code::Code;
 use crate::constant::overflow;
 use crate::cycles::is_complete;
 use crate::deep::nested;
+use crate::funcinst::func_inst;
 use crate::ident::ident;
 use crate::index::{Indexed, index_expr, slice_expr};
 use crate::literals::{composite_lit, func_lit};
@@ -54,41 +56,155 @@ pub enum ExprKind {
     Statement,
 }
 
+/// What an expression goes to that may be a generic function whose
+/// type arguments are inferred from it: the function type of the
+/// variable it is assigned to, or of a result. Go's `target`.
+#[derive(Clone, Copy, Debug)]
+pub struct Target<'a> {
+    /// The function type.
+    pub sig: TypeId,
+    /// The words for it in an error of the inference.
+    pub desc: Desc<'a>,
+}
+
+/// What an expression goes to before its function type is asked for:
+/// the type, and the words of [`Target`]. Only an expression that is
+/// a generic function asks, so that most pay for no more than Go's
+/// question of what is under the type, which the one who aims asks
+/// first ([`crate::assign::ask_target`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Aim<'a> {
+    /// The type the expression goes to.
+    pub typ: TypeId,
+    /// The words for it in an error of the inference.
+    pub desc: Desc<'a>,
+}
+
+impl<'a> Aim<'a> {
+    /// The target of the aim, if a function type is under its type:
+    /// Go's `newTarget`.
+    fn target(self, check: &mut Checker<'_>) -> Option<Target<'a>> {
+        let sig = new_target(check, self.typ)?;
+        Some(Target {
+            sig,
+            desc: self.desc,
+        })
+    }
+}
+
+/// What an expression goes to, as an error of the inference says it.
+/// It is written only for the error.
+#[derive(Clone, Copy, Debug)]
+pub enum Desc<'a> {
+    /// These words, behind one more reference to keep the description
+    /// small.
+    Text(&'a &'a str),
+    /// The name of the variable, or `result variable` for a result
+    /// without a name in a `return` (`ret`).
+    Var {
+        /// The variable.
+        var: ObjId,
+        /// Whether the variable is a result in a `return`.
+        ret: bool,
+    },
+    /// The expression assigned to.
+    Expr(ExprId),
+}
+
+impl Desc<'_> {
+    /// The words of the description.
+    pub fn text(self, check: &Checker<'_>) -> String {
+        match self {
+            Desc::Text(text) => (*text).to_owned(),
+            Desc::Var { var, ret } => {
+                let name = check.name_of(var);
+                if ret && name.is_empty() {
+                    "result variable".to_owned()
+                } else {
+                    name.to_owned()
+                }
+            }
+            Desc::Expr(e) => expr_text(check, Some(e)),
+        }
+    }
+}
+
 /// Checks the expression `e` and records what it is: Go's
 /// `rawExpr`. The answer says whether it may stand as a statement.
 /// Unless `generic` allows it, a generic type without type arguments
-/// is an error.
+/// is an error, and so is a generic function: only an aim, which
+/// [`targeted_expr`] takes, gives it type arguments here.
 #[inline]
 pub fn raw_expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId, generic: bool) -> ExprKind {
     let mut what = ExprKind::Statement;
     nested(check, |checker| {
-        what = expr_internal(checker, x, e);
+        what = expr_internal(checker, None, x, e);
         if !generic {
-            non_generic(checker, x);
+            non_generic(checker, None, x);
         }
         record(checker, x);
     });
     what
 }
 
+/// [`raw_expr`] for an expression that is no generic type and whose
+/// type arguments, if it is a generic function, are inferred from
+/// what it goes to, `aim`. Few expressions have an aim: the common
+/// path above stays small.
+#[inline(never)]
+fn targeted_expr(check: &mut Checker<'_>, aim: &Aim<'_>, x: &mut Operand, e: ExprId) {
+    nested(check, |checker| {
+        expr_internal(checker, Some(aim), x, e);
+        non_generic(checker, Some(aim), x);
+        record(checker, x);
+    });
+}
+
 /// Reports the operand `x` if it is a generic type, which needs type
-/// arguments, and makes it invalid: Go's `nonGeneric`. Asking what an
-/// alias stands for keeps the answer, as in Go: one that is asked
-/// while a type on its way is invalid for a moment, in the report of
-/// a cycle, stays invalid.
+/// arguments, or a generic function whose type arguments cannot be
+/// inferred from `aim`, and makes it invalid: Go's `nonGeneric`.
+/// Asking what an alias stands for keeps the answer, as in Go: one
+/// that is asked while a type on its way is invalid for a moment, in
+/// the report of a cycle, stays invalid.
 #[inline]
-pub fn non_generic(check: &mut Checker<'_>, x: &mut Operand) {
-    if x.is_valid() && x.mode != Mode::NoValue && is_generic(check.store, x.typ) {
-        not_instantiated(check, x);
+pub fn non_generic(check: &mut Checker<'_>, aim: Option<&Aim<'_>>, x: &mut Operand) {
+    if !x.is_valid() || x.mode == Mode::NoValue {
+        return;
+    }
+    let types = &check.store.types;
+    if let Type::Signature(at) = types.get(x.typ) {
+        if !types.signature(at).tparams.is_empty() {
+            uninstantiated_function(check, aim, x);
+        }
+    } else if is_generic(check.store, x.typ) {
+        not_instantiated(check, x, "type");
     }
 }
 
-/// Reports the operand `x`, a generic type without type arguments,
-/// and makes it invalid.
+/// [`non_generic`] for a generic function: its type arguments are
+/// inferred from `aim`, or it is an error.
 #[cold]
-fn not_instantiated(check: &mut Checker<'_>, x: &mut Operand) {
+fn uninstantiated_function(check: &mut Checker<'_>, aim: Option<&Aim<'_>>, x: &mut Operand) {
+    if let Some(target) = aim.and_then(|aim| aim.target(check)) {
+        let pos = span_of(check, x).start;
+        func_inst(check, Some(&target), (pos, None), x, true);
+    } else {
+        not_instantiated(check, x, "function");
+    }
+}
+
+/// Whether `typ` is the type of a generic function.
+#[inline]
+pub fn is_generic_function(store: &Store, typ: TypeId) -> bool {
+    matches!(store.types.get(typ), Type::Signature(at) if !store.types.signature(at).tparams.is_empty())
+}
+
+/// Reports the operand `x`, a generic type or function (`what`)
+/// without type arguments, and makes it invalid.
+#[cold]
+fn not_instantiated(check: &mut Checker<'_>, x: &mut Operand, what: &str) {
     let msg = format!(
-        "cannot use generic type {} without instantiation",
+        "cannot use generic {what} {} without instantiation",
         expr_text(check, x.expr)
     );
     error(check, span_of(check, x), Code::WrongTypeArgCount, msg);
@@ -100,7 +216,7 @@ fn not_instantiated(check: &mut Checker<'_>, x: &mut Operand) {
 /// expression: the end of Go's `rawExpr` with its `record`. An
 /// untyped operand is remembered instead, because an outer
 /// expression may still give it a type.
-fn record(check: &mut Checker<'_>, x: &Operand) {
+pub fn record(check: &mut Checker<'_>, x: &Operand) {
     let (Some(e), true) = (x.expr, x.is_valid()) else {
         return;
     };
@@ -122,12 +238,31 @@ fn record(check: &mut Checker<'_>, x: &Operand) {
     }
 }
 
+/// Checks the index expression `e`, which may instantiate a generic
+/// function, with the type arguments that are missing inferred from
+/// what it goes to, `aim`.
+fn indexed(check: &mut Checker<'_>, aim: Option<&Aim<'_>>, x: &mut Operand, e: ExprId) {
+    let Some(ix) = Indexed::of(check.tree(), e) else {
+        return check.decline(Unchecked::Syntax);
+    };
+    if index_expr(check, x, ix) {
+        let pos = span(check, e).start;
+        let target = aim.and_then(|aim| aim.target(check));
+        func_inst(check, target.as_ref(), (pos, Some(ix)), x, true);
+    }
+}
+
 /// Checks the expression `e` by its kind: Go's `exprInternal`.
 ///
 /// Go ends an expression whose error it has reported as a statement,
 /// so that no one says it is not used, but a name, a selector and a
 /// type are expressions whatever they are.
-fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) -> ExprKind {
+fn expr_internal(
+    check: &mut Checker<'_>,
+    aim: Option<&Aim<'_>>,
+    x: &mut Operand,
+    e: ExprId,
+) -> ExprKind {
     x.invalidate();
     x.typ = Basic::Invalid.id();
     let mut what = None;
@@ -138,17 +273,17 @@ fn expr_internal(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) -> ExprKin
             what = Some(ExprKind::Expression);
         }
         Built::BasicLit(lit) => basic_lit(check, x, lit),
-        Built::Paren(paren) => what = Some(raw_expr(check, x, check.tree().get(paren).x, false)),
+        // No type argument is inferred through parentheses.
+        Built::Paren(paren) => {
+            what = Some(raw_expr(check, x, check.tree().get(paren).x, false));
+        }
         // A call gives the operand its expression itself.
         Built::Call(call) => return call_expr(check, x, check.tree().get(call), e),
         Built::Selector(id) => {
             selector(check, x, id, e, false);
             what = Some(ExprKind::Expression);
         }
-        Built::Index(_) | Built::IndexList(_) => match Indexed::of(check.tree(), e) {
-            Some(ix) => index_expr(check, x, ix),
-            None => check.decline(Unchecked::Syntax),
-        },
+        Built::Index(_) | Built::IndexList(_) => indexed(check, aim, x, e),
         Built::Slice(id) => slice_expr(check, x, check.tree().get(id), e),
         Built::TypeAssert(id) => type_assert(check, x, id, e),
         Built::Composite(id) => {
@@ -244,15 +379,24 @@ pub enum Wanted {
 
 /// Checks the expression `e`, which must be a value: Go's `expr`.
 pub fn expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
-    raw_expr(check, x, e, false);
+    expr_to(check, None, x, e);
+}
+
+/// Checks the expression `e`, which must be a value, and infers the
+/// type arguments of a generic function from what it goes to, `aim`:
+/// Go's `expr` with a target.
+pub fn expr_to(check: &mut Checker<'_>, aim: Option<&Aim<'_>>, x: &mut Operand, e: ExprId) {
+    if let Some(aim) = aim {
+        targeted_expr(check, aim, x, e);
+    } else {
+        raw_expr(check, x, e, false);
+    }
     exclude(check, x, Wanted::Value);
     single_value(check, x);
 }
 
 /// Checks the expression `e`, which must be a value and may be
-/// generic: Go's `genericExpr`. No value is generic yet, so only the
-/// error for a generic type differs from [`expr`]: it is no
-/// expression.
+/// generic: Go's `genericExpr`.
 pub fn generic_expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
     raw_expr(check, x, e, true);
     exclude(check, x, Wanted::Value);
@@ -260,7 +404,7 @@ pub fn generic_expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId) {
 }
 
 /// Checks the expression `e`, which may be a type: Go's
-/// `exprOrType`. With `generic` it may be a generic type.
+/// `exprOrType`. With `generic` it may be a generic type or function.
 pub fn expr_or_type(check: &mut Checker<'_>, x: &mut Operand, e: ExprId, generic: bool) {
     raw_expr(check, x, e, generic);
     exclude(check, x, Wanted::Any);

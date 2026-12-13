@@ -30,10 +30,13 @@ has after every change.
 - A function with type parameters is checked where it is declared:
   an operator that not every type of a type parameter's type set has
   is an error.
-- A package that imports `C`, names a function with type
-  parameters outside its declaration (a call or a value of it) or
-  has a method with type parameters or a receiver with type
-  arguments, one that
+- A call of a generic function is checked with its type arguments
+  inferred from the arguments or given, and a generic function value
+  with its type arguments inferred from the function type it is
+  assigned to: a type argument that does not satisfy its constraint
+  and one that cannot be inferred are errors.
+- A package that imports `C` or has a method with type parameters or
+  a receiver with type arguments, one that
   imports such a package, and one whose file cannot be read are not
   checked: rgopls logs a message of type 1 `rgopls: checking the
   types of packages is not built yet` once a diagnosis and says
@@ -78,7 +81,10 @@ $C capture "$RUN" type-errors-same-alias -- sh -c "LSP_SERVER_PATH=\$PWD/target/
 $C capture "$RUN" type-errors-func -- sh -c 'printf "package typed\n\nfunc G[T ~int | ~string](t T) T { return t - t }\n" > /tmp/verify-rgopls/typed/a.go'
 $C capture "$RUN" type-errors-func-checked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
 $C capture "$RUN" type-errors-same-func -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typed-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
-$C capture "$RUN" type-errors-generic -- sh -c 'printf "package typed\n\nfunc G[T any](t T) T { return t }\n\nvar A = G(1)\n" > /tmp/verify-rgopls/typed/a.go'
+$C capture "$RUN" type-errors-call -- sh -c 'printf "package typed\n\nfunc G[T ~int](t T) T { return t }\n\nvar A = G(\"a\")\n\nvar B func(int8) int8 = G\n\nfunc N[T any]() T { var t T; return t }\n\nvar C = N()\n" > /tmp/verify-rgopls/typed/a.go'
+$C capture "$RUN" type-errors-call-checked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
+$C capture "$RUN" type-errors-same-call -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typed-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" type-errors-generic -- sh -c 'printf "package typed\n\ntype L[T any] int\n\nfunc (L[T]) m() {}\n" > /tmp/verify-rgopls/typed/a.go'
 $C capture "$RUN" type-errors-unchecked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
 $C capture "$RUN" type-errors-clear -- sh -c ': > target/verify-answers/listing'
 ```
@@ -143,6 +149,19 @@ Expect, in `type-errors-func-checked`, exit code 0 and one
 function is checked. `type-errors-same-func` prints `same: 9 lines,
 the last is "exit code 0"` and exits 0.
 
+Expect, in `type-errors-call-checked`, exit code 0 and one
+`textDocument/publishDiagnostics` for
+`file:///tmp/verify-rgopls/typed/a.go` with three diagnostics and no
+log message of type 1: at `4:8`-`4:9` `"code":"InvalidTypeArg"`,
+`string does not satisfy ~int (string missing in ~int)` (the type
+argument inferred from `"a"`), at `6:24`-`6:25`
+`"code":"CannotInferTypeArgs"`, `T (type int8) does not satisfy ~int`
+(inferred from the type of `B`), and at `10:8`-`10:11`
+`"code":"CannotInferTypeArgs"`, `in call to N, cannot infer T
+(declared at /tmp/verify-rgopls/typed/a.go:9:8)`.
+`type-errors-same-call` prints `same: 9 lines, the last is "exit code
+0"` and exits 0.
+
 Expect, in `type-errors-unchecked`, exit code 0 and 8 lines: after the
 log message `go/packages.Load #1` comes the log message of type 1
 `rgopls: checking the types of packages is not built yet`, and no
@@ -153,8 +172,9 @@ there is no `same` drive.
 
 - The stand-in `go` lists one package and nothing of Go's own library,
   so the texts import nothing. A real Go lists the library too, and
-  much of it calls generic functions,
-  so most packages that import it are not checked yet.
+  much of it has methods of generic types (`sync/atomic`'s
+  `Pointer[T]`, for one), so most packages that import it are not
+  checked yet.
 - The texts keep clear of what gopls's analyzers speak of. A variable
   that is assigned the result of a call and not used, or code after
   an endless loop, differs from gopls: see

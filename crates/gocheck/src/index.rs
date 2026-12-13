@@ -8,13 +8,13 @@ use gosyntax::ast::{ExprId, Pos, SliceExpr, Tree};
 use gotypes::{Basic, Info, Map, Type, TypeId, is_type_param, is_typed, is_valid};
 
 use crate::ask::{all_basic, under};
-use crate::assign::{assignment, new_target};
+use crate::assign::{ask_target, assignment};
 use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::constant::representable_const;
 use crate::cycles::is_complete;
-use crate::expr::{INVALID_OP, expr, expr_or_type, generic_expr};
+use crate::expr::{INVALID_OP, expr, expr_or_type, generic_expr, is_generic_function};
 use crate::ident::use_expr;
 use crate::indexset::{Elements, elements_of_each, sliced_as};
 use crate::operand::{Mode, Operand, operand_text};
@@ -87,10 +87,14 @@ impl<'t> Indexed<'t> {
         })
     }
 
+    /// The indices, in order.
+    pub fn indices(self) -> impl Iterator<Item = ExprId> + 't {
+        std::iter::once(self.first).chain(self.rest.iter().copied())
+    }
+
     /// Notes what each index refers to.
     fn use_all(self, check: &mut Checker<'_>) {
-        use_expr(check, self.first, false);
-        for &e in self.rest {
+        for e in self.indices() {
             use_expr(check, e, false);
         }
     }
@@ -106,15 +110,14 @@ impl<'t> Indexed<'t> {
     }
 }
 
-/// Checks the index expression `ix`: Go's `indexExpr`. No generic
-/// type or function is built, so a type with indices is the invalid
-/// type with Go's error, and a value is never a function to
-/// instantiate.
-pub fn index_expr(check: &mut Checker<'_>, x: &mut Operand, ix: Indexed<'_>) {
+/// Checks the index expression `ix`: Go's `indexExpr`. The answer
+/// says whether `x` is a generic function that the indices give type
+/// arguments to, which the caller instantiates.
+pub fn index_expr(check: &mut Checker<'_>, x: &mut Operand, ix: Indexed<'_>) -> bool {
     expr_or_type(check, x, ix.x, true);
     if x.mode == Mode::Invalid {
         ix.use_all(check);
-        return;
+        return false;
     }
     if x.mode == Mode::TypeExpr {
         // Go reads the whole expression again as a type, and it is
@@ -124,13 +127,22 @@ pub fn index_expr(check: &mut Checker<'_>, x: &mut Operand, ix: Indexed<'_>) {
         if is_valid(check.store, x.typ) {
             x.mode = Mode::TypeExpr;
         }
-        return;
+        return false;
     }
     if x.mode == Mode::Value {
         // Go asks first whether the value is a generic function to
         // instantiate, which reads the type under it.
-        new_target(check, x.typ);
+        ask_target(check, x.typ);
+        if is_generic_function(check.store, x.typ) {
+            return true;
+        }
     }
+    indexed(check, x, ix);
+    false
+}
+
+/// [`index_expr`] once `x` is a value that is no generic function.
+fn indexed(check: &mut Checker<'_>, x: &mut Operand, ix: Indexed<'_>) {
     if !is_complete(check, x.typ) {
         x.invalidate();
         return;

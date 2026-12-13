@@ -112,6 +112,9 @@ pub struct Compare<'s> {
     computing: Vec<(IfaceRef, Env)>,
     /// Whether Go panics on the way to its answer.
     broken: Cell<bool>,
+    /// Whether the type sets are computed with no checker, as Go's
+    /// `TypeParam.iface` of a type parameter that has none.
+    quiet: bool,
 }
 
 impl<'s> Compare<'s> {
@@ -124,6 +127,7 @@ impl<'s> Compare<'s> {
             binders: 0,
             computing: Vec::new(),
             broken: Cell::new(false),
+            quiet: false,
         }
     }
 
@@ -376,7 +380,7 @@ impl<'s> Compare<'s> {
             env: within,
         });
         if types.watch().is_on() {
-            self.asked(at.typ, found);
+            self.asked((at.typ, param.checked), found);
         }
         found
     }
@@ -387,8 +391,11 @@ impl<'s> Compare<'s> {
     /// as wanted, for [`crate::settled`] to put it into one, and the
     /// type set of one that is an interface is computed, so that what
     /// is wrong with it is found here.
+    ///
+    /// Go computes it with the checker of the type parameter, which a
+    /// renamed one has not (`checked`).
     #[cold]
-    fn asked(&self, param: TypeId, found: Option<In>) {
+    fn asked(&self, (param, checked): (TypeId, bool), found: Option<In>) {
         let Some(found) = found else {
             self.store.instances.want(Need::Bound(param));
             return;
@@ -403,7 +410,11 @@ impl<'s> Compare<'s> {
             // constraint may be one of them.
             let mut inner = Compare::new(self.store);
             inner.computing.clone_from(&self.computing);
+            let watch = types.watch();
+            let noted = watch.note(checked && types.interface(interface).live);
+            inner.quiet = !checked;
             inner.interface_set(interface, Env::NONE);
+            watch.note(noted);
         }
     }
 
@@ -467,7 +478,7 @@ impl<'s> Compare<'s> {
         // hears what is found, as the `Checker` that Go's computation
         // hands on to the interfaces inside.
         let first = self.computing.len() == 1;
-        let noted = first.then(|| watch.note(interface.live && env == Env::NONE));
+        let noted = first.then(|| watch.note(!self.quiet && interface.live && env == Env::NONE));
         let mark = watch.enter();
         let was = self.broken.replace(false);
         let mut set = compute(self, at, env);

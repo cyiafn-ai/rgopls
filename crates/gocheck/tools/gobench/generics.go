@@ -135,3 +135,36 @@ func parametrized(n int) string {
 	}
 	return src.String()
 }
+
+// genericCalls is a file of n declarations of calls of generic
+// functions, in groups of eight: two generic functions, a call that
+// infers its type arguments, one that gives them, a function value
+// inferred from the type of its variable, a generic function as an
+// argument, a generic function that calls one in its body, and a call
+// with type arguments given in part.
+func genericCalls(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		g := at - at%8
+		switch at % 8 {
+		case 0:
+			fmt.Fprintf(&src, "func Map%d[T, U any](s []T, f func(T) U) []U { r := make([]U, 0, len(s)); for _, x := range s { r = append(r, f(x)) }; return r }\n", g)
+		case 1:
+			fmt.Fprintf(&src, "func Id%d[T any](x T) T { return x }\n", g)
+		case 2:
+			fmt.Fprintf(&src, "var a%d = Map%d([]int{1, 2}, func(i int) string { return \"\" })\n", g, g)
+		case 3:
+			fmt.Fprintf(&src, "var b%d = Map%d[int, float64]([]int{3}, func(i int) float64 { return 0 })\n", g, g)
+		case 4:
+			fmt.Fprintf(&src, "var c%d func(string) string = Id%d\n", g, g)
+		case 5:
+			fmt.Fprintf(&src, "var d%d = Map%d([]string{\"x\"}, Id%d)\n", g, g, g)
+		case 6:
+			fmt.Fprintf(&src, "func s%d[K comparable, V any](m map[K]V, k K) V { return Id%d(m[k]) }\n", g, g)
+		default:
+			fmt.Fprintf(&src, "var e%d = s%d(map[string]int{\"a\": 1}, \"a\") + len(Map%d[int]([]int{}, Id%d[int]))\n", g, g, g, g)
+		}
+	}
+	return src.String()
+}

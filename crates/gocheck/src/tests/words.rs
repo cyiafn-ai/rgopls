@@ -28,10 +28,6 @@ fn declined(body: &str) -> Option<Unchecked> {
 fn the_reason_is_the_one_of_the_syntax() {
     let syntax = [
         "type a interface{ m0(); m1(); m2(); m3(); m4(); m5(); m6(); m7(); m8(); m9(); m10(); m11(); m0() }",
-        "func f[P any]() {}\nvar _ = f",
-        "func f[P any]() {}\nfunc g() { f[int]() }",
-        "var x f\nfunc f[P any]() {}",
-        "type x struct{ y f }\nfunc f[P any]() {}",
         "type a int\nfunc (a) m[P any]() {}",
         "type a int\nfunc (a[P]) m() {}",
         "var a struct{ x int \"\\xff\" }",
@@ -56,6 +52,10 @@ fn a_package_inside_the_slice_is_not_declined() {
         "type a[P any] struct{ f [1 + P]int }",
         "func f[P any]() {}",
         "func f[P ~int | ~string](x P) P { return x + x }",
+        "func f[P any]() {}\nvar _ = f",
+        "func f[P any]() {}\nfunc g() { f[int]() }",
+        "var x f\nfunc f[P any]() {}",
+        "type x struct{ y f }\nfunc f[P any]() {}",
         "type a[P any, Q interface{ ~[]P }] struct{ f [2]P; g map[string]Q }",
         "type a[P any] int\nvar b a",
         "type a[P any] int\nvar b a[int]",

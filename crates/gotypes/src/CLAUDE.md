@@ -139,7 +139,9 @@
   it: Go's `instanceHash` and the hashing mode of its type writer.
 - `subst.rs` is `Subst`, which puts types in place of type parameters
   and makes the new types: Go's `subst.go`. `Subst::for_call` is the
-  substitution of a checker for a call.
+  substitution of a checker for a call, `rename_tparams` Go's
+  `renameTParams` before a checker infers, and `substitute` one type
+  with a map of type parameters to type arguments.
 - `instantiate.rs` is `instantiate`, `instantiate_checked` with
   `Refused`, `new_context` and `instance_of`: Go's `Instantiate`
   without and with validation, `Checker.verify`, `Checker.instance`
@@ -171,6 +173,7 @@
 - `parameterized.rs` is `parameterized`, whether a type has one of a
   list of type parameters inside: Go's `isParameterized`. `Met` is
   the room of a walk, which one inference uses for all its walks.
+  `is_parameterized` asks it once, for a checker's call result.
 - `cycles.rs` is `kill_cycles`, which takes the type from a type
   parameter that stands for a type with itself inside: Go's
   `killCycles`.
@@ -388,7 +391,12 @@ Go's checker does for every interface type once the declarations are
 checked. Go asks for the Go version only where the interface has
 places for its elements: `Interface::places` marks the interfaces a
 checker read from source, and one that `settle_bound` makes around a
-constraint has none, so its element is never left out. An embedded
+constraint has none, so its element is never left out. A type set
+that the type under a type parameter asks for first (`asked`, Go's
+`TypeParam.iface`) is computed with the checker of the type parameter:
+one that `rename_tparams` or `new_type_param` made has none
+(`TypeParam::checked` false, Go's `NewTypeParam`), and nothing is
+noted for its constraint. An embedded
 constraint of another package than the one the watch reads, a
 defined type whose set is no method set, is left out before go1.18
 too (`Found::Constraint`, the first half of Go's

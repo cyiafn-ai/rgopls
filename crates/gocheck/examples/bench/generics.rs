@@ -132,3 +132,29 @@ pub fn parametrized(at: usize) -> String {
         format!("func {name}{at}{rest}\n")
     })
 }
+
+/// The declaration `at` of a file of calls of generic functions, in
+/// groups of eight: two generic functions, a call that infers its
+/// type arguments, one that gives them, a function value inferred
+/// from the type of its variable, a generic function as an argument,
+/// a generic function that calls one in its body, and a call with
+/// type arguments given in part.
+pub fn generic_call(at: usize) -> String {
+    let g = at - at % 8;
+    match at % 8 {
+        0 => format!(
+            "func Map{g}[T, U any](s []T, f func(T) U) []U {{ r := make([]U, 0, len(s)); for _, x := range s {{ r = append(r, f(x)) }}; return r }}\n"
+        ),
+        1 => format!("func Id{g}[T any](x T) T {{ return x }}\n"),
+        2 => format!("var a{g} = Map{g}([]int{{1, 2}}, func(i int) string {{ return \"\" }})\n"),
+        3 => format!(
+            "var b{g} = Map{g}[int, float64]([]int{{3}}, func(i int) float64 {{ return 0 }})\n"
+        ),
+        4 => format!("var c{g} func(string) string = Id{g}\n"),
+        5 => format!("var d{g} = Map{g}([]string{{\"x\"}}, Id{g})\n"),
+        6 => format!("func s{g}[K comparable, V any](m map[K]V, k K) V {{ return Id{g}(m[k]) }}\n"),
+        _ => format!(
+            "var e{g} = s{g}(map[string]int{{\"a\": 1}}, \"a\") + len(Map{g}[int]([]int{{}}, Id{g}[int]))\n"
+        ),
+    }
+}

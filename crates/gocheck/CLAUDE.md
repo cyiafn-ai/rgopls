@@ -60,6 +60,7 @@ of a folder with it.
   `aliased.go` those with instances of generic aliases,
   `genericfuncs.go` those with generic functions, and what the
   random ones draw their generic functions from,
+  `genericcalls.go` those that call and name generic functions,
   `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
@@ -82,17 +83,19 @@ of a folder with it.
   `main.go` is the program, `imports.go` its cases of two packages
   and of package `unsafe`, with the importer of both, and
   `generics.go` its cases of generic types, of their instances and
-  of instances of aliases, and of generic functions.
+  of instances of aliases, of generic functions and of their calls.
   It is its own Go module.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 4,319 packages
-without needing Go: 1,558 packages written by hand, each at two Go
-versions (none and go1.12), and 3 at a version of their own
+The gate compares with Go's recorded answers for 4,395 packages
+without needing Go: 1,593 packages written by hand, each at two Go
+versions (none and go1.12), and 9 at a version of their own
 (`versionedPackages`: what shows only between go1.12 and the
 newest version, such as `comparable` for a type that is comparable
-only by the specification, at go1.18, go1.19 and go1.20), in `src/tests/recorded.tsv` (the first 1,200 records),
+only by the specification, at go1.18, go1.19 and go1.20, or the
+versions that inferring type arguments and naming a generic
+function without them need), in `src/tests/recorded.tsv` (the first 1,200 records),
 `src/tests/recorded2.tsv` (the next 800),
 `src/tests/recorded3.tsv` (the next 600) and
 `src/tests/recorded4.tsv`, and 1,200 random ones in
@@ -201,7 +204,7 @@ six statements, most of them from lists of values and statements
 that do to a value of type-parameter type what each rule is about
 (`boundValues`, `boundStmts`), the rest random statements with the
 type parameters among their types. A random call now and then names
-such a function, and the package is then not built.
+such a function, and is checked as any call is.
 A large run draws on the
 declarations of the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
@@ -224,7 +227,20 @@ whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
 
-Last on 2026-12-13, with generic functions in the slice, all
+Last on 2026-12-13, with calls of generic functions in the slice,
+all 1,315,905 answers of the two commands above and of three more
+files of 300,000 (`-seed 3` to `5`) agreed against the finished
+checker. Go answered 1,219,814 of the packages in full. 89,288 are
+`unbuilt` on both sides (an import of `C`, a receiver with type
+arguments, a method with type parameters, or a package on the way
+that is not built), where 99,637 were before: a name of a generic
+function is checked now. 2,663 are `endless`, 3,706 are `panic`,
+142 are `overflow` and 292 may be one of two. The 32 packages by
+hand in `genericcalls.go`, some written for survivors of the break
+round below, and their versions of their own in `instanced.go`
+agree too.
+
+Before that, with generic functions in the slice, all
 1,315,455 answers of the two commands above and of three more files
 of 300,000 (`-seed 3` to `5`) agreed in the end, in one more run of
 the five files against the finished checker. Go answered 1,209,020
@@ -752,6 +768,7 @@ nanoseconds for one check:
 | `check/instances` | 1,624,959 | 11,838,918 | 7.3 |
 | `check/aliases` | 1,379,072 | 10,377,516 | 7.5 |
 | `check/tparams` | 4,849,402 | 26,555,087 | 5.5 |
+| `check/gcalls` | 4,350,284 | 37,611,292 | 8.6 |
 
 `check/asserts` was timed after the others, in five runs of its own
 on 2026-12-10, and `check/builtins` in three runs on 2026-12-11, as
@@ -830,11 +847,32 @@ index of a type parameter with a slice under it, `make` and `append`
 over the keys of a map, an index and a slice of a string or a slice
 of bytes, a method through a pointer to a type parameter, a map
 under a type parameter that is indexed and deleted from, and a
-conversion between type parameters with `min`.
+conversion between type parameters with `min`. `check/gcalls`,
+one run on 2026-12-13 while a break round ran (`check/tparams` took
+5.43 ms and Go 25.1 ms; an earlier run while a recording ran had
+4.55 ms against 26.6 ms), is a file of 1,000 declarations in groups of
+eight: two generic functions, a call that infers its type arguments,
+one that gives them, a function value inferred from the type of its
+variable, a generic function as an argument, a generic function that
+calls one in its body, and a call with type arguments given in part.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
-nothing. With generic functions the instructions of the 27 cases
+nothing. With calls of generic functions the instructions of the
+28 cases before that check one package are +0.48% to +3.14% of those
+of the checker before them (callgrind, 3 rounds each): +3.1% for
+`check/bodies` and `check/closures`, +2.8% for `check/calls` and
+`check/tparams`, under +2.6% for the rest. What they pay is Go's own
+work: every expression asks whether a function type it has is
+generic, every value that goes to a declared type asks what is
+under it and keeps an aim (`Aim`, `aim_at`) that only a generic
+function turns into a target, and the end of `raw_expr` is no longer
+one function with what it calls. A first count was +1% to +6%: each
+target wrote its words (`Target::desc` was a `String`) and asked for
+the function type under its type whether or not the value was a
+generic function; `Desc` writes them for an error only, and
+`new_target` is asked only by a generic function now.
+Before that, with generic functions the instructions of the 27 cases
 before that check one package are -5.66% to +2.06% of those of the
 checker before them (callgrind, 3 rounds each): -5.66% for
 `check/generics`, whose syntax walk no longer looks into array
@@ -1477,6 +1515,59 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Calls of generic functions
+
+The change for calls of generic functions was broken on its changed
+lines alone, on 2026-12-13: 366 one-line breaks of the new files
+(`src/funcinst.rs`, `src/funcargs.rs`) and of the changed lines of
+the two crates, at most two to a line. The first round found two
+mistakes, each with a package by hand now: the error of an inference
+the other way round was at the left bracket, where Go has it at the
+start of the expression, and the type arguments written for a
+generic function among the arguments were put after those of the
+callee that were written, not after all of the callee's type
+parameters. On the finished checker 358 breaks: 200 failed a test,
+120 did not compile, 1 did not end and 37 passed. Packages by hand
+were written for those (`genericcalls.go`): generic functions with
+type arguments in part as arguments, after an argument that is none
+and beside another one, and a callee with a type argument in part
+that does not satisfy its constraint. With them 2 more fail a test.
+The 35 that pass, also on 303,181 recorded packages, change nothing
+that can be seen:
+
+- 12 are a place where Go panics or the store is full, made to go
+  on: none is reached by a recorded package, and each was stuck or
+  declined before.
+- 6 are a default for what cannot be missing: the type of an
+  argument or a parameter that is there, the result of a function
+  type, `Params::of` for what is no function type, the length of
+  the words of a target that fit in `u32`.
+- 5 are mono: the weight of an edge from a local type, which every
+  cycle through it gets from the edge into it anyway; an early
+  answer for a type of the package scope, which the walk of scopes
+  answers too; `<=` for `<` between the places of two objects; the
+  memo of a local type left out; and a vertex without a type, which
+  none is, written as one of a local type.
+- 4 are where an error would go that no package reaches: the place
+  of a type argument written in part (two breaks), which Go's
+  inference reports before the delayed check does; the end for the
+  start of a call of an instance whose type arguments are all
+  written; the first file entered for a delayed check, which a
+  package of one file is in.
+- 2 are an argument kind of the inference the other way round (the
+  target is typed, so whether it is a value is not asked), and the
+  question of what is under a type parameter on the left of an
+  assignment, which is asked again where the answer is used.
+- 2 are the `checked` mark of a type parameter made by `construct`,
+  which no checker question meets, and the note of the type set of
+  an interface asked through a type parameter whose bound was read
+  by the checker, which only a renamed one is not.
+- 4 are the first value of a flag that only a Deep decline reads,
+  the short way of `rename_tparams` for an empty list, a generic
+  operand allowed as the call of a `go` statement, which is a call
+  and so never a generic function, and the place that instances are
+  made for left as it is after one, which each instance sets anew.
 
 ### Generic functions
 

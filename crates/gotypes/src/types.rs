@@ -99,6 +99,12 @@ pub struct TypeParam {
     pub index: u32,
     /// The constraint.
     pub bound: Option<TypeId>,
+    /// Whether a checker declared it, as Go's `TypeParam.check`: the
+    /// type set of its constraint is computed with that checker when
+    /// the type under it is asked for first. One that is made with no
+    /// checker, as renamed type parameters of a call, computes it
+    /// with none.
+    pub checked: bool,
 }
 
 impl TypeParam {

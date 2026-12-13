@@ -322,6 +322,7 @@ pub fn new_type_param(store: &mut Store, obj: ObjId, constraint: Option<TypeId>)
         obj,
         index: TypeParam::UNBOUND,
         bound: None,
+        checked: false,
     };
     let param = store.types.push(Type::TypeParam(new));
     declare(store, obj, param);

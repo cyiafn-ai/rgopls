@@ -114,8 +114,17 @@ takes the `Checker`, because a type has one `impl` block here.
   writes: what Go's `instantiatedType` does once the type arguments
   are read (`instantiated`) and what it puts off (`check_instance`:
   `recordInstance`, `validateTArgLen`, `verify`,
-  `mono.recordInstance`), and the decline for a name that stands
-  for a generic function (`generic_function`).
+  `mono.recordInstance`), the same check for an instance of a
+  generic function (`check_sig_instance`), and `make_instance`,
+  which both kinds are made by.
+- `funcinst.rs` is an instance of a generic function: Go's
+  `funcInst` with the inference from the function type a value is
+  assigned to (`Target`), `instantiateSignature`, and the renaming
+  and inference that a call shares with it (`inferred`).
+- `funcargs.rs` is the middle of Go's `arguments` for a call of a
+  generic function or with generic functions among its arguments:
+  the versions, the renamed type parameters of the arguments, the
+  inference and its error `in call to f, ...`, and the instances.
 - `ask.rs` is the questions about types that can meet an instance
   that is not expanded yet (`under`, `identical`, `is_basic`, the
   lookups and more), each asked through `gotypes::settled`. The
@@ -154,8 +163,9 @@ takes the `Checker`, because a type has one `impl` block here.
 - `untyped.rs` gives untyped operands their types: Go's
   `updateExprType`, `implicitTypeAndValue` and `convertUntyped`.
 - `assign.rs` is Go's `assignableTo`, `assignment`, `initConst` and
-  `initVar`, and `new_target`, the question of Go's
-  `newTarget`.
+  `initVar`, and Go's `newTarget`: `ask_target` asks its question,
+  `aim_at` keeps what a value goes to, and `new_target` finds the
+  function type there.
 - `operand.rs` is `Operand`, `Mode` and the text of an operand in a
   message: Go's `operandString`. `expr_text` and `source_text` are
   the text of the source in a message, with `NOT_UTF8` for a byte
@@ -207,12 +217,8 @@ file too. Empty, the first file names the package, as in
 but `C`, `const`, `var` and `type` declarations, the last also with
 type parameters, functions with and without type parameters, and
 methods whose receiver has no type arguments and that have no type
-parameters of their own, with every statement and every expression.
-A name that stands for a generic function, anywhere but where it is
-declared, declines the package while it is checked
-(`generic_function`: as a value, called, with type arguments, as
-`q.F`, or where a type is wanted): calls of generic functions and
-their instances are not built. A struct type with a tag that is no
+parameters of their own, with every statement and every expression,
+calls of generic functions and their instances among them. A struct type with a tag that is no
 UTF-8 is declined while it is checked. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
 else (an import of `C`, a receiver with type arguments, a method
@@ -308,11 +314,13 @@ invalid type, unless something asked what is under `T` before
 `valid_type` came. The places Go asks without using the answer are
 written as calls that do nothing else:
 
-- `new_target` (Go's `newTarget`, which looks for a function type to
+- `ask_target` (Go's `newTarget`, which looks for a function type to
   infer from) asks what is under the type a value goes to: in
   `assignment` after the untyped operand has its type, in `var_decl`
-  for one variable with a declared type before the value is checked,
-  and in a conversion before its argument is checked.
+  and `init_vars` for a variable with a declared type before the
+  value is checked, in `assign_var`, and in a conversion before its
+  argument is checked. `new_target` asks again for a generic
+  function only, which needs the answer.
 - `declared` and `non_generic` (Go's `isGeneric`) ask what an alias
   stands for: for every type as written and for the type of every
   valid operand that may not be generic.
@@ -962,8 +970,8 @@ results as a value. A call sets `Env::call_or_recv`.
   types written by Go's `typesSummary`: an untyped number is
   `number`, the invalid type `unknown type`.
 - Go reads an index expression among the arguments first as the
-  instance of a generic function, which it never is here, and then
-  again: its errors are reported twice.
+  instance of a generic function, and if it is none, again: its
+  errors are reported twice.
 - The functions of `builtin` read their arguments with Go's
   `exprList`, which spreads a call too, and count the values, not
   the expressions.
@@ -1120,7 +1128,8 @@ objects of that package have no place, so a clash with one names no
 
 Generic types can be declared and given their type arguments where
 a type is written ("Instances"), and generic functions can be
-declared ("Generic functions"), though not used. What follows is how
+declared ("Generic functions") and called ("Calls of generic
+functions"). What follows is how
 a declaration with type parameters is checked.
 
 - `type_decl` puts off `valid_type_decl` first, reports the version
@@ -1316,8 +1325,8 @@ was made of the same type with identical arguments again, and puts
   `instantiation cycle`, reported at the type parameter with one
   line for each edge, and only in a package without any error
   (`monomorph`, after the unused imports). Go's vertices for
-  defined types are for types declared in generic functions, which
-  are not built.
+  defined types are for types declared in generic functions ("Calls
+  of generic functions").
 - An instance of a generic alias is made at once (`instantiated`,
   `new_alias` of `gotypes`): Go puts the type arguments into the
   right-hand side of the alias where the instance is written, so
@@ -1417,10 +1426,60 @@ Where the rules stand:
   and empty (`has_empty_type_set` of `gotypes`, which computes
   nothing).
 
-Go's `mono.go` also has vertices for types declared inside generic
-functions (`localNamedVertex`). Nothing can give a generic function
-its type arguments yet, so no edge reaches one, and it is not
-written.
+## Calls of generic functions
+
+A generic function is an operand that only a few places allow
+(`generic_expr`): what is called or indexed, and an argument. Anywhere
+else `non_generic` instantiates it from the function type it is
+assigned to, if there is one, and else reports `cannot use generic
+function F without instantiation`. What a value goes to travels as
+an `Aim`, the type and the words for it (`Desc`: the name of a
+variable, `result variable`, the expression on the left,
+`conversion` or the context of `assignment`, written for an error
+only); a generic function turns it into a `Target`, the signature
+that `new_target` finds. `expr_to` takes the aim on a path of its
+own (`targeted_expr`), so that `raw_expr` stays as small as before.
+
+- `func_inst` (Go's `funcInst`) reads the type arguments that an
+  index expression writes: too many is `got 2 type arguments but
+  want 1` at the first extra one; too few are inferred from the
+  target as a call the other way round (a parameter of the function
+  type without its type parameters, an argument of the target's
+  type), which needs go1.21 (`implicitly instantiated function in
+  assignment`, `partially instantiated function in assignment`).
+  Among the arguments of a call too few are handed on to the call
+  from go1.21.
+- A call (`func_call`) instantiates at once when every type argument
+  is written, and else infers in `infer_arguments`: the type
+  parameters of the callee and of each generic argument are renamed
+  first (`gotypes::rename_tparams`, Go's `renameTParams`), the
+  arguments are matched with the parameters with them in place, and
+  `gotypes::infer` finds the rest. A failed inference is `in call to
+  f, ...` at the argument it names or at the call, and no argument
+  is assigned then. Go 1.18 is asked of every call of a generic
+  function, as `function instantiation` or `implicit function
+  instantiation`, and go1.21 of a generic argument.
+- The instance is recorded for the name of the function
+  (`Info.Instances`; Go panics where the expression has none, and the
+  types are stuck), and the callee is recorded again with the
+  instantiated type. Whether the type arguments satisfy their
+  constraints is checked later (`Delayed::Signature`), a soft error
+  at the type argument written, or at the call, after which `mono`
+  hears of them.
+- A result type that still has type parameters, after an inference
+  that left some unknown, makes the result invalid.
+- A renamed type parameter has no checker (`TypeParam::checked` of
+  `gotypes`, Go's `NewTypeParam`), and Go computes the type set of
+  its constraint with none when it first asks what is under it. In
+  a file before go1.18 an inference that reaches the constraint
+  first so leaves out `embedding interface element ~int` and keeps
+  the terms, where the body of the function, checked later, would
+  have had them dropped.
+- `mono.rs` has Go's vertices for defined types declared inside a
+  generic function (`local_named_vertex`): an edge from each type
+  parameter of the functions around it, declared before it, to the
+  local type, so `func f[P any]() { type L []P; f[L]() }` is an
+  `instantiation cycle` with `L implicitly parameterized by P`.
 
 ## Positions
 
@@ -1565,10 +1624,8 @@ was a deliberate break that no recorded package noticed.
 - `assignment`: the error for an operand that is no value, which
   `expr` refuses before, and the target without a type, which is the
   blank name of an assignment statement.
-- `callExpr`, `genericExprList` and `arguments`: type arguments,
-  their inference, generic functions as arguments and the instance
-  of the result; `multiExpr`'s `err value of (comma, err)
-  expression`, which a call of cgo gives, and cgo needs an import.
+- `multiExpr`'s `err value of (comma, err) expression`, which a call
+  of cgo gives, and cgo needs an import.
 - `initVar`: making the operand invalid after `use of untyped nil`.
   Only the two variables of a value received with `, ok` read the
   operand afterwards, and that value is never nil.
@@ -1583,6 +1640,10 @@ was a deliberate break that no recorded package noticed.
   selector is one: a function of `unsafe` is a built-in, `is not a
   type`.
 - `collectObjects`: `cannot rename import "C"`.
+- `instantiatedIdent`: its panic for what is neither a name nor a
+  selector. Only a parenthesized generic function gets there, and Go
+  reports `cannot use generic function without instantiation` for
+  it first.
 - `errorUnusedPkg`: the import whose name is empty. A package without
   a name is not imported, and the empty one that stands for a path
   without a last part counts as used.
@@ -1593,8 +1654,6 @@ was a deliberate break that no recorded package noticed.
   of an array, which only the compiler's copy of the checker has, and
   with the latter the reset of `hasCallOrRecv`, which nothing reads
   before the next `len` resets it itself.
-- `indexExpr`: a generic function to instantiate, which declines
-  the package.
 - `sliceExpr`: `2nd and 3rd index required in 3-index slice`. The parser puts a
   bad expression where one of the two is missing.
 - `typInternal`'s errors for a key with a value and
@@ -1609,9 +1668,8 @@ was a deliberate break that no recorded package noticed.
   mixed list a name. Such a tree is declined.
 - `funcType`: receivers with type parameters, and methods with
   type parameters of their own.
-- `operandString`: the words for a generic type. A generic function
-  as an operand declines the package.
-- `mono.go`: `localNamedVertex` ("Generic functions").
+- `operandString`: the words for a generic type. A generic operand
+  is instantiated or reported before any message writes it.
 - `cycleError`: `invalid cycle in declaration: a refers to itself`
   for one constant or variable alone. `validCycle` leaves those to
   the order of the values; only a function reaches it.
@@ -1688,6 +1746,5 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Uses of generic functions (calls with inference, instances),
-receivers with type arguments, methods with type parameters and
-cgo, and with them the rest of Go's `Info.Instances`.
+Receivers with type arguments, methods with type parameters and
+cgo.

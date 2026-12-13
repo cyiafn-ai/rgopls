@@ -97,3 +97,18 @@ pub fn parameterized(cx: &mut Compare<'_>, met: &mut Met, tparams: &[TypeId], ty
     let mut walk = Walk { cx, tparams, met };
     walk.typ(Some(typ))
 }
+
+/// Whether the type `typ` has one of `tparams` inside, as Go's
+/// `isParameterized`, asked of a store that may have instances to
+/// expand. `None` where Go panics.
+pub fn is_parameterized(
+    store: &mut crate::store::Store,
+    tparams: &[TypeId],
+    typ: TypeId,
+) -> Option<bool> {
+    crate::expand::settled(store, |store| {
+        let mut cx = Compare::new(store);
+        let has = parameterized(&mut cx, &mut Met::default(), tparams, typ);
+        (!cx.broken()).then_some(has)
+    })
+}
