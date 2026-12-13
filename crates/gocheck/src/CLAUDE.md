@@ -30,7 +30,7 @@ takes the `Checker`, because a type has one `impl` block here.
   `declarePkgObj`.
 - `funcs.rs` is the functions and methods of the package: their part
   of `collectObjects`, `resolveBaseTypeName`, `funcDecl`,
-  `collectMethods`, `checkFieldUniqueness` and `validRecv`.
+  `collectMethods` and `checkFieldUniqueness`.
 - `stmt.rs` is a body and its statements: Go's `funcBody`, `usage`,
   `stmtContext` (`Ctxt`), `stmtList`, `openScope`, `simpleStmt`,
   `stmt` for the statements that are built and `suspendedCall`.
@@ -112,8 +112,8 @@ takes the `Checker`, because a type has one `impl` block here.
   `collectParams` and `declareParams`.
 - `recv.rs` is the receiver of a method: Go's `collectRecv`, with the
   type parameters that type arguments of the receiver declare,
-  `unpackRecv` (`Unpacked`, which the resolver uses too) and
-  `recordParenthesizedRecvTypes`.
+  `unpackRecv` (`Unpacked`, which the resolver uses too),
+  `recordParenthesizedRecvTypes` and `validRecv`.
 - `instances.rs` is an instance of a generic type that the source
   writes: what Go's `instantiatedType` does once the type arguments
   are read (`instantiated`) and what it puts off (`check_instance`:
@@ -219,14 +219,12 @@ file too. Empty, the first file names the package, as in
 
 `built` allows files whose declarations are imports of any package
 but `C`, `const`, `var` and `type` declarations, the last also with
-type parameters, functions with and without type parameters, and
-methods whose receiver has no type arguments and that have no type
-parameters of their own, with every statement and every expression,
+type parameters, functions and methods with and without type
+parameters, with every statement and every expression,
 calls of generic functions and their instances among them. A struct type with a tag that is no
 UTF-8 is declined while it is checked. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
-else (an import of `C`, a receiver with type arguments, a method
-with type parameters) is
+else (an import of `C`) is
 `Unchecked`, so no answer is ever half right. The
 recorder applies the same rule (`tools/gofixtures/built.go`), and a
 record is Go's whole answer or the word `unbuilt`.
@@ -1512,6 +1510,35 @@ can be seen in an error or a record:
   recorded in `Info.Instances` for the base's name and for each
   expression inside parentheses and the pointer.
 
+## Generic methods
+
+A method may have type parameters of its own since Go 1.27
+(`func (T) m[P any]()`); before, `generic method requires go1.27`
+at the first of them (`own_type_params` in `tparams.rs`, Go's
+resolver). Most of it was
+there before the decline went: the signature and the body are those
+of a generic function, and calls, values and expressions of the
+method go through `funcinst.rs` and `funcargs.rs` as for a function.
+What is the method's own:
+
+- A method of an instance gets new type parameters when gotypes
+  substitutes the receiver's (its substitution's `fresh`), so the methods of
+  two instances have distinct ones. Each new one is noted for the
+  checker at work (`Instances::note_canon`), and `mono::assign` takes
+  the notes into its `canon`, so `K[P]{}.M[*T]` inside a method of
+  `K[T]` closes a ring: Go's `recordCanon` in `subst`.
+- The instance noted in `Info.Instances` for a method value has the
+  receiver the selection dropped, and for a method expression the
+  first parameter as receiver and not among the parameters
+  (`noted_type` in `funcinst.rs`, Go's `recordInstance`,
+  go.dev/issue/79657).
+- The text of a method expression's selection writes the type
+  parameters before the receiver: `method expr (T) m[P any](T, x P)
+  P` (`gotypes::selection_string`).
+- A generic method never has the type of an interface's method, so
+  a type with one does not implement it (`wrong type for method m`,
+  gotypes's unifier already asked for no type parameters).
+
 ## Positions
 
 Every file has its own positions from 1. `Files::lift` moves a
@@ -1697,8 +1724,6 @@ was a deliberate break that no recorded package noticed.
   both named and anonymous parameters`. The parser puts a bad
   expression where `...` is misplaced and gives every parameter of a
   mixed list a name. Such a tree is declined.
-- `funcType`: receivers with type parameters, and methods with
-  type parameters of their own.
 - `operandString`: the words for a generic type. A generic operand
   is instantiated or reported before any message writes it.
 - `cycleError`: `invalid cycle in declaration: a refers to itself`

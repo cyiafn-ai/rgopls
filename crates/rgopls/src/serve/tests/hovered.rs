@@ -2,7 +2,7 @@
 //! the answers of gopls, and what rgopls says where a hover is not
 //! built.
 
-use super::seeds::{Case, refused};
+use super::seeds::{self, Case, refused};
 use super::sessions::answer;
 
 /// Every seed in which an editor asks for hovers: in every state of
@@ -28,6 +28,7 @@ fn hovers_in_files_that_are_not_built_are_refused() {
     let recorded = include_bytes!("hovered.tsv");
     let stuck = r"func none() {\\nif a\\nif b\\nif c\\nif d\\nif e\\nif f\\nif g\\nif h\\nif i\\nif j\\nif k\\n}";
     let unchecked = "checking the types of packages";
+    let one = seeds::unchecked("func one() int");
     let cases: [Case<'_>; 7] = [
         (6, "defs/f.txt", "defs/x.s", "hovers in assembly files"),
         (7, "plaintext", "gotmpl", "hovers in template files"),
@@ -39,7 +40,7 @@ fn hovers_in_files_that_are_not_built_are_refused() {
             "defs/builtin/builtin.go",
             "hovers in the file of the built-ins",
         ),
-        (2, "func one() int", "func (X) one[T any]() int", unchecked),
+        (2, "func one() int", &one, unchecked),
         (
             2,
             r"func none() {\\n\\treturn\\n}",

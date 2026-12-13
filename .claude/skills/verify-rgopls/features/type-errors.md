@@ -39,8 +39,11 @@ has after every change.
   checked with the type parameters its receiver declares, and its
   instances have it: a receiver that declares too many or too few
   type parameters is an error.
-- A package that imports `C` or has a method with type parameters,
-  one that
+- A method with type parameters of its own (Go 1.27) is checked with
+  them, in calls with type arguments inferred or given and as a
+  method value or expression: too many type arguments is an error.
+- A package that imports `C` or has an interface of more than twelve
+  methods two of which share a name, one that
   imports such a package, and one whose file cannot be read are not
   checked: rgopls logs a message of type 1 `rgopls: checking the
   types of packages is not built yet` once a diagnosis and says
@@ -91,7 +94,10 @@ $C capture "$RUN" type-errors-same-call -- sh -c "LSP_SERVER_PATH=\$PWD/target/v
 $C capture "$RUN" type-errors-recv -- sh -c 'printf "package typed\n\ntype L[T any] struct{ x T }\n\nfunc (l L[T]) Get() T { return l.x }\n\nvar A string = L[int]{}.Get()\n\nfunc (L[T, U]) m() {}\n" > /tmp/verify-rgopls/typed/a.go'
 $C capture "$RUN" type-errors-recv-checked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
 $C capture "$RUN" type-errors-same-recv -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typed-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
-$C capture "$RUN" type-errors-generic -- sh -c 'printf "package typed\n\ntype L int\n\nfunc (L) m[T any]() {}\n" > /tmp/verify-rgopls/typed/a.go'
+$C capture "$RUN" type-errors-method -- sh -c 'printf "package typed\n\ntype L struct{}\n\nfunc (L) Map[T any](x T) []T { return []T{x} }\n\nvar A []string = L{}.Map(1)\n\nvar B = L{}.Map[int, int]\n" > /tmp/verify-rgopls/typed/a.go'
+$C capture "$RUN" type-errors-method-checked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
+$C capture "$RUN" type-errors-same-method -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typed-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" type-errors-generic -- sh -c 'printf "package typed\n\ntype I interface{ m0(); m1(); m2(); m3(); m4(); m5(); m6(); m7(); m8(); m9(); m10(); m11(); m0() }\n" > /tmp/verify-rgopls/typed/a.go'
 $C capture "$RUN" type-errors-unchecked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
 $C capture "$RUN" type-errors-clear -- sh -c ': > target/verify-answers/listing'
 ```

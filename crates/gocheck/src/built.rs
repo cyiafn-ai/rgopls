@@ -10,9 +10,9 @@ use std::fmt;
 
 use gosyntax::ast::{
     ArrayType, BasicLit, BinaryExpr, CallExpr, ChanType, CompositeLit, Decl, Ellipsis, Expr,
-    ExprId, FieldList, FuncDecl, FuncLit, FuncType, GenDecl, Id, Ident, ImportSpec, IndexExpr,
-    IndexListExpr, InterfaceType, KeyValueExpr, MapType, Node, ParenExpr, SelectorExpr, SliceExpr,
-    Spec, StarExpr, StructType, Tree, TypeAssertExpr, UnaryExpr, children,
+    ExprId, FieldList, FuncLit, FuncType, GenDecl, Id, Ident, ImportSpec, IndexExpr, IndexListExpr,
+    InterfaceType, KeyValueExpr, MapType, Node, ParenExpr, SelectorExpr, SliceExpr, Spec, StarExpr,
+    StructType, Tree, TypeAssertExpr, UnaryExpr, children,
 };
 use gosyntax::literal::unquote_bytes;
 use gosyntax::token::Token;
@@ -173,19 +173,10 @@ fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
             }
         },
         Node::Decl(decl) => match decl.kind() {
-            Decl::Bad(_) => true,
+            Decl::Bad(_) | Decl::Func(_) => true,
             Decl::Gen(decl) => {
                 let tok = tree.get::<GenDecl>(decl).tok;
                 matches!(tok, Token::Const | Token::Var | Token::Type | Token::Import)
-            }
-            // A method with type parameters of its own is generic.
-            Decl::Func(decl) => {
-                let decl: FuncDecl = tree.get(decl);
-                let recv = decl
-                    .recv
-                    .map(|list| tree.list(tree.get::<FieldList>(list).list));
-                let own = tree.get::<FuncType>(decl.ty).type_params.is_some();
-                !(own && recv.is_some_and(|recv| !recv.is_empty()))
             }
         },
         // The parser gives a function type that is an expression no

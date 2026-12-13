@@ -21,8 +21,6 @@ func plain(n ast.Node) bool {
 		return err != nil || path != "C"
 	case *ast.TypeSpec:
 	case *ast.FuncDecl:
-		// A method with type parameters of its own is generic too.
-		return n.Type.TypeParams == nil || n.Recv.NumFields() == 0
 	case *ast.BadStmt, *ast.EmptyStmt, *ast.ExprStmt, *ast.SendStmt, *ast.IncDecStmt, *ast.AssignStmt, *ast.GoStmt,
 		*ast.DeferStmt, *ast.ReturnStmt, *ast.BlockStmt, *ast.DeclStmt:
 		// Statements that go straight on.

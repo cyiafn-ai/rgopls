@@ -2,13 +2,13 @@
 //! for a field, a method value and a method expression.
 
 use crate::declare::name;
-use crate::id::{ObjId, PkgId, TypeId};
+use crate::id::{List, ObjId, PkgId, TypeId};
 use crate::lookup::{Lookup, lookup_field_or_method};
 use crate::object::ObjKind;
 use crate::path::Path;
 use crate::store::Store;
 use crate::types::{Signature, Type};
-use crate::typestring::{Qualifier, write_signature, write_type};
+use crate::typestring::{Qualifier, write_signature, write_type, write_type_params};
 
 /// What a selector expression selects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,6 +126,9 @@ fn write_method_expr(
     qualifier: Qualifier,
 ) -> Option<()> {
     let named = name(store, signature.recv?);
+    if !signature.tparams.is_empty() {
+        write_type_params(store, out, signature.tparams, qualifier);
+    }
     out.push('(');
     if !named.is_empty() {
         out.push_str(named);
@@ -133,9 +136,18 @@ fn write_method_expr(
     }
     write_type(store, out, Some(recv), qualifier);
     let mut rest = String::new();
-    write_signature(store, &mut rest, signature, qualifier);
-    // The text of a signature starts with its parameters in
-    // parentheses.
+    let tparams = List::EMPTY;
+    write_signature(
+        store,
+        &mut rest,
+        Signature {
+            tparams,
+            ..signature
+        },
+        qualifier,
+    );
+    // The text of a signature without its type parameters starts
+    // with its parameters in parentheses.
     let rest = rest.strip_prefix('(')?;
     if !rest.starts_with(')') {
         out.push_str(", ");

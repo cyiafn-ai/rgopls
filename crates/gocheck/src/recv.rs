@@ -1,12 +1,14 @@
 //! The receiver of a method as written: Go's `collectRecv`,
-//! `unpackRecv` and `recordParenthesizedRecvTypes`.
+//! `unpackRecv` and `recordParenthesizedRecvTypes`, and the check
+//! that its type may have methods, Go's `validRecv`.
 
 use gosyntax::ast::{ExprId, FieldList, Id, Ident, Pos, StarExpr, Tree, unparen};
 use gotypes::{
-    Basic, List, Name, ObjId, Object, Type, TypeId, VarKind, bind_type_params, is_valid, set_bound,
-    substitute, type_params, unpack,
+    Basic, List, Name, ObjId, Object, Type, TypeId, VarKind, bind_type_params, deref, is_valid,
+    set_bound, substitute, type_params, unalias, unpack,
 };
 
+use crate::ask::under;
 use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
@@ -15,7 +17,7 @@ use crate::index::Indexed;
 use crate::info::Instantiation;
 use crate::instances::{generic_name, make_instance};
 use crate::operand::{Mode, expr_text, type_text};
-use crate::report::{error, span};
+use crate::report::{Span, error, span};
 use crate::resolve::ident_text;
 use crate::tparams::{blank_param, declare_param};
 use crate::typexpr::{generic_type, var_type};
@@ -286,4 +288,64 @@ fn not_instantiated(check: &mut Checker<'_>, typ: TypeId, base: ExprId) -> TypeI
         }
     }
     typ
+}
+
+/// Reports a receiver `recv`, whose base type is written at `base`,
+/// that is not a defined type of the package without a pointer or an
+/// interface under it: Go's `validRecv`.
+pub fn valid_recv(check: &mut Checker<'_>, base: Span, recv: ObjId) {
+    let Some(typ) = check.store.objects.get(recv).and_then(|recv| recv.typ) else {
+        return;
+    };
+    let (rtyp, _) = deref(check.store, typ);
+    let atyp = unalias(check.store, rtyp);
+    if !is_valid(check.store, atyp) {
+        return;
+    }
+    let node = check.store.types.get(atyp);
+    let non_local = || {
+        format!(
+            "cannot define new methods on non-local type {}",
+            type_text(check, rtyp)
+        )
+    };
+    let msg = if let Type::Named(at) = node {
+        let owner = check.store.types.named(at).map(|named| named.obj);
+        let local = owner.and_then(|owner| check.store.objects.get(owner));
+        let local = local.is_some_and(|owner| owner.pkg == Some(check.pkg));
+        if !local || owner.is_some_and(|owner| made_by_cgo(check, owner)) {
+            non_local()
+        } else {
+            let under = under(check.store, atyp).map(|u| check.store.types.get(u));
+            let cause = match under {
+                Some(Type::Basic(Basic::UnsafePointer)) => "unsafe.Pointer",
+                Some(Type::Pointer(_) | Type::Interface(_)) => "pointer or interface type",
+                Some(_) | None => return,
+            };
+            format!("invalid receiver type {} ({cause})", type_text(check, rtyp))
+        }
+    } else if matches!(node, Type::Basic(_)) {
+        non_local()
+    } else {
+        format!("invalid receiver type {}", type_text(check, typ))
+    };
+    error(check, base, Code::InvalidRecv, msg);
+}
+
+/// Whether cgo made the type name `obj`: Go's `isCGoTypeObj`.
+fn made_by_cgo(check: &Checker<'_>, obj: ObjId) -> bool {
+    let Some(object) = check.store.objects.get(obj) else {
+        return false;
+    };
+    if check.store.names.get(object.name).starts_with("_Ctype_") {
+        return true;
+    }
+    let file = check
+        .files
+        .locate(object.pos)
+        .and_then(|(file, _)| check.files.get(file));
+    file.is_some_and(|file| {
+        let base = file.name.rsplit('/').next().unwrap_or(file.name);
+        base.starts_with("_cgo_")
+    })
 }

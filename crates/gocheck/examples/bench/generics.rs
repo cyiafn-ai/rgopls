@@ -167,6 +167,22 @@ pub const GENERIC_METHODS: [&str; 8] = [
     "var f# = (*T#[string]).Set",
 ];
 
+/// The groups of eight declarations of `check/mtparams`: a generic
+/// struct type, three methods with type parameters of their own, one
+/// of them with a pointer receiver, a plain type with one generic
+/// method, and calls that infer the methods' type arguments and that
+/// give them.
+pub const OWN_METHODS: [&str; 8] = [
+    "type S#[T any] struct{ x T }",
+    "func (s S#[T]) Map[U any](f func(T) U) U { return f(s.x) }",
+    "func (s S#[T]) Pair[U, V any](u U, v V) (T, U, V) { return s.x, u, v }",
+    "func (s *S#[T]) Fold[A any](a A, f func(A, T) A) A { return f(a, s.x) }",
+    "type L# struct{}",
+    "func (L#) Id[P comparable](p P) P { return p }",
+    "var a# = len(S#[int]{}.Map(func(i int) string { return \"\" }) + L#{}.Id(\"x\"))",
+    "var b# = (&S#[string]{}).Fold[int](0, func(a int, s string) int { return a + len(s) }) + L#{}.Id[int](1)",
+];
+
 /// The declaration `at` of a file of `kinds`, eight declarations to a
 /// group that share its first number.
 pub fn grouped(kinds: &[&str; 8], at: usize) -> String {

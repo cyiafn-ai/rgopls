@@ -130,23 +130,30 @@ pub fn first_param(check: &Checker<'_>, list: Option<Id<FieldList>>) -> Option<I
     (!fields.is_empty()).then(|| fields.id(0))
 }
 
-/// What the type parameter list `list` of a function that is no
-/// method asks, as Go's `collectObjects` does: `init` and `main`,
-/// given as `entry` with their code, must have none, and any other
-/// function needs go1.18.
-pub fn own_type_params(
-    check: &mut Checker<'_>,
-    list: Option<Id<FieldList>>,
-    entry: Option<(Code, &str)>,
-) {
+/// What declares a type parameter list of its own.
+#[derive(Clone, Copy)]
+pub enum Owner<'a> {
+    /// A function, which needs go1.18. `init`, and `main` of package
+    /// main, given with the code of the error, must have none.
+    Func(Option<(Code, &'a str)>),
+    /// A method, which needs go1.27.
+    Method,
+}
+
+/// What the type parameter list `list` of a function or method that
+/// `owner` declares asks, as Go's `collectObjects` does.
+pub fn own_type_params(check: &mut Checker<'_>, list: Option<Id<FieldList>>, owner: Owner<'_>) {
     let Some(first) = first_param(check, list) else {
         return;
     };
     let at = span(check, first);
-    if let Some((code, name)) = entry {
-        let msg = format!("func {name} must have no type parameters");
-        soft_error(check, at, code, msg);
-    } else {
-        check.verify_version(at, Since::Go1_18, "type parameter");
-    }
+    let (since, what) = match owner {
+        Owner::Func(Some((code, name))) => {
+            let msg = format!("func {name} must have no type parameters");
+            return soft_error(check, at, code, msg);
+        }
+        Owner::Func(None) => (Since::Go1_18, "type parameter"),
+        Owner::Method => (Since::Go1_27, "generic method"),
+    };
+    check.verify_version(at, since, what);
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -198,6 +199,33 @@ func genericMethods(n int) string {
 		default:
 			fmt.Fprintf(&src, "var f%d = (*T%d[string]).Set\n", g, g)
 		}
+	}
+	return src.String()
+}
+
+// ownMethods are the groups of eight declarations of check/mtparams: a
+// generic struct type, three methods with type parameters of their
+// own, one of them with a pointer receiver, a plain type with one
+// generic method, and calls that infer the methods' type arguments and
+// that give them. # stands for the number of the group.
+var ownMethods = [8]string{
+	"type S#[T any] struct{ x T }",
+	"func (s S#[T]) Map[U any](f func(T) U) U { return f(s.x) }",
+	"func (s S#[T]) Pair[U, V any](u U, v V) (T, U, V) { return s.x, u, v }",
+	"func (s *S#[T]) Fold[A any](a A, f func(A, T) A) A { return f(a, s.x) }",
+	"type L# struct{}",
+	"func (L#) Id[P comparable](p P) P { return p }",
+	"var a# = len(S#[int]{}.Map(func(i int) string { return \"\" }) + L#{}.Id(\"x\"))",
+	"var b# = (&S#[string]{}).Fold[int](0, func(a int, s string) int { return a + len(s) }) + L#{}.Id[int](1)",
+}
+
+// grouped is a file of n declarations of kinds, eight to a group that
+// shares the number of its first.
+func grouped(kinds [8]string, n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		src.WriteString(strings.ReplaceAll(kinds[at%8], "#", strconv.Itoa(at-at%8)) + "\n")
 	}
 	return src.String()
 }

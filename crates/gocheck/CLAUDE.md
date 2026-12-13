@@ -21,9 +21,8 @@ parameters and methods without, with every statement in their
 bodies and in those of function literals, also on values whose type
 is a type parameter, and imports of packages that were checked into
 the same store and of package `unsafe`, and methods of generic
-types. It declines every other
-package, one that imports `C` or has a method with type
-parameters, so
+types and methods with type parameters of their own. It declines
+every other package, one that imports `C`, so
 that it never gives half an answer. The server checks the packages
 of a folder with it.
 
@@ -62,6 +61,8 @@ of a folder with it.
   random ones draw their generic functions from,
   `genericcalls.go` those that call and name generic functions,
   `genericrecvs.go` those with receivers with type arguments,
+  `genericmethods.go` those with methods with type parameters of
+  their own,
   `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
@@ -233,7 +234,16 @@ whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
 
-Last on 2026-12-13, with receivers with type arguments in the
+Last on 2026-12-13, with methods with type parameters of their own
+in the slice, all 1,316,425 answers of the two commands above and of
+three more files of 300,000 (`-seed 3` to `5`) agreed against the
+finished checker from the first run. Go answered 1,265,197 of the
+packages in full. 43,911 are `unbuilt` on both sides (an import of
+`C`, or a package on the way that is not built), where 67,062 were
+before. 2,704 are `endless`, 4,156 are `panic`, 149 are `overflow`
+and 308 may be one of two.
+
+Before that, with receivers with type arguments in the
 slice, all 1,316,235 answers of the two commands above and of three
 more files of 300,000 (`-seed 3` to `5`) agreed against the finished
 checker. Go answered 1,242,063 of the packages in full. 67,062 are
@@ -795,6 +805,7 @@ nanoseconds for one check:
 | `check/tparams` | 4,849,402 | 26,555,087 | 5.5 |
 | `check/gcalls` | 4,350,284 | 37,611,292 | 8.6 |
 | `check/gmethods` | 2,562,192 | 30,982,349 | 12.1 |
+| `check/mtparams` | 3,784,912 | 26,150,804 | 6.9 |
 
 `check/asserts` was timed after the others, in five runs of its own
 on 2026-12-10, and `check/builtins` in three runs on 2026-12-11, as
@@ -887,6 +898,11 @@ type, a method of a value and one of a pointer receiver, a method
 that calls both, a generic map type, a method with two receiver type
 parameters, a variable that calls methods of instances, and a method
 value of an instance.
+`check/mtparams`, one run on 2026-12-13 while a recording ran, is a
+file of 1,000 declarations in groups of eight: a generic struct type,
+three methods with type parameters of their own, one of them of a
+pointer receiver, a plain type with a generic method, and calls that
+infer the methods' type arguments and that give them.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
@@ -1555,6 +1571,14 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Generic methods
+
+The change for methods with type parameters of their own was broken
+on its changed lines alone, on 2026-12-13: 34 one-line breaks. 11
+failed a test, 22 did not compile and 1 passed: the canon of a new
+type parameter noted with no checker at work, which no checker then
+reads (the condition keeps the notes from growing in the server).
 
 ### Receivers with type arguments
 

@@ -4,11 +4,11 @@
 
 use gosyntax::ast::{ExprId, Pos};
 use gotypes::{
-    Argument, ArgumentKind, Basic, Call, Signature, Type, TypeId, Uninferred, Wording, append,
-    infer, rename_tparams, type_params,
+    Argument, ArgumentKind, Basic, Call, SelectionKind, Signature, Type, TypeId, Uninferred,
+    Wording, append, infer, rename_tparams, type_params,
 };
 
-use crate::built::Unchecked;
+use crate::built::{Built, Unchecked, kind};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::delayed::{Delayed, later};
@@ -260,11 +260,14 @@ pub fn instantiate_signature(
     let targs = append(&mut check.store.types.pools_mut().types, targs);
     // Go panics where the expression has no name to note it at, but
     // a generic function in parentheses is reported before.
-    let name = expr.and_then(|expr| generic_name(check, instantiated(check, expr)));
-    if let Some(name) = name
-        && let Some(info) = check.found()
+    let named = expr.map(|expr| instantiated(check, expr));
+    if let Some(x) = named
+        && let Some(name) = generic_name(check, x)
     {
-        info.record_instance(name, Instantiation { targs, typ: made });
+        let typ = noted_type(check, x, made);
+        if let Some(info) = check.found() {
+            info.record_instance(name, Instantiation { targs, typ });
+        }
     }
     let inst = SigInstance {
         pos: written.pos,
@@ -278,6 +281,52 @@ pub fn instantiate_signature(
     };
     later(check, action);
     made
+}
+
+/// The type that Go's `recordInstance` notes for the instance `made`
+/// of what `x` names: of a method the function with the receiver that
+/// the selection dropped, which for a method expression is its first
+/// parameter (go.dev/issue/79657).
+fn noted_type(check: &mut Checker<'_>, x: ExprId, made: TypeId) -> TypeId {
+    let Built::Selector(selector) = kind(x) else {
+        return made;
+    };
+    let Some(selection) = check.found().and_then(|info| info.selection(selector)) else {
+        return made;
+    };
+    let (method, obj) = (selection.kind, selection.obj);
+    let store = &mut *check.store;
+    let Type::Signature(at) = store.types.get(made) else {
+        return made;
+    };
+    let signature = store.types.signature(at);
+    let changed = match method {
+        SelectionKind::FieldVal => return made,
+        SelectionKind::MethodVal => {
+            let old = store.objects.get(obj).and_then(|obj| obj.typ);
+            let recv = old.and_then(|old| {
+                let Type::Signature(old) = store.types.get(old) else {
+                    return None;
+                };
+                store.types.signature(old).recv
+            });
+            Signature { recv, ..signature }
+        }
+        SelectionKind::MethodExpr => {
+            let vars = store.types.vars(signature.params);
+            let Some((&recv, rest)) = vars.split_first() else {
+                return made;
+            };
+            let rest = rest.to_vec();
+            let params = store.types.tuple(&rest);
+            Signature {
+                recv: Some(recv),
+                params,
+                ..signature
+            }
+        }
+    };
+    store.types.push_signature(changed)
 }
 
 /// What an expression that instantiates a generic function names it
