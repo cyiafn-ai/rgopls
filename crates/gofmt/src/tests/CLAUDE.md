@@ -11,7 +11,9 @@ The crate against Go: `format.Source` and the printer in several modes.
   place, and a `bare` record the same with `print_bare`: only the fields the file holds, because the parser keeps
   nodes that it made and gave up. A `decls` record is every
   declaration of the file printed alone with `print_decl`, without
-  its doc comment, with its place. `limited` is the time limit that every
+  its doc comment, with its place, and a `specs` record every type
+  spec, in the order of Go's `ast.Inspect`, printed alone with
+  `print_type_spec`, without its comments. `limited` is the time limit that every
   test of the crate formats under: a deliberate mistake in the import
   sorter or the printer can loop forever, and then the test must fail.
 - `seeds.tsv` is Go's answer for each seed. The tool writes it. Never
