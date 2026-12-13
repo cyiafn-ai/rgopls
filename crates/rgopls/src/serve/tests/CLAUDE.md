@@ -17,8 +17,8 @@
   `referenced.tsv`, `swept.tsv` and `sweptlib.tsv`, eight sessions
   at a time. It also tests the answers that say
   something is not built by changing a seed: formatting with gofumpt,
-  and highlights in an assembly file, a template, a package with
-  type parameters, a package the `go` command lists with an error
+  and highlights in an assembly file, a template, a package with a
+  receiver with type arguments, a package the `go` command lists with an error
   and a file whose repair does not end; and definitions in such
   files and packages, on a linkname line, an embed line and a
   comment with a bracket, at an import of a package with a file

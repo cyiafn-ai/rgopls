@@ -9,7 +9,7 @@ use gosyntax::ast::{CompositeLit, ExprId, Id, Ident, KeyValueExpr};
 use gosyntax::token::is_exported;
 use gotypes::{Lookup, ObjId, ObjKind, Object, Path, Struct, TypeId, deref};
 
-use crate::ask::{lookup_field_or_method, under};
+use crate::ask::{common_under, lookup_field_or_method};
 use crate::assign::assignment;
 use crate::built::{Built, kind};
 use crate::builtins::under_of_plain;
@@ -48,7 +48,7 @@ pub fn struct_lit(
     (fields, base): (Struct, TypeId),
 ) {
     let elts = check.tree().list(written.elts);
-    let (Some(&first), Some(under)) = (elts.first(), under(check.store, base)) else {
+    let (Some(&first), Some(under)) = (elts.first(), common_under(check.store, base)) else {
         return;
     };
     let target = Target { under, base };

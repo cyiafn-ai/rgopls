@@ -104,3 +104,34 @@ func aliases(n int) string {
 	}
 	return src.String()
 }
+
+// genericFuncs are the bodies of the eight kinds of generic functions
+// of parametrized, each after the letter that its name starts with.
+var genericFuncs = [8][2]string{
+	{"f", "[T ~int | ~float64](a, b T) T { return a*b + T(1) }"},
+	{"g", "[T comparable](xs []T, x T) int { for i, v := range xs { if v == x { return i } }; return -1 }"},
+	{"h", "[S ~[]E, E any](s S) E { var zero E; if len(s) == 0 { return zero }; return s[len(s)-1] }"},
+	{"k", "[K comparable, V any](m map[K]V) []K { r := make([]K, 0, len(m)); for k := range m { r = append(r, k) }; return r }"},
+	{"c", "[T ~string | ~[]byte](s T) int { n := 0; for i := 0; i < len(s); i++ { if s[i] == ' ' { n++ } }; return n + len(s[1:]) }"},
+	{"p", "[T any, PT interface{ *T; Set(int) }](n int) T { var t T; PT(&t).Set(n); return t }"},
+	{"m", "[M ~map[K]V, K comparable, V ~int | ~int64](m M, k K) V { m[k]++; delete(m, k); return m[k] + V(len(m)) }"},
+	{"n", "[F ~float32 | ~float64, I ~int](f F, i I) F { return F(i) + f/2 + min(f, 1) }"},
+}
+
+// parametrized is a file of n generic functions of eight kinds, none
+// of which is called: arithmetic and a conversion of a constant, a
+// comparison in a range over a slice, an index of a type parameter
+// with a slice under it, make and append over the keys of a map, an
+// index and a slice of a string or a slice of bytes, a method through
+// a pointer to a type parameter, a map under a type parameter that is
+// indexed and deleted from, and a conversion between type parameters
+// with min.
+func parametrized(n int) string {
+	var src strings.Builder
+	src.WriteString("package p\n\n")
+	for at := range n {
+		kind := genericFuncs[at%8]
+		fmt.Fprintf(&src, "func %s%d%s\n", kind[0], at, kind[1])
+	}
+	return src.String()
+}

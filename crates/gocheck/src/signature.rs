@@ -17,6 +17,7 @@ use crate::operand::{Mode, type_text};
 use crate::report::{error, soft_error, span};
 use crate::resolve::ident_text;
 use crate::scope::declare;
+use crate::tparams::collect_type_params;
 use crate::typexpr::var_type;
 
 /// A parameter or a result, with the identifier that names it.
@@ -28,7 +29,7 @@ pub fn func_type(check: &mut Checker<'_>, func: Id<FuncType>, e: ExprId) -> Type
     let tree = check.tree();
     let lift = |pos| check.files.lift(check.env.file, pos);
     let extent = [lift(tree.pos(e)), lift(tree.end(e))];
-    let signature = signature(check, func, extent, None);
+    let signature = signature(check, func, extent, None, None);
     check.store.types.push_signature(signature)
 }
 
@@ -44,6 +45,7 @@ pub fn signature(
     func: Id<FuncType>,
     extent: [Pos; 2],
     recv: Option<Id<FieldList>>,
+    owner: Option<TypeId>,
 ) -> Signature {
     let tree = check.tree();
     let written: FuncType = tree.get(func);
@@ -55,6 +57,14 @@ pub fn signature(
     }
     check.env.scope = scope;
     let recv = recv.and_then(|list| collect_recv(check, list));
+    // The type parameters of a declared function are those of the
+    // signature that stands for it while its own is read.
+    let tparams = if let (Some(owner), Some(list)) = (owner, written.type_params) {
+        collect_type_params(check, owner, list);
+        type_params(check.store, owner)
+    } else {
+        List::EMPTY
+    };
     let (params, variadic) = collect_params(check, VarKind::Param, Some(written.params));
     let (results, _) = collect_params(check, VarKind::Result, written.results);
     let scope_pos = check.files.lift(check.env.file, tree.end(func));
@@ -72,7 +82,7 @@ pub fn signature(
         recv: recv.map(|(_, var)| var),
         params: tuple(check, &params),
         results: tuple(check, &results),
-        tparams: List::EMPTY,
+        tparams,
         rparams: List::EMPTY,
         scope: Some(scope),
         variadic,

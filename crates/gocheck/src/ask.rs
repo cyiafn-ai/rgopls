@@ -13,8 +13,8 @@
 //! the declaration and ask again ([`with_methods`]).
 
 use gotypes::{
-    Basic, Info, Lookup, Missing, PkgId, Store, Term, Type, TypeId, TypeSet, Unmet,
-    identical_at_once, settled,
+    Basic, Info, Lookup, Missing, NoCommon, PkgId, Store, Term, Type, TypeId, TypeSet, Unmet,
+    identical_at_once, is_type_param, settled,
 };
 
 use crate::built::Unchecked;
@@ -81,6 +81,81 @@ pub fn all_basic(store: &mut Store, typ: TypeId, info: Info) -> bool {
         return basic.info().any(info);
     }
     settled(store, |store| gotypes::all_basic(store, typ, info))
+}
+
+/// The terms of the type set of the type parameter `typ`, and none
+/// for another type: what Go's `typeset` and `TypeParam.is` go
+/// through. No term stands for a set without specific types, where
+/// Go asks once with nil.
+#[inline]
+pub fn specific(store: &mut Store, typ: TypeId) -> Option<Vec<Term>> {
+    if !is_type_param(store, typ) {
+        return None;
+    }
+    settled(store, |store| gotypes::specific_terms(store, typ))
+}
+
+/// What is under each type that Go's `underIs` asks about.
+pub enum Unders {
+    /// What is under a type that is no type parameter.
+    One(Option<TypeId>),
+    /// What is under each type of the type set of a type parameter,
+    /// or none alone for a type set without specific types.
+    Each(Vec<Option<TypeId>>),
+}
+
+impl Unders {
+    /// The types in Go's order.
+    pub fn as_slice(&self) -> &[Option<TypeId>] {
+        match self {
+            Self::One(under) => std::slice::from_ref(under),
+            Self::Each(unders) => unders,
+        }
+    }
+}
+
+/// What is under `typ`, or under each type of its type set: what
+/// Go's `underIs` and `typeset` go through.
+#[inline]
+pub fn unders(store: &mut Store, typ: TypeId) -> Unders {
+    let Some(terms) = specific(store, typ) else {
+        return Unders::One(under(store, typ));
+    };
+    if terms.is_empty() {
+        return Unders::Each(vec![None]);
+    }
+    let unders = terms.iter().map(|term| under(store, term.typ));
+    Unders::Each(unders.collect())
+}
+
+/// The underlying type that the types of the type set of `typ`
+/// share when each of them fits: Go's `commonUnder` with a
+/// condition, which is asked of what is under a type.
+pub fn common_under_if(
+    store: &mut Store,
+    typ: TypeId,
+    fits: fn(Type) -> bool,
+) -> Result<TypeId, NoCommon> {
+    if !is_type_param(store, typ) {
+        // One type alone, which most are.
+        let under = under(store, typ).ok_or(NoCommon::NoSpecific)?;
+        return if fits(store.types.get(under)) {
+            Ok(under)
+        } else {
+            Err(NoCommon::Unfit(typ))
+        };
+    }
+    settled(store, |store| gotypes::common_under_if(store, typ, fits))
+}
+
+/// The underlying type that the types of the type set of `typ`
+/// share, if they share one: Go's `commonUnder` without a condition.
+#[inline]
+pub fn common_under(store: &mut Store, typ: TypeId) -> Option<TypeId> {
+    if !is_type_param(store, typ) {
+        return under(store, typ);
+    }
+    settled(store, |store| gotypes::common_under(store, typ).ok())
 }
 
 /// Whether `x` and `y` are identical: Go's `Identical`.

@@ -5,7 +5,7 @@ use gosyntax::ast::{Expr, ExprId, Id, Ident, SelectorExpr};
 use gosyntax::token::is_exported;
 use gotypes::{
     Basic, List, Lookup, Name, ObjId, ObjKind, Object, Path, PkgId, Selection, SelectionKind,
-    Signature, Type, TypeId, VarKind, is_valid, name, names,
+    Signature, Type, TypeId, VarKind, is_type_param, is_valid, name, names,
 };
 use gounicode::equal_fold;
 
@@ -17,6 +17,7 @@ use crate::cycles::is_complete;
 use crate::decl::{decl_of, obj_decl};
 use crate::expr::expr_or_type;
 use crate::ident::{add_decl_dep, lookup_scope};
+use crate::instances::generic_function;
 use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
 use crate::report::{error, span};
 use crate::resolve::ident_text;
@@ -188,6 +189,7 @@ fn qualified(
         ObjKind::PkgName { .. } | ObjKind::Label { .. } | ObjKind::Nil => return,
     };
     x.typ = object.typ.unwrap_or(Basic::Invalid.id());
+    generic_function(check, x.typ);
     if let Some(val) = check.store.objects.value(exp) {
         x.val = val.clone();
     }
@@ -262,7 +264,12 @@ fn why_missing(check: &mut Checker<'_>, x: &Operand, sel: &str) -> String {
     if let Some(Type::Pointer(base)) = pointer
         && is_interface(check.store, base)
     {
-        return format!("type {typ} is pointer to interface, not interface");
+        let what = if is_type_param(check.store, base) {
+            "type parameter"
+        } else {
+            "interface"
+        };
+        return format!("type {typ} is pointer to {what}, not {what}");
     }
     let missing = format!("type {typ} has no field or method {sel}");
     let Some((alt, how)) = alternative(check, x.typ, x.mode == Mode::Variable, sel) else {

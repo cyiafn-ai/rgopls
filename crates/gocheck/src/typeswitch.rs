@@ -5,7 +5,7 @@ use gosyntax::ast::{
     AssignStmt, CaseClause, Expr, ExprId, Id, Ident, List, Stmt, StmtId, TypeSwitchStmt, unparen,
 };
 use gosyntax::token::Token;
-use gotypes::{Basic, ObjId, ObjKind, Object, TypeId, VarKind, is_valid};
+use gotypes::{Basic, ObjId, ObjKind, Object, TypeId, VarKind, is_type_param, is_valid};
 
 use crate::ask::{identical, is_interface};
 use crate::assert::{Assertion, type_assertion};
@@ -97,10 +97,16 @@ fn clauses(check: &mut Checker<'_>, inner: Ctxt, (lhs, x): Guard, s: &TypeSwitch
     expr(check, &mut operand, x);
     let mut sx = None;
     if operand.is_valid() {
-        if is_interface(check.store, operand.typ) {
+        let param = is_type_param(check.store, operand.typ);
+        if !param && is_interface(check.store, operand.typ) {
             sx = Some(&operand);
         } else {
-            let msg = format!("{} is not an interface", operand_text(check, &operand));
+            let operand_text = operand_text(check, &operand);
+            let msg = if param {
+                format!("cannot use type switch on type parameter value {operand_text}")
+            } else {
+                format!("{operand_text} is not an interface")
+            };
             error(
                 check,
                 span_of(check, &operand),

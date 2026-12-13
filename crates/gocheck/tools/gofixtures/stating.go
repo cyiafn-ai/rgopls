@@ -39,6 +39,9 @@ var (
 // that makes sense of the names a body declares, now and then a
 // random expression or a call.
 func (g *generator) localValue() string {
+	if len(g.tnames) > 0 && g.chance(3) {
+		return g.bound(pick(g, boundValues))
+	}
 	switch g.random.IntN(6) {
 	case 0:
 		if g.types {

@@ -5,7 +5,7 @@
 
 use goconstant::{int64_val, sign, string_len};
 use gosyntax::ast::{ExprId, Pos, SliceExpr, Tree};
-use gotypes::{Basic, Info, Map, Type, TypeId, is_typed, is_valid};
+use gotypes::{Basic, Info, Map, Type, TypeId, is_type_param, is_typed, is_valid};
 
 use crate::ask::{all_basic, under};
 use crate::assign::{assignment, new_target};
@@ -16,6 +16,7 @@ use crate::constant::representable_const;
 use crate::cycles::is_complete;
 use crate::expr::{INVALID_OP, expr, expr_or_type, generic_expr};
 use crate::ident::use_expr;
+use crate::indexset::{Elements, elements_of_each, sliced_as};
 use crate::operand::{Mode, Operand, operand_text};
 use crate::report::{error, span, span_of};
 use crate::typexpr::var_type;
@@ -144,12 +145,17 @@ pub fn index_expr(check: &mut Checker<'_>, x: &mut Operand, ix: Indexed<'_>) {
         x.invalidate();
         return;
     }
-    if let Some(Type::Map(map)) = found {
-        map_index(check, x, map, ix);
-        return;
-    }
-    let Some((length, mode, elem)) = element(check, x, found) else {
-        return cannot_index(check, x, ix);
+    let elements = match found {
+        Some(Type::Map(map)) => Elements::Keyed(map),
+        Some(Type::Interface(_)) if is_type_param(check.store, x.typ) => elements_of_each(check, x),
+        _ => element(check, x, found).map_or(Elements::None, |(length, mode, elem)| {
+            Elements::Placed(length, mode, elem)
+        }),
+    };
+    let (length, mode, elem) = match elements {
+        Elements::Placed(length, mode, elem) => (length, mode, elem),
+        Elements::Keyed(map) => return map_index(check, x, map, ix),
+        Elements::None => return cannot_index(check, x, ix),
     };
     x.mode = mode;
     x.typ = elem;
@@ -172,7 +178,7 @@ fn map_index(check: &mut Checker<'_>, x: &mut Operand, map: Map, ix: Indexed<'_>
 /// The length, -1 where it is not known, the mode and the type of an element
 /// of `x`, whose type has the type `found` under it, or none if `x`
 /// has no elements to index.
-fn element(
+pub fn element(
     check: &mut Checker<'_>,
     x: &Operand,
     found: Option<Type>,
@@ -235,7 +241,12 @@ pub fn slice_expr(check: &mut Checker<'_>, x: &mut Operand, slice: SliceExpr, e:
         x.invalidate();
         return;
     }
-    let Some(length) = sliced(check, x, found, (slice, e)) else {
+    let found = if is_type_param(check.store, x.typ) {
+        sliced_as(check, x)
+    } else {
+        found
+    };
+    let Some(length) = found.and_then(|found| sliced(check, x, found, (slice, e))) else {
         x.invalidate();
         return;
     };
@@ -260,12 +271,12 @@ pub fn slice_expr(check: &mut Checker<'_>, x: &mut Operand, slice: SliceExpr, e:
 fn sliced(
     check: &mut Checker<'_>,
     x: &mut Operand,
-    found: Option<Type>,
+    found: Type,
     (slice, e): (SliceExpr, ExprId),
 ) -> Option<i64> {
     let mut length = -1;
     match found {
-        Some(Type::Basic(basic)) if basic.info().any(Info::STRING) => {
+        Type::Basic(basic) if basic.info().any(Info::STRING) => {
             if slice.slice3 {
                 let at = slice
                     .max
@@ -283,7 +294,7 @@ fn sliced(
                 x.typ = Basic::String.id();
             }
         }
-        Some(Type::Array(array)) => {
+        Type::Array(array) => {
             length = array.len.get();
             if x.mode != Mode::Variable {
                 let msg = format!(
@@ -295,15 +306,26 @@ fn sliced(
             }
             x.typ = slice_of(check, array.elem);
         }
-        Some(Type::Pointer(base))
+        Type::Pointer(base)
             if let Some(Type::Array(array)) =
                 under(check.store, base).map(|under| check.store.types.get(under)) =>
         {
             length = array.len.get();
             x.typ = slice_of(check, array.elem);
         }
-        Some(Type::Slice(_)) => {}
-        _ => {
+        Type::Slice(_) => {}
+        Type::Basic(_)
+        | Type::Pointer(_)
+        | Type::Map(_)
+        | Type::Chan(_)
+        | Type::Tuple(_)
+        | Type::Struct(_)
+        | Type::Union(_)
+        | Type::TypeParam(_)
+        | Type::Signature(_)
+        | Type::Interface(_)
+        | Type::Named(_)
+        | Type::Alias(_) => {
             let msg = format!("cannot slice {}", operand_text(check, x));
             error(check, span_of(check, x), Code::NonSliceableOperand, msg);
             return None;

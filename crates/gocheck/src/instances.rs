@@ -3,15 +3,17 @@
 //! what it puts off, with `recordInstance`, `validateTArgLen` and
 //! the call of `verify`.
 
-use gosyntax::ast::{ExprId, Id, Ident, Pos};
+use gosyntax::ast::{ExprId, FuncType, Id, Ident, Pos};
 use gotypes::{
-    Basic, List, Refused, Type, TypeId, append, hashes, instance, instance_of, settled,
+    Basic, List, ObjId, Refused, Type, TypeId, append, hashes, instance, instance_of, settled,
     type_params, unmet_cause, unpack, verify,
 };
 
 use crate::built::{Built, Unchecked, kind};
 use crate::checker::Checker;
 use crate::code::Code;
+use crate::decl::{decl_of, type_of};
+use crate::declinfo::Declares;
 use crate::delayed::Delayed;
 use crate::index::Indexed;
 use crate::info::Instantiation;
@@ -186,5 +188,43 @@ fn record_mono(check: &mut Checker<'_>, ix: Indexed<'_>, made: TypeId, targs: &[
         };
         let at = argument_pos(check, ix, index);
         assign(check, at, param, targ);
+    }
+}
+
+/// Declines the package if `typ`, the type of a function that a name
+/// stands for, has type parameters: a generic function is checked
+/// where it is declared, and no use of one is built.
+#[inline]
+pub fn generic_function(check: &mut Checker<'_>, typ: TypeId) {
+    if let Type::Signature(at) = check.store.types.get(typ)
+        && !check.store.types.signature(at).tparams.is_empty()
+    {
+        check.decline(Unchecked::Syntax);
+    }
+}
+
+/// Declines the package if the function `obj`, named where a type is
+/// wanted, has type parameters: its type if it has one already, and
+/// else its declaration as written, which Go does not check there.
+pub fn generic_function_named(check: &mut Checker<'_>, obj: ObjId) {
+    if let Some(typ) = type_of(check, obj) {
+        return generic_function(check, typ);
+    }
+    let written = || {
+        let decl = check.decls.get(decl_of(check, obj)?)?;
+        let Declares::Func(id) = decl.what else {
+            return None;
+        };
+        let tree = &check.files.get(decl.file)?.parsed.tree;
+        let list = tree.get::<FuncType>(tree.get(id).ty).type_params?;
+        let fields = tree.get(list).list;
+        Some(
+            tree.list(fields)
+                .iter()
+                .any(|field| !field.names.is_empty()),
+        )
+    };
+    if written() == Some(true) {
+        check.decline(Unchecked::Syntax);
     }
 }

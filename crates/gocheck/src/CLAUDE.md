@@ -60,7 +60,8 @@ takes the `Checker`, because a type has one `impl` block here.
   every declaration is checked: Go's `cleanup` and the `cleanup` of
   each kind of type.
 - `tparams.rs` is a type parameter list: Go's `collectTypeParams`,
-  `bound` and `declareTypeParam`, and the scope of the list.
+  `bound` and `declareTypeParam`, the scope of the list, and what
+  `collectObjects` asks of the list of a function.
 - `delayed.rs` is `Delayed`, a check that waits until every
   declaration is checked, Go's `later` and `processDelayed`, and
   `validVarType`.
@@ -98,6 +99,9 @@ takes the `Checker`, because a type has one `impl` block here.
   Go's `indexExpr`, `sliceExpr`, `singleIndex`, `index` and
   `isValidIndex`. The keys of an array or slice literal are indices
   too.
+- `indexset.rs` is what the types of a type set have in common for
+  an index or a slice expression: the type-parameter cases of Go's
+  `indexExpr` and `sliceExpr`.
 - `typexpr.rs` is a type as written: Go's `typ`, `declaredType`
   (`defined_type`, for the right-hand side of a type declaration),
   `varType`, `typInternal`, `arrayLength`, and `instantiatedType` and
@@ -110,7 +114,8 @@ takes the `Checker`, because a type has one `impl` block here.
   writes: what Go's `instantiatedType` does once the type arguments
   are read (`instantiated`) and what it puts off (`check_instance`:
   `recordInstance`, `validateTArgLen`, `verify`,
-  `mono.recordInstance`).
+  `mono.recordInstance`), and the decline for a name that stands
+  for a generic function (`generic_function`).
 - `ask.rs` is the questions about types that can meet an instance
   that is not expanded yet (`under`, `identical`, `is_basic`, the
   lookups and more), each asked through `gotypes::settled`. The
@@ -200,14 +205,18 @@ file too. Empty, the first file names the package, as in
 
 `built` allows files whose declarations are imports of any package
 but `C`, `const`, `var` and `type` declarations, the last also with
-type parameters, and functions and methods without type parameters,
-with every statement and every expression. A generic type whose
-type parameter is named in the length of an array, other than as the
-whole length, is declined by `built`: only there could a value have
-the type of a type parameter. A struct type with a tag that is no
+type parameters, functions with and without type parameters, and
+methods whose receiver has no type arguments and that have no type
+parameters of their own, with every statement and every expression.
+A name that stands for a generic function, anywhere but where it is
+declared, declines the package while it is checked
+(`generic_function`: as a value, called, with type arguments, as
+`q.F`, or where a type is wanted): calls of generic functions and
+their instances are not built. A struct type with a tag that is no
 UTF-8 is declined while it is checked. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
-else (an import of `C`, a function with type parameters) is
+else (an import of `C`, a receiver with type arguments, a method
+with type parameters) is
 `Unchecked`, so no answer is ever half right. The
 recorder applies the same rule (`tools/gofixtures/built.go`), and a
 record is Go's whole answer or the word `unbuilt`.
@@ -1109,10 +1118,10 @@ objects of that package have no place, so a clash with one names no
 
 ## Type parameters
 
-Generic types can be declared, and a generic defined type can be
-given its type arguments where a type is written ("Instances"). No
-function has type parameters yet ("What is checked so far"). What
-follows is how a declaration with type parameters is checked.
+Generic types can be declared and given their type arguments where
+a type is written ("Instances"), and generic functions can be
+declared ("Generic functions"), though not used. What follows is how
+a declaration with type parameters is checked.
 
 - `type_decl` puts off `valid_type_decl` first, reports the version
   the spec needs (`spec_version`: `generic type alias` at go1.23
@@ -1328,6 +1337,91 @@ was made of the same type with identical arguments again, and puts
   instance, verifies the constraints and tells `mono` as for a
   defined type; the generic type of either kind is `origin`.
 
+## Generic functions
+
+`declare_func` asks of the type parameter list what Go's
+`collectObjects` does: `func init must have no type parameters`
+(and `main`), soft, and go1.18 for any other function.
+`signature` gets the function's own signature for an owner: it opens
+the scope of the list inside the scope of the function, reads the
+list (`collect_type_params`, as for a type) before the parameters,
+and the signature keeps the type parameters. A generic function
+without a body is `generic function is missing function body`.
+
+In the body a value can have the type of a type parameter. Go asks
+most questions about such a value of every type in the type set of
+the constraint. `ask.rs` has the three ways Go does it:
+
+- `specific` is the terms of the type set (Go's `typeset` and
+  `TypeParam.is`). A set without specific types, all types or none,
+  is asked once with no type, as Go calls its function once with
+  nil; `unders` gives what is under each (Go's `underIs`).
+- `common_under` is the one underlying type that all share (Go's
+  `commonUnder`), and `common_under_if` the same where each must fit
+  a condition, which names the first type that does not. For a type
+  that is no type parameter all of these are what is under it, and
+  answer without a walk.
+- A type parameter itself has an interface under it, so `under`
+  alone says "interface": every place that used to match on what is
+  under a type asks one of the above where Go does.
+
+Where the rules stand:
+
+- `assignable` (`assign.rs`) is Go's `assignableTo` with its last
+  three cases: a value of a type that is no name goes to a type
+  parameter if it goes to every type of its set, a value of a type
+  parameter to a type that is no name if every type of its set does,
+  and untyped nil to a type parameter whose types all have nil. Go
+  hands one `cause` down these loops and each failure writes it or
+  leaves it, so the cause that is shown can be an older one: the
+  loops here write into one string the same way (`each_term`).
+- `convertible_to` (`conversion.rs`) loops over the terms of either
+  side or both and writes `cannot convert X (in P) to type Y (in
+  Q)`. A constant converted to a type parameter must fit every type
+  of the set (`const_to_param`: `P does not contain specific types`,
+  `constant 300 overflows byte (in P)`), and the result is a value
+  that is no constant.
+- An untyped operand that meets a type parameter (`implicit` in
+  `untyped.rs`) must fit every type of the set and takes the type
+  parameter; a constant stays a constant of that type in the record.
+  The error names the type parameter, not what is under it.
+- Operators ask `all_basic` and `is_basic` of `gotypes`, which
+  answer for a type set already. A comparison of what cannot be
+  compared says `type parameter P cannot use operator ==`, or
+  `incomparable types in type set` or `empty type set`.
+- `<-x`, a send, `*x`, a call of `x`, a composite literal of `P`, a
+  range and `make` want one underlying type: `cannot receive from x:
+  no specific channel type`, `pointers of x must have identical base
+  types`, `invalid composite literal type P (no common underlying
+  type)`, `cannot call x: T is not a function`.
+- `x[i]` (`elements_of_each` in `indexset.rs`) wants every type of
+  the set to have elements of one type, all maps with one key type or
+  no map, and bounds a constant index by the shortest array, unless
+  the first type has no length, as Go's loop leaves it. `x[i:j]`
+  (`sliced_as`) wants one underlying type but takes `string` beside
+  `[]byte`; after `have different underlying types` Go still goes on
+  with a string if it met one.
+- `len`, `cap`, `clear`, `close` and `delete` ask each type of the
+  set (`builtins.rs`); `append` and `copy` want the slices to share
+  an element type, with a string for bytes (`slice_elem`,
+  `bytes_from`); `real`, `imag` and `complex` of a type parameter
+  give a new type parameter of the same name whose constraint is the
+  union of the results (`apply` in `numbers.rs`, Go's
+  `applyTypeFunc`), after the soft error that names go.dev/issue/50937.
+- A type assertion and a type switch refuse a value of a type
+  parameter (`cannot use type assertion on type parameter value`),
+  and a field or method of a pointer to one is `is pointer to type
+  parameter, not type parameter`.
+- An operand is written `x (variable of type P constrained by C)`,
+  with ` with empty type set` only when the set is computed already
+  and empty (`has_empty_type_set` of `gotypes`, which computes
+  nothing).
+
+Go's `mono.go` also has vertices for types declared inside generic
+functions (`localNamedVertex`). Nothing can give a generic function
+its type arguments yet, so no edge reaches one, and it is not
+written.
+
 ## Positions
 
 Every file has its own positions from 1. `Files::lift` moves a
@@ -1466,8 +1560,6 @@ was a deliberate break that no recorded package noticed.
   and `is not a method signature`. The parser gives a method a
   function type without type parameters. A tree that is otherwise is
   declined.
-- `operandString`: the words for a generic type and for the
-  constraint of a type parameter. No value has such a type.
 - `op`: the error for an operator that Go's tables do not have, which
   the parser does not make.
 - `assignment`: the error for an operand that is no value, which
@@ -1482,8 +1574,6 @@ was a deliberate break that no recorded package noticed.
   operand afterwards, and that value is never nil.
 - `arityMatch`: `missing type or init expr`. The parser gives a
   variable without a value a type, a bad one if none is written.
-- `validType`: the instances of generic types with their second
-  list.
 - `structType` and `embeddedFieldIdent`: `embedded field type has no
   name`. The parser gives an embedded field an identifier, a
   selector, either with type arguments, or a pointer to one of them,
@@ -1497,30 +1587,17 @@ was a deliberate break that no recorded package noticed.
   a name is not imported, and the empty one that stands for a path
   without a last part counts as used.
 - `compositeLit`: `cannot assign` for an element that is no value,
-  which `expr` refuses before; the core type of a type parameter;
-  and the `...` of an array length with a type, which the parser
+  which `expr` refuses before; and the `...` of an array length with a type, which the parser
   does not make.
-- `exprInternal` for a type assertion: `cannot use type assertion on
-  type parameter value`. No value has the type of a type parameter.
-- The type switch: `cannot use type switch on type parameter value`.
 - `rangeStmt`: the third iteration variable and the constant length
   of an array, which only the compiler's copy of the checker has, and
   with the latter the reset of `hasCallOrRecv`, which nothing reads
-  before the next `len` resets it itself. `rangeKeyVal`: the type set
-  of a type parameter (`commonUnder` with a condition) and its cause
-  `in yield type`. The type under a type that is no type parameter is
-  all there is to ask.
-- `builtin`: the type sets of type parameters in every function, and
-  `mismatched slice element types` of `sliceElem`. `make` reports `no
-  specific type` only for a type parameter.
-- `indexExpr`: a generic function to instantiate, the type
-  parameters whose types all have elements, and the test that the
-  type of an element is set. No generic type or function is built.
-- `sliceExpr`: the walk over the type set of a type parameter, and
-  `2nd and 3rd index required in 3-index slice`. The parser puts a
+  before the next `len` resets it itself.
+- `indexExpr`: a generic function to instantiate, which declines
+  the package.
+- `sliceExpr`: `2nd and 3rd index required in 3-index slice`. The parser puts a
   bad expression where one of the two is missing.
-- `instantiatedType`: the instance and what Go checks of it later,
-  which declines the package, and `typInternal`'s errors for a key with a value and
+- `typInternal`'s errors for a key with a value and
   for `...`, which the parser puts nowhere a type is read. Such a
   tree is declined.
 - `tag`: a tag that is no string. The parser reads only a string
@@ -1530,7 +1607,11 @@ was a deliberate break that no recorded package noticed.
   both named and anonymous parameters`. The parser puts a bad
   expression where `...` is misplaced and gives every parameter of a
   mixed list a name. Such a tree is declined.
-- `funcType`: type parameters, and receivers with them.
+- `funcType`: receivers with type parameters, and methods with
+  type parameters of their own.
+- `operandString`: the words for a generic type. A generic function
+  as an operand declines the package.
+- `mono.go`: `localNamedVertex` ("Generic functions").
 - `cycleError`: `invalid cycle in declaration: a refers to itself`
   for one constant or variable alone. `validCycle` leaves those to
   the order of the values; only a function reaches it.
@@ -1607,5 +1688,6 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Instances of generic types, functions with type parameters and
-cgo, and with them the rest of Go's `Info`: instances.
+Uses of generic functions (calls with inference, instances),
+receivers with type arguments, methods with type parameters and
+cgo, and with them the rest of Go's `Info.Instances`.

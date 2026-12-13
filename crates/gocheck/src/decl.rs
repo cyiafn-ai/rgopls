@@ -3,7 +3,7 @@
 //! `cleanup`.
 
 use goconstant::make_int64;
-use gosyntax::ast::{ExprId, Field, FieldList, Id, TypeSpec};
+use gosyntax::ast::{ExprId, Id, TypeSpec};
 use gotypes::{
     Basic, Info, ObjId, TypeId, as_named, declare_alias, declare_named, is_type_param, is_valid,
     set_rhs, type_params,
@@ -21,7 +21,7 @@ use crate::expr::expr;
 use crate::funcs::{collect_methods, func_decl};
 use crate::operand::{Operand, type_text};
 use crate::report::{at, error, span};
-use crate::tparams::{collect_type_params, open_scope};
+use crate::tparams::{collect_type_params, first_param, open_scope};
 use crate::typesets::{resume, settle};
 use crate::typexpr::{defined_type, type_expr, var_type};
 use crate::validtype::valid_type;
@@ -159,13 +159,6 @@ pub fn on_path(check: &mut Checker<'_>, at: usize, on: bool) {
     } else {
         check.path.pop();
     }
-}
-
-/// The first field of the type parameters `list` of a declaration:
-/// Go's `tparam0`.
-fn first_param(check: &Checker<'_>, list: Option<Id<FieldList>>) -> Option<Id<Field>> {
-    let fields = check.tree().get(list?).list;
-    (!fields.is_empty()).then(|| fields.id(0))
 }
 
 /// Whether the Go version of the file has what the declaration

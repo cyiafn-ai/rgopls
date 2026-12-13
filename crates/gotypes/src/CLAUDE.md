@@ -66,7 +66,9 @@
   `Compare`, the state of one question about types.
 - `terms.rs` is the lists of type terms: Go's `typeterm.go` and
   `typelists.go`.
-- `typeset.rs` is the type set of an interface: Go's `typeset.go`.
+- `typeset.rs` is the type set of an interface: Go's `typeset.go`,
+  and `has_empty_type_set`, Go's `hasEmptyTypeset`, which looks at a
+  set that is computed and computes none.
 - `watch.rs` is `Watch` and `Found`: what a checker that reads source
   tells the computation of a type set (its package and the Go
   version) and hears from it (what Go's checker reports there).
@@ -80,7 +82,9 @@
 - `predicates.rs` is the predicates of Go's `predicates.go`:
   `comparable`, `incomparable_field` (the field that Go's error for
   a struct names), `has_nil`, `default_type`, `max_type` and the tests
-  of what kind a type is, and for the crate `specific`, the type set
+  of what kind a type is, `specific_terms`, the terms of the type
+  set of a type parameter that Go's `typeset` goes through, and for
+  the crate `specific`, the type set
   whose terms a question about a type parameter goes through.
 - `objstring.rs` is the text of an object and `is_alias`: Go's
   `ObjectString`, and `func_string`, how an error message writes a
@@ -143,9 +147,10 @@
   `hasAllMethods` for any `Judge`.
 - `causes.rs` is `unmet_cause` and `missing_cause`, the texts of Go's
   errors for an `Unmet` and for a method that is missing.
-- `commonunder.rs` is `common_under` and `NoCommon`: Go's
-  `commonUnder`, the underlying type that all types of a type set
-  share.
+- `commonunder.rs` is `common_under`, `common_under_if` and
+  `NoCommon`: Go's `commonUnder`, the underlying type that all types
+  of a type set share, without and with a condition that each must
+  fit (`NoCommon::Unfit` names the first that does not).
 - `unify.rs` is `Unifier` and `Mode`: Go's `unifier` with its `unify`
   and `nify`, which holds two types against each other to find what
   type parameters stand for.

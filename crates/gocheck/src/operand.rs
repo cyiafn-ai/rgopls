@@ -3,8 +3,8 @@
 use goconstant::{Value, make_unknown};
 use gosyntax::ast::{ExprId, Pos};
 use gotypes::{
-    Basic, Builtin, Type, TypeId, expr_string, is_typed, is_valid, type_string, write_expr,
-    write_type,
+    Basic, Builtin, Type, TypeId, expr_string, has_empty_type_set, is_typed, is_valid, type_string,
+    unalias, write_expr, write_type,
 };
 
 use crate::ask::under;
@@ -304,16 +304,23 @@ fn says(check: &Checker<'_>, x: &Operand, expr: &str, val: &str) -> bool {
 }
 
 /// Appends what Go says of the type of an operand: `of type` and
-/// the type, with the kind of a named type before it, or that the
-/// type is invalid, which an alias can be. No type is generic yet,
-/// so Go's word for that is not built.
+/// the type, with the kind of a named type before it and the
+/// constraint of a type parameter after it, or that the type is
+/// invalid, which an alias can be. No value has a generic type, so
+/// Go's word for that is not built.
 fn write_typed(check: &mut Checker<'_>, out: &mut String, typ: TypeId) {
     if !is_valid(check.store, typ) {
         out.push_str(" with invalid type");
         return;
     }
     out.push_str(" of ");
-    if matches!(check.store.types.get(typ), Type::Alias(_) | Type::Named(_)) {
+    let param = if let Type::TypeParam(param) = check.store.types.get(unalias(check.store, typ)) {
+        Some(param)
+    } else {
+        None
+    };
+    let named = matches!(check.store.types.get(typ), Type::Alias(_) | Type::Named(_));
+    if named && param.is_none() {
         let kind = kind_of(check, typ);
         let basic = under(check.store, typ);
         let basic = basic.map(|under| check.store.types.get(under));
@@ -326,4 +333,16 @@ fn write_typed(check: &mut Checker<'_>, out: &mut String, typ: TypeId) {
     }
     out.push_str("type ");
     write_type(check.store, out, Some(typ), check.qualifier());
+    if param.is_some() {
+        out.push_str(" constrained by ");
+        write_type(
+            check.store,
+            out,
+            param.and_then(|param| param.bound),
+            check.qualifier(),
+        );
+        if has_empty_type_set(check.store, typ) {
+            out.push_str(" with empty type set");
+        }
+    }
 }

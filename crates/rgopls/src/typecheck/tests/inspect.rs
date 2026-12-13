@@ -33,7 +33,7 @@ fn a_request_gets_what_the_checker_found_in_its_package() {
 }
 
 /// A request about a package gets nothing where the package is not
-/// checked: one the graph does not have, one with type parameters,
+/// checked: one the graph does not have, one that names a generic function,
 /// one that imports such a package, and one Go's checker panics on.
 /// The next request is answered all the same.
 #[test]
@@ -51,7 +51,7 @@ fn a_request_about_a_package_that_is_not_checked_gets_nothing() {
     let (_, mut world) = pair();
     world.write(
         GENERIC,
-        "package generic\n\nfunc G[T any](t T) T { return t }\n",
+        "package generic\n\nfunc G[T any](t T) T { return t }\n\nvar _ = G[int]\n",
     );
     world.write(BAD, BAD_TEXT);
     world.write(OVER, "package over\n\nimport _ \"m/generic\"\n");

@@ -1,4 +1,5 @@
-//! The cases of generic types and of their instances of the benchmark.
+//! The cases of generic types, of their instances and of generic
+//! functions of the benchmark.
 
 /// The declaration `at` of a table of generic types, which is one of
 /// eight kinds: a constraint interface of a union, a struct type of
@@ -80,4 +81,54 @@ fn table(at: usize, alias: bool) -> String {
             before(3)
         ),
     }
+}
+
+/// The bodies of the eight kinds of generic functions of
+/// [`parametrized`], each after the letter that its name starts with:
+/// arithmetic and a conversion of a constant, a comparison in a
+/// range over a slice, an index of a type parameter with a slice
+/// under it, `make` and `append` over the keys of a map, an index and
+/// a slice of a string or a slice of bytes, a method through a
+/// pointer to a type parameter, a map under a type parameter that is
+/// indexed and deleted from, and a conversion between type
+/// parameters with `min`.
+const GENERIC_FUNCS: [(&str, &str); 8] = [
+    ("f", "[T ~int | ~float64](a, b T) T { return a*b + T(1) }"),
+    (
+        "g",
+        "[T comparable](xs []T, x T) int { for i, v := range xs { if v == x { return i } }; return -1 }",
+    ),
+    (
+        "h",
+        "[S ~[]E, E any](s S) E { var zero E; if len(s) == 0 { return zero }; return s[len(s)-1] }",
+    ),
+    (
+        "k",
+        "[K comparable, V any](m map[K]V) []K { r := make([]K, 0, len(m)); for k := range m { r = append(r, k) }; return r }",
+    ),
+    (
+        "c",
+        "[T ~string | ~[]byte](s T) int { n := 0; for i := 0; i < len(s); i++ { if s[i] == ' ' { n++ } }; return n + len(s[1:]) }",
+    ),
+    (
+        "p",
+        "[T any, PT interface{ *T; Set(int) }](n int) T { var t T; PT(&t).Set(n); return t }",
+    ),
+    (
+        "m",
+        "[M ~map[K]V, K comparable, V ~int | ~int64](m M, k K) V { m[k]++; delete(m, k); return m[k] + V(len(m)) }",
+    ),
+    (
+        "n",
+        "[F ~float32 | ~float64, I ~int](f F, i I) F { return F(i) + f/2 + min(f, 1) }",
+    ),
+];
+
+/// The declaration `at` of a table of generic functions, none of
+/// which is called: one of the eight kinds of [`GENERIC_FUNCS`].
+pub fn parametrized(at: usize) -> String {
+    let kinds = GENERIC_FUNCS.get(at % 8);
+    kinds.map_or_else(String::new, |(name, rest)| {
+        format!("func {name}{at}{rest}\n")
+    })
 }

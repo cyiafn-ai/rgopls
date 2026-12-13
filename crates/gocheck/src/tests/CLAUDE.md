@@ -23,14 +23,14 @@
   does, and `instances` writes them.
 - `ring.rs` is `names_ring`, the recorder's rule for the packages on
   which Go may never end.
-- `recorded.tsv`, `recorded2.tsv` and `recorded3.tsv` are what the
-  recorder wrote with `-gate hand`, the first 1,200 records, the next
-  800 and the rest: Go's answers for the 1,478 packages written by
-  hand, each at two Go versions, and for 3 at a version of their
-  own. `random.tsv`, `random2.tsv` and
-  `random3.tsv` are what it wrote with `-gate random`, 400 each of
-  1,200 random packages. They are six files because one may not pass
-  a million bytes.
+- `recorded.tsv`, `recorded2.tsv`, `recorded3.tsv` and
+  `recorded4.tsv` are what the recorder wrote with `-gate hand`, the
+  first 1,200 records, the next 800, the next 600 and the rest: Go's
+  answers for the 1,558 packages written by hand, each at two Go
+  versions, and for 3 at a version of their own. `random.tsv`,
+  `random2.tsv` and `random3.tsv` are what it wrote with `-gate
+  random`, 400 each of 1,200 random packages. They are seven files
+  because one may not pass a million bytes.
 - `deep.rs` tests nesting past one stack: parentheses, chains of
   operators, constants that refer to the next one, pointer types, and
   the deepest chain that is checked beside the first that is not.

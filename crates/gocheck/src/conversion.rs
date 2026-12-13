@@ -3,12 +3,12 @@
 
 use goconstant::{make_string, uint64_val};
 use gotypes::{
-    Basic, Info, Store, Type, TypeId, default_type, identical_ignore_tags, is_typed, settled,
-    unalias,
+    Basic, Info, Store, Type, TypeId, default_type, identical_ignore_tags, is_type_param, is_typed,
+    settled, unalias,
 };
 
-use crate::ask::{all_basic, identical, is_basic, under};
-use crate::assign::assignable_to;
+use crate::ask::{all_basic, identical, is_basic, specific, under};
+use crate::assign::{assignable, explain_with};
 use crate::binary::is_plain_interface;
 use crate::checker::Checker;
 use crate::code::Code;
@@ -93,25 +93,82 @@ fn slice_to_array(check: &mut Checker<'_>, elem: TypeId, tu: TypeId) -> Option<R
 
 /// Whether a value of the type of `x` that is no constant can be
 /// converted to the type `target`: Go's `convertibleTo`. A
-/// refusal may come with a cause.
-fn convertible_to(check: &mut Checker<'_>, x: &Operand, target: TypeId) -> Result<(), String> {
-    let cause = match assignable_to(check, x, target, true) {
-        Ok(()) => return Ok(()),
-        Err(refusal) => refusal.cause,
-    };
+/// refusal may leave a cause in `cause`.
+fn convertible_to(
+    check: &mut Checker<'_>,
+    x: &Operand,
+    target: TypeId,
+    cause: &mut String,
+) -> bool {
+    if assignable(check, x, target, Some(cause)).is_ok() {
+        return true;
+    }
     let (v, t) = (unalias(check.store, x.typ), unalias(check.store, target));
     let (Some(vu), Some(tu)) = (under(check.store, v), under(check.store, t)) else {
-        return Err(cause);
+        return false;
     };
     if settled(check.store, |store| converts(store, (v, t), (vu, tu))) {
-        return Ok(());
+        return true;
     }
     if let Type::Slice(elem) = check.store.types.get(vu)
         && let Some(answer) = slice_to_array(check, elem, tu)
     {
-        return answer;
+        return answer.map_err(|why| *cause = why).is_ok();
     }
-    Err(cause)
+    let (from, to) = (term_types(check, v), term_types(check, t));
+    if from == [None] && to == [None] {
+        return false;
+    }
+    // A value of each type of the type set of a type parameter must
+    // convert, to each type of the type set of one, and a type set
+    // without specific types has none.
+    let mut value = x.clone();
+    for &from in &from {
+        value.typ = from.unwrap_or(x.typ);
+        for &to in &to {
+            if convertible_to(check, &value, to.unwrap_or(target), cause) {
+                continue;
+            }
+            let from = side_text(check, from, (x.typ, v));
+            let to = side_text(check, to, (target, t));
+            explain_with(cause, format!("cannot convert {from} to type {to}"));
+            return false;
+        }
+        if to.is_empty() {
+            return false;
+        }
+    }
+    !from.is_empty()
+}
+
+/// The types of the type set of the type parameter `typ`, or none
+/// alone for a type that is no type parameter: what a conversion
+/// goes through on one side.
+fn term_types(check: &mut Checker<'_>, typ: TypeId) -> Vec<Option<TypeId>> {
+    specific(check.store, typ).map_or_else(
+        || vec![None],
+        |terms| terms.iter().map(|term| Some(term.typ)).collect(),
+    )
+}
+
+/// What a cause says of one side of a conversion: the type `term` of
+/// the type set of the type parameter `param`, or the type `whole`
+/// that is none.
+fn side_text(
+    check: &Checker<'_>,
+    term: Option<TypeId>,
+    (whole, param): (TypeId, TypeId),
+) -> String {
+    term.map_or_else(
+        || type_text(check, whole),
+        |term| {
+            format!(
+                "{} (in {})",
+                type_text(check, term),
+                type_text(check, param)
+            )
+        },
+    )
 }
 
 /// Whether a value of the type `v` converts to the type `t` by a
@@ -122,11 +179,14 @@ fn converts(store: &Store, (v, t): (TypeId, TypeId), (vu, tu): (TypeId, TypeId))
         (Some(vu), Some(tu)) => identical_ignore_tags(store, vu, tu),
         _ => false,
     };
-    if identical_ignore_tags(store, vu, tu) {
+    let param = |typ| is_type_param(store, typ);
+    if identical_ignore_tags(store, vu, tu) && !param(v) && !param(t) {
         return true;
     }
     if let (Type::Pointer(from), Type::Pointer(to)) = (store.types.get(v), store.types.get(t))
         && same_under(from, to)
+        && !param(from)
+        && !param(to)
     {
         return true;
     }
@@ -144,6 +204,37 @@ fn converts(store: &Store, (v, t): (TypeId, TypeId), (vu, tu): (TypeId, TypeId))
     let reaches = |typ| matches!(store.types.get(typ), Type::Pointer(_)) || is(typ, Basic::Uintptr);
     let unsafe_pointer = |typ| is(typ, Basic::UnsafePointer);
     (reaches(vu) && unsafe_pointer(tu)) || (unsafe_pointer(vu) && reaches(tu))
+}
+
+/// Why the constant `x` cannot be converted to the type parameter
+/// `target`, if it cannot: it must convert to each type of the type
+/// set, and one without specific types has none.
+fn const_to_param(check: &mut Checker<'_>, x: &Operand, target: TypeId) -> Option<String> {
+    let terms = specific(check.store, target).unwrap_or_default();
+    if terms.is_empty() {
+        let target = type_text(check, target);
+        return Some(format!("{target} does not contain specific types"));
+    }
+    let string = is_basic(check.store, x.typ, Info::STRING);
+    let integer = is_basic(check.store, x.typ, Info::INTEGER);
+    for term in terms {
+        let Some(u) = under(check.store, term.typ) else {
+            continue;
+        };
+        let mut trial = x.clone();
+        let bytes = string && settled(check.store, |store| is_bytes_or_runes(store, u));
+        if bytes || const_converted(check, &mut trial, u) {
+            continue;
+        }
+        let [u_text, target] = [u, target].map(|typ| type_text(check, typ));
+        return Some(if integer && is_basic(check.store, u, Info::INTEGER) {
+            format!("constant {} overflows {u_text} (in {target})", x.val)
+        } else {
+            let x = operand_text(check, x);
+            format!("cannot convert {x} to type {u_text} (in {target})")
+        });
+    }
+    None
 }
 
 /// Converts the operand `x` to the type `target`: Go's
@@ -170,12 +261,19 @@ pub fn conversion(check: &mut Checker<'_>, x: &mut Operand, target: TypeId) {
         } else {
             Some(String::new())
         }
-    } else {
-        let refused = convertible_to(check, x, target).err();
-        if refused.is_none() {
-            x.mode = Mode::Value;
-        }
+    } else if constant && is_type_param(check.store, target) {
+        let refused = const_to_param(check, x, target);
+        // A type parameter is no type of constants.
+        x.mode = Mode::Value;
         refused
+    } else {
+        let mut cause = String::new();
+        if convertible_to(check, x, target, &mut cause) {
+            x.mode = Mode::Value;
+            None
+        } else {
+            Some(cause)
+        }
     };
     if let Some(cause) = refused {
         let colon = if cause.is_empty() { "" } else { ": " };

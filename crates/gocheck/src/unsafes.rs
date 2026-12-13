@@ -8,7 +8,7 @@ use gotypes::{
     is_empty_array, is_endless, settled, unalias, unpack,
 };
 
-use crate::ask::{lookup_field_or_method, under};
+use crate::ask::{common_under, lookup_field_or_method};
 use crate::assign::assignment;
 use crate::built::{Built, Unchecked, kind};
 use crate::builtins::{INVALID_ARG, Site, record_builtin, under_of_plain};
@@ -270,7 +270,7 @@ fn offset_of(check: &mut Checker<'_>, mut typ: TypeId, index: &[u32]) -> Option<
 /// `unsafe.Slice(ptr, len)`.
 pub fn slice(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
     check.verify_version(span(check, call.call.fun), Since::Go1_17, "unsafe.Slice");
-    let pointer = under(check.store, x.typ);
+    let pointer = common_under(check.store, x.typ);
     let store = &*check.store;
     let base = pointer.and_then(|under| {
         if let Type::Pointer(base) = store.types.get(under) {
@@ -297,7 +297,7 @@ pub fn slice(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool 
 pub fn slice_data(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
     let fun = span(check, call.call.fun);
     check.verify_version(fun, Since::Go1_20, "unsafe.SliceData");
-    let slice = under(check.store, x.typ);
+    let slice = common_under(check.store, x.typ);
     let store = &*check.store;
     let elem = slice.and_then(|under| {
         if let Type::Slice(elem) = store.types.get(under) {

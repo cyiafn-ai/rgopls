@@ -16,12 +16,14 @@ generic aliases), with
 selectors of fields and
 methods, composite literals, index and slice expressions, type
 assertions and calls of functions, methods and the built-in
-functions in their values, and functions and methods without type
-parameters, with every statement in their bodies and in those of
-function literals, and imports of packages that were checked into
+functions in their values, functions with and without type
+parameters and methods without, with every statement in their
+bodies and in those of function literals, also on values whose type
+is a type parameter, and imports of packages that were checked into
 the same store and of package `unsafe`. It declines every other
-package, one that imports `C` or has a function or a receiver with
-type parameters, so
+package, one that imports `C`, names a generic function anywhere but
+in its declaration, or has a receiver with type arguments or a
+method with type parameters, so
 that it never gives half an answer. The server checks the packages
 of a folder with it.
 
@@ -56,6 +58,8 @@ of a folder with it.
   package `unsafe`, `parametrized.go` those with generic types,
   `instanced.go` those with instances of generic types,
   `aliased.go` those with instances of generic aliases,
+  `genericfuncs.go` those with generic functions, and what the
+  random ones draw their generic functions from,
   `random.go` makes
   random ones and edits them, `shapes.go` writes their struct and
   function types, `faces.go` their interface types,
@@ -78,22 +82,23 @@ of a folder with it.
   `main.go` is the program, `imports.go` its cases of two packages
   and of package `unsafe`, with the importer of both, and
   `generics.go` its cases of generic types, of their instances and
-  of instances of aliases.
+  of instances of aliases, and of generic functions.
   It is its own Go module.
 
 ## Checking against Go
 
-The gate compares with Go's recorded answers for 4,159 packages
-without needing Go: 1,478 packages written by hand, each at two Go
+The gate compares with Go's recorded answers for 4,319 packages
+without needing Go: 1,558 packages written by hand, each at two Go
 versions (none and go1.12), and 3 at a version of their own
 (`versionedPackages`: what shows only between go1.12 and the
 newest version, such as `comparable` for a type that is comparable
 only by the specification, at go1.18, go1.19 and go1.20), in `src/tests/recorded.tsv` (the first 1,200 records),
-`src/tests/recorded2.tsv` (the next 800) and
-`src/tests/recorded3.tsv`, and 1,200 random ones in
+`src/tests/recorded2.tsv` (the next 800),
+`src/tests/recorded3.tsv` (the next 600) and
+`src/tests/recorded4.tsv`, and 1,200 random ones in
 `src/tests/random.tsv`, `src/tests/random2.tsv` and
 `src/tests/random3.tsv`, 400 each. They
-are six files because a file that a test includes may not pass a
+are seven files because a file that a test includes may not pass a
 million bytes. After a change, compare
 on large recorded files too:
 
@@ -185,6 +190,18 @@ types of every kind, type parameters in scope and other instances
 (`instance` in `indexing.go`): so most instances are of a generic
 type with the right count, and some are of what is not generic,
 with too few or too many arguments, or of a generic alias.
+One function in five that a random file declares has type
+parameters, and one in two in a package with generic types
+(`genericFunc` in `genericfuncs.go`): one to three type parameters
+with constraints of a list that has every kind of type set (one
+type, a union with and without `~`, with and without a common
+underlying type, methods, `comparable`, an empty set, another type
+parameter), parameters of types made of them, and a body of up to
+six statements, most of them from lists of values and statements
+that do to a value of type-parameter type what each rule is about
+(`boundValues`, `boundStmts`), the rest random statements with the
+type parameters among their types. A random call now and then names
+such a function, and the package is then not built.
 A large run draws on the
 declarations of the Go tree at `runtime.GOROOT()`. After changing the recorder, record the gate's
 files again:
@@ -193,7 +210,8 @@ files again:
 /tmp/gocheck-rec -gate hand > /tmp/hand.tsv
 head -1200 /tmp/hand.tsv > ../../src/tests/recorded.tsv
 sed -n 1201,2000p /tmp/hand.tsv > ../../src/tests/recorded2.tsv
-tail -n +2001 /tmp/hand.tsv > ../../src/tests/recorded3.tsv
+sed -n 2001,2600p /tmp/hand.tsv > ../../src/tests/recorded3.tsv
+tail -n +2601 /tmp/hand.tsv > ../../src/tests/recorded4.tsv
 /tmp/gocheck-rec -gate random > /tmp/random.tsv
 head -400 /tmp/random.tsv > ../../src/tests/random.tsv
 sed -n 401,800p /tmp/random.tsv > ../../src/tests/random2.tsv
@@ -205,6 +223,40 @@ shortest record that differs. `-run "check v= <words>"` prints Go's
 whole answer for it, and the test `one_package_in_full` the Rust one
 (`src/tests/CLAUDE.md`). `-show N` prints the package of the number
 N of a run without asking Go.
+
+Last on 2026-12-13, with generic functions in the slice, all
+1,315,455 answers of the two commands above and of three more files
+of 300,000 (`-seed 3` to `5`) agreed in the end, in one more run of
+the five files against the finished checker. Go answered 1,209,020
+of the packages in full, and about 247,000 of those declare a
+generic function. 99,637 are `unbuilt` on both sides (an import of
+`C`, a name that stands for a generic function outside its
+declaration, a receiver with type arguments, a method with type
+parameters, or a package on the way that is not built), where
+66,487 were before: random calls and types now name generic
+functions. 2,663 are `endless`, 2,488 are `panic`, 165 are `silent`,
+132 are `overflow`, and 1,350 are one of those three that may be
+`unbuilt`: a record of a package that declares a generic function
+allows `unbuilt` beside them again (`mayDecline`), because the
+checker declines where it meets the name of one, which Go may not
+have reached. 66 packages by hand (`genericfuncs.go`) and a sample
+of 20,000 random ones agreed before the large files were recorded;
+those found three mistakes, each a package by hand now:
+
+- A generic function named where a type is wanted (`var x []T`
+  beside `func T[P any]()`) was checked, where the recorder calls
+  every name of a generic function unbuilt: Go does not read the
+  declaration there, so the checker looks at the type parameter
+  list as written, and counts its names, since `func T [...]T` has
+  a list that declares none.
+- The question whether a constant string converts to a slice of
+  bytes in a type set was asked outside `settled`, and with a type
+  parameter for the element (`[P ~[]int, int *int]`) the package was
+  declined for a stray need.
+- A comparison of a value that is no type parameter with one that
+  is (`x < y` with `x []P` and `y R`) was reported at the first
+  operand: without another cause Go blames the second, also for the
+  place.
 
 Later on 2026-12-13, with instances of generic aliases in the
 slice, all 1,314,735 answers of the two commands above and of three
@@ -699,6 +751,7 @@ nanoseconds for one check:
 | `check/generics` | 1,284,789 | 8,810,785 | 6.9 |
 | `check/instances` | 1,624,959 | 11,838,918 | 7.3 |
 | `check/aliases` | 1,379,072 | 10,377,516 | 7.5 |
+| `check/tparams` | 4,849,402 | 26,555,087 | 5.5 |
 
 `check/asserts` was timed after the others, in five runs of its own
 on 2026-12-10, and `check/builtins` in three runs on 2026-12-11, as
@@ -769,10 +822,33 @@ that select through them. `check/aliases`, three runs on 2026-12-13
 while a recording ran (`check/instances` took 1.64 ms and Go
 12.9 ms), is the same file with generic aliases of a struct, a map
 and a slice type in place of the generic defined types.
+`check/tparams`, three runs on 2026-12-13 while two recordings ran
+(`check/aliases` took 1.43 ms and Go 9.0 ms), is a file of 1,000
+generic functions of eight kinds, none of them called: arithmetic
+with a converted constant, a comparison in a range over a slice, an
+index of a type parameter with a slice under it, `make` and `append`
+over the keys of a map, an index and a slice of a string or a slice
+of bytes, a method through a pointer to a type parameter, a map
+under a type parameter that is indexed and deleted from, and a
+conversion between type parameters with `min`.
 
 The machine was noisy: two medians of one case could be apart by
 half, so a difference of a few in 100 between two tables says
-nothing. With instances of generic aliases the instructions of the
+nothing. With generic functions the instructions of the 27 cases
+before that check one package are -5.66% to +2.06% of those of the
+checker before them (callgrind, 3 rounds each): -5.66% for
+`check/generics`, whose syntax walk no longer looks into array
+lengths for a type parameter, -1.5% and -1.2% for `check/instances`
+and `check/aliases`, +2.06% for `check/ranges`, +1.6% for
+`check/literals`, +1.5% for `check/small`, and -0.2% to +1.3% for
+the rest. No old case has a value of type-parameter type. What they
+pay is the question whether a type is a type parameter where a
+range, a literal, a call and an assignment used to ask at once what
+is under a type, and `new_target` and the middle of `range_stmt` as
+functions of their own. A first count was +2.76% for
+`check/literals`: `common_under` walked a type set for every type,
+and answers a type that is no type parameter with what is under it
+now. With instances of generic aliases the instructions of the
 26 cases before that check one package are -0.07% to +0.03% of
 those of the checker before them (callgrind, 3 rounds each): an
 older case reaches one new test, whether the generic type of an
@@ -1401,6 +1477,52 @@ expression, which no method of an interface has. The text of a
 method expression with a named receiver and the lookup in any letter
 case have tests in `gotypes` (its tests `selects`), because the
 checker cannot make such a receiver yet.
+
+### Generic functions
+
+The change for generic functions was broken on its changed lines
+alone, on 2026-12-13: 383 one-line breaks of `src/indexset.rs` and
+of the changed lines of the two crates, at most two to a line. 222
+failed a test, 140 did not compile and 21 passed. Fourteen packages
+by hand were written for those (`genericfuncs.go`, `imported.go`): the
+shortest array of a type set as the bound of a constant index, also
+with an array of no elements and a slice in the set; slices of a
+type set with a string first, last and in the middle, and what a
+slice of them is assigned to; a comparison whose second operand
+alone is a type parameter; constants that do not fit one type of a
+set, by overflow and by kind; a generic function of another package
+as a value, called and as a type; constraints with a method twice
+that an assignment asks first; and operands of a type with an empty
+type set. With them 11 of the 21 fail a
+test. Two of those were called harmless by reasoning and caught by
+one record of 300,000: `new_target` asks what the types of a type
+parameter's set share, which computes the type set of the
+constraint, and in a file before go1.18 a conversion to the type
+parameter then reports `embedding interface element` before what
+its argument names. The body of a function is checked after the
+constraints, so only a conversion in the signature shows it (an
+array length). The 10 that pass, also on 303,091 recorded packages,
+change nothing that can be seen:
+
+- 3 are `byte` for `uint8`, which are identical, and a string of
+  another kind for the type a slice of strings is taken as, of
+  which only that it is a string is asked.
+- 2 are another way to the same end: `<=` for `<` where the
+  shortest array is kept, and going on after `no specific type`
+  with no terms to go through.
+- 3 are the answer for what cannot be missing: a type set that is
+  not computed in `incomparable_cause`, a type without anything
+  under it in `convertible_to`, and `has_empty_type_set` for a type
+  that is no type parameter, which nobody asks.
+- 1 is the cleanup of the type parameter that `real`, `imag` and
+  `complex` make: it would give the constraint its interface, which
+  is one already.
+- 1 is speed alone: the short way of `specific` for a type that is
+  no type parameter.
+
+One trap: the script that compared a large file printed `all agree`
+when the checker did not compile, because it only looked for the
+line that counts differences. It looks for the test result now.
 
 ### Instances of aliases
 

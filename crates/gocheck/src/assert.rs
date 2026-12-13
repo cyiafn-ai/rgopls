@@ -2,7 +2,7 @@
 //! `TypeAssertExpr` and its `typeAssertion`.
 
 use gosyntax::ast::{ExprId, Id, TypeAssertExpr};
-use gotypes::{TypeId, is_valid, missing_cause, settled};
+use gotypes::{TypeId, is_type_param, is_valid, missing_cause, settled};
 
 use crate::ask::{assertion_lacks, is_interface};
 use crate::checker::Checker;
@@ -34,8 +34,14 @@ pub fn type_assert(
         x.invalidate();
         return;
     };
-    if !is_interface(check.store, x.typ) {
-        let msg = format!("{INVALID_OP}{} is not an interface", operand_text(check, x));
+    let param = is_type_param(check.store, x.typ);
+    if param || !is_interface(check.store, x.typ) {
+        let x_text = operand_text(check, x);
+        let msg = if param {
+            format!("{INVALID_OP}cannot use type assertion on type parameter value {x_text}")
+        } else {
+            format!("{INVALID_OP}{x_text} is not an interface")
+        };
         error(check, span_of(check, x), Code::InvalidAssert, msg);
         x.invalidate();
         return;

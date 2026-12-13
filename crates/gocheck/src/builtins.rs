@@ -4,11 +4,11 @@
 use goconstant::{make_int64, make_unknown, string_len};
 use gosyntax::ast::{CallExpr, ExprId, Pos};
 use gotypes::{Basic, Builtin, ChanDir, Info, List, Object, Signature, Type, TypeId, VarKind};
-use gotypes::{Name, default_type, is_valid};
+use gotypes::{Name, default_type, is_type_param, is_valid};
 
 use crate::appends::append;
 use crate::arguments::expr_list;
-use crate::ask::under;
+use crate::ask::{identical, under, unders};
 use crate::assign::assignment;
 use crate::built::{Built, kind};
 use crate::checker::Checker;
@@ -213,6 +213,7 @@ fn length(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
         }
         Some(Type::Array(_) | Type::Slice(_) | Type::Chan(_)) => Mode::Value,
         Some(Type::Map(_)) if is_len => Mode::Value,
+        Some(Type::Interface(_)) if counted_in_each(check, x.typ, is_len) => Mode::Value,
         Some(_) | None => {
             if under(check.store, x.typ).is_some_and(|under| is_valid(check.store, under)) {
                 let code = if is_len {
@@ -239,13 +240,33 @@ fn length(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
     true
 }
 
+/// Whether `typ` is a type parameter and `len`, with `is_len`, or
+/// `cap` counts a value of each type of its type set.
+fn counted_in_each(check: &mut Checker<'_>, typ: TypeId, is_len: bool) -> bool {
+    if !is_type_param(check.store, typ) {
+        return false;
+    }
+    let unders = unders(check.store, typ);
+    unders.as_slice().iter().all(|&under| {
+        let node = under.and_then(|under| under_of(check, under));
+        match node {
+            Some(Type::Basic(basic)) => is_len && basic.info().any(Info::STRING),
+            Some(Type::Array(_) | Type::Slice(_) | Type::Chan(_)) => true,
+            Some(Type::Map(_)) => is_len,
+            Some(_) | None => false,
+        }
+    })
+}
+
 /// `clear(x)`.
 fn clear(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
     check.verify_version(span(check, call.call.fun), Since::Go1_21, "clear");
-    if !matches!(
-        under_of_plain(check, x.typ),
-        Some(Type::Map(_) | Type::Slice(_))
-    ) {
+    let unders = unders(check.store, x.typ);
+    let clears = |&under: &Option<TypeId>| {
+        let node = under.map(|under| check.store.types.get(under));
+        matches!(node, Some(Type::Map(_) | Type::Slice(_)))
+    };
+    if !unders.as_slice().iter().all(clears) {
         let msg = format!(
             "{INVALID_ARG}cannot clear {}: argument must be (or constrained by) map or slice",
             operand_text(check, x)
@@ -259,17 +280,18 @@ fn clear(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
 
 /// `close(x)`.
 fn close(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
-    let why = match under_of_plain(check, x.typ) {
-        Some(Type::Chan(chan)) if chan.dir == ChanDir::RecvOnly => "receive-only channel",
-        Some(Type::Chan(_)) => {
-            let typ = x.typ;
-            return no_value(check, x, call, &[typ]);
-        }
-        Some(_) | None => "non-channel",
-    };
-    let msg = format!("{INVALID_OP}cannot close {why} {}", operand_text(check, x));
-    error(check, span_of(check, x), Code::InvalidClose, msg);
-    false
+    for &under in unders(check.store, x.typ).as_slice() {
+        let why = match under.map(|under| check.store.types.get(under)) {
+            Some(Type::Chan(chan)) if chan.dir == ChanDir::RecvOnly => "receive-only channel",
+            Some(Type::Chan(_)) => continue,
+            Some(_) | None => "non-channel",
+        };
+        let msg = format!("{INVALID_OP}cannot close {why} {}", operand_text(check, x));
+        error(check, span_of(check, x), Code::InvalidClose, msg);
+        return false;
+    }
+    let typ = x.typ;
+    no_value(check, x, call, &[typ])
 }
 
 /// The type under `typ`.
@@ -278,20 +300,39 @@ pub fn under_of_plain(check: &mut Checker<'_>, typ: TypeId) -> Option<Type> {
     under(check.store, typ).map(|under| check.store.types.get(under))
 }
 
-/// `delete(m, key)`.
+/// `delete(m, key)`. Each type of the type set of `m` is a map, all
+/// with one type of keys.
 fn delete(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
-    let Some(Type::Map(map)) = under_of_plain(check, x.typ) else {
-        let msg = format!("{INVALID_ARG}{} is not a map", operand_text(check, x));
-        error(check, span_of(check, x), Code::InvalidDelete, msg);
+    let mut shared = None;
+    for &under in unders(check.store, x.typ).as_slice() {
+        let why = match (under.map(|under| check.store.types.get(under)), shared) {
+            (Some(Type::Map(map)), Some(key)) if !identical(check.store, map.key, key) => {
+                format!(
+                    "maps of {} must have identical key types",
+                    operand_text(check, x)
+                )
+            }
+            (Some(Type::Map(map)), _) => {
+                shared = Some(map.key);
+                continue;
+            }
+            _ => format!("{} is not a map", operand_text(check, x)),
+        };
+        error(
+            check,
+            span_of(check, x),
+            Code::InvalidDelete,
+            format!("{INVALID_ARG}{why}"),
+        );
         return false;
-    };
+    }
     let typ = x.typ;
-    let Some(key) = call.args.get(1) else {
+    let (Some(key), Some(given)) = (shared, call.args.get(1)) else {
         return false;
     };
-    *x = key.clone();
-    assignment(check, x, Some(map.key), "argument to delete");
-    no_value(check, x, call, &[typ, map.key])
+    *x = given.clone();
+    assignment(check, x, Some(key), "argument to delete");
+    no_value(check, x, call, &[typ, key])
 }
 
 /// `print(..)` and `println(..)`.

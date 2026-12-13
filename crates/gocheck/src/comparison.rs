@@ -2,9 +2,11 @@
 
 use goconstant::{compare as compare_values, make_bool};
 use gosyntax::token::Token;
-use gotypes::{Basic, Info, Type, TypeId, default_type, incomparable_field, is_valid, settled};
+use gotypes::{
+    Basic, Info, Type, TypeId, default_type, incomparable_field, is_type_param, is_valid, settled,
+};
 
-use crate::ask::{all_basic, comparable, has_nil, under};
+use crate::ask::{all_basic, comparable, has_nil, specific, type_set, under};
 use crate::assign::assignable_to;
 use crate::checker::Checker;
 use crate::code::Code;
@@ -52,6 +54,16 @@ fn incomparable_cause(check: &mut Checker<'_>, typ: TypeId) -> String {
                     type_text(check, field)
                 )
             })
+        }
+        Some(Type::Interface(_)) => {
+            let empty = specific(check.store, typ).is_some_and(|terms| terms.is_empty())
+                && !type_set(check.store, under.unwrap_or(typ))
+                    .is_some_and(|set| set.terms.is_all());
+            if empty {
+                "empty type set".to_owned()
+            } else {
+                "incomparable types in type set".to_owned()
+            }
         }
         Some(_) | None => String::new(),
     }
@@ -129,8 +141,20 @@ fn compare(
         return;
     }
     if let Err(refusal) = comparable_operands(check, x, y, op) {
-        let at = if refusal.at_second { y } else { &*x };
-        let cause = if refusal.cause.is_empty() {
+        let params = [x.typ, y.typ].map(|typ| is_type_param(check.store, typ));
+        // Without a cause Go blames the second operand when it alone
+        // is of type-parameter type, also for the place of the error.
+        let second = refusal.at_second || (refusal.cause.is_empty() && !params[0] && params[1]);
+        let at = if second { y } else { &*x };
+        let cause = if !refusal.cause.is_empty() {
+            refusal.cause
+        } else if params[0] || params[1] {
+            format!(
+                "type parameter {} cannot use operator {}",
+                type_text(check, at.typ),
+                op.as_str()
+            )
+        } else {
             let kind = kind_of(check, at.typ);
             let what = if kind.is_empty() {
                 type_text(check, at.typ)
@@ -138,8 +162,6 @@ fn compare(
                 kind.to_owned()
             };
             format!("operator {} not defined on {what}", op.as_str())
-        } else {
-            refusal.cause
         };
         let (msg, at) = match in_switch {
             Some(tag) => (

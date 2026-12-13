@@ -3,9 +3,11 @@
 
 use goconstant::Value;
 use gosyntax::ast::{ExprId, Tree};
-use gotypes::{Basic, Info, Type, TypeId, TypeSet, default_type, is_typed, is_valid, max_type};
+use gotypes::{
+    Basic, Info, Type, TypeId, TypeSet, default_type, is_type_param, is_typed, is_valid, max_type,
+};
 
-use crate::ask::{all_basic, has_nil, is_basic, type_set, under};
+use crate::ask::{all_basic, has_nil, is_basic, type_set, under, unders};
 use crate::binary::{is_comparison, is_shift};
 use crate::built::{Built, kind};
 use crate::checker::Checker;
@@ -156,6 +158,7 @@ pub fn implicit(check: &mut Checker<'_>, x: &Operand, target: TypeId) -> Result<
     let Some(under) = under(check.store, target) else {
         return Err(no);
     };
+    let param = is_type_param(check.store, target);
     match check.store.types.get(under) {
         Type::Basic(basic) if x.is_const() => {
             let val = representation(check, x, basic)?;
@@ -169,7 +172,9 @@ pub fn implicit(check: &mut Checker<'_>, x: &Operand, target: TypeId) -> Result<
             }
         }
         Type::Basic(_) if same_kind(check, x.typ, target) => Ok((target, None)),
+        Type::Interface(_) if param && !fits_each(check, x, target) => Err(no),
         Type::Interface(_) if x.is_nil() => nil,
+        Type::Interface(_) if param => Ok((target, None)),
         Type::Interface(_) => {
             let empty = type_set(check.store, under).is_some_and(TypeSet::is_all);
             if empty {
@@ -199,6 +204,17 @@ pub fn implicit(check: &mut Checker<'_>, x: &Operand, target: TypeId) -> Result<
     }
 }
 
+/// Whether the untyped operand `x` can have what is under each type
+/// of the type set of the type parameter `target`, of which there
+/// must be one.
+fn fits_each(check: &mut Checker<'_>, x: &Operand, target: TypeId) -> bool {
+    let unders = unders(check.store, target);
+    unders
+        .as_slice()
+        .iter()
+        .all(|&under| under.is_some_and(|under| implicit(check, x, under).is_ok()))
+}
+
 /// Gives the untyped operand `x` the type `target`, with Go's
 /// error if it cannot have it: Go's `convertUntyped`.
 #[inline]
@@ -213,8 +229,12 @@ pub fn convert_untyped(check: &mut Checker<'_>, x: &mut Operand, target: TypeId)
 /// `target`, and makes it invalid.
 #[cold]
 fn refuse(check: &mut Checker<'_>, code: Code, x: &mut Operand, target: TypeId) {
-    let under = under(check.store, target).unwrap_or(target);
-    invalid_conversion(check, code, x, under);
+    let shown = if is_type_param(check.store, target) {
+        target
+    } else {
+        under(check.store, target).unwrap_or(target)
+    };
+    invalid_conversion(check, code, x, shown);
     x.invalidate();
 }
 

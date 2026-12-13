@@ -3,10 +3,10 @@
 //! what is no function.
 
 use gosyntax::ast::{CallExpr, ExprId};
-use gotypes::{Basic, Builtin, Signature, Type, TypeId};
+use gotypes::{Basic, Builtin, NoCommon, Signature, Type, TypeId, is_type_param};
 
 use crate::arguments::{Params, arguments, generic_expr_list};
-use crate::ask::{type_set, under};
+use crate::ask::{common_under_if, type_set, under};
 use crate::assign::new_target;
 use crate::builtins::builtin;
 use crate::checker::Checker;
@@ -80,19 +80,23 @@ fn called(check: &mut Checker<'_>, x: &mut Operand, call: CallExpr, e: ExprId) -
         | Mode::CommaOk
         | Mode::CommaErr
         | Mode::CgoFunc => {
-            // Go asks for the core type, which is the type under
-            // the operand's: no operand has a type parameter as its type.
-            let under = under(check.store, x.typ).map(|under| check.store.types.get(under));
-            if let Some(Type::Signature(sig)) = under {
-                let sig = check.store.types.signature(sig);
-                func_call(check, x, (call, e), sig);
-                return ExprKind::Statement;
-            }
-            let msg = format!(
-                "{INVALID_OP}cannot call {}: {} is not a function",
-                operand_text(check, x),
-                type_text(check, x.typ)
-            );
+            // The types of a type set must share a function type.
+            let why = match common_under_if(check.store, x.typ, |under| {
+                matches!(under, Type::Signature(_))
+            }) {
+                Ok(under) => {
+                    if let Type::Signature(sig) = check.store.types.get(under) {
+                        let sig = check.store.types.signature(sig);
+                        func_call(check, x, (call, e), sig);
+                    }
+                    return ExprKind::Statement;
+                }
+                Err(NoCommon::Unfit(typ)) => {
+                    format!("{} is not a function", type_text(check, typ))
+                }
+                Err(none) => none.text(check.store, check.qualifier()),
+            };
+            let msg = format!("{INVALID_OP}cannot call {}: {why}", operand_text(check, x));
             error(check, span_of(check, x), Code::InvalidCall, msg);
             x.invalidate();
         }
@@ -206,5 +210,8 @@ fn only_constrains(check: &mut Checker<'_>, typ: TypeId) -> bool {
     let Some(under) = under(check.store, typ) else {
         return false;
     };
+    if is_type_param(check.store, typ) {
+        return false;
+    }
     type_set(check.store, under).is_some_and(|set| !set.is_method_set())
 }

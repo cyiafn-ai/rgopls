@@ -12,7 +12,7 @@ use gosyntax::ast::{
     ArrayType, BasicLit, BinaryExpr, CallExpr, ChanType, CompositeLit, Decl, Ellipsis, Expr,
     ExprId, FieldList, FuncDecl, FuncLit, FuncType, GenDecl, Id, Ident, ImportSpec, IndexExpr,
     IndexListExpr, InterfaceType, KeyValueExpr, MapType, Node, ParenExpr, SelectorExpr, SliceExpr,
-    Spec, StarExpr, StructType, Tree, TypeAssertExpr, TypeSpec, UnaryExpr, children,
+    Spec, StarExpr, StructType, Tree, TypeAssertExpr, UnaryExpr, children,
 };
 use gosyntax::literal::unquote_bytes;
 use gosyntax::token::Token;
@@ -180,7 +180,8 @@ fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
                 let tok = tree.get::<GenDecl>(decl).tok;
                 matches!(tok, Token::Const | Token::Var | Token::Type | Token::Import)
             }
-            // A receiver with type arguments declares type parameters.
+            // A receiver with type arguments declares type parameters,
+            // and a method with type parameters of its own is generic.
             Decl::Func(decl) => {
                 let decl: FuncDecl = tree.get(decl);
                 let recv = decl
@@ -190,7 +191,8 @@ fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
                     let base = receiver_base(tree, field.ty).0;
                     matches!(kind(base), Built::Index(_) | Built::IndexList(_))
                 });
-                tree.get::<FuncType>(decl.ty).type_params.is_none() && !generic
+                let own = tree.get::<FuncType>(decl.ty).type_params.is_some();
+                !(generic || own && recv.is_some_and(|recv| !recv.is_empty()))
             }
         },
         // The parser gives a function type that is an expression no
@@ -205,111 +207,15 @@ fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
     }
 }
 
-/// What a walk through a part of the tree looks at.
-#[derive(Clone, Copy)]
-enum Walk {
-    /// The kind of every node of the file.
-    Kinds,
-    /// The array types inside a generic type declaration.
-    Lengths(Id<TypeSpec>),
-    /// The names in the length of an array type inside the generic
-    /// type declaration.
-    Names(Id<TypeSpec>),
-}
-
-/// The names of the type parameters of the type declaration `spec`.
-fn param_names<'a>(tree: &Tree, src: &'a [u8], spec: Id<TypeSpec>) -> Vec<&'a [u8]> {
-    let Some(list) = tree.get(spec).type_params else {
-        return Vec::new();
-    };
-    let fields = tree.list(tree.get::<FieldList>(list).list).iter();
-    let names = fields.flat_map(|field| tree.list(field.names));
-    names.map(|&name| tree.get(name).name(src)).collect()
-}
-
-/// The generic type declaration that `node` is, if it is one.
-fn generic_spec(tree: &Tree, node: Node) -> Option<Id<TypeSpec>> {
-    let Node::Spec(spec) = node else {
-        return None;
-    };
-    let Spec::Type(spec) = spec.kind() else {
-        return None;
-    };
-    tree.get(spec).type_params.map(|_| spec)
-}
-
-/// The length of the array type that `node` is, if the length is more
-/// than a name.
-fn long_length(tree: &Tree, node: Node) -> Option<ExprId> {
-    let Node::Expr(x) = node else {
-        return None;
-    };
-    let Built::Array(array) = kind(x) else {
-        return None;
-    };
-    let len = tree.get::<ArrayType>(array).len?;
-    (!matches!(kind(len), Built::Ident(_))).then_some(len)
-}
-
-/// What a walk makes of a node.
-enum Seen {
-    /// The checker does not check the file.
-    Unbuilt,
-    /// Nothing.
-    Fine,
-    /// A walk to do later.
-    Later(Node, Walk),
-}
-
-/// What the walk `walk` makes of `node`. `names` are the type
-/// parameters of the declaration of a walk through names.
-fn seen(tree: &Tree, src: &[u8], node: Node, walk: Walk, names: &[&[u8]]) -> Seen {
-    let later = match walk {
-        Walk::Kinds if !is_built(tree, src, node) => return Seen::Unbuilt,
-        Walk::Kinds => generic_spec(tree, node).map(|spec| (node, Walk::Lengths(spec))),
-        Walk::Lengths(spec) => {
-            long_length(tree, node).map(|len| (Node::Expr(len), Walk::Names(spec)))
-        }
-        Walk::Names(_) => {
-            let is_param =
-                |x| matches!(kind(x), Built::Ident(id) if names.contains(&tree.get(id).name(src)));
-            if matches!(node, Node::Expr(x) if is_param(x)) {
-                return Seen::Unbuilt;
-            }
-            None
-        }
-    };
-    later.map_or(Seen::Fine, |(root, walk)| Seen::Later(root, walk))
-}
-
 /// Whether every node of the file `tree` of the text `src` is of a
-/// kind that the checker checks, and no length of an array type
-/// inside a generic type declaration has the name of one of its type
-/// parameters in it, unless the length is that name alone: only there
-/// can an expression have a value whose type is a type parameter,
-/// which the checker does not check yet.
-///
-/// The walks through the declarations and the lengths are put off and
-/// done by the one loop, which does not call itself: the compiler
-/// builds the steps through the tree into it only then, and a file
-/// without generic types pays one test for each node.
+/// kind that the checker checks.
 pub fn built(tree: &Tree, src: &[u8]) -> bool {
-    let mut walks = vec![(Node::File, Walk::Kinds)];
-    let mut todo = Vec::new();
-    while let Some((root, walk)) = walks.pop() {
-        let names = match walk {
-            Walk::Names(spec) => param_names(tree, src, spec),
-            Walk::Kinds | Walk::Lengths(_) => Vec::new(),
-        };
-        todo.push(root);
-        while let Some(node) = todo.pop() {
-            match seen(tree, src, node, walk, &names) {
-                Seen::Unbuilt => return false,
-                Seen::Fine => {}
-                Seen::Later(root, walk) => walks.push((root, walk)),
-            }
-            children(tree, node, &mut todo);
+    let mut todo = vec![Node::File];
+    while let Some(node) = todo.pop() {
+        if !is_built(tree, src, node) {
+            return false;
         }
+        children(tree, node, &mut todo);
     }
     true
 }

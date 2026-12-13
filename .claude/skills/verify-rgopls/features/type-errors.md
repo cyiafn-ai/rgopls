@@ -27,8 +27,13 @@ has after every change.
 - A package that declares generic types and generic aliases and
   gives them type arguments is checked like any other: a type argument that does not
   satisfy its constraint is an error.
-- A package that imports `C` or has a function with type
-  parameters, one that
+- A function with type parameters is checked where it is declared:
+  an operator that not every type of a type parameter's type set has
+  is an error.
+- A package that imports `C`, names a function with type
+  parameters outside its declaration (a call or a value of it) or
+  has a method with type parameters or a receiver with type
+  arguments, one that
   imports such a package, and one whose file cannot be read are not
   checked: rgopls logs a message of type 1 `rgopls: checking the
   types of packages is not built yet` once a diagnosis and says
@@ -70,7 +75,10 @@ $C capture "$RUN" type-errors-same-instance -- sh -c "LSP_SERVER_PATH=\$PWD/targ
 $C capture "$RUN" type-errors-alias -- sh -c 'printf "package typed\n\ntype M[K comparable, V any] = map[K]V\n\nvar A M[string, int] = map[string]int{}\n\nvar B M[[]int, int]\n\nvar C M[int]\n" > /tmp/verify-rgopls/typed/a.go'
 $C capture "$RUN" type-errors-alias-checked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
 $C capture "$RUN" type-errors-same-alias -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typed-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
-$C capture "$RUN" type-errors-generic -- sh -c 'printf "package typed\n\nfunc G[T any](t T) T { return t }\n" > /tmp/verify-rgopls/typed/a.go'
+$C capture "$RUN" type-errors-func -- sh -c 'printf "package typed\n\nfunc G[T ~int | ~string](t T) T { return t - t }\n" > /tmp/verify-rgopls/typed/a.go'
+$C capture "$RUN" type-errors-func-checked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
+$C capture "$RUN" type-errors-same-func -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typed-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" type-errors-generic -- sh -c 'printf "package typed\n\nfunc G[T any](t T) T { return t }\n\nvar A = G(1)\n" > /tmp/verify-rgopls/typed/a.go'
 $C capture "$RUN" type-errors-unchecked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
 $C capture "$RUN" type-errors-clear -- sh -c ': > target/verify-answers/listing'
 ```
@@ -126,6 +134,15 @@ M: have 1, want 2`. `M[string, int]` is the map type it stands for.
 `type-errors-same-alias` prints `same: 9 lines, the last is "exit
 code 0"` and exits 0.
 
+Expect, in `type-errors-func-checked`, exit code 0 and one
+`textDocument/publishDiagnostics` for
+`file:///tmp/verify-rgopls/typed/a.go` with one diagnostic at
+`2:41`-`2:42`, `"code":"UndefinedOp"`, `invalid operation: operator
+- not defined on t (variable of type T constrained by ~int |
+~string)`, and no log message of type 1: the body of the generic
+function is checked. `type-errors-same-func` prints `same: 9 lines,
+the last is "exit code 0"` and exits 0.
+
 Expect, in `type-errors-unchecked`, exit code 0 and 8 lines: after the
 log message `go/packages.Load #1` comes the log message of type 1
 `rgopls: checking the types of packages is not built yet`, and no
@@ -136,7 +153,7 @@ there is no `same` drive.
 
 - The stand-in `go` lists one package and nothing of Go's own library,
   so the texts import nothing. A real Go lists the library too, and
-  much of it has generic functions,
+  much of it calls generic functions,
   so most packages that import it are not checked yet.
 - The texts keep clear of what gopls's analyzers speak of. A variable
   that is assigned the result of a call and not used, or code after
