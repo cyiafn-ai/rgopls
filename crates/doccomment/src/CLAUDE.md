@@ -20,10 +20,14 @@
   not.
 - `markdown.rs` is that text as Markdown: the escapes, the links and the
   URL of a doc link as gopls makes it.
+- `synopsis.rs` is `synopsis`, Go's `doc.Synopsis`: the first sentence,
+  nothing for a notice, and the first paragraph on one line as Go's text
+  printer writes it without a width. It is the only part of that printer
+  here.
 - `tests.rs` compares with Go's answers.
 - `seeds.tsv` is Go's answers for the seeds, recorded by `tools/gofixtures`
-  in the crate's directory, and `markdown.tsv` Go's Markdown for the same
-  texts.
+  in the crate's directory, `markdown.tsv` Go's Markdown and `synopsis.tsv` Go's
+  first sentence for the same texts.
 
 ## Differences from go/doc/comment
 
