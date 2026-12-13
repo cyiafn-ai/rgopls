@@ -103,7 +103,7 @@ files beside the code.
   and the same sessions played to gopls.
 - [Hover](./hover.md): `textDocument/hover` on `return`, on an
   expression that is no name and on a variable, a field, a function,
-  a method, a constant or a label, with a
+  a method, a constant, a label or a built-in, with a
   position or a range, in each format and with each detail an editor
   asks for, the answers that are `null` and the errors, what rgopls
   does not show yet, and the same sessions played to gopls.
@@ -124,7 +124,7 @@ files beside the code.
   selection ranges, document symbols, formatting, highlights,
   definitions, references, the hover of a `return`, of an
   expression and of a name that is no type and the errors
-  of types: the hover of a type, a package name or a built-in,
+  of types: the hover of a type or a package name,
   completion, what
   gopls's analyzers find and the rest.
   rgopls refuses those methods for now, and the language server

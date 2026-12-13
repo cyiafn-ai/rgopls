@@ -4,7 +4,7 @@
 //! which reads `builtin.go` and `unsafe.go` with the object resolution
 //! of Go's parser, since nothing checks their types.
 
-use gosyntax::ast::{Decl, Expr, Id, Ident, Spec, SpecId, Tree};
+use gosyntax::ast::{Decl, DeclId, Expr, Id, Ident, Spec, SpecId, Tree};
 use protocol::Range;
 
 use crate::golang::File;
@@ -26,6 +26,10 @@ pub enum Lost {
 /// type.
 type Declaring = (Id<Ident>, Option<SpecId>);
 
+/// The declaration of the file that holds the identifier, and the
+/// identifier with the spec of a type.
+type Declared = (DeclId, Declaring);
+
 /// The name that the spec `spec` declares as `name`: the type, or the
 /// last constant or variable of that name.
 fn in_spec(tree: &Tree, src: &[u8], spec: SpecId, name: &[u8]) -> Option<Declaring> {
@@ -46,11 +50,11 @@ fn in_spec(tree: &Tree, src: &[u8], spec: SpecId, name: &[u8]) -> Option<Declari
 /// The identifier that declares `name` in the scope of the file, as
 /// Go's parser resolves objects: the first constant, variable, type
 /// or function without a receiver of that name, and with it the spec
-/// of a type.
-fn declaring(tree: &Tree, src: &[u8], name: &[u8]) -> Option<Declaring> {
+/// of a type and the declaration around it.
+fn declaring(tree: &Tree, src: &[u8], name: &[u8]) -> Option<Declared> {
     let named = |id: Id<Ident>| tree.get(id).name(src) == name;
-    tree.list(tree.file().decls).iter().find_map(|decl| {
-        match decl.kind() {
+    tree.list(tree.file().decls).iter().find_map(|&decl| {
+        let found = match decl.kind() {
             Decl::Func(func) => {
                 let func = tree.get(func);
                 // The parser declares no method and no `init`.
@@ -62,7 +66,8 @@ fn declaring(tree: &Tree, src: &[u8], name: &[u8]) -> Option<Declaring> {
                 specs.find_map(|&spec| in_spec(tree, src, spec, name))
             }
             Decl::Bad(_) => None,
-        }
+        };
+        found.map(|found| (decl, found))
     })
 }
 
@@ -89,7 +94,7 @@ fn first_method(tree: &Tree, spec: Option<SpecId>) -> Option<Id<Ident>> {
 /// Why there is no such place.
 pub fn place(file: &File, name: &str, method: bool) -> Result<Range, Lost> {
     let tree = file.tree();
-    let found = declaring(tree, file.src(), name.as_bytes());
+    let found = declaring(tree, file.src(), name.as_bytes()).map(|(_, found)| found);
     let id = if method {
         // gopls takes a declaration of another kind for a type spec,
         // and the first element for a method.
@@ -100,4 +105,13 @@ pub fn place(file: &File, name: &str, method: bool) -> Result<Range, Lost> {
     };
     let id = tree.get(id);
     file.range(id.pos, id.end()).ok_or(Lost::Unplaced)
+}
+
+/// The declaration of `file`, which stands for `builtin.go` or
+/// `unsafe.go`, that declares `name`: the one gopls prints for the
+/// hover of a built-in, if it declares the name.
+#[must_use]
+pub fn decl(file: &File, name: &str) -> Option<DeclId> {
+    let found = declaring(file.tree(), file.src(), name.as_bytes());
+    found.map(|(decl, _)| decl)
 }

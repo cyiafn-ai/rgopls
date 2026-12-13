@@ -31,8 +31,8 @@
   that a package to search is left unchecked when no file of it
   holds the name asked about.
 - `hovered.rs` does the same with `hovered.tsv`,
-  `hoveredexpr.tsv`, `hoveredvar.tsv`, `hoveredfield.tsv` and
-  `hoveredfunc.tsv`, the seeds in which an editor asks for hovers,
+  `hoveredexpr.tsv`, `hoveredvar.tsv`, `hoveredfield.tsv`,
+  `hoveredfunc.tsv` and `hoveredbuiltin.tsv`, the seeds in which an editor asks for hovers,
   and tests each answer that says a hover is not built by changing a
   seed.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
@@ -233,6 +233,12 @@
   numbers, long strings), in four formats and details, and uses of
   generic functions, inferred and explicit, around the 60 bytes where
   gopls breaks the line.
+  `hoveredbuiltin.tsv` is for the hover of a built-in: with the file
+  of the built-ins on disk, and opened by the editor with doc
+  comments, comments of specs and fields, the made-up types gopls
+  writes as common ones and no `append`, at uses of functions, types,
+  constants, `nil`, the method of `error` and names of `unsafe`, and
+  at names in that file itself, in five formats and details.
   `referenced.tsv` is for `textDocument/references`,
   in the folder `refs`: without a view, files on disk, names in
   their package, in the packages that import it and in those

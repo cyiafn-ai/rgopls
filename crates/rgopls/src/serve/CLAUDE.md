@@ -1139,7 +1139,7 @@ it is `diagnoseChangedViews` (`round.rs`).
 - Hovers answer code 0 where they are not built, which is nearly
   everywhere gopls shows something: `rgopls: hovers in assembly
   files are not built yet`, and so for template, `go.mod` and
-  `go.work` files and for `the file of the built-ins`; the message
+  `go.work` files; the message
   for a package that is not checked; `rgopls: hovers of package
   names are not built yet`; `rgopls: hovers of linkname directives`,
   `of embed directives` and `of doc links in comments`, for the same
@@ -1147,7 +1147,9 @@ it is `diagnoseChangedViews` (`round.rs`).
   the cases of a type switch`, `of constants` (an expression with a
   value that gopls shows: any
   but a literal, a character, a number to another base than ten, a
-  string with a backslash), `of names of types and packages`, `of built-ins`, `of names
+  string with a backslash), `of names of types and packages`, `of built-ins without the
+  package builtin` (a view that did not load it, where gopls says
+  `no builtin package for view` with the folder), `of names
   whose doc comment may hold a doc link` (any `[` in the comment), `of
   exported names of the standard library` (exported package-level
   names, fields and methods of a package outside every module whose
