@@ -27,6 +27,7 @@ fn measure(p: &mut Printer<'_>, node: Node) -> Option<usize> {
     let mut sub = Printer::new(RAW, p.source, 64);
     sub.sorted = p.sorted;
     sub.stack = p.stack;
+    sub.places = p.places;
     sub.node_sizes = std::mem::take(&mut p.node_sizes);
     next_comment(&mut sub);
     if let Node::Expr(x) = node {
@@ -139,7 +140,7 @@ pub fn func_body(p: &mut Printer<'_>, header_size: isize, sep: Space, b: Option<
 /// `start_col`, where the thing at `start` in the source was written,
 /// when the printer is still on the source line of `start`.
 pub fn distance_from(p: &Printer<'_>, start: Pos, start_col: isize) -> isize {
-    if start.is_valid() && p.pos_for(start).line == p.pos.line {
+    if start.is_valid() && p.pos.is_valid() && p.pos_for(start).line == p.pos.line {
         p.out.column - start_col
     } else {
         FAR

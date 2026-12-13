@@ -107,42 +107,6 @@ impl Look<'_> {
         Some(String::from_utf8_lossy(&path).into_owned())
     }
 
-    /// What is not built of the line and the comment of the
-    /// selection `selection`, if anything: gopls looks for a linkname
-    /// directive, an embed directive and a doc link there.
-    fn beside_syntax(&self, selection: Range) -> Option<Unbuilt> {
-        let line = selection.start.line;
-        let starts = |line: u32| {
-            let position = Position { line, character: 0 };
-            self.file.offset_of(position).ok()
-        };
-        let bounds = starts(line).zip(line.checked_add(1).and_then(starts));
-        let text = bounds.and_then(|(from, to)| self.file.src().get(from..to));
-        if selection.end.line == line
-            && let Some(text) = text
-        {
-            if text.starts_with(b"//go:linkname") {
-                return Some(Unbuilt::Linkname);
-            }
-            if text.starts_with(b"//go:embed") {
-                return Some(Unbuilt::Embed);
-            }
-        }
-        let src = self.file.src();
-        let bracketed = |group: &&CommentGroup| {
-            let comments = self.tree.list(group.list);
-            let (Some(first), Some(last)) = (comments.first(), comments.last()) else {
-                return false;
-            };
-            self.within(first.slash, last.end.minus(last.carriage_returns))
-                && comments
-                    .iter()
-                    .any(|comment| comment.text(src).contains(&b'['))
-        };
-        let mut groups = self.tree.all::<CommentGroup>().iter();
-        groups.find(bracketed).map(|_| Unbuilt::DocLink)
-    }
-
     /// Where a `return` leads: to the results of the innermost
     /// function among `around`, if it has any.
     fn results(&self, around: &[Node]) -> Target {
@@ -293,6 +257,49 @@ impl Look<'_> {
     }
 }
 
+/// What is not built of the line and the comment of the selection
+/// `selection` of `file`, which is the text from `start` up to `end`,
+/// if anything: gopls looks for a linkname directive, an embed
+/// directive and a doc link there, for a definition and for a hover.
+pub(in crate::golang) fn beside_syntax(
+    file: &File,
+    selection: Range,
+    start: Pos,
+    end: Pos,
+) -> Option<Unbuilt> {
+    let line = selection.start.line;
+    let starts = |line: u32| {
+        let position = Position { line, character: 0 };
+        file.offset_of(position).ok()
+    };
+    let bounds = starts(line).zip(line.checked_add(1).and_then(starts));
+    let text = bounds.and_then(|(from, to)| file.src().get(from..to));
+    if selection.end.line == line
+        && let Some(text) = text
+    {
+        if text.starts_with(b"//go:linkname") {
+            return Some(Unbuilt::Linkname);
+        }
+        if text.starts_with(b"//go:embed") {
+            return Some(Unbuilt::Embed);
+        }
+    }
+    let (src, tree) = (file.src(), file.tree());
+    let bracketed = |group: &&CommentGroup| {
+        let comments = tree.list(group.list);
+        let (Some(first), Some(last)) = (comments.first(), comments.last()) else {
+            return false;
+        };
+        first.slash <= start
+            && end <= last.end.minus(last.carriage_returns)
+            && comments
+                .iter()
+                .any(|comment| comment.text(src).contains(&b'['))
+    };
+    let mut groups = tree.all::<CommentGroup>().iter();
+    groups.find(bracketed).map(|_| Unbuilt::DocLink)
+}
+
 /// Where the selection `selection` in `file` leads, where `info` is
 /// what the checker found in the file and `store` holds its objects.
 ///
@@ -321,7 +328,7 @@ pub fn of(
     if tree.file().name.is_some_and(|name| look.names(name)) {
         return Ok(Target::Package);
     }
-    if let Some(unbuilt) = look.beside_syntax(selection) {
+    if let Some(unbuilt) = beside_syntax(file, selection, look.start, look.end) {
         return Ok(Target::Unbuilt(unbuilt));
     }
     let path = innermost(tree, file.src().len(), look.start, look.end);

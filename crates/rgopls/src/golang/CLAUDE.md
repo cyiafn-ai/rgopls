@@ -45,6 +45,11 @@ can do, and asks here. An answer that needs types is handed what
 - `definition/` is where a selection leads: gopls's
   `golang.Definition` as far as the file and its types say, and what
   it reads of the texts of other files.
+- `hover.rs` is what an editor shows for a selection: gopls's
+  `golang.Hover` as far as it is built, which is the order gopls
+  looks at a selection in, the hover of a `return`, the selections
+  without one, and `Told::text`, gopls's `formatHover`. Everything
+  else gopls shows is an `Unbuilt`.
 - `objectpath/` is the name of an object within its package, by
   which gopls finds its uses in other packages: `objectpath.For` of
   x/tools.
@@ -193,6 +198,24 @@ after the repair was ported.
 Highlights: see `highlight/CLAUDE.md`. Definitions: see
 `definition/CLAUDE.md`. Object paths: see `objectpath/CLAUDE.md`.
 References: see `references/CLAUDE.md`.
+
+Hovers, 2026-12-13: the 27 seed sessions of `hovered.tsv` and 4,999
+of 5,000 random sessions of `record.sh hovered` are answered as
+gopls answers or refused by name; one is declined for a package that
+is not checked. gopls shows something for 13,437 of the random asks:
+rgopls shows the same for 5,524, every one a `return`, and refuses
+the others. Of 51 deliberate breaks of `hover.rs`, of the request in
+`../serve` and of the format it reads there the gate catches 44 and 2 do
+not compile. The five that pass change no answer: the check for a
+selection outside every node, the printer's mode (with a tab width
+of 0 it writes no indentation in any mode), the least length of a
+number to another base, the second check for a package that is not
+checked, and the carriage returns of a comment in the doc-link check
+that definitions share. Keystroke plus hover of a `return` takes
+0.21 ms against 1.59 for gopls in a file of 100 functions, 2.50
+against 15.34 for 2,000 and 2.03 against 10.28 in a package of 20
+files of 100, each change a text the session never had; peak 6, 22
+and 20 MB against 127, 185 and 161.
 
 Folding:
 

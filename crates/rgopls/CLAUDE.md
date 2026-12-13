@@ -17,7 +17,8 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   packages in place of `go list` where it answers as the command does.
   `gofmt` prints a Go file for formatting and `godiff` makes the edits
   to the printed text as gopls's diff does. `gocheck` checks the
-  types of a package as go/types does, and `gover` compares the Go
+  types of a package as go/types does, `goconstant` tells the kind of
+  the value it gives a constant, and `gover` compares the Go
   versions it is checked at. For tests only, `recorded`
   compares with what gopls answered, `goregexp` matches the patterns
   of gopls's own tests and `marker` runs gopls's marker tests, and
@@ -116,7 +117,8 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   `record.sh referenced > FILE` 5,000 in which it asks for references
   (`dump/referenced.go`, with their seeds and the files of the
   folders `refs` and `far`, which `dump -files DIR` writes for the
-  tests of `src/serve`).
+  tests of `src/serve`), and `record.sh hovered > FILE` 5,000 in
+  which it asks for hovers (`dump/hovered.go`, with their seeds).
   `record.sh highlight > FILE` records what gopls highlights for the
   selections of 3,000 such files, each a package of its own
   (`dump/highlight.go`, with the seeds in `dump/highlightseeds.go`),

@@ -100,6 +100,10 @@ files beside the code.
   name of an import and on the package name, with the declarations
   or without, the errors, the methods rgopls does not answer yet,
   and the same sessions played to gopls.
+- [Hover](./hover.md): `textDocument/hover` on `return`, with a
+  position or a range, in each format and with each detail an editor
+  asks for, the answers that are `null` and the errors, what rgopls
+  does not show yet, and the same sessions played to gopls.
 - [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
   on a tree with one planted violation per check.
 - [Full gate](./full-gate.md): `cargo xtask check`, the hooks-installed rule,
@@ -115,7 +119,8 @@ files beside the code.
 
 - What a language server answers about Go code beyond folding ranges,
   selection ranges, document symbols, formatting, highlights,
-  definitions, references and the errors of types: hover,
+  definitions, references, the hover of a `return` and the errors
+  of types: the hover of a name,
   completion, what
   gopls's analyzers find and the rest.
   rgopls refuses those methods for now, and the language server

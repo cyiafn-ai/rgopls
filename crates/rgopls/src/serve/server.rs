@@ -26,8 +26,8 @@ use super::table;
 use super::view::View;
 use super::watch::Watched;
 use super::{
-    definition, folding, format, handshake, highlight, lifecycle, progress, references, selection,
-    symbols, sync, workspace,
+    definition, folding, format, handshake, highlight, hover, lifecycle, progress, references,
+    selection, symbols, sync, workspace,
 };
 use crate::gocommand::Surroundings;
 use crate::platform;
@@ -267,6 +267,7 @@ impl<W: Write + Send + 'static> Server<W> {
             "textDocument/documentSymbol" => Some(symbols::symbols_of(self, params)),
             "textDocument/documentHighlight" => Some(highlight::highlights(self, params)),
             "textDocument/definition" => Some(definition::locations(self, params)),
+            "textDocument/hover" => Some(hover::shown(self, params)),
             "textDocument/references" => Some(references::locations(self, params)),
             "window/workDoneProgress/cancel" => {
                 let diagnosing = self.round.as_ref().and_then(Round::token);

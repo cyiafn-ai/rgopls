@@ -81,7 +81,10 @@ func answer(header string, src []byte) (out []byte, ok bool) {
 	config := printer.Config{Mode: printer.Mode(numbers[0]), Tabwidth: numbers[1], Indent: numbers[2]}
 	var buf bytes.Buffer
 	if fields[0] == "types" {
-		return fieldTypes(&config, fset, file), true
+		return fieldTypes(&config, fset, fset, file), true
+	}
+	if fields[0] == "bare" {
+		return fieldTypes(&config, fset, token.NewFileSet(), file), true
 	}
 	if err := config.Fprint(&buf, fset, file); err != nil {
 		return nil, false
@@ -94,9 +97,10 @@ func answer(header string, src []byte) (out []byte, ok bool) {
 // parameters and results of functions. It writes a line for each with
 // where the type starts and ends and what Fprint writes for it, in the
 // order of those places. A place past the end of the text is 0, as a
-// file set has it. gopls prints such a type for the hover of a return
-// statement.
-func fieldTypes(config *printer.Config, fset *token.FileSet, file *ast.File) []byte {
+// file set has it. The types are printed with the file set shown, which
+// is the one of the file or an empty one: gopls prints such a type with
+// an empty one for the hover of a return statement.
+func fieldTypes(config *printer.Config, fset, shown *token.FileSet, file *ast.File) []byte {
 	type printed struct {
 		pos, end int
 		text     string
@@ -109,7 +113,7 @@ func fieldTypes(config *printer.Config, fset *token.FileSet, file *ast.File) []b
 		}
 		var buf bytes.Buffer
 		text := "error"
-		if err := config.Fprint(&buf, fset, field.Type); err == nil {
+		if err := config.Fprint(&buf, shown, field.Type); err == nil {
 			text = strconv.Quote(buf.String())
 		}
 		pos, end := fset.Position(field.Type.Pos()).Offset, fset.Position(field.Type.End()).Offset
@@ -191,6 +195,8 @@ var headers = []string{
 	"print 6 1 0",
 	"types 0 0 0",
 	"types 6 8 0",
+	"bare 0 0 0",
+	"bare 6 8 0",
 }
 
 // goFiles returns the paths under root of the files that have one of
@@ -231,6 +237,7 @@ func main() {
 			r.file("source", path)
 			r.file("print 0 8 0", path)
 			r.file("types 0 0 0", path)
+			r.file("bare 0 0 0", path)
 		}
 		return
 	}

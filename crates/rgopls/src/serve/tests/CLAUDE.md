@@ -30,6 +30,9 @@
   not checked, and in a file whose repair does not end. And it tests
   that a package to search is left unchecked when no file of it
   holds the name asked about.
+- `hovered.rs` does the same with `hovered.tsv`, the seeds in which
+  an editor asks for hovers, and tests each answer that says a hover
+  is not built by changing a seed.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths. `stand_in` writes the `go`
@@ -191,7 +194,16 @@
   and type switches inside one another, ranges of two lines from a
   directive, a file named the long way round, a library of two files
   and a package with two assembly files, and an import whose path
-  is no string. `referenced.tsv` is for `textDocument/references`,
+  is no string. `hovered.tsv` is for `textDocument/hover`, in the
+  same folder with a text for `e.go` that has a `return` in
+  functions of every shape: without a view, every return of a file
+  on disk and of an open one, places inside and after the keyword
+  and between the results, gopls's range beside the position, places
+  where gopls shows nothing, places outside the file, files of other
+  kinds and without a package, a file that does not parse, right
+  after a change, and each format an editor names with each detail
+  of `hoverKind`. It asks only where the hover is built.
+  `referenced.tsv` is for `textDocument/references`,
   in the folder `refs`: without a view, files on disk, names in
   their package, in the packages that import it and in those
   further off, with the declarations and without, a package by its

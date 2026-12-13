@@ -213,7 +213,7 @@ fn list(out: &mut String, names: &[&str]) {
 /// semantic tokens are also offered when they are on now, and
 /// diagnostics that the editor asks for when `pullDiagnostics` is.
 #[must_use]
-pub fn result(params: Option<Value<'_, '_>>, options: Options, settings: &Settings) -> String {
+pub fn result(params: Option<Value<'_, '_>>, options: &Options, settings: &Settings) -> String {
     let kinds = params.and_then(|params| params.at(&READS_KINDS));
     let mut out = String::with_capacity(8192);
     out.push_str(BEFORE_CODE_ACTIONS);

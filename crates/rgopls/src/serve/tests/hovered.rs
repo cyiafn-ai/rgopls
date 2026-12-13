@@ -1,0 +1,124 @@
+//! The seeds of the recorder in which an editor asks for hovers, with
+//! the answers of gopls, and what rgopls says where a hover is not
+//! built.
+
+use super::seeds::{Case, refused};
+use super::sessions::answer;
+
+/// Every seed in which an editor asks for hovers: in every state of
+/// the session, at every return of files on disk and open, with and
+/// without a range, at places where gopls shows nothing, at places
+/// outside the file, of files of other kinds and without a package,
+/// in a broken file, right after a change, and in every format and
+/// with every detail an editor can ask for.
+#[test]
+fn the_seeds_with_hovers_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("hovered.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(27));
+}
+
+/// gopls shows something in assembly, template, `go.mod` and
+/// `go.work` files with readers of its own, and the documentation of
+/// a built-in in the file of the built-ins. It checks every package
+/// and logs the tenth change of its repair of a file. None of that
+/// is built. The seeds ask about none of them; changed to one, each
+/// is refused.
+#[test]
+fn hovers_in_files_that_are_not_built_are_refused() {
+    let recorded = include_bytes!("hovered.tsv");
+    let stuck = r"func none() {\\nif a\\nif b\\nif c\\nif d\\nif e\\nif f\\nif g\\nif h\\nif i\\nif j\\nif k\\n}";
+    let unchecked = "checking the types of packages";
+    let cases: [Case<'_>; 7] = [
+        (6, "defs/f.txt", "defs/x.s", "hovers in assembly files"),
+        (7, "plaintext", "gotmpl", "hovers in template files"),
+        (6, "defs/f.txt", "defs/go.mod", "hovers in go.mod files"),
+        (6, "defs/f.txt", "defs/go.work", "hovers in go.work files"),
+        (
+            6,
+            "defs/none.go",
+            "defs/builtin/builtin.go",
+            "hovers in the file of the built-ins",
+        ),
+        (2, "func one() int", "func one[S any]() int", unchecked),
+        (
+            2,
+            r"func none() {\\n\\treturn\\n}",
+            stuck,
+            "hovers in a file that gopls changes ten times",
+        ),
+    ];
+    refused(recorded, &cases);
+}
+
+/// gopls shows the documentation of a package at its name, from its
+/// first byte to after its last, of an import anywhere in it, and of
+/// what a directive or a doc link names, and the types that reach a
+/// case of a type switch. None of that is built.
+#[test]
+fn hovers_of_clauses_and_comments_are_refused() {
+    let recorded = include_bytes!("hovered.tsv");
+    let first = r"\\treturn 1\\n";
+    let top = r#"{\"line\":0,\"character\":0}"#;
+    let import = r#"{\"line\":2,\"character\":0}"#;
+    let package = "hovers of package names";
+    let cases: [Case<'_>; 8] = [
+        (4, top, r#"{\"line\":0,\"character\":9}"#, package),
+        (4, top, r#"{\"line\":0,\"character\":11}"#, package),
+        (
+            4,
+            import,
+            r#"{\"line\":2,\"character\":29}"#,
+            "hovers of imports",
+        ),
+        (
+            4,
+            r#"var inE = lib.New(\\\"e\\\").Name + lib.Other"#,
+            r#"import x \\\"example.com/defs/lib\\\"; var inE = 1"#,
+            "hovers of imports",
+        ),
+        (
+            2,
+            first,
+            r"//go:linkname one b.c\\n",
+            "hovers of linkname directives",
+        ),
+        (
+            2,
+            first,
+            r"//go:embed f.txt\\n",
+            "hovers of embed directives",
+        ),
+        (
+            2,
+            first,
+            r"// See [one].\\n",
+            "hovers of doc links in comments",
+        ),
+        (
+            4,
+            r#"\\tif a \\u003e b {\\n\\t\\treturn a, \\\"a\\\" // the first\\n\\t}"#,
+            r"\\tswitch any(a).(type) {\\n\\tcase int: one();          one()\\n\\t}",
+            "hovers of the cases of a type switch",
+        ),
+    ];
+    refused(recorded, &cases);
+}
+
+/// gopls shows the type of an expression, the value of a constant,
+/// the character that a literal stands for and the declaration of
+/// what a name means. None of that is built.
+#[test]
+fn hovers_of_expressions_and_names_are_refused() {
+    let recorded = include_bytes!("hovered.tsv");
+    let last = r#"\\t\\t\\\"b\\\"\\n"#;
+    let constant = "hovers of constants";
+    let cases: [Case<'_>; 6] = [
+        (2, last, r"\\t\\t(b)\\n", "hovers of expressions"),
+        (2, last, r"\\t\\t0x10\\n", constant),
+        (2, last, r"\\t\\t'b'\\n", constant),
+        (2, last, r"\\t\\t(1)\\n", constant),
+        (2, last, r#"\\t\\t\\\"\\\\\\\\n\\\"\\n"#, constant),
+        (2, last, r"\\t\\tb\\n", "hovers of names"),
+    ];
+    refused(recorded, &cases);
+}

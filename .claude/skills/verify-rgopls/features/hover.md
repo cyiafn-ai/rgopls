@@ -1,0 +1,110 @@
+# Hover
+
+What an editor shows when the pointer rests on a place is
+`textDocument/hover`. rgopls answers it as gopls v0.24.0 does on a
+`return` and where gopls shows nothing, for a Go file whose package
+it checks. Everything else gopls shows there is refused by name.
+
+## Sub-features
+
+- On a `return`, between its results and right after it: `returns
+  (T1, T2)`, the types of the results of the function around it,
+  with the range of the statement. In a function without results the
+  answer is `null`.
+- The answer is `{"contents":{"kind":K,"value":V},"range":R}`. `K`
+  is the first format the editor named in
+  `textDocument.hover.contentFormat` at `initialize`, or `markdown`.
+  With `markdown` the text is fenced as Go code.
+- The setting `hoverKind` picks the detail: `SingleLine` an empty
+  text, `Structured` the JSON of gopls's result, the others the
+  signature.
+- On a keyword, a bracket, a comment without `[`, a blank, a decimal
+  number and a plain string: `null`.
+- A request may give a `range` in place of the `position`. A position
+  outside the range answers code 0, `position L:C is outside the
+  provided range L:C-L:C.`.
+- A place outside the file answers code 0 with gopls's words for it,
+  a file without a package `no package metadata for file <URI>`, and
+  a file of a kind without hovers `null`.
+- A session without a view answers code 0, `no views`, and after
+  `shutdown` it is `session is shut down`.
+- On a name, an import, the package name, an expression with a type,
+  a constant that gopls shows, a case of a type switch, a directive
+  and a doc link, and in assembly, template, `go.mod` and `go.work`
+  files: code 0, `rgopls: hovers ... are not built yet`. A file of a
+  package that rgopls does not check yet answers `rgopls: checking
+  the types of packages is not built yet`.
+
+## How to get to it (user POV)
+
+- Rest the pointer on `return` in an editor.
+- A contributor plays a session with `scripts/lsp.sh`, with the
+  stand-in `go` command of [Files and folders](./documents.md), whose
+  file `listing` names the packages of the folder.
+
+## Driving it with control.sh
+
+Preconditions: the baseline in `README.md`, the reference gopls of
+[Language server](./language-server.md), the build and `go` drives
+of [Folding ranges](./folding-ranges.md), and the drives
+`definitions-module` and `definitions-listing` of
+[Definitions](./definitions.md), which write the folder and say what
+the `go` command lists in it.
+
+```sh
+V=.claude/skills/verify-rgopls
+$C capture "$RUN" hover-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover.jsonl target/release/rgopls"
+$C capture "$RUN" hover-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" hover-plain -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-plain.jsonl target/release/rgopls"
+$C capture "$RUN" hover-same-plain -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-plain.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" hover-name -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-name.jsonl target/release/rgopls"
+$C capture "$RUN" hover-clear -- sh -c ': > target/verify-answers/listing'
+```
+
+Expect, in `hover-session`, by the ids of the session, which reads
+`d.go` from the disk: `total` with the result `(sum int)` on line 7
+and its `return sum` on line 14:
+
+- Id 1, before `initialize`: `{"code":0,"message":"no views"}`.
+- Id 3, inside `return`, and id 4, right after it:
+  `{"contents":{"kind":"markdown","value":"```go\nreturns
+  (int)\n```"},"range":{"start":{"line":14,"character":1},"end":{"line":14,"character":11}}}`.
+- Id 5, on `for`: `null`.
+- Id 6, the range of the statement: the answer of id 3.
+- Id 7: code 0, `position 9:7 is outside the provided range
+  8:13-8:18.`.
+- Id 8, line 40: code 0, `line number 40 out of range 0-19`.
+- Id 9, a file that is not there: code 0, `no package metadata for
+  file file:///tmp/verify-rgopls/typed/none.go`.
+- Id 10, a text file: `null`.
+- Id 11, in a comment, and id 12, on the closing brace: `null`.
+- Id 14, after `shutdown`: code 0, `session is shut down`.
+- Exit code 0.
+
+`hover-same` prints `same: 20 lines, the last is "exit code 0"`.
+
+Expect, in `hover-plain`, whose editor names `plaintext` first and
+sets `hoverKind` to `Structured`, for id 2: the kind `plaintext` and
+the value
+`{"synopsis":"","fullDocumentation":"","signature":"returns
+(int)","singleLine":"","symbolName":"","linkPath":"","linkAnchor":""}`,
+as a JSON string. `hover-same-plain` prints `same: 9 lines, the last
+is "exit code 0"`.
+
+Expect, in `hover-name`: id 2, on `sum`, `rgopls: hovers of names are
+not built yet`; id 3, on `lib`, the same; id 4, on the import path,
+`rgopls: hovers of imports are not built yet`. gopls answers there,
+so there is no `same` drive.
+
+## Gotchas
+
+- The printed type is what Go's printer writes with no configuration
+  and without the positions of the file: a struct type over several
+  lines comes out as `struct {\naint\n}`, without the blanks. That
+  is gopls's own answer.
+- A real Go lists the standard library too, much of which has generic
+  functions, so a package that imports it is not checked yet and
+  answers the refusal.
+- The recorded proof is the seed sessions of
+  `crates/rgopls/src/serve/tests/hovered.tsv` and the random ones of
+  `record.sh hovered`. This drive shows the binary.
