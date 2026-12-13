@@ -1194,4 +1194,6 @@ var versionedPackages = []versioned{
 	{"go1.20", []string{"package p\n\nfunc f[P comparable]() {}\n\nvar _ = g\n", "//go:build go1.21\n\npackage p\n\nfunc g() { f[any](); var _ func() = f[any] }\n"}},
 	{"go1.20", []string{"//go:build go1.21\n\npackage p\n\nfunc f[P comparable]() {}\n\nvar _ = g\n", "package p\n\nfunc g() { f[any](); var _ func() = f[any] }\n"}},
 	{"go1.17", []string{genericCallVersions}},
+	{"go1.26", []string{"package p\n\ntype T struct{}\n\nfunc (T) m[P any](x P) P { return x }\n\nvar _ = T{}.m(1)\n"}},
+	{"go1.26", []string{"package p\n\ntype T struct{}\n\nvar _ = T{}.m(1)\n", "//go:build go1.27\n\npackage p\n\nfunc (T) m[P any](x P) P { return x }\n"}},
 }

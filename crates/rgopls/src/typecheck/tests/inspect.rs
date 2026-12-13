@@ -33,31 +33,28 @@ fn a_request_gets_what_the_checker_found_in_its_package() {
 }
 
 /// A request about a package gets nothing where the package is not
-/// checked: one the graph does not have, one that names a generic function,
-/// one that imports such a package, and one Go's checker panics on.
+/// checked: one the graph does not have, one that imports "C", one
+/// that imports such a package, and one Go's checker panics on.
 /// The next request is answered all the same.
 #[test]
 fn a_request_about_a_package_that_is_not_checked_gets_nothing() {
-    const GENERIC: &str = "file:///m/generic/g.go";
+    const CGO: &str = "file:///m/cgo/c.go";
     const BAD: &str = "file:///m/bad/b.go";
     const OVER: &str = "file:///m/over/o.go";
     let packages = vec![
         package("m/sub", SUB, &[]),
-        package("m/generic", GENERIC, &[]),
+        package("m/cgo", CGO, &[]),
         package("m/bad", BAD, &[]),
-        package("m/over", OVER, &["m/generic"]),
+        package("m/over", OVER, &["m/cgo"]),
     ];
     let graph = Graph::default().with(packages);
     let (_, mut world) = pair();
-    world.write(
-        GENERIC,
-        "package generic\n\ntype L int\n\nfunc (L) m[T any]() {}\n",
-    );
+    world.write(CGO, "package cgo\n\nimport \"C\"\n");
     world.write(BAD, BAD_TEXT);
-    world.write(OVER, "package over\n\nimport _ \"m/generic\"\n");
+    world.write(OVER, "package over\n\nimport _ \"m/cgo\"\n");
     let mut typed = Typed::default();
     let mut inspect = |id: &str| typed.inspect(request(&graph), &world, &Id::from(id));
-    for id in ["m/none", "m/generic", "m/over", "m/bad"] {
+    for id in ["m/none", "m/cgo", "m/over", "m/bad"] {
         assert!(inspect(id).is_none(), "{id}");
     }
     assert!(inspect("m/sub").is_some());

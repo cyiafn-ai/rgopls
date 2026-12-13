@@ -19,7 +19,9 @@ mod generics;
 mod imports;
 
 use funcs::{bodied, closure, declared, flowing, invoked, labelled, localized, ranged, switched};
-use generics::{GENERIC_CALLS, GENERIC_METHODS, aliased, generic, grouped, instance, parametrized};
+use generics::{
+    GENERIC_CALLS, GENERIC_METHODS, OWN_METHODS, aliased, generic, grouped, instance, parametrized,
+};
 use imports::{EXPORTS, IMPORTS, Known, exporting, importing, sizes};
 
 /// How many constants the large cases declare.
@@ -486,5 +488,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     timed(
         "check/gmethods",
         vec![file((0..COUNT).map(|at| grouped(&GENERIC_METHODS, at)))],
+    )?;
+    timed(
+        "check/mtparams",
+        vec![file((0..COUNT).map(|at| grouped(&OWN_METHODS, at)))],
     )
 }

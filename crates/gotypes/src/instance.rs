@@ -123,6 +123,10 @@ pub struct Checking {
     /// What was made for the checker and needs its cleanup, in the
     /// order it was made: Go's `cleaners`.
     cleaners: Vec<TypeId>,
+    /// The new type parameters of the methods of instances, each
+    /// with the one of the generic method that it stands for, until
+    /// the checker takes them: Go's `recordCanon` in `subst`.
+    canons: Vec<(TypeId, TypeId)>,
 }
 
 impl Instances {
@@ -355,6 +359,20 @@ impl Instances {
     #[must_use]
     pub const fn pos(&self) -> Pos {
         self.work.at
+    }
+
+    /// Notes that the new type parameter `fresh` of a method of an
+    /// instance stands for `old`, the one of the generic method: Go's
+    /// `recordCanon` in `subst`. Without a checker nothing is noted.
+    pub fn note_canon(&mut self, fresh: TypeId, old: TypeId) {
+        if self.checker().is_some() {
+            self.work.canons.push((fresh, old));
+        }
+    }
+
+    /// What [`Self::note_canon`] noted since this was asked last.
+    pub fn take_canons(&mut self) -> Vec<(TypeId, TypeId)> {
+        std::mem::take(&mut self.work.canons)
     }
 
     /// Notes that `typ` was made for the checker at work and needs

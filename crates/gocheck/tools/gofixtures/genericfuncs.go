@@ -681,9 +681,14 @@ func (g *generator) genericFunc() string {
 	return out
 }
 
+// methodParams are lists of type parameters of a generic method whose
+// receiver declares P and Q: some bounds name them, one repeats a name.
+var methodParams = []string{"[M any]", "[M ~[]P]", "[M interface{ ~*P }, N any]", "[Q any]", "[M comparable]", "[M P]", "[M any, N ~map[M]P]", "[_ any]"}
+
 // genericMethod is a random method whose receiver has type arguments,
 // with parameters, results and a body like those of genericFunc that
-// use the type parameters the receiver declares.
+// use the type parameters the receiver declares; now and then it has
+// type parameters of its own.
 func (g *generator) genericMethod() string {
 	kept := g.tnames
 	g.tnames = nil
@@ -693,7 +698,15 @@ func (g *generator) genericMethod() string {
 			g.tnames = append(g.tnames, name)
 		}
 	}
-	out := g.genericRest("func (" + recv + ") " + pick(g, funcNames))
+	head := "func (" + recv + ") " + pick(g, funcNames)
+	if g.chance(3) {
+		own := pick(g, methodParams)
+		head += own
+		if strings.Contains(own, "M") {
+			g.tnames = append(g.tnames, "M")
+		}
+	}
+	out := g.genericRest(head)
 	g.tnames = kept
 	return out
 }

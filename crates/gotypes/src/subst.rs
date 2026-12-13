@@ -257,6 +257,7 @@ impl<'a> Subst<'a> {
                 ..was
             };
             self.map.push((param, made));
+            self.store.instances.note_canon(made, param);
             new.push((made, fresh));
         }
         for &(made, fresh) in &new {

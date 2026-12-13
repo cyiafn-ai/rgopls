@@ -639,4 +639,5 @@ func main() {
 	timed("check/tparams", parametrized(count))
 	timed("check/gcalls", genericCalls(count))
 	timed("check/gmethods", genericMethods(count))
+	timed("check/mtparams", grouped(ownMethods, count))
 }

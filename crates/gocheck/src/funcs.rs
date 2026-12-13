@@ -7,8 +7,8 @@ use std::collections::HashMap;
 
 use gosyntax::ast::{FieldList, FuncDecl, FuncType, Id, Ident, Pos, unparen};
 use gotypes::{
-    Basic, Lookup, Name, ObjId, ObjKind, Signature, Store, Type, TypeId, add_method, deref,
-    is_valid, same_id, settled, unalias,
+    Lookup, Name, ObjId, ObjKind, Signature, Store, Type, TypeId, add_method, is_valid, same_id,
+    settled,
 };
 
 use crate::ask::{identical, lookup_impl, under};
@@ -18,13 +18,12 @@ use crate::code::Code;
 use crate::decl::{decl_of, obj_decl, set_type, type_of};
 use crate::declinfo::{Decl, Declares};
 use crate::delayed::{Delayed, later};
-use crate::operand::type_text;
 use crate::recv::Unpacked;
-use crate::report::{Span, at_obj, error, report, soft_error, span};
+use crate::report::{at_obj, error, report, soft_error, span};
 use crate::resolve::{ident_text, new_object, package_is_main, push_decl};
 use crate::scope::declare;
 use crate::signature::signature;
-use crate::tparams::own_type_params;
+use crate::tparams::{Owner, own_type_params};
 
 /// A method whose receiver names its base type, waiting until every
 /// type of the package is declared: Go's `methodInfo`.
@@ -44,11 +43,10 @@ pub struct Pending {
 /// and one for a field without a name. Go's `FieldList.NumFields`.
 fn num_fields(check: &Checker<'_>, list: Option<Id<FieldList>>) -> usize {
     let tree = check.tree();
-    let Some(list) = list else {
-        return 0;
-    };
-    let fields = tree.list(tree.get::<FieldList>(list).list);
-    fields.iter().map(|field| field.names.len().max(1)).sum()
+    list.map_or(0, |list| {
+        let fields = tree.list(tree.get::<FieldList>(list).list);
+        fields.iter().map(|field| field.names.len().max(1)).sum()
+    })
 }
 
 /// Declares the function or method `id`: the `funcDecl` case of Go's
@@ -72,7 +70,8 @@ pub fn declare_func(check: &mut Checker<'_>, id: Id<FuncDecl>) {
             _ => None,
         };
         let ty: FuncType = check.tree().get(written.ty);
-        own_type_params(check, ty.type_params, code.map(|code| (code, name)));
+        let owner = Owner::Func(code.map(|code| (code, name)));
+        own_type_params(check, ty.type_params, owner);
         if let Some(code) = code
             && (num_fields(check, Some(ty.params)) != 0 || ty.results.is_some())
         {
@@ -93,29 +92,36 @@ pub fn declare_func(check: &mut Checker<'_>, id: Id<FuncDecl>) {
             declare(check, check.scope, Some(written.name), obj, Pos::NONE);
         }
     } else {
-        let tree = check.tree();
-        let field = written.recv.and_then(|list| {
-            let fields = tree.list(tree.get::<FieldList>(list).list);
-            fields.first().copied()
-        });
-        if let Some(field) = field
-            && name != "_"
-        {
-            check.any_method = true;
-            let Unpacked { base, ptr, .. } = Unpacked::of(tree, field.ty);
-            if let Built::Ident(recv) = kind(base) {
-                let file = check.env.file;
-                check.pending.push(Pending {
-                    obj,
-                    ptr,
-                    file,
-                    recv,
-                });
-            }
+        if name != "_" {
+            wait_for_base(check, written.recv, obj);
         }
+        let list = check.tree().get::<FuncType>(written.ty).type_params;
+        own_type_params(check, list, Owner::Method);
         record_def(check, written.name, obj);
     }
     push_decl(check, func_decl_info(check, obj, what));
+}
+
+/// Notes that the method `obj` with the receiver list `recv` is joined
+/// to the type its receiver names, if it names one, once every type
+/// of the package is declared.
+fn wait_for_base(check: &mut Checker<'_>, recv: Option<Id<FieldList>>, obj: ObjId) {
+    let tree = check.tree();
+    let Some(&field) = recv.and_then(|list| tree.list(tree.get::<FieldList>(list).list).first())
+    else {
+        return;
+    };
+    check.any_method = true;
+    let Unpacked { base, ptr, .. } = Unpacked::of(tree, field.ty);
+    if let Built::Ident(recv) = kind(base) {
+        let file = check.env.file;
+        check.pending.push(Pending {
+            obj,
+            ptr,
+            file,
+            recv,
+        });
+    }
 }
 
 /// The declaration of the function `obj`.
@@ -323,66 +329,6 @@ pub fn check_field_uniqueness(check: &mut Checker<'_>, named: TypeId) {
         }
         report(check, Code::DuplicateFieldAndMethod, false, &parts);
     }
-}
-
-/// Reports a receiver `recv`, whose base type is written at `base`,
-/// that is not a defined type of the package without a pointer or an
-/// interface under it: Go's `validRecv`.
-pub fn valid_recv(check: &mut Checker<'_>, base: Span, recv: ObjId) {
-    let Some(typ) = check.store.objects.get(recv).and_then(|recv| recv.typ) else {
-        return;
-    };
-    let (rtyp, _) = deref(check.store, typ);
-    let atyp = unalias(check.store, rtyp);
-    if !is_valid(check.store, atyp) {
-        return;
-    }
-    let node = check.store.types.get(atyp);
-    let non_local = || {
-        format!(
-            "cannot define new methods on non-local type {}",
-            type_text(check, rtyp)
-        )
-    };
-    let msg = if let Type::Named(at) = node {
-        let owner = check.store.types.named(at).map(|named| named.obj);
-        let local = owner.and_then(|owner| check.store.objects.get(owner));
-        let local = local.is_some_and(|owner| owner.pkg == Some(check.pkg));
-        if !local || owner.is_some_and(|owner| made_by_cgo(check, owner)) {
-            non_local()
-        } else {
-            let under = under(check.store, atyp).map(|u| check.store.types.get(u));
-            let cause = match under {
-                Some(Type::Basic(Basic::UnsafePointer)) => "unsafe.Pointer",
-                Some(Type::Pointer(_) | Type::Interface(_)) => "pointer or interface type",
-                Some(_) | None => return,
-            };
-            format!("invalid receiver type {} ({cause})", type_text(check, rtyp))
-        }
-    } else if matches!(node, Type::Basic(_)) {
-        non_local()
-    } else {
-        format!("invalid receiver type {}", type_text(check, typ))
-    };
-    error(check, base, Code::InvalidRecv, msg);
-}
-
-/// Whether cgo made the type name `obj`: Go's `isCGoTypeObj`.
-fn made_by_cgo(check: &Checker<'_>, obj: ObjId) -> bool {
-    let Some(object) = check.store.objects.get(obj) else {
-        return false;
-    };
-    if check.store.names.get(object.name).starts_with("_Ctype_") {
-        return true;
-    }
-    let file = check
-        .files
-        .locate(object.pos)
-        .and_then(|(file, _)| check.files.get(file));
-    file.is_some_and(|file| {
-        let base = file.name.rsplit('/').next().unwrap_or(file.name);
-        base.starts_with("_cgo_")
-    })
 }
 
 /// Who asks whether a type has the methods of an interface.

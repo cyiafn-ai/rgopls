@@ -63,7 +63,8 @@ pub struct Mono {
     /// asked about: Go's `nameIdx` with -1.
     named: HashMap<TypeId, Option<usize>, BuildMix>,
     /// The type parameter of a generic type that each type parameter
-    /// of a receiver stands for: Go's `canon`.
+    /// of a receiver stands for, and of a generic method each new one
+    /// of a method of an instance: Go's `canon`.
     canon: HashMap<TypeId, TypeId, BuildMix>,
 }
 
@@ -166,6 +167,8 @@ pub fn assign(check: &mut Checker<'_>, at: Pos, param: TypeId, targ: TypeId) {
     if pkg != Some(check.pkg) {
         return;
     }
+    let canons = check.store.instances.take_canons();
+    check.mono.canon.extend(canons);
     let mut todo = vec![targ];
     while let Some(typ) = todo.pop() {
         let typ = unalias(check.store, typ);

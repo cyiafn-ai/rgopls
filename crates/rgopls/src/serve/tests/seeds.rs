@@ -194,6 +194,15 @@ fn answer_after(input: &str, old: &str, new: &str) -> String {
     answer(changed.as_bytes())
 }
 
+/// `decl` after a declaration that the type checker does not check
+/// yet, so that the package of its file is not checked: an interface
+/// of thirteen methods, two of one name, which Go sorts in an order
+/// of its own.
+pub fn unchecked(decl: &str) -> String {
+    let face = "interface{ m0(); m1(); m2(); m3(); m4(); m5(); m6(); m7(); m8(); m9(); m10(); m11(); m0() }";
+    format!("type _ {face}; {decl}")
+}
+
 /// A session by its place in a file of records, a text of it, the
 /// text to put there, and what rgopls then says is not built.
 pub type Case<'a> = (usize, &'a str, &'a str, &'a str);
@@ -311,7 +320,7 @@ fn highlights_that_are_not_built_are_refused() {
         (
             2,
             "func F() int",
-            "func (X) F[T any]() int",
+            &unchecked("func F() int"),
             "checking the types of packages",
         ),
         (
@@ -344,6 +353,7 @@ fn highlights_that_are_not_built_are_refused() {
 fn definitions_that_are_not_built_are_refused() {
     let recorded = include_bytes!("defined.tsv");
     let line = r"\\t\\treturn t.N + n, nil";
+    let sum = unchecked("func sum(xs ...int)");
     let cases = [
         (4, "defs/f.txt", "defs/x.s", "definitions in assembly files"),
         (5, "plaintext", "gotmpl", "definitions in template files"),
@@ -368,7 +378,7 @@ fn definitions_that_are_not_built_are_refused() {
         (
             2,
             "func sum(xs ...int)",
-            "func (X) sum[T any](xs ...int)",
+            &sum,
             "checking the types of packages",
         ),
         (
