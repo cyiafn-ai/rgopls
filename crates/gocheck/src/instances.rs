@@ -3,17 +3,15 @@
 //! what it puts off, with `recordInstance`, `validateTArgLen` and
 //! the call of `verify`.
 
-use gosyntax::ast::{ExprId, FuncType, Id, Ident, Pos};
+use gosyntax::ast::{ExprId, Id, Ident, Pos};
 use gotypes::{
-    Basic, List, ObjId, Refused, Type, TypeId, append, hashes, instance, instance_of, settled,
+    Basic, List, Refused, Type, TypeId, append, hashes, instance, instance_of, settled,
     type_params, unmet_cause, unpack, verify,
 };
 
 use crate::built::{Built, Unchecked, kind};
 use crate::checker::Checker;
 use crate::code::Code;
-use crate::decl::{decl_of, type_of};
-use crate::declinfo::Declares;
 use crate::delayed::Delayed;
 use crate::index::Indexed;
 use crate::info::Instantiation;
@@ -49,16 +47,7 @@ pub fn instantiated(
         }
         return Basic::Invalid.id();
     }
-    let Some(ctxt) = check.store.instances.checker() else {
-        check.decline(Unchecked::Full);
-        return Basic::Invalid.id();
-    };
-    let outer = check.store.instances.at(at);
-    let made = instance(check.store, (typ, targs), None, ctxt);
-    check.store.instances.at(outer);
-    let Some(made) = made else {
-        // Go panics for a type argument that it cannot write.
-        check.store.types.stick();
+    let Some(made) = make_instance(check, at, (typ, targs)) else {
         return Basic::Invalid.id();
     };
     let targs = append(&mut check.store.types.pools_mut().types, targs);
@@ -69,6 +58,28 @@ pub fn instantiated(
         made,
     };
     crate::delayed::later(check, action);
+    made
+}
+
+/// The instance of the generic type or function `generic` with
+/// `targs`, made in the context of the checker for a place at `at`.
+/// None where the store is full or Go panics for a type argument that
+/// it cannot write, which sticks the types.
+pub fn make_instance(
+    check: &mut Checker<'_>,
+    at: Pos,
+    (generic, targs): (TypeId, &[TypeId]),
+) -> Option<TypeId> {
+    let Some(ctxt) = check.store.instances.checker() else {
+        check.decline(Unchecked::Full);
+        return None;
+    };
+    let outer = check.store.instances.at(at);
+    let made = instance(check.store, (generic, targs), None, ctxt);
+    check.store.instances.at(outer);
+    if made.is_none() {
+        check.store.types.stick();
+    }
     made
 }
 
@@ -99,18 +110,61 @@ pub fn check_instance(check: &mut Checker<'_>, e: ExprId, targs: List<TypeId>, m
     if !counted(check, at, orig, targs.len()) {
         return;
     }
+    let targs = targs.of(&check.store.types.pools().types).to_vec();
+    let written = Written {
+        ix: Some(ix),
+        pos: at,
+    };
+    verified(check, (orig, made), &targs, written);
+}
+
+/// Checks the instance of the generic function type `generic` with
+/// the type arguments `targs`, made at `pos` with the type arguments
+/// that the index expression `index` writes, if any: the check that
+/// Go's `instantiateSignature` puts off. The file is entered.
+pub fn check_sig_instance(check: &mut Checker<'_>, inst: SigInstance) {
+    let ix = inst
+        .index
+        .and_then(|index| Indexed::of(check.tree(), index));
+    let targs = inst.targs.of(&check.store.types.pools().types).to_vec();
+    let written = Written { ix, pos: inst.pos };
+    verified(check, (inst.generic, inst.generic), &targs, written);
+}
+
+/// An instance of a generic function, as it waits for its check.
+#[derive(Clone, Copy, Debug)]
+pub struct SigInstance {
+    /// Where the instance is made.
+    pub pos: Pos,
+    /// The index expression of the type arguments.
+    pub index: Option<ExprId>,
+    /// The generic function type.
+    pub generic: TypeId,
+    /// The type arguments.
+    pub targs: List<TypeId>,
+}
+
+/// Reports the first of `targs` that does not satisfy the constraint
+/// of its type parameter of the generic type `orig`, as Go's `verify`
+/// says, or tells `mono` of them all where each does, as type
+/// arguments of the type parameters of `made`.
+fn verified(
+    check: &mut Checker<'_>,
+    (orig, made): (TypeId, TypeId),
+    targs: &[TypeId],
+    written: Written<'_>,
+) {
     let Some(ctxt) = check.store.instances.checker() else {
         return;
     };
-    let targs = targs.of(&check.store.types.pools().types).to_vec();
     let early = !check.env.lang.allows(Since::Go1_20);
-    let outer = check.store.instances.at(at);
-    let verified = verify(check.store, orig, &targs, (ctxt, early));
+    let outer = check.store.instances.at(written.pos);
+    let verified = verify(check.store, orig, targs, (ctxt, early));
     check.store.instances.at(outer);
     match verified {
         // Go panics on the way.
         None => check.store.types.stick(),
-        Some(Ok(())) => record_mono(check, ix, made, &targs),
+        Some(Ok(())) => record_mono(check, written, made, targs),
         Some(Err(Refused::Argument {
             index,
             arg,
@@ -121,11 +175,30 @@ pub fn check_instance(check: &mut Checker<'_>, e: ExprId, targs: List<TypeId>, m
             let cause = settled(check.store, |store| {
                 unmet_cause(store, (arg, bound), &unmet, true, qualifier)
             });
-            let at = argument_pos(check, ix, index);
+            let at = written.arg_pos(check, index);
             let msg = cause.unwrap_or_default();
             soft_error(check, Span::at(at), Code::InvalidTypeArg, msg);
         }
         Some(Err(Refused::NotGeneric | Refused::Count { .. })) => {}
+    }
+}
+
+/// Where the type arguments of an instance are written: the index
+/// expression, if there is one, and where the instance is made.
+#[derive(Clone, Copy)]
+pub struct Written<'t> {
+    /// The index expression of the type arguments.
+    pub ix: Option<Indexed<'t>>,
+    /// Where the instance is made.
+    pub pos: Pos,
+}
+
+impl Written<'_> {
+    /// Where the type argument `index` starts, or where the instance
+    /// is made for one that is not written.
+    fn arg_pos(self, check: &Checker<'_>, index: usize) -> Pos {
+        let written = self.ix.and_then(|ix| ix.indices().nth(index));
+        written.map_or(self.pos, |written| span(check, written).start)
     }
 }
 
@@ -158,7 +231,7 @@ fn counted(check: &mut Checker<'_>, at: Pos, orig: TypeId, got: usize) -> bool {
 
 /// The name that the expression `x` gives a generic type by: an
 /// identifier, or the selected name of a qualified one.
-fn generic_name(check: &Checker<'_>, x: ExprId) -> Option<Id<Ident>> {
+pub fn generic_name(check: &Checker<'_>, x: ExprId) -> Option<Id<Ident>> {
     if let Built::Selector(selector) = kind(x) {
         return Some(check.tree().get(selector).sel);
     }
@@ -168,63 +241,17 @@ fn generic_name(check: &Checker<'_>, x: ExprId) -> Option<Id<Ident>> {
     None
 }
 
-/// Where the type argument `index` of the index expression `ix`
-/// starts, or the expression itself if it has none.
-fn argument_pos(check: &Checker<'_>, ix: Indexed<'_>, index: usize) -> Pos {
-    let written = std::iter::once(&ix.first).chain(ix.rest).nth(index);
-    let written = written.map_or(ix.e, |&written| written);
-    span(check, written).start
-}
-
-/// Notes which type parameter of the instance `made` gets which of
-/// the type arguments `targs` that `ix` writes: Go's
+/// Notes which type parameter of `made` gets which of the type
+/// arguments `targs`, written as `written` says: Go's
 /// `mono.recordInstance`.
-fn record_mono(check: &mut Checker<'_>, ix: Indexed<'_>, made: TypeId, targs: &[TypeId]) {
+fn record_mono(check: &mut Checker<'_>, written: Written<'_>, made: TypeId, targs: &[TypeId]) {
     let params = type_params(check.store, made);
     for (index, &targ) in targs.iter().enumerate() {
         let params = params.of(&check.store.types.pools().types);
         let Some(&param) = params.get(index) else {
             break;
         };
-        let at = argument_pos(check, ix, index);
+        let at = written.arg_pos(check, index);
         assign(check, at, param, targ);
-    }
-}
-
-/// Declines the package if `typ`, the type of a function that a name
-/// stands for, has type parameters: a generic function is checked
-/// where it is declared, and no use of one is built.
-#[inline]
-pub fn generic_function(check: &mut Checker<'_>, typ: TypeId) {
-    if let Type::Signature(at) = check.store.types.get(typ)
-        && !check.store.types.signature(at).tparams.is_empty()
-    {
-        check.decline(Unchecked::Syntax);
-    }
-}
-
-/// Declines the package if the function `obj`, named where a type is
-/// wanted, has type parameters: its type if it has one already, and
-/// else its declaration as written, which Go does not check there.
-pub fn generic_function_named(check: &mut Checker<'_>, obj: ObjId) {
-    if let Some(typ) = type_of(check, obj) {
-        return generic_function(check, typ);
-    }
-    let written = || {
-        let decl = check.decls.get(decl_of(check, obj)?)?;
-        let Declares::Func(id) = decl.what else {
-            return None;
-        };
-        let tree = &check.files.get(decl.file)?.parsed.tree;
-        let list = tree.get::<FuncType>(tree.get(id).ty).type_params?;
-        let fields = tree.get(list).list;
-        Some(
-            tree.list(fields)
-                .iter()
-                .any(|field| !field.names.is_empty()),
-        )
-    };
-    if written() == Some(true) {
-        check.decline(Unchecked::Syntax);
     }
 }

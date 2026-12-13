@@ -250,7 +250,12 @@ impl<'a> Subst<'a> {
             let Some((obj, made)) = obj.zip(made) else {
                 continue;
             };
-            let fresh = TypeParam { obj, ..was };
+            // Go's `NewTypeParam` makes it with no checker.
+            let fresh = TypeParam {
+                obj,
+                checked: false,
+                ..was
+            };
             self.map.push((param, made));
             new.push((made, fresh));
         }
@@ -384,4 +389,45 @@ pub fn replace_receivers(
         copied = true;
     }
     copied
+}
+
+/// New type parameters for `tparams`, and `types` with them in place,
+/// as Go's `renameTParams`.
+///
+/// A checker renames before it infers, so
+/// that the type parameters of a function that calls itself are not
+/// the ones it solves for. Each new one has the name, package, place
+/// and index of the old one, and its constraint with the new ones in
+/// place. `None` where Go panics.
+pub fn rename_tparams(
+    store: &mut Store,
+    ctxt: CtxId,
+    tparams: &[TypeId],
+    types: &mut [TypeId],
+) -> Option<Vec<TypeId>> {
+    if tparams.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut subst = Subst::of(store, Vec::new(), None, ctxt).for_call(&[]);
+    let renamed = subst.fresh(tparams);
+    for typ in types.iter_mut() {
+        *typ = subst.typ(*typ);
+    }
+    let broken = subst.broken();
+    (!broken).then(|| renamed.of(&store.types.pools().types).to_vec())
+}
+
+/// `typ` with each of `targs` in place of its type parameter of
+/// `tparams`, as Go's `subst` while it expands `expanding`. `None`
+/// where Go panics.
+pub fn substitute(
+    store: &mut Store,
+    (tparams, targs): (&[TypeId], &[TypeId]),
+    expanding: Option<TypeId>,
+    ctxt: CtxId,
+    typ: TypeId,
+) -> Option<TypeId> {
+    let mut subst = Subst::new(store, (tparams, targs), expanding, ctxt);
+    let new = subst.typ(typ);
+    (!subst.broken()).then_some(new)
 }

@@ -6,16 +6,17 @@
 use std::collections::HashSet;
 
 use gosyntax::ast::{ExprId, Pos, unparen};
-use gotypes::{Basic, BuildMix, ObjId, ObjKind, Object, TypeId, VarKind, is_valid};
+use gotypes::{Basic, BuildMix, ObjId, ObjKind, Object, TypeId, VarKind, is_type_param, is_valid};
 
 use crate::arguments::{Last, expr_list, multi_expr, types_summary};
-use crate::assign::{assignment, init_var, new_target};
+use crate::ask::under;
+use crate::assign::{aim_at, assignment, init_var};
 use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::decl::{set_type, type_of};
 use crate::delayed::process_delayed;
-use crate::expr::expr;
+use crate::expr::{Aim, Desc, expr, expr_to};
 use crate::ident::{unused_local, use_expr};
 use crate::operand::{Mode, Operand, StandIn, expr_text};
 use crate::report::{Span, error, report, soft_error, span, span_of};
@@ -99,6 +100,14 @@ fn invalid_types(check: &mut Checker<'_>, lhs: &[ObjId]) {
     }
 }
 
+/// The function type that the value of the variable `var`, a result
+/// in a `return` if `ret`, may be inferred from: what Go's
+/// `initVars` hands `expr` as the target.
+fn var_target(check: &mut Checker<'_>, var: ObjId, ret: bool) -> Option<Aim<'static>> {
+    let typ = type_of(check, var)?;
+    aim_at(check, typ, Desc::Var { var, ret })
+}
+
 /// Gives the variables `lhs` the values `rhs`: Go's `initVars`. A
 /// return statement at `ret` gives the results their values and
 /// reports a count that differs in its own words.
@@ -118,11 +127,9 @@ pub fn init_vars(check: &mut Checker<'_>, lhs: &[ObjId], rhs: &[ExprId], ret: Op
     let call = matches!(rhs, &[only] if is_call(check, only));
     if l == r && !call {
         for (&var, &value) in lhs.iter().zip(rhs) {
-            if let Some(typ) = type_of(check, var) {
-                new_target(check, typ);
-            }
+            let target = var_target(check, var, ret.is_some());
             let mut x = Operand::new();
-            expr(check, &mut x, value);
+            expr_to(check, target.as_ref(), &mut x, value);
             init_var(check, var, &mut x, context);
         }
         return;
@@ -282,11 +289,18 @@ pub fn assign_var(
     }
     let mut own = Operand::new();
     if x.is_none() {
-        if let Some(typ) = target {
-            new_target(check, typ);
-        }
+        // Go infers from the type of the left side only where a
+        // function type is under it, and a type parameter has an
+        // interface under it.
+        let to = target.and_then(|typ| {
+            if is_type_param(check.store, typ) {
+                under(check.store, typ);
+                return None;
+            }
+            aim_at(check, typ, Desc::Expr(lhs))
+        });
         if let Some(rhs) = rhs {
-            expr(check, &mut own, rhs);
+            expr_to(check, to.as_ref(), &mut own, rhs);
         }
     }
     let x = x.unwrap_or(&mut own);

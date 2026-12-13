@@ -85,8 +85,8 @@ pub use instantiate::{
     Refused, hashes, instance, instance_of, instantiate, instantiate_checked, new_context, verify,
 };
 pub use late::{
-    declare_alias, declare_named, declare_type_param, resolve_alias, resolve_under, set_bound,
-    set_rhs, settle_bound, settle_declared,
+    declare_alias, declare_named, declare_type_param, resolve_alias, resolve_under, resolved_under,
+    set_bound, set_rhs, settle_bound, settle_declared,
 };
 pub use lookup::{Lookup, deref, lookup_any_case, lookup_field_or_method, lookup_impl};
 pub use methods::{expand_method, num_methods};
@@ -98,6 +98,7 @@ pub use objstring::{
     full_name, func_string, is_alias, method_string, object_string, object_string_as,
 };
 pub use package::{Package, Packages};
+pub use parameterized::is_parameterized;
 pub use path::Path;
 pub use predicates::{
     all_basic, comparable, default_type, has_name, has_nil, incomparable_field, is_basic,
@@ -108,6 +109,7 @@ pub use scope::{Scope, Scopes};
 pub use selection::{Selection, SelectionKind, lookup_selection, selection_string};
 pub use sizes::{Sizes, is_empty_array, is_endless};
 pub use store::{Store, Universe};
+pub use subst::{rename_tparams, substitute};
 pub use terms::{Terms, Typed, overlapping_term};
 pub use tparams::type_params;
 pub use types::{

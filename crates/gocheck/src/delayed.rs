@@ -9,7 +9,7 @@ use crate::checker::Checker;
 use crate::code::Code;
 use crate::decl::valid_type_decl;
 use crate::funcs::{check_field_uniqueness, valid_recv};
-use crate::instances::check_instance;
+use crate::instances::{SigInstance, check_instance, check_sig_instance};
 use crate::operand::type_text;
 use crate::report::{error, soft_error, span};
 use crate::stmt::func_body;
@@ -120,6 +120,16 @@ pub enum Delayed {
         /// The instance.
         made: TypeId,
     },
+    /// Whether each of the type arguments `targs` of an instance of
+    /// the generic function type `generic`, made at `pos` in `file`,
+    /// satisfies its constraint. `index` is the index expression that
+    /// writes the first of them, if any.
+    Signature {
+        /// The file of the instance.
+        file: usize,
+        /// The instance.
+        inst: SigInstance,
+    },
     /// The body `body` of a function or a function literal, in
     /// `file`: what Go's `funcBody` takes.
     FuncBody {
@@ -229,6 +239,10 @@ fn run(check: &mut Checker<'_>, action: Delayed) {
         } => {
             check.enter(file);
             check_instance(check, expr, targs, made);
+        }
+        Delayed::Signature { file, inst } => {
+            check.enter(file);
+            check_sig_instance(check, inst);
         }
         Delayed::FuncBody {
             file,

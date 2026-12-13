@@ -1188,4 +1188,10 @@ var versionedPackages = []versioned{
 	{"go1.18", []string{comparableByTheSpec}},
 	{"go1.19", []string{comparableByTheSpec}},
 	{"go1.20", []string{comparableByTheSpec}},
+	{"go1.19", []string{genericCallVersions}},
+	{"go1.20", []string{genericCallVersions}},
+	{"go1.21", []string{genericCallVersions}},
+	{"go1.20", []string{"package p\n\nfunc f[P comparable]() {}\n\nvar _ = g\n", "//go:build go1.21\n\npackage p\n\nfunc g() { f[any](); var _ func() = f[any] }\n"}},
+	{"go1.20", []string{"//go:build go1.21\n\npackage p\n\nfunc f[P comparable]() {}\n\nvar _ = g\n", "package p\n\nfunc g() { f[any](); var _ func() = f[any] }\n"}},
+	{"go1.17", []string{genericCallVersions}},
 }

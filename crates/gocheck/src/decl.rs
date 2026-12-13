@@ -10,14 +10,14 @@ use gotypes::{
 };
 
 use crate::ask::{is_basic, type_set, under};
-use crate::assign::{init_const, init_var, new_target};
+use crate::assign::{aim_at, init_const, init_var};
 use crate::assignments::init_vars;
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::cycles::{rhs_of, valid_cycle};
 use crate::declinfo::{Decl, Declares};
 use crate::delayed::{Delayed, later};
-use crate::expr::expr;
+use crate::expr::{Desc, expr, expr_to};
 use crate::funcs::{collect_methods, func_decl};
 use crate::operand::{Operand, type_text};
 use crate::report::{at, error, span};
@@ -296,11 +296,13 @@ pub fn var_decl(
         return;
     };
     let Some(lhs) = lhs.filter(|lhs| lhs.len() > 1) else {
-        if let Some(typ) = declared {
-            new_target(check, typ);
-        }
+        let desc = Desc::Var {
+            var: obj,
+            ret: false,
+        };
+        let target = declared.and_then(|typ| aim_at(check, typ, desc));
         let mut x = Operand::new();
-        expr(check, &mut x, init);
+        expr_to(check, target.as_ref(), &mut x, init);
         init_var(check, obj, &mut x, "variable declaration");
         return;
     };

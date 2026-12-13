@@ -6,13 +6,17 @@
 //! in another type. A ring of edges that has weight is a generic type
 //! that no finite set of instances serves.
 //!
-//! A defined type is a vertex in Go only when it is declared inside a
-//! generic function, and no package with one is checked.
+//! A defined type is a vertex too when it is declared inside a generic
+//! function: it stands for the type parameters in scope where it is
+//! declared, which each are an edge to it.
 
 use std::collections::HashMap;
 
 use gosyntax::ast::Pos;
-use gotypes::{BuildMix, Env, Qualifier, Type, TypeId, instance_of, type_string, unalias};
+use gotypes::{
+    BuildMix, Env, ObjKind, Qualifier, Scope, Type, TypeId, instance_of, is_alias, type_string,
+    unalias,
+};
 
 use crate::ask::type_set;
 use crate::built::Unchecked;
@@ -20,7 +24,8 @@ use crate::checker::Checker;
 use crate::code::Code;
 use crate::report::{Span, at_obj, report};
 
-/// A type parameter and the heaviest way to it that is known.
+/// A type parameter, or a defined type declared inside a generic
+/// function, and the heaviest way to it that is known.
 #[derive(Clone, Copy, Debug)]
 struct Vertex {
     /// The weight of that way.
@@ -29,7 +34,7 @@ struct Vertex {
     pre: usize,
     /// How many edges that way has.
     len: usize,
-    /// The type parameter.
+    /// The type parameter or the defined type.
     param: TypeId,
 }
 
@@ -51,8 +56,12 @@ struct Edge {
 pub struct Mono {
     vertices: Vec<Vertex>,
     edges: Vec<Edge>,
-    /// The vertex of each type parameter.
+    /// The vertex of each type parameter, and of each local defined
+    /// type that has one.
     places: HashMap<TypeId, usize, BuildMix>,
+    /// Whether a defined type of the package has a vertex, for those
+    /// asked about: Go's `nameIdx` with -1.
+    named: HashMap<TypeId, Option<usize>, BuildMix>,
 }
 
 impl Mono {
@@ -150,6 +159,19 @@ pub fn assign(check: &mut Checker<'_>, at: Pos, param: TypeId, targ: TypeId) {
     while let Some(typ) = todo.pop() {
         let typ = unalias(check.store, typ);
         let node = check.store.types.get(typ);
+        if matches!(node, Type::Named(_)) {
+            let orig = instance_of(check.store, typ).map_or(typ, |instance| instance.orig);
+            if let Some(src) = local_named_vertex(check, orig) {
+                let dst = check.mono.vertex(param);
+                check.mono.edges.push(Edge {
+                    dst,
+                    src,
+                    weight: usize::from(typ != targ),
+                    at,
+                    typ: targ,
+                });
+            }
+        }
         if matches!(node, Type::TypeParam(_)) {
             let src = check.mono.vertex(typ);
             let dst = check.mono.vertex(param);
@@ -164,6 +186,61 @@ pub fn assign(check: &mut Checker<'_>, at: Pos, param: TypeId, targ: TypeId) {
             parts(check, typ, node, &mut todo);
         }
     }
+}
+
+/// The vertex of the defined type `orig` of this package if it is
+/// declared inside a generic function, with an edge to it from each
+/// type parameter in scope before it: Go's `localNamedVertex`.
+fn local_named_vertex(check: &mut Checker<'_>, orig: TypeId) -> Option<usize> {
+    let obj = check.store.types.defined(orig)?.obj;
+    let object = *check.store.objects.get(obj)?;
+    if object.pkg != Some(check.pkg) || object.parent == Some(check.scope) {
+        return None;
+    }
+    if let Some(&known) = check.mono.named.get(&orig) {
+        return known;
+    }
+    let mut found = None;
+    let mut scope = object.parent;
+    while let Some(at) = scope.filter(|&at| at != check.scope) {
+        let ambient: Vec<TypeId> = check
+            .store
+            .scopes
+            .objects(at)
+            .filter_map(|elem| {
+                let elem_object = check.store.objects.get(elem)?;
+                let typ = elem_object.typ?;
+                let tparam = elem_object.kind == ObjKind::TypeName
+                    && !is_alias(check.store, elem)
+                    && elem_object.pos < object.pos
+                    && matches!(check.store.types.get(typ), Type::TypeParam(_));
+                tparam.then_some(typ)
+            })
+            .collect();
+        for tparam in ambient {
+            let dst = *found.get_or_insert_with(|| {
+                let vertices = &mut check.mono.vertices;
+                vertices.push(Vertex {
+                    weight: 0,
+                    pre: 0,
+                    len: 0,
+                    param: orig,
+                });
+                vertices.len() - 1
+            });
+            let src = check.mono.vertex(tparam);
+            check.mono.edges.push(Edge {
+                dst,
+                src,
+                weight: 1,
+                at: object.pos,
+                typ: tparam,
+            });
+        }
+        scope = check.store.scopes.get(at).and_then(Scope::parent);
+    }
+    check.mono.named.insert(orig, found);
+    found
 }
 
 /// Puts the types that `typ`, which is `node`, is made of on `todo`,
@@ -245,7 +322,7 @@ pub fn monomorph(check: &mut Checker<'_>) {
         if let Type::TypeParam(param) = check.store.types.get(param) {
             Some(param.obj)
         } else {
-            None
+            check.store.types.defined(param).map(|named| named.obj)
         }
     };
     let first = object(v).map_or(Span::at(Pos::NONE), |obj| at_obj(check, obj));
@@ -257,7 +334,14 @@ pub fn monomorph(check: &mut Checker<'_>) {
         };
         let name = object(edge.dst).map_or("", |obj| check.name_of(obj));
         let typ = type_string(check.store, Some(edge.typ), relative);
-        let line = format!("{name} instantiated as {typ}");
+        let named = mono.vertices.get(edge.dst).map(|vertex| vertex.param);
+        let how =
+            if named.is_some_and(|named| matches!(check.store.types.get(named), Type::Named(_))) {
+                "implicitly parameterized by"
+            } else {
+                "instantiated as"
+            };
+        let line = format!("{name} {how} {typ}");
         lines.push((Span::at(edge.at), line));
     }
     report(check, Code::InvalidInstanceCycle, false, &lines);

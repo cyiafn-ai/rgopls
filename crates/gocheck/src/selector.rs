@@ -17,7 +17,6 @@ use crate::cycles::is_complete;
 use crate::decl::{decl_of, obj_decl};
 use crate::expr::expr_or_type;
 use crate::ident::{add_decl_dep, lookup_scope};
-use crate::instances::generic_function;
 use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
 use crate::report::{error, span};
 use crate::resolve::ident_text;
@@ -189,7 +188,6 @@ fn qualified(
         ObjKind::PkgName { .. } | ObjKind::Label { .. } | ObjKind::Nil => return,
     };
     x.typ = object.typ.unwrap_or(Basic::Invalid.id());
-    generic_function(check, x.typ);
     if let Some(val) = check.store.objects.value(exp) {
         x.val = val.clone();
     }

@@ -3,15 +3,18 @@
 //! of `call.go`, and `typesSummary` of `assignments.go`.
 
 use gosyntax::ast::{CallExpr, ExprId, Pos};
-use gotypes::{Basic, Info, ObjId, Signature, Type, TypeId, is_typed, is_valid};
+use gotypes::{Basic, Info, ObjId, Type, TypeId, is_typed, is_valid};
 
 use crate::assign::assignment;
 use crate::checker::Checker;
 use crate::code::Code;
-use crate::expr::{Wanted, exclude, expr, generic_expr, raw_expr};
+use crate::expr::{Wanted, exclude, expr, generic_expr, is_generic_function, raw_expr, record};
+use crate::funcargs::infer_arguments;
+use crate::funcinst::func_inst;
 use crate::index::{Indexed, index_expr};
 use crate::operand::{Mode, Operand, StandIn, expr_text, type_text};
 use crate::report::{Span, at, report, span, span_of, within};
+use crate::version::Since;
 
 /// Checks the expression `e`, which may have several values, and
 /// gives an operand for each: Go's `multiExpr`. Each value of a call
@@ -87,33 +90,70 @@ pub fn expr_list(check: &mut Checker<'_>, list: &[ExprId]) -> Vec<Operand> {
         .collect()
 }
 
+/// The values of a list of arguments, and the type arguments written
+/// for each generic function among them that has too few.
+pub type Listed = (Vec<Operand>, Vec<Vec<TypeId>>);
+
+/// An argument that is a generic function, and the type arguments it
+/// was given if they are too few.
+type InstanceArg = (Operand, Option<Vec<TypeId>>);
+
+/// The argument `ix` read as the instance of a generic function, with
+/// the type arguments it writes if they are too few and `infer` is
+/// off: Go's first reading of an index expression in
+/// `genericExprList`. None if `ix` indexes no generic function.
+fn instance_arg(check: &mut Checker<'_>, ix: Indexed<'_>, infer: bool) -> Option<InstanceArg> {
+    let mut x = Operand::new();
+    if !index_expr(check, &mut x, ix) {
+        return None;
+    }
+    let pos = span_of(check, &x).start;
+    let partial = func_inst(check, None, (pos, Some(ix)), &mut x, infer);
+    if partial.is_none() {
+        record(check, &x);
+    }
+    Some((x, partial))
+}
+
 /// Checks the arguments `list` of a call and gives an operand for
-/// each value: Go's `genericExprList` while no function is generic.
-/// The values of a call that is the only argument stand for that
-/// call itself.
+/// each value: Go's `genericExprList`. The values of a call that is
+/// the only argument stand for that call itself. An argument may be a
+/// generic function, and one with too few type arguments, which the
+/// second list gives by the place of the argument, is instantiated
+/// with the call.
 ///
 /// Go reads an index expression first as the instance of a generic
-/// function, which is no such instance, and then again: what it
-/// reports, it reports twice.
-pub fn generic_expr_list(check: &mut Checker<'_>, list: &[ExprId]) -> Vec<Operand> {
+/// function, and if it is none, again: what it reports, it reports
+/// twice.
+pub fn generic_expr_list(check: &mut Checker<'_>, list: &[ExprId]) -> Listed {
+    // From go1.21 too few type arguments of an argument are inferred
+    // with the call.
+    let infer = list.is_empty() || !check.env.lang.allows(Since::Go1_21);
     let mut values = Vec::with_capacity(list.len());
-    for &e in list {
-        if let Some(ix) = Indexed::of(check.tree(), e) {
-            index_expr(check, &mut Operand::new(), ix);
+    let mut partial = Vec::new();
+    for (at, &e) in list.iter().enumerate() {
+        let ix = Indexed::of(check.tree(), e);
+        if let Some((x, targs)) = ix.and_then(|ix| instance_arg(check, ix, infer)) {
+            if let Some(targs) = targs {
+                partial.resize(at, Vec::new());
+                partial.push(targs);
+            }
+            values.push(x);
+            continue;
         }
         let mut x = Operand::new();
         if let &[_] = list {
             raw_expr(check, &mut x, e, true);
             exclude(check, &mut x, Wanted::Value);
             if let Some(all) = expanded(check, &x, Some(e)) {
-                return all;
+                return (all, partial);
             }
         } else {
             generic_expr(check, &mut x, e);
         }
         values.push(x);
     }
-    values
+    (values, partial)
 }
 
 /// The parameters that a call gives arguments to.
@@ -126,7 +166,14 @@ pub struct Params {
 
 impl Params {
     /// The parameters of the function type `sig`.
-    pub fn of(check: &Checker<'_>, sig: Signature) -> Self {
+    pub fn of(check: &Checker<'_>, sig: TypeId) -> Self {
+        let Type::Signature(at) = check.store.types.get(sig) else {
+            return Self {
+                types: Vec::new(),
+                variadic: false,
+            };
+        };
+        let sig = check.store.types.signature(at);
         let vars = check.store.types.vars(sig.params);
         Self {
             types: vars.iter().map(|&var| type_of_var(check, var)).collect(),
@@ -135,38 +182,95 @@ impl Params {
     }
 }
 
+/// What a call calls, as Go's `arguments` takes it.
+pub struct Callee<'t> {
+    /// The parameters.
+    pub params: Params,
+    /// The function type, which may be generic: none for the function
+    /// type that `append` makes up.
+    pub sig: Option<TypeId>,
+    /// The type arguments that are given, fewer than the type
+    /// parameters.
+    pub targs: Vec<TypeId>,
+    /// The index expression that writes them.
+    pub xlist: Option<Indexed<'t>>,
+    /// The type arguments given to each argument that is a generic
+    /// function with too few of them, by the place of the argument.
+    pub atargs: Vec<Vec<TypeId>>,
+}
+
+impl Callee<'_> {
+    /// A function type `sig` that is called without type arguments.
+    pub fn plain(check: &Checker<'_>, sig: TypeId) -> Self {
+        Self {
+            params: Params::of(check, sig),
+            sig: Some(sig),
+            targs: Vec::new(),
+            xlist: None,
+            atargs: Vec::new(),
+        }
+    }
+}
+
 /// Checks the arguments `args` of the call `call`, which is `e`, of
-/// a function with the parameters `params`: Go's `arguments` while no
-/// function is generic.
+/// `callee`: Go's `arguments`. Where the function or an argument is
+/// generic, the type arguments are inferred, and the answer is the
+/// instance of the function.
 pub fn arguments(
     check: &mut Checker<'_>,
     (call, e): (CallExpr, ExprId),
-    params: &Params,
+    callee: &Callee<'_>,
     args: &mut [Operand],
-) {
-    let Some(Spread { npars, rest }) = spread(check, (call, e), params, args.len()) else {
-        return;
-    };
+) -> Option<TypeId> {
+    let params = &callee.params;
+    let Spread { npars, rest } = spread(check, (call, e), params, args.len())?;
     if args.len() != npars {
         count_error(check, call, params, args, npars);
-        return;
+        return None;
     }
+    let fixed = params.types.len().saturating_sub(1);
+    let param = |place: usize| match rest {
+        Some(elem) if place >= fixed => elem,
+        Some(_) | None => params
+            .types
+            .get(place)
+            .copied()
+            .unwrap_or_else(|| Basic::Invalid.id()),
+    };
+    let generic = callee
+        .sig
+        .is_some_and(|sig| is_generic_function(check.store, sig));
+    let generic_args: Vec<usize> = args
+        .iter()
+        .enumerate()
+        .filter(|(_, arg)| is_generic_function(check.store, arg.typ))
+        .map(|(at, _)| at)
+        .collect();
+    let (made, types) = if generic || !generic_args.is_empty() {
+        let all = (0..args.len()).map(param).collect();
+        let (inst, inferred) = infer_arguments(
+            check,
+            (call, e),
+            callee,
+            (all, rest.is_some()),
+            (args, &generic_args),
+        )?;
+        (inst, Some(inferred))
+    } else {
+        (None, None)
+    };
     if args.is_empty() {
-        return;
+        return made;
     }
     let context = format!("argument to {}", expr_text(check, Some(call.fun)));
-    let fixed = params.types.len().saturating_sub(1);
     for (place, a) in args.iter_mut().enumerate() {
-        let typ = match rest {
-            Some(elem) if place >= fixed => elem,
-            Some(_) | None => params
-                .types
-                .get(place)
-                .copied()
-                .unwrap_or_else(|| Basic::Invalid.id()),
-        };
+        let typ = types.as_ref().map_or_else(
+            || param(place),
+            |types| types.get(place).copied().unwrap_or(Basic::Invalid.id()),
+        );
         assignment(check, a, Some(typ), &context);
     }
+    made
 }
 
 /// How many parameters the arguments of a call must meet.

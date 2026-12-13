@@ -3,7 +3,7 @@
 
 use gotypes::{Basic, Info, Type, TypeId};
 
-use crate::arguments::{Params, arguments};
+use crate::arguments::{Callee, Params, arguments};
 use crate::ask::{identical, unders};
 use crate::assign::assignable_to;
 use crate::builtins::{Made, Site, record_made};
@@ -36,12 +36,18 @@ pub fn append(check: &mut Checker<'_>, x: &mut Operand, call: &mut Site<'_>) -> 
         vec![typ, y]
     } else {
         let slice = check.store.types.push(Type::Slice(elem));
-        let params = Params {
-            types: vec![typ, slice],
-            variadic: true,
+        let callee = Callee {
+            params: Params {
+                types: vec![typ, slice],
+                variadic: true,
+            },
+            sig: None,
+            targs: Vec::new(),
+            xlist: None,
+            atargs: Vec::new(),
         };
-        arguments(check, (call.call, call.e), &params, &mut call.args);
-        params.types
+        arguments(check, (call.call, call.e), &callee, &mut call.args);
+        callee.params.types
     };
     let made = Made {
         result: Some(typ),

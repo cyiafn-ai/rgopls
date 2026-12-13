@@ -10,7 +10,7 @@ use crate::implements::{Rule, Unmet, check};
 use crate::instance::{Entry, Instance};
 use crate::late::settle_bound;
 use crate::store::Store;
-use crate::subst::Subst;
+use crate::subst::substitute;
 use crate::tparams::type_params;
 use crate::typehash::instance_hash;
 use crate::types::{Alias, Named, Signature, Type};
@@ -362,9 +362,7 @@ fn substituted(
     if tparams.len() != targs.len() {
         return None;
     }
-    let mut subst = Subst::new(store, (&tparams, targs), expanding, ctxt);
-    let new = subst.typ(typ);
-    (!subst.broken()).then_some(new)
+    substitute(store, (&tparams, targs), expanding, ctxt, typ)
 }
 
 /// Go's `newAliasInstance`: the right-hand side is substituted at once.

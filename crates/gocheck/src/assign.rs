@@ -3,7 +3,7 @@
 
 use gotypes::{
     Basic, ChanDir, ObjId, Store, Type, TypeId, default_type, has_name, is_type_param, is_typed,
-    is_valid, resolve_under, settled, unalias, unmet_cause,
+    is_valid, resolve_under, resolved_under, settled, unalias, unmet_cause,
 };
 
 use crate::ask::{common_under, identical, is_interface, specific, under, unmet};
@@ -11,6 +11,7 @@ use crate::binary::is_plain_interface;
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::decl::{set_type, type_of};
+use crate::expr::{Aim, Desc, non_generic};
 use crate::funcs::{Asker, declare_wanted};
 use crate::operand::{Operand, operand_text, type_text};
 use crate::report::{error, span_of};
@@ -221,20 +222,51 @@ fn each_term(
     Ok(())
 }
 
-/// Asks for what is under the type `typ` that a value goes to: Go's
-/// `newTarget`, which looks for a function type there, to infer the
-/// type arguments of a generic function from. No function type is
-/// built, so nothing comes of the answer. The question stays, because
-/// a declared type keeps from it what it stands for: a type that is
+/// Asks what is under the type `typ` that a value goes to, as Go's
+/// `newTarget` does, where the value is no generic function and
+/// nothing comes of the answer. The question stays, because a
+/// declared type keeps from it what it stands for: a type that is
 /// later found to be inside itself is invalid only if nothing asked
 /// before.
-pub fn new_target(check: &mut Checker<'_>, typ: TypeId) {
+pub fn ask_target(check: &mut Checker<'_>, typ: TypeId) {
     if is_type_param(check.store, typ) {
         // Go asks what the types of the type set share.
         common_under(check.store, typ);
     } else {
         settled(check.store, |store| resolve_under(store, typ));
     }
+}
+
+/// What a value goes to that has the type `typ` and is described by
+/// `desc`, after [`ask_target`]. None where no function type can be
+/// under the type, so that most values take the common path.
+pub fn aim_at<'a>(check: &mut Checker<'_>, typ: TypeId, desc: Desc<'a>) -> Option<Aim<'a>> {
+    ask_target(check, typ);
+    let named = matches!(
+        check.store.types.get(typ),
+        Type::Signature(_) | Type::Named(_) | Type::Alias(_) | Type::TypeParam(_)
+    );
+    named.then_some(Aim { typ, desc })
+}
+
+/// The function type under the type `typ` that a value goes to, from
+/// which the type arguments of a generic function are inferred: Go's
+/// `newTarget`, with the question of [`ask_target`].
+pub fn new_target(check: &mut Checker<'_>, typ: TypeId) -> Option<TypeId> {
+    if let Type::Signature(_) = check.store.types.get(typ) {
+        return Some(typ);
+    }
+    let under = if is_type_param(check.store, typ) {
+        // Go asks what the types of the type set share.
+        common_under(check.store, typ)
+    } else if matches!(check.store.types.get(typ), Type::Named(_) | Type::Alias(_)) {
+        settled(check.store, |store| {
+            resolved_under(store, typ).or_else(|| gotypes::under(store, typ))
+        })
+    } else {
+        return None;
+    };
+    under.filter(|&under| matches!(check.store.types.get(under), Type::Signature(_)))
 }
 
 /// Checks that the operand `x` can be assigned to a variable of the
@@ -282,10 +314,13 @@ pub fn assignment(check: &mut Checker<'_>, x: &mut Operand, target: Option<TypeI
             }
         }
     }
-    let Some(target) = target else {
+    // A generic function goes only where its type arguments can be
+    // inferred from the type it goes to.
+    let aim = target.and_then(|typ| aim_at(check, typ, Desc::Text(&context)));
+    non_generic(check, aim.as_ref(), x);
+    let (Some(target), true) = (target, x.is_valid()) else {
         return;
     };
-    new_target(check, target);
     if let Err(Unassignable { code, cause }) = assignable_to(check, x, target, true) {
         let colon = if cause.is_empty() { "" } else { ": " };
         let msg = format!(

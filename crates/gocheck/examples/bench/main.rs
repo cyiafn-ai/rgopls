@@ -19,7 +19,7 @@ mod generics;
 mod imports;
 
 use funcs::{bodied, closure, declared, flowing, invoked, labelled, localized, ranged, switched};
-use generics::{aliased, generic, instance, parametrized};
+use generics::{aliased, generic, generic_call, instance, parametrized};
 use imports::{EXPORTS, IMPORTS, Known, exporting, importing, sizes};
 
 /// How many constants the large cases declare.
@@ -478,5 +478,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     timed("check/generics", vec![file((0..COUNT).map(generic))])?;
     timed("check/instances", vec![file((0..COUNT).map(instance))])?;
     timed("check/aliases", vec![file((0..COUNT).map(aliased))])?;
-    timed("check/tparams", vec![file((0..COUNT).map(parametrized))])
+    timed("check/tparams", vec![file((0..COUNT).map(parametrized))])?;
+    timed("check/gcalls", vec![file((0..COUNT).map(generic_call))])
 }

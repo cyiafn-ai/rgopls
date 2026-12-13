@@ -8,7 +8,6 @@ use crate::checker::Checker;
 use crate::code::Code;
 use crate::decl::{decl_of, obj_decl, type_of};
 use crate::expr::{expr_or_type, raw_expr};
-use crate::instances::{generic_function, generic_function_named};
 use crate::operand::{Mode, Operand};
 use crate::report::{error, span};
 use crate::resolve::ident_text;
@@ -122,9 +121,6 @@ pub fn ident(check: &mut Checker<'_>, x: &mut Operand, id: Id<Ident>, want_type:
         let name = ident_text(check, id);
         let msg = format!("{name} ({}) is not a type", object_kind(kind));
         error(check, span(check, id), Code::NotAType, msg);
-        if matches!(kind, ObjKind::Func { .. }) {
-            generic_function_named(check, obj);
-        }
         mark_used(check, obj, kind);
         return;
     }
@@ -190,7 +186,6 @@ fn operand_of(
         }
         ObjKind::Func { .. } => {
             add_decl_dep(check, obj);
-            generic_function(check, typ);
             x.mode = Mode::Value;
         }
         ObjKind::Nil => x.mode = Mode::Value,

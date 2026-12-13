@@ -30,6 +30,8 @@ mod deep;
 mod delayed;
 mod expr;
 mod flow;
+mod funcargs;
+mod funcinst;
 mod funcs;
 mod ident;
 mod imports;
