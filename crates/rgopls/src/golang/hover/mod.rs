@@ -9,7 +9,9 @@
 
 mod decl;
 mod expr;
+mod field;
 mod name;
+mod size;
 mod told;
 
 use gocheck::FileInfo;
@@ -21,7 +23,7 @@ use gosyntax::token::Token;
 use gotypes::{PkgId, Store};
 use protocol::{MapError, Range};
 
-pub use name::{Declaring, Sources};
+pub use name::{Belongs, Declaring, Sources};
 pub use told::{Detail, Form, Format, Told};
 
 use super::File;
@@ -56,11 +58,6 @@ pub enum Unbuilt {
     Constant,
     /// A name that means an object other than a variable.
     Object,
-    /// A name that means a field.
-    Field,
-    /// A name inside a selection that goes through embedded fields,
-    /// which gopls looks through for the type to link to.
-    Embedded,
     /// A name whose doc comment may hold a doc link, which gopls
     /// resolves to a place.
     DocLinks,

@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::io::Write;
 
 use gosyntax::ast::Pos;
-use gotypes::ObjId;
+use gotypes::{ObjId, Sizes};
 use jsonrpc::{Reply, ResponseError};
 use lsptypes::Value;
 use protocol::Range;
@@ -15,7 +15,7 @@ use super::lookup::{self, Asked, At, Read, UNPLACED};
 use super::server::Server;
 use crate::golang::definition::Unbuilt as Beside;
 use crate::golang::hover::{
-    self, Declaring, Detail, Form, Format, Hover, Sources, Told, Types, Unbuilt,
+    self, Belongs, Declaring, Detail, Form, Format, Hover, Sources, Told, Types, Unbuilt,
 };
 use crate::kind::Kind;
 use crate::load::Module;
@@ -69,10 +69,6 @@ const fn refusal(unbuilt: Unbuilt) -> &'static str {
         Unbuilt::TypeCase => "rgopls: hovers of the cases of a type switch are not built yet",
         Unbuilt::Constant => "rgopls: hovers of constants are not built yet",
         Unbuilt::Object => "rgopls: hovers of names other than variables are not built yet",
-        Unbuilt::Field => "rgopls: hovers of fields are not built yet",
-        Unbuilt::Embedded => {
-            "rgopls: hovers of names in selections through embedded fields are not built yet"
-        }
         Unbuilt::DocLinks => {
             "rgopls: hovers of names whose doc comment may hold a doc link are not built yet"
         }
@@ -155,8 +151,9 @@ fn resolved(module: &Module) -> String {
     format!("{}@{}", used.path, used.version)
 }
 
-/// What the server knows of the packages around a hovered file.
-struct Around<'a, W>(At<'a, W>);
+/// What the server knows of the packages around a hovered file, and
+/// the URI of that file.
+struct Around<'a, W>(At<'a, W>, &'a str);
 
 impl<W> std::fmt::Debug for Around<'_, W> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -174,20 +171,26 @@ impl<W: Write + Send> Sources for Around<'_, W> {
         let uri = placed.uri.as_str();
         let file = server.session.go_file(uri).ok()?;
         let package = in_deps(&view.packages.graph, held.package(), uri)?;
-        let module = package
-            .module
-            .as_deref()
-            .filter(|module| !module.version.is_empty());
+        let module = match package.module.as_deref() {
+            None => Belongs::Nothing,
+            Some(module) if module.version.is_empty() => Belongs::Module,
+            Some(module) => Belongs::Versioned(module.path.clone(), resolved(module)),
+        };
         Some(Declaring {
             file,
             pos: Pos::at(u32::try_from(placed.offset).ok()?),
+            here: uri == self.1,
             for_test: !package.for_test.as_str().is_empty(),
-            module: module.map(|module| (module.path.clone(), resolved(module))),
+            module,
         })
     }
 
     fn private(&self, path: &str) -> bool {
         globs_match_path(&self.0.view.folder.env.goprivate, path)
+    }
+
+    fn sizes(&self) -> Sizes {
+        self.0.held.package().sizes
     }
 }
 
@@ -213,7 +216,7 @@ fn in_go<W: Write + Send>(
         let types = Types {
             store: at.view.typed.store(),
             pkg: at.held.pkg(),
-            sources: &Around(at),
+            sources: &Around(at, uri),
         };
         hover::of(file, at.info, types, selection)
     })?;

@@ -127,6 +127,15 @@ fn the_seeds_with_hovers_of_variables_get_the_answers_of_gopls() {
     assert_eq!(sessions, Ok(17));
 }
 
+/// The seeds in which an editor asks for the hovers of fields: their
+/// tags, sizes and offsets at their declarations, the embedded fields
+/// a selection goes through, and the type a link names.
+#[test]
+fn the_seeds_with_hovers_of_fields_get_the_answers_of_gopls() {
+    let sessions = recorded::compare_on(8, include_bytes!("hoveredfield.tsv"), answer);
+    assert_eq!(sessions, Ok(6));
+}
+
 /// gopls shows the value of a constant, the character that a literal
 /// stands for and the declaration of what a name means. None of that
 /// is built.
@@ -157,19 +166,10 @@ fn hovers_of_constants_and_names_are_refused() {
 /// built. The seeds have none of them; changed to one, each is
 /// refused.
 #[test]
-fn hovers_of_fields_and_resolved_links_are_refused() {
+fn hovers_with_resolved_links_are_refused() {
     let recorded = include_bytes!("hoveredvar.tsv");
-    let shown = r#"// Shown is a package variable.\\n// It has two sentences, e.g. this one.\\nvar Shown = lib.New(\\\"x\\\")"#;
-    let field = r"var _ = struct {\\n\\tA int\\n    Shown int\\n}{}";
     let off = r#"\"linksInHover\":false"#;
-    let cases: [Case<'_>; 4] = [
-        (0, shown, field, "hovers of fields"),
-        (
-            0,
-            "Five.N = 1",
-            "Five.Name = 1",
-            "hovers of names in selections through embedded fields",
-        ),
+    let cases: [Case<'_>; 2] = [
         (
             0,
             "// x is local.",

@@ -969,33 +969,34 @@ func (s session) answer() string {
 // because a file that a test includes must stay under a megabyte.
 func seedGroups() map[string][][][]step {
 	return map[string][][][]step{
-		"sessions":    {sessionSeeds, misfitSeeds(), editorSeeds()},
-		"settings":    {configuredSeeds(), changeSeeds()},
-		"progress":    {progressSeeds()},
-		"documents":   {documentSeeds()},
-		"folders":     {folderSeeds()},
-		"goenv":       {goenvSeeds()},
-		"loads":       {loadSeeds()},
-		"kept":        {keptSeeds()},
-		"files":       {fileSeeds()},
-		"asked":       {askedSeeds()},
-		"taken":       {takenSeeds()},
-		"retuned":     {retunedSeeds()},
-		"landed":      {landedSeeds()},
-		"reloaded":    {reloadedSeeds()},
-		"folded":      {foldedSeeds()},
-		"selected":    {selectedSeeds()},
-		"symbolled":   {symbolledSeeds()},
-		"formatted":   {formattedSeeds()},
-		"typed":       {typedSeeds()},
-		"highlit":     {highlitSeeds()},
-		"defined":     {definedSeeds()},
-		"referenced":  {referencedSeeds()},
-		"hovered":     {hoveredSeeds()},
-		"hoveredexpr": {hoveredExprSeeds()},
-		"hoveredvar":  {hoveredVarSeeds()},
-		"swept":       {referencedTokenSeeds(false)},
-		"sweptlib":    {referencedTokenSeeds(true)},
+		"sessions":     {sessionSeeds, misfitSeeds(), editorSeeds()},
+		"settings":     {configuredSeeds(), changeSeeds()},
+		"progress":     {progressSeeds()},
+		"documents":    {documentSeeds()},
+		"folders":      {folderSeeds()},
+		"goenv":        {goenvSeeds()},
+		"loads":        {loadSeeds()},
+		"kept":         {keptSeeds()},
+		"files":        {fileSeeds()},
+		"asked":        {askedSeeds()},
+		"taken":        {takenSeeds()},
+		"retuned":      {retunedSeeds()},
+		"landed":       {landedSeeds()},
+		"reloaded":     {reloadedSeeds()},
+		"folded":       {foldedSeeds()},
+		"selected":     {selectedSeeds()},
+		"symbolled":    {symbolledSeeds()},
+		"formatted":    {formattedSeeds()},
+		"typed":        {typedSeeds()},
+		"highlit":      {highlitSeeds()},
+		"defined":      {definedSeeds()},
+		"referenced":   {referencedSeeds()},
+		"hovered":      {hoveredSeeds()},
+		"hoveredexpr":  {hoveredExprSeeds()},
+		"hoveredvar":   {hoveredVarSeeds()},
+		"hoveredfield": {hoveredFieldSeeds()},
+		"swept":        {referencedTokenSeeds(false)},
+		"sweptlib":     {referencedTokenSeeds(true)},
 	}
 }
 
@@ -1003,7 +1004,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined", "referenced", "swept", "sweptlib", "hovered", "hoveredexpr", "hoveredvar"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined", "referenced", "swept", "sweptlib", "hovered", "hoveredexpr", "hoveredvar", "hoveredfield"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)

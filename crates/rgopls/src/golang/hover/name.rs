@@ -1,15 +1,15 @@
 //! The hover of a name that means an object, as far as it is built:
-//! variables but fields, and the name of a type switch.
+//! variables, fields among them, and the name of a type switch.
 
 use std::sync::Arc;
 
 use gocheck::FileInfo;
-use gosyntax::ast::{CommentGroup, Expr, ExprId, Id, Ident, Node, Pos};
+use gosyntax::ast::{CommentGroup, ExprId, Id, Ident, Node, Pos};
 use gotypes::path as import_path;
-use gotypes::{ObjId, ObjKind, Spelling, Store, TypeId, object_string, object_string_as};
+use gotypes::{ObjId, ObjKind, Sizes, Spelling, Store, TypeId, object_string, object_string_as};
 
 use super::super::objects;
-use super::{File, Hover, Told, Types, Unbuilt, decl, renamed};
+use super::{File, Hover, Told, Types, Unbuilt, decl, field, renamed, size};
 
 /// Where an object is declared, as the server knows it.
 #[derive(Debug)]
@@ -18,12 +18,26 @@ pub struct Declaring {
     pub file: Arc<File>,
     /// Where its name starts in the file.
     pub pos: Pos,
+    /// Whether the file is the hovered one.
+    pub here: bool,
+
     /// Whether the package of the file that the package of the
     /// hovered file depends on is a test variant.
     pub for_test: bool,
-    /// The path of its module and what a link writes in its place,
-    /// for a module with a version.
-    pub module: Option<(String, String)>,
+    /// The module of the package of the file.
+    pub module: Belongs,
+}
+
+/// What a package belongs to, as far as a link asks.
+#[derive(Debug)]
+pub enum Belongs {
+    /// No module: the standard library, or a package of GOPATH mode.
+    Nothing,
+    /// A module without a version.
+    Module,
+    /// A module with a version: its path and what a link writes in
+    /// its place.
+    Versioned(String, String),
 }
 
 /// What the server knows of the packages around the hovered file.
@@ -32,6 +46,8 @@ pub trait Sources: std::fmt::Debug {
     fn declaring(&self, obj: ObjId) -> Option<Declaring>;
     /// Whether the setting `GOPRIVATE` covers the import path `path`.
     fn private(&self, path: &str) -> bool;
+    /// The sizes of types for the hovered package.
+    fn sizes(&self) -> Sizes;
 }
 
 /// Whether `obj` is declared in the scope of its package: x/tools'
@@ -63,31 +79,25 @@ fn exported_named(store: &Store, typ: TypeId) -> Option<ObjId> {
 }
 
 /// The receiver gopls's `searchForEnclosing` finds for a name in the
-/// innermost selector around it. `Err` where the selection goes through
-/// embedded fields, which is not built.
-fn enclosing(info: &FileInfo, store: &Store, path: &[Node]) -> Result<Option<ObjId>, Unbuilt> {
-    let selector = path.iter().rev().find_map(|&node| {
-        if let Node::Expr(x) = node
-            && let Expr::Selector(id) = x.kind()
-        {
-            Some(id)
-        } else {
-            None
-        }
-    });
-    let Some(selection) = selector.and_then(|id| info.selection(id)) else {
-        return Ok(None);
-    };
-    if selection.index.as_slice().len() > 1 {
-        return Err(Unbuilt::Embedded);
-    }
-    Ok(exported_named(store, selection.recv))
+/// innermost selector around it: the last exported defined type on the
+/// way from the operand through the embedded fields.
+fn enclosing(info: &FileInfo, store: &Store, path: &[Node]) -> Option<ObjId> {
+    let selection = field::selector(path).and_then(|id| info.selection(id))?;
+    let through = field::implicit(store, selection).into_iter();
+    let types = through.filter_map(|field| store.objects.get(field)?.typ);
+    std::iter::once(selection.recv)
+        .chain(types)
+        .filter_map(|typ| exported_named(store, typ))
+        .last()
 }
+
+/// The name of a link, its path and its anchor.
+type Link = (String, String, String);
 
 /// The name of the link, its path and its anchor for the object
 /// `obj` of the package `pkg`, as gopls computes them before it asks
 /// whether the path is private.
-fn link(store: &Store, obj: ObjId, recv: Option<ObjId>) -> (String, String, String) {
+fn link(store: &Store, obj: ObjId, recv: Option<ObjId>) -> Link {
     let Some(object) = store.objects.get(obj) else {
         return Default::default();
     };
@@ -141,8 +151,42 @@ fn doc_text(file: &File, group: Option<Id<CommentGroup>>) -> Result<String, Unbu
     Ok(String::from_utf8_lossy(&group.text(tree, src)).into_owned())
 }
 
-/// The hover of the variable `obj`, which is no field, named at
-/// `path` of `file`.
+/// The name of the link of the variable `obj`, its path and its anchor,
+/// with the receiver `recv`, as gopls shows them for the declaration
+/// `declaring`. `Err` for a name of the standard library, which gopls
+/// gives a footer.
+fn linked(
+    types: Types<'_>,
+    obj: ObjId,
+    recv: Option<ObjId>,
+    declaring: &Declaring,
+) -> Result<Link, Unbuilt> {
+    let store = types.store;
+    let Some(object) = store.objects.get(obj) else {
+        return Ok(Default::default());
+    };
+    let pkg_path = object.pkg.map_or("", |pkg| import_path(store, pkg));
+    let exported = store.names.is_exported(object.name);
+    // gopls adds the Go version that brought an exported symbol of the
+    // standard library, which it knows by the path of its package.
+    let dotless = !pkg_path.split('/').next().unwrap_or_default().contains('.');
+    let std = matches!(declaring.module, Belongs::Nothing) && dotless;
+    if exported && (object.is_field() || package_level(store, obj)) && std {
+        return Err(Unbuilt::Std);
+    }
+    let (symbol_name, link_path, link_anchor) = link(store, obj, recv);
+    let link_path = if declaring.for_test || types.sources.private(&link_path) {
+        String::new()
+    } else if let Belongs::Versioned(module, resolved) = &declaring.module {
+        link_path.replacen(module.as_str(), resolved, 1)
+    } else {
+        link_path
+    };
+    Ok((symbol_name, link_path, link_anchor))
+}
+
+/// The hover of the variable `obj`, a field or not, named at `path`
+/// of `file`.
 fn variable(
     file: &File,
     info: &FileInfo,
@@ -152,38 +196,47 @@ fn variable(
 ) -> Result<Told, Unbuilt> {
     let store = types.store;
     let declaring = types.sources.declaring(obj).ok_or(Unbuilt::Unplaced)?;
-    let documentation = doc_text(
-        &declaring.file,
-        decl::doc_comment(&declaring.file, declaring.pos),
-    )?;
+    let declared = decl::declared(&declaring.file, declaring.pos);
+    let documentation = doc_text(&declaring.file, declared.doc)?;
     let renamed = renamed(file);
-    let signature = object_string(store, obj, Spelling::file(types.pkg, &renamed));
-    let recv = enclosing(info, store, path)?;
-    let (symbol_name, link_path, link_anchor) = link(store, obj, recv);
-    let pkg_path = store
+    let spelling = Spelling::file(types.pkg, &renamed);
+    let mut signature = object_string(store, obj, spelling);
+    let is_field = store
         .objects
         .get(obj)
-        .and_then(|object| object.pkg)
-        .map_or("", |pkg| import_path(store, pkg));
-    let exported = store
-        .objects
-        .get(obj)
-        .is_some_and(|object| store.names.is_exported(object.name));
-    // gopls adds the Go version that brought an exported symbol of the
-    // standard library.
-    let std = !pkg_path.split('/').next().unwrap_or_default().contains('.');
-    if exported && package_level(store, obj) && std {
-        return Err(Unbuilt::Std);
-    }
-    let link_path = if declaring.for_test || types.sources.private(&link_path) {
-        String::new()
-    } else if let Some((module, resolved)) = &declaring.module {
-        link_path.replacen(module.as_str(), resolved, 1)
+        .is_some_and(gotypes::Object::is_field);
+    let recv = if is_field {
+        signature.push_str(&field::through(store, info, path, spelling));
+        field::declaring_type(store, obj, &declaring.file, declared).filter(|&recv| {
+            store
+                .objects
+                .get(recv)
+                .is_some_and(|object| store.names.is_exported(object.name))
+        })
     } else {
-        link_path
+        None
     };
+    let recv = recv.or_else(|| enclosing(info, store, path));
+    let single_line = signature.clone();
+    if let Some(tag) = field::tag(&declaring.file, declared) {
+        signature.push(' ');
+        signature.push_str(&tag);
+    }
+    let tree = file.tree();
+    let at_declaration = path
+        .last()
+        .is_some_and(|&node| tree.pos(node) == declaring.pos);
+    if is_field && declaring.here && at_declaration {
+        let fields = field::struct_fields(store, info, path);
+        let shown = size::size_offset(store, types.sources.sizes(), obj, fields);
+        if !shown.is_empty() {
+            signature.push_str(" // ");
+            signature.push_str(&shown);
+        }
+    }
+    let (symbol_name, link_path, link_anchor) = linked(types, obj, recv, &declaring)?;
     Ok(Told {
-        single_line: signature.clone(),
+        single_line,
         signature,
         synopsis: String::from_utf8_lossy(&doccomment::synopsis(documentation.as_bytes()))
             .into_owned(),
@@ -230,12 +283,10 @@ pub fn named(
     let Some(object) = store.objects.get(obj) else {
         return Hover::Nothing;
     };
-    let told = if !matches!(object.kind, ObjKind::Var { .. }) {
-        Err(Unbuilt::Object)
-    } else if object.is_field() {
-        Err(Unbuilt::Field)
-    } else {
+    let told = if matches!(object.kind, ObjKind::Var { .. }) {
         variable(file, info, types, obj, path)
+    } else {
+        Err(Unbuilt::Object)
     };
     match told {
         Ok(told) => Hover::Told(range, Box::new(told)),

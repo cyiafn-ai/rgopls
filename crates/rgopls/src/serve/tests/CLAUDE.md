@@ -31,7 +31,7 @@
   that a package to search is left unchecked when no file of it
   holds the name asked about.
 - `hovered.rs` does the same with `hovered.tsv`,
-  `hoveredexpr.tsv` and `hoveredvar.tsv`, the seeds in which an editor asks for hovers,
+  `hoveredexpr.tsv`, `hoveredvar.tsv` and `hoveredfield.tsv`, the seeds in which an editor asks for hovers,
   and tests each answer that says a hover is not built by changing a
   seed.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
@@ -217,6 +217,12 @@
   receiver, the variable of a type-switch case, in each format with
   each detail and with `linksInHover` and `linkTarget` changed, in a
   file that imports the library with no name, and in a test variant.
+  `hoveredfield.tsv` is for the hover of a field: at declarations with
+  tags, docs and sizes of each kind (below ten, between size classes,
+  past a type parameter, recursive), at uses through embedded fields
+  of this package and the library, in a module whose path has no dot,
+  and at a use placed at the offset of the declaration in another
+  file.
   `referenced.tsv` is for `textDocument/references`,
   in the folder `refs`: without a view, files on disk, names in
   their package, in the packages that import it and in those

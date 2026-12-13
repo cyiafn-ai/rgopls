@@ -5,6 +5,7 @@ definition/branch_issue73797.txt
 definition/issue78553.txt
 definition/nearby.txt
 definition/return.txt
+definition/standalone.txt
 diagnostics/initcycle.txt
 diagnostics/issue59005.txt
 diagnostics/issue60544.txt
@@ -24,12 +25,17 @@ highlight/highlight_kind.txt
 highlight/issue68918.txt
 highlight/issue79335.txt
 highlight/switchbreak.txt
+hover/aliaspointer.txt
 hover/issue74361.txt
+hover/issue75975.txt
+hover/issue78553.txt
 hover/return.txt
+hover/structfield.txt
 modfile/godebug_bad.txt
 references/crosspackage.txt
 references/intrapackage.txt
 references/issue60369.txt
+references/issue61618.txt
 references/issue76872.txt
 references/shadow.txt
 references/typeswitch.txt

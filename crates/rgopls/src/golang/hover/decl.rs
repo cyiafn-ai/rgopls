@@ -197,9 +197,25 @@ fn choose(file: &File, info: DeclInfo) -> Option<Id<CommentGroup>> {
     }
 }
 
-/// The doc comment gopls shows for the object whose name in `file`
-/// starts at `pos`, if there is one.
-pub fn doc_comment(file: &File, pos: gosyntax::ast::Pos) -> Option<Id<CommentGroup>> {
+/// What gopls reads of the declaration of an object.
+#[derive(Clone, Copy, Debug)]
+pub struct Declared {
+    /// The doc comment it shows.
+    pub doc: Option<Id<CommentGroup>>,
+    /// The field that declares the object, for a field or a parameter.
+    pub field: Option<Id<Field>>,
+    /// The specification around the name.
+    pub spec: Option<SpecId>,
+}
+
+/// What gopls reads of the declaration of the object whose name in
+/// `file` starts at `pos`.
+pub fn declared(file: &File, pos: gosyntax::ast::Pos) -> Declared {
     let path = innermost(file.tree(), file.src().len(), pos, pos);
-    choose(file, decl_info(file.tree(), &path))
+    let info = decl_info(file.tree(), &path);
+    Declared {
+        doc: choose(file, info),
+        field: info.field,
+        spec: info.spec,
+    }
 }
