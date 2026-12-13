@@ -317,6 +317,7 @@ impl<T: Texts> Pass<'_, T> {
             // gopls names the package as the `go` command does, so
             // that a file of another name is an error.
             name: &package.name,
+            ignore_func_bodies: false,
         };
         let path = package.pkg_path.as_str();
         match check(&mut self.typed.store, &conf, path, &sources) {

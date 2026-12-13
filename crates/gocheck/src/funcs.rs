@@ -231,7 +231,7 @@ pub fn func_decl(check: &mut Checker<'_>, obj: ObjId, id: Id<FuncDecl>) {
         let msg = "generic function is missing function body".to_owned();
         soft_error(check, span(check, written.name), Code::BadDecl, msg);
     }
-    if let Some(body) = written.body {
+    if let Some(body) = written.body.filter(|_| !check.conf.ignore_func_bodies) {
         let action = Delayed::FuncBody {
             file: check.env.file,
             body,

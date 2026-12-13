@@ -98,7 +98,7 @@ func (m imports) ImportFrom(path, dir string, _ types.ImportMode) (*types.Packag
 // the last one first, each with the ones after it to import, and
 // answers the first, or nothing when the Rust checker does not check
 // one of the others.
-func check(version string, all []group) *checked {
+func check(version string, bodiless bool, all []group) *checked {
 	fset, files := parse(all)
 	loaded := imports{}
 	var c *checked
@@ -114,7 +114,7 @@ func check(version string, all []group) *checked {
 			Scopes:       map[ast.Node]*types.Scope{},
 			FileVersions: map[*ast.File]string{},
 		}
-		conf := types.Config{GoVersion: version, Importer: loaded, Error: func(err error) { c.errs = append(c.errs, err.(types.Error)) }}
+		conf := types.Config{GoVersion: version, IgnoreFuncBodies: bodiless, Importer: loaded, Error: func(err error) { c.errs = append(c.errs, err.(types.Error)) }}
 		c.pkg, _ = conf.Check(all[at].path, fset, files[at], c.info)
 		if !built(c) {
 			return nil
@@ -507,7 +507,8 @@ func (c *checked) scopes() string {
 }
 
 // observeCheck is the answer of a record "check": the program is
-// v=VERSION and one escaped source per file, and after a word of a
+// v=VERSION, the word nobodies if function bodies are not checked
+// (Go's IgnoreFuncBodies), and one escaped source per file, and after a word of a
 // colon and a path the files of a package at that path, which the
 // packages before it import. The answer has a part for
 // the errors, the expressions, the identifiers that declare, the
@@ -517,6 +518,10 @@ func (c *checked) scopes() string {
 // shortened by itself so that a difference names its part.
 func observeCheck(_ string, program []string) (answer string) {
 	version := strings.TrimPrefix(program[0], "v=")
+	bodiless := len(program) > 1 && program[1] == noBodies
+	if bodiless {
+		program = program[1:]
+	}
 	var sources []string
 	for _, word := range program[1:] {
 		if path, ok := strings.CutPrefix(word, ":"); ok {
@@ -547,7 +552,7 @@ func observeCheck(_ string, program []string) (answer string) {
 	if !plainFiles(files) {
 		return unbuilt
 	}
-	c := check(version, all)
+	c := check(version, bodiless, all)
 	if c == nil {
 		return unbuilt
 	}

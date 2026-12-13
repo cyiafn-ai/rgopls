@@ -291,6 +291,10 @@ pub fn close_imports(check: &mut Checker<'_>) {
 
 /// Reports each import that nothing uses: Go's `unusedImports`.
 pub fn unused_imports(check: &mut Checker<'_>) {
+    // Without the bodies most uses are not seen.
+    if check.conf.ignore_func_bodies {
+        return;
+    }
     for at in 0..check.imports.names.len() {
         let Some(&obj) = check.imports.names.get(at) else {
             return;

@@ -133,14 +133,18 @@ fn settled(outcomes: Vec<Outcome>) -> Result<Checked, String> {
 }
 
 /// The parts of the answer for the first package of `groups` at the
-/// Go version `version`, which can import the packages after it, or
+/// Go version `version`, with function bodies left out if `bodiless`,
+/// which can import the packages after it, or
 /// `unbuilt`, or `endless` for a package that the recorder does not
 /// show Go, or `overflow` for one that is declined for its depth,
 /// where Go's stack overflows, or `panic` where Go panics: what the
 /// recorder calls a record `check`. The packages are checked from
 /// the last to the first, and the word is the one of the first that
 /// has one, but `unbuilt`, which any package gives the record.
-pub(super) fn answer(version: &str, groups: &[Group]) -> Result<[String; 9], String> {
+pub(super) fn answer(
+    (version, bodiless): (&str, bool),
+    groups: &[Group],
+) -> Result<[String; 9], String> {
     let parsed = groups.iter().enumerate();
     let parsed: Vec<Parsing> = parsed.map(|(at, group)| Parsing::of(at, group)).collect();
     let sources = parsed.iter().zip(groups);
@@ -155,6 +159,7 @@ pub(super) fn answer(version: &str, groups: &[Group]) -> Result<[String; 9], Str
         let conf = Config {
             go_version: version,
             importer: Some(&loaded),
+            ignore_func_bodies: bodiless,
             ..Config::default()
         };
         rows.push(Files::new(sources, store.next_pos));

@@ -22,6 +22,14 @@ const RANDOM: [&[u8]; 3] = [
     include_bytes!("random3.tsv"),
 ];
 
+/// The packages by hand at the newest version and 400 random ones,
+/// recorded with function bodies left out.
+const BODILESS_RECORDED: [&[u8]; 3] = [
+    include_bytes!("bodiless.tsv"),
+    include_bytes!("bodiless2.tsv"),
+    include_bytes!("bodiless3.tsv"),
+];
+
 /// How many records of `parts` there are, all of which agree.
 fn agreeing(parts: &[&[u8]]) -> usize {
     let counts = parts
@@ -30,14 +38,20 @@ fn agreeing(parts: &[&[u8]]) -> usize {
     counts.sum()
 }
 
-/// The answer for the record `input`: the word `check`, the Go version
-/// and one word for each file, as the recorder shortens it.
+/// The word of a record after the Go version that says that function
+/// bodies are not checked, as the recorder's `-nobodies` writes it.
+const BODILESS: &str = "nobodies";
+
+/// The answer for the record `input`: the word `check`, the Go version,
+/// [`BODILESS`] if bodies are not checked, and one word for each file,
+/// as the recorder shortens it.
 fn observed(input: &[u8]) -> String {
     let observe = || {
         let input = std::str::from_utf8(input).ok()?;
-        let mut words = input.split(' ');
+        let mut words = input.split(' ').peekable();
         let version = words.nth(1)?.strip_prefix("v=")?;
-        Some(match answer(version, &groups(words)?) {
+        let bodiless = words.next_if_eq(&BODILESS).is_some();
+        Some(match answer((version, bodiless), &groups(words)?) {
             Ok(parts) => parts.map(recorded::shorten).join(" | "),
             Err(unbuilt) => unbuilt,
         })
@@ -57,6 +71,11 @@ fn the_random_packages_agree() {
 }
 
 #[test]
+fn the_packages_without_bodies_agree() {
+    assert_eq!(agreeing(&BODILESS_RECORDED), 2038);
+}
+
+#[test]
 fn a_recorded_file_agrees() {
     recorded::compare_file_among("GOCHECK_FIXTURES", observed).unwrap();
 }
@@ -70,8 +89,10 @@ fn one_package_in_full() {
         return;
     };
     let version = std::env::var("GOCHECK_VERSION").unwrap_or_default();
-    let groups = groups(source.split(' ')).unwrap();
-    let parts =
-        answer(&version, &groups).unwrap_or_else(|unbuilt| [(); 9].map(|()| unbuilt.clone()));
+    let mut words = source.split(' ').peekable();
+    let bodiless = words.next_if_eq(&BODILESS).is_some();
+    let groups = groups(words).unwrap();
+    let parts = answer((&version, bodiless), &groups)
+        .unwrap_or_else(|unbuilt| [(); 9].map(|()| unbuilt.clone()));
     std::fs::write(out, parts.join("\n--\n")).unwrap();
 }

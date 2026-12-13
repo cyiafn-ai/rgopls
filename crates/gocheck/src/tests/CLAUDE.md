@@ -29,8 +29,11 @@
   answers for the 1,558 packages written by hand, each at two Go
   versions, and for 3 at a version of their own. `random.tsv`,
   `random2.tsv` and `random3.tsv` are what it wrote with `-gate
-  random`, 400 each of 1,200 random packages. They are seven files
-  because one may not pass a million bytes.
+  random`, 400 each of 1,200 random packages. `bodiless.tsv`,
+  `bodiless2.tsv` and `bodiless3.tsv` are what it wrote with `-gate
+  bodiless`, in thirds: the packages by hand at the newest version and
+  400 random ones, checked without function bodies. They are ten
+  files because one may not pass a million bytes.
 - `deep.rs` tests nesting past one stack: parentheses, chains of
   operators, constants that refer to the next one, pointer types, and
   the deepest chain that is checked beside the first that is not.
