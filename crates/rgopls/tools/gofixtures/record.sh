@@ -21,7 +21,8 @@
 #                              src/metadata/graphs.tsv,
 #                              src/filters/seeds.tsv,
 #                              src/golang/folding.tsv, selection.tsv,
-#                              enclosing.tsv and highlight.tsv, and
+#                              enclosing.tsv, highlight.tsv and
+#                              objectpath.tsv, and
 #                              src/golang/mend/mended.tsv and
 #                              src/golang/symbols/symbols.tsv
 #   record.sh all > FILE       records 30,000 argument lists for RGOPLS_LINES
@@ -45,6 +46,9 @@
 #                              for definitions, for RGOPLS_SESSIONS
 #   record.sh highlight > FILE records what gopls highlights in 3,000
 #                              files, for RGOPLS_HIGHLIGHT
+#   record.sh objectpath > FILE records the object paths of the
+#                              identifiers of 30,000 files, for
+#                              RGOPLS_OBJECTPATH
 #   record.sh settings > FILE  records 100,000 inputs of Options.Set for
 #                              RGOPLS_SETTINGS
 #   record.sh changes > FILE   records whether the options of a folder
@@ -133,6 +137,7 @@ seeds)
     "$work/dump" -src "$work/src" -selection=0 > "$crate/src/golang/selection.tsv"
     "$work/dump" -src "$work/src" -enclosing=0 > "$crate/src/golang/enclosing.tsv"
     "$work/dump" -src "$work/src" -highlight=0 > "$crate/src/golang/highlight.tsv"
+    "$work/dump" -src "$work/src" -objectpath=0 > "$crate/src/golang/objectpath/objectpath.tsv"
     "$work/dump" -src "$work/src" -mended=0 > "$crate/src/golang/mend/mended.tsv"
     "$work/dump" -src "$work/src" -symbols=0 > "$crate/src/golang/symbols/symbols.tsv"
     ;;
@@ -148,6 +153,7 @@ typed) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=typed ;;
 highlit) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=highlit ;;
 defined) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=defined ;;
 highlight) "$work/dump" -src "$work/src" -highlight=3000 ;;
+objectpath) "$work/dump" -src "$work/src" -objectpath=30000 ;;
 settings) "$work/dump" -src "$work/src" -settings=100000 ;;
 changes) "$work/dump" -src "$work/src" -changes=60000 ;;
 views) "$work/dump" -views=200000 ;;
@@ -161,7 +167,7 @@ enclosing) "$work/dump" -src "$work/src" -enclosing=30000 ;;
 mended) "$work/dump" -src "$work/src" -mended=30000 ;;
 symbols) "$work/dump" -src "$work/src" -symbols=30000 ;;
 *)
-    echo "usage: record.sh table|seeds|all|sessions|landed|folded|selected|symbolled|formatted|typed|highlit|defined|settings|changes|views|constraints|listed|graphs|filters|folding|selection|enclosing|mended|symbols|highlight|bench" >&2
+    echo "usage: record.sh table|seeds|all|sessions|landed|folded|selected|symbolled|formatted|typed|highlit|defined|settings|changes|views|constraints|listed|graphs|filters|folding|selection|enclosing|mended|symbols|highlight|objectpath|bench" >&2
     exit 2
     ;;
 esac

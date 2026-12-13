@@ -39,6 +39,9 @@ can do, and asks here. An answer that needs types is handed what
 - `definition/` is where a selection leads: gopls's
   `golang.Definition` as far as the file and its types say, and what
   it reads of the texts of other files.
+- `objectpath/` is the name of an object within its package, by
+  which gopls finds its uses in other packages: `objectpath.For` of
+  x/tools. No request asks for it yet.
 - `fmtstr.rs` is `parse`, the directives of a format string with the
   arguments they format: `internal/fmtstr` of x/tools, as far as the
   highlights need it.
@@ -183,7 +186,7 @@ gopls on all 30,399 files of `record.sh selection`, broken or not,
 after the repair was ported.
 
 Highlights: see `highlight/CLAUDE.md`. Definitions: see
-`definition/CLAUDE.md`.
+`definition/CLAUDE.md`. Object paths: see `objectpath/CLAUDE.md`.
 
 Folding:
 

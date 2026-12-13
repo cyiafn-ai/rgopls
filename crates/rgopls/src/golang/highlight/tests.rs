@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use gocheck::{Config, Importer, Source, check};
 use gotypes::{PkgId, Store};
 use protocol::{Position, Range};
-use recorded::compare_partial;
+use recorded::{compare_file_partial, compare_partial};
 
 use super::super::File;
 use super::super::tests::question;
@@ -102,10 +102,5 @@ fn the_seeds_are_highlighted_as_in_gopls() {
 
 #[test]
 fn highlight_agrees() {
-    let Some(recorded) = recorded::file("RGOPLS_HIGHLIGHT").unwrap() else {
-        return;
-    };
-    let compared = compare_partial(&recorded, highlighted).unwrap();
-    assert!(compared.records >= 3_000, "{compared:?}");
-    assert!(compared.unanswered * 20 <= compared.records, "{compared:?}");
+    compare_file_partial("RGOPLS_HIGHLIGHT", highlighted, 3_000, 20).unwrap();
 }

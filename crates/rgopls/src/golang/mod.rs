@@ -9,6 +9,7 @@ pub mod fmtstr;
 pub mod folding;
 pub mod highlight;
 pub mod mend;
+pub mod objectpath;
 pub mod objects;
 pub mod selection;
 pub mod symbols;

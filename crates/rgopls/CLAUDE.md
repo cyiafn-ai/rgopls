@@ -116,6 +116,11 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   (`dump/highlight.go`, with the seeds in `dump/highlightseeds.go`),
   for `RGOPLS_HIGHLIGHT=FILE cargo test --release -p rgopls
   highlight_agrees`.
+  `record.sh objectpath > FILE` records the paths that x/tools'
+  `objectpath.For` gives the objects of 30,000 such files
+  (`dump/objectpath.go`, with the seeds in
+  `dump/objectpathseeds.go`), for `RGOPLS_OBJECTPATH=FILE cargo test
+  --release -p rgopls objectpath_agrees`.
   `record.sh symbols > FILE` records the document symbols gopls finds
   in 30,000 such files (`dump/symbols.go`), for
   `RGOPLS_SYMBOLS=FILE cargo test --release -p rgopls symbols_agree`.
