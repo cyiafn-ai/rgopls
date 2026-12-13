@@ -2,6 +2,8 @@
 //! [`parse()`] reads the text of a doc comment as `Parser.Parse` does,
 //! [`Doc::comment`] writes it in the standard form, as `Printer.Comment`
 //! does, and [`Doc::markdown`] as Markdown, as `Printer.Markdown` does.
+//! [`synopsis()`] is the first sentence of a comment, Go's
+//! `doc.Synopsis`.
 //!
 //! The text is a comment without its markers, a `\n` after each line.
 //! A doc comment has paragraphs, headings (`# Title`), code blocks
@@ -20,6 +22,7 @@ mod parse;
 mod print;
 mod spans;
 mod stdpkgs;
+mod synopsis;
 mod text;
 mod url;
 
@@ -27,6 +30,7 @@ mod url;
 mod tests;
 
 pub use parse::parse;
+pub use synopsis::synopsis;
 
 /// A range of a vector of a [`Doc`], or of the bytes it holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

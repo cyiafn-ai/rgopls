@@ -16,7 +16,9 @@
 // listed in more and found, a doc link between each two kinds of
 // characters and to each directory of GOROOT/src, and then 400 random
 // texts that start from the testdata alone. Without -seeds the inputs
-// are -n texts: random ones, and seeds after random edits. With -std
+// are -n texts: random ones, and seeds after random edits. With
+// -markdown the answer is gopls's Markdown and with -synopsis Go's
+// doc.Synopsis, the first sentence. With -std
 // they are the doc comments of the standard library, as gofmt hands
 // them over.
 package main
@@ -25,6 +27,7 @@ import (
 	"bufio"
 	"flag"
 	"fmt"
+	"go/doc"
 	"go/doc/comment"
 	"go/parser"
 	"go/token"
@@ -62,6 +65,9 @@ func markdown(text string) string {
 	}
 	return string(pr.Markdown(p.Parse(text)))
 }
+
+// synopsis is the first sentence as gopls takes it for a hover.
+func synopsis(text string) string { return doc.Synopsis(text) }
 
 func check(err error) {
 	if err != nil {
@@ -236,8 +242,22 @@ func seeds() []string {
 	all := append(sections(), more...)
 	all = append(all, found...)
 	all = append(all, around()...)
-	return append(all, packages()...)
+	all = append(all, packages()...)
+	return append(all, sentences...)
 }
+
+// sentences are texts for doc.Synopsis: where a first sentence ends,
+// the notices it drops, and what a first block may be.
+var sentences = []string{
+	"A. B. c", "a. b", "A. b", "AB. c", "aA. b", "x" + stop + "y", "x．y", "x.\\ny", "x.\ny", "x.\ty", "x.\ry",
+	"Copyright 2020. x", "COPYRIGHT", "copyrİght x", "All Rights reserved", "all  rights", "author: x", "Authors. x", " copyright", "Kopyright", "copyrigh",
+	"x [a] y.\n\n[a]: http://x", "x [a] y\n\n[a]: http://x\n", "x [a] y\n\n[a]: http://x\n[b]: http://y\n\nz [b]", "  x   y  \n z.", "x\xffy. z", "\xff. z", upperE + ". x", "a" + upperE + ". x", upperE + upperE + ". x",
+	"x. ", ".", " .", ". x", "a.b. c", "e.g. this", "U.S. x", "ok U.S.A. yes", "- item", "1. x", "x\n\n\tcode", "x\n# H", "# H", "# H. x", "\tcode. x", "x" + nbsp + "y. z", "x." + nbsp + "y", " \n\t ", "http://h/x. y", "[os.File] is. x", "``q''. x",
+}
+
+// notices are pieces that make a random text start like a notice or
+// end a sentence, for -synopsis.
+var notices = []string{"Copyright", "copyright ", "All rights", "Author", ". ", ". ", "A", "B.", "．", "İ"}
 
 var pieces = []string{
 	"a", "b", "Head", "word", "x", "os", "File", "1", "23", eacute, upperE,
@@ -313,6 +333,7 @@ func std() []string {
 func main() {
 	onlySeeds := flag.Bool("seeds", false, "record the seeds")
 	asMarkdown := flag.Bool("markdown", false, "record the Markdown that gopls makes in place of the standard form")
+	asSynopsis := flag.Bool("synopsis", false, "record the first sentence, Go's doc.Synopsis, in place of the standard form")
 	onlyStd := flag.Bool("std", false, "record the comments of the standard library")
 	n := flag.Int("n", 300000, "how many random texts to record")
 	seed := flag.Int64("seed", 1, "the seed of the random texts")
@@ -324,6 +345,9 @@ func main() {
 		if *asMarkdown {
 			made = markdown(text)
 		}
+		if *asSynopsis {
+			made = synopsis(text)
+		}
 		fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(text), strconv.Quote(strconv.Quote(made)))
 	}
 	if *onlyStd {
@@ -334,6 +358,9 @@ func main() {
 	}
 	all := seeds()
 	r := rand.New(rand.NewSource(*seed))
+	if *asSynopsis && !*onlySeeds {
+		pieces = append(pieces, notices...)
+	}
 	if *onlySeeds {
 		for _, text := range all {
 			record(text)
