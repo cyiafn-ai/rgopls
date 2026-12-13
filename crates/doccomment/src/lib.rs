@@ -1,7 +1,7 @@
-//! Go's `go/doc/comment` at Go 1.27, as far as gofmt uses it: [`parse()`]
-//! reads the text of a doc comment as `Parser.Parse` does, and
+//! Go's `go/doc/comment` at Go 1.27, as far as gofmt and gopls use it:
+//! [`parse()`] reads the text of a doc comment as `Parser.Parse` does,
 //! [`Doc::comment`] writes it in the standard form, as `Printer.Comment`
-//! does.
+//! does, and [`Doc::markdown`] as Markdown, as `Printer.Markdown` does.
 //!
 //! The text is a comment without its markers, a `\n` after each line.
 //! A doc comment has paragraphs, headings (`# Title`), code blocks
@@ -15,6 +15,7 @@
 //! ```
 
 mod lines;
+mod markdown;
 mod parse;
 mod print;
 mod spans;
@@ -86,6 +87,14 @@ impl Doc {
     pub fn comment(&self) -> Vec<u8> {
         print::comment(self)
     }
+
+    /// The comment as Markdown, as `Printer.Markdown` writes it for
+    /// gopls: headings at the third level without an id, and a doc link
+    /// to `https://<link_target>/<package>#<symbol>`.
+    #[must_use]
+    pub fn markdown(&self, link_target: &[u8]) -> Vec<u8> {
+        print::markdown(self, link_target)
+    }
 }
 
 /// A block of a comment.
@@ -124,8 +133,13 @@ struct Item {
 #[derive(Clone, Copy, Debug)]
 enum Text {
     Plain(Span),
-    /// The text of a link or a doc link, which was in brackets.
-    Link(Span),
+    /// A URL in plain text, which links to itself.
+    Url(Span),
+    /// The text of a link, which was in brackets, and the index of its
+    /// definition in `links`.
+    Link(Span, u32),
+    /// The text of a doc link, which was in brackets.
+    DocLink(Span),
 }
 
 /// A link definition, `[text]: url`.

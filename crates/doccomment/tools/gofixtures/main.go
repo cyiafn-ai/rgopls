@@ -43,6 +43,26 @@ func answer(text string) string {
 	return string(pr.Comment(p.Parse(text)))
 }
 
+// markdown is gopls's DocCommentToMarkdown with the link target
+// pkg.go.dev, which is its default.
+func markdown(text string) string {
+	var p comment.Parser
+	var pr comment.Printer
+	pr.HeadingID = func(*comment.Heading) string { return "" }
+	pr.DocLinkURL = func(link *comment.DocLink) string {
+		msg := fmt.Sprintf("https://%s/%s", "pkg.go.dev", link.ImportPath)
+		if link.Name != "" {
+			msg += "#"
+			if link.Recv != "" {
+				msg += link.Recv + "."
+			}
+			msg += link.Name
+		}
+		return msg
+	}
+	return string(pr.Markdown(p.Parse(text)))
+}
+
 func check(err error) {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -167,6 +187,13 @@ var more = []string{
 	after("[os.A" + stop + "]"), after("[os.A" + degree + "]"), after("[os.A\xff]"), after("[x/y z]"), after("[x/y:z]"), after("[x/y,z]"),
 	after("[x/y\\z]"), after("[os.A]"), after("[os.a]"), after("[x/y]"), after("[os." + upperE + eacute + "9_]"), after("[x/y\xff]"),
 	stop + "http://x/a''b", nbsp + "http://x/a''b", "\xffhttp://x/a''b", degree + "http://x/a''b", "a" + stop + "http://x/a''b", upperE + "http://x/a''b",
+	// What Markdown reads as markup.
+	"+ a", "- a\nb", "* a", "*a*", "#a", "# a\n\n#b", "1. a", "1) a", "12.a", "12)", "1a.", "1", "1 .", " 1. a", "a\n1. b", "+", "x\n+ y", "0",
+	"a_b `c` *d* [e] <f> \\g", "a\nb\n\nc\n d\ne", "\\- a", "x\n\n\ta_b\n\n\t*c\n", "# a_b [os] http://x/_y", "x\n\nHead_\n\ny",
+	"[a]: http://x/(y)_z\n\n[a] [``a''] [a]_", "[a_b]: http://x\n\n[a_b]", "http://x/a_b*c", "http://x/(a)", "x http://x/y. z", "[os.File_] [x/y_z.A] [x/y.A.B]",
+	"[x/y+z] ([*os.File]) [os]. [encoding/json.Decoder.Decode]", "  - 1. a\n  - + b\n  - c_d\n\n    2) e\n", " 1. - a\n 2. [os]\n", nbsp + "- a" + nbsp,
+	"\xff+ a", "x\n\n  - " + nbsp + "\n", "[a]: http://x\n\n [a] ", "9999999999999999999999. a", "1.", "1)\n", "-", "[os] - a", "[a]: http://x\n\n[a]. b",
+	"http://x.\n- a", "*\n\n*", "x\n\n\t\n\ta\n\n\n\tb\n", "[b]: http://x/1\n[a]: http://x/2\n\n[a] [b] [a]", "1+ a", "12- b", "3#", "4* c",
 	// Quotes and URLs.
 	"``a''", "`a'", "```a'''", "````a''''", "`````", "``````", "a```b``c", "x ``` `` y", "x`` ```y ``", "''''", "'''", "``", "''", "`` ``` ``",
 	"a``b```c````d`````e``f", "``` a ```` b `` c", "x```", "x````", "xx```` ``", "abc``` `` ``", "a ```\n``b", "``x```y``z",
@@ -285,6 +312,7 @@ func std() []string {
 
 func main() {
 	onlySeeds := flag.Bool("seeds", false, "record the seeds")
+	asMarkdown := flag.Bool("markdown", false, "record the Markdown that gopls makes in place of the standard form")
 	onlyStd := flag.Bool("std", false, "record the comments of the standard library")
 	n := flag.Int("n", 300000, "how many random texts to record")
 	seed := flag.Int64("seed", 1, "the seed of the random texts")
@@ -292,7 +320,11 @@ func main() {
 	out := bufio.NewWriter(os.Stdout)
 	defer out.Flush()
 	record := func(text string) {
-		fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(text), strconv.Quote(strconv.Quote(answer(text))))
+		made := answer(text)
+		if *asMarkdown {
+			made = markdown(text)
+		}
+		fmt.Fprintf(out, "%s\t%s\n", strconv.Quote(text), strconv.Quote(strconv.Quote(made)))
 	}
 	if *onlyStd {
 		for _, text := range std() {
