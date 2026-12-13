@@ -989,6 +989,7 @@ func seedGroups() map[string][][][]step {
 		"formatted": {formattedSeeds()},
 		"typed":     {typedSeeds()},
 		"highlit":   {highlitSeeds()},
+		"defined":   {definedSeeds()},
 	}
 }
 
@@ -996,7 +997,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)
@@ -1034,6 +1035,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 	typed := rand.New(rand.NewSource(10))
 	// With the group highlit named, all ask for highlights.
 	highlit := rand.New(rand.NewSource(11))
+	// With the group defined named, all ask for definitions.
+	defined := rand.New(rand.NewSource(12))
 	for n := 0; n < count; n++ {
 		script := randomSession(rng)
 		kind := n % 8
@@ -1058,6 +1061,9 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 		if about == "highlit" {
 			kind = 13
 		}
+		if about == "defined" {
+			kind = 14
+		}
 		switch kind {
 		case 1:
 			script = movedSession(moves)
@@ -1081,6 +1087,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 			script = typedSession(typed)
 		case 13:
 			script = highlitSession(highlit)
+		case 14:
+			script = definedSession(defined)
 		}
 		scripts = append(scripts, script)
 	}

@@ -1,6 +1,7 @@
 //! What gopls answers about the text of one Go file: its package
 //! `internal/golang`, a question at a time.
 
+pub mod definition;
 pub mod enclosing;
 mod file;
 pub mod find;
@@ -8,6 +9,7 @@ pub mod fmtstr;
 pub mod folding;
 pub mod highlight;
 pub mod mend;
+pub mod objects;
 pub mod selection;
 pub mod symbols;
 

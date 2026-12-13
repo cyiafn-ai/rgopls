@@ -1,10 +1,12 @@
-//! Tests of where a finding is: the end gopls gives an error that the
-//! checker gave one place, and the units an editor counts in.
+//! Tests of where a finding is: the file of a position, the end gopls
+//! gives an error that the checker gave one place, and the units an
+//! editor counts in.
 
 use super::{World, found, package};
 use crate::metadata::Graph;
 use crate::typecheck::Typed;
 use crate::typecheck::findings::end_of;
+use crate::typecheck::rows::Rows;
 
 /// An error that the checker gives one place ends where gopls ends
 /// it: after the token at the place, of which an operator counts for
@@ -53,4 +55,28 @@ fn a_finding_is_placed_in_the_units_of_the_editor() {
         "4:26:4:34 invalid operation: \"\u{1F600}\" - ö (mismatched types untyped string and int)",
     ];
     assert_eq!(got, [Some(want.map(str::to_owned).to_vec())]);
+}
+
+/// A position is in the file whose row holds it, as in Go's
+/// `FileSet`: a file of `n` bytes that starts at `b` holds the
+/// positions from `b` to `b + n`, and the next file starts one after.
+#[test]
+fn a_position_is_in_the_file_whose_row_holds_it() {
+    let rows = Rows::new(1, [3, 0, 2]);
+    let cases = [
+        (0, None),
+        (1, Some((0, 0))),
+        (4, Some((0, 3))),
+        (5, Some((1, 0))),
+        (6, Some((2, 0))),
+        (8, Some((2, 2))),
+        (9, None),
+    ];
+    for (at, found) in cases {
+        assert_eq!(rows.locate(at), found, "{at}");
+    }
+    assert_eq!(
+        (rows.start(2), rows.size(2), rows.size(3)),
+        (Some(6), Some(2), None)
+    );
 }

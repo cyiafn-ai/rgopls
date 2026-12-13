@@ -16,7 +16,7 @@ use protocol::{Lines, Range};
 
 use super::{Finding, Request, SPARE, Stamp, Texts, Typed, go_version};
 use crate::load::Module;
-use crate::metadata::{Graph, Id, Import, ImportPath, Package};
+use crate::metadata::{Graph, Id, Import, ImportPath, Package, Uri};
 use crate::views::ViewType;
 
 /// The texts of the files, each with the number of its last change.
@@ -318,6 +318,25 @@ fn what_cannot_be_checked_has_no_answer() {
     let answered: Vec<bool> = got.iter().map(Option::is_some).collect();
     let want = [false, false, false, false, false, true, true, true, true];
     assert_eq!(answered, want);
+}
+
+/// gopls reads the assembly files of a package when it checks it, so
+/// a package with one that cannot be read has no answer. Once the
+/// file is there the package is checked again and answered.
+#[test]
+fn a_package_whose_assembly_cannot_be_read_has_no_answer() {
+    let (graph, mut world) = pair();
+    let assembly = "file:///m/sub/s.s";
+    let sub = Package {
+        asm_files: vec![Uri::of(&Arc::from(assembly))],
+        ..package("m/sub", SUB, &[])
+    };
+    let graph = graph.with(vec![sub]);
+    let mut typed = Typed::default();
+    assert_eq!(found(&mut typed, &graph, &world, &["m/sub"]), [None]);
+    world.write(assembly, "TEXT ·f(SB)\n");
+    let got = found(&mut typed, &graph, &world, &["m/sub"]);
+    assert_eq!(got, [Some(vec![])]);
 }
 
 /// A package is checked at the Go version of its module, or at that

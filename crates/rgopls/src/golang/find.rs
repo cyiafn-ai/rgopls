@@ -1,8 +1,11 @@
-//! The innermost node that holds a part of a file: `Cursor.FindByPos`
-//! of `golang.org/x/tools/go/ast/inspector`, which gopls asks through
-//! `astutil.Select`, and the walk over a tree that `ast.Inspect` makes.
+//! The innermost node that holds a part of a file, and walks of a tree.
+//!
+//! The first is `Cursor.FindByPos` of
+//! `golang.org/x/tools/go/ast/inspector`, which gopls asks through
+//! `astutil.Select`. With it the walk over a tree that `ast.Inspect`
+//! makes, and the function that a node is.
 
-use gosyntax::ast::{Node, Pos, Tree, children};
+use gosyntax::ast::{BlockStmt, Decl, Expr, FuncType, Id, Node, Pos, Tree, children};
 
 /// A node whose children are being looked at.
 struct Open {
@@ -86,4 +89,26 @@ pub fn inspect<V: FnMut(Node) -> bool>(tree: &Tree, root: Node, mut visit: V) {
             ahead.get_mut(first..).unwrap_or_default().reverse();
         }
     }
+}
+
+/// The type of a function and its body, which a declaration may lack.
+pub type Function = (FuncType, Option<Id<BlockStmt>>);
+
+/// The type and the body of the function that `node` is: a
+/// declaration of one, which may have no body, or a function literal.
+#[must_use]
+pub fn function(tree: &Tree, node: Node) -> Option<Function> {
+    if let Node::Expr(x) = node
+        && let Expr::FuncLit(lit) = x.kind()
+    {
+        let lit = tree.get(lit);
+        return Some((tree.get(lit.ty), Some(lit.body)));
+    }
+    if let Node::Decl(decl) = node
+        && let Decl::Func(decl) = decl.kind()
+    {
+        let decl = tree.get(decl);
+        return Some((tree.get(decl.ty), decl.body));
+    }
+    None
 }

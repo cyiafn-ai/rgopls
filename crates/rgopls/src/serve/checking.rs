@@ -163,17 +163,24 @@ pub struct Held {
     checked: Arc<Checked>,
     /// Where the file is among the files of the package.
     at: usize,
+    /// What the `go` command listed of the package.
+    package: Arc<Package>,
 }
 
 impl Held {
+    /// What the `go` command listed of the package.
+    pub fn package(&self) -> &Package {
+        &self.package
+    }
+
     /// What the checker found in the file.
     pub fn info(&self) -> Option<&FileInfo> {
         self.checked.files.get(self.at)
     }
 }
 
-/// The checked package that a request about the Go file `uri`, a
-/// clean URI, works on in the view at `place`: the one with the
+/// The checked package that a request about the Go file `uri`, as
+/// the editor names it, works on in the view at `place`: the one with the
 /// fewest files for the compiler, after the `go` command is asked
 /// about a file without a package. gopls's `NarrowestPackageForFile`.
 /// The inner error is gopls's, for a file that has no package.
@@ -197,10 +204,12 @@ pub fn package_of<W: Write + Send>(
     let at = files.iter().position(|file| file.as_str() == uri);
     let at = at.filter(|_| listed_whole(package)).ok_or_else(unchecked)?;
     let id = package.id.clone();
+    let package = view.packages.graph.package(id.as_str()).cloned();
     let (typed, request) = view.checker(related);
     let checked = typed.inspect(request, &server.session, &id);
     Ok(Ok(Held {
         checked: checked.ok_or_else(unchecked)?,
         at,
+        package: package.ok_or_else(unchecked)?,
     }))
 }

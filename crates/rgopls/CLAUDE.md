@@ -108,7 +108,9 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   (`dump/formatted.go`), and `record.sh typed > FILE` 5,000 with
   packages whose types gopls checks (`dump/typed.go`), and `record.sh
   highlit > FILE` 5,000 in which it asks for highlights
-  (`dump/highlit.go`, with their seeds).
+  (`dump/highlit.go`, with their seeds), and `record.sh defined >
+  FILE` 5,000 in which it asks for definitions (`dump/defined.go`,
+  with their seeds and the files of the folder `defs`).
   `record.sh highlight > FILE` records what gopls highlights for the
   selections of 3,000 such files, each a package of its own
   (`dump/highlight.go`, with the seeds in `dump/highlightseeds.go`),

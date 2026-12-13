@@ -9,7 +9,7 @@ use lsptypes::Value;
 use super::checking;
 use super::client::Level;
 use super::diagnostics::write_range;
-use super::lookup::{self, Read};
+use super::lookup::{self, Asked, Read, UNPLACED};
 use super::server::Server;
 use crate::golang::File;
 use crate::golang::highlight::{self, Highlight, Unlit};
@@ -27,11 +27,6 @@ const TEMPLATE: &str = "rgopls: highlights in template files are not built yet";
 /// and then logs.
 const STUCK: &str = "rgopls: highlights in a file that gopls changes ten times are not built yet";
 
-/// What rgopls answers where a node of a mended tree has no range.
-/// gopls then logs positions of its own file set, which differ from
-/// run to run.
-const UNPLACED: &str = "rgopls: a node of the mended tree has no place in the file";
-
 /// The highlights for the selection that `params` name in their
 /// file, as JSON: every part of the file that goes with the
 /// selection, in the order of the text. gopls writes them in the
@@ -46,19 +41,20 @@ const UNPLACED: &str = "rgopls: a node of the mended tree has no place in the fi
 /// in assembly and template files, and in a package whose types are
 /// not checked here.
 pub fn highlights<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_, '_>>) -> Reply {
-    let selection = lookup::selection(params)?;
-    let uri = params.and_then(|params| params.at(&["textDocument", "uri"]));
-    let uri = uri.map_or("", Value::text);
-    let place = lookup::asked(server, uri)?;
+    let Asked {
+        selection,
+        uri,
+        view: place,
+        kind,
+    } = lookup::place(server, params)?;
     let unbuilt = |text: &str| Err(ResponseError::new(0, text.to_owned()));
-    match lookup::kind_of(server, place, uri) {
+    match kind {
         Some(Kind::Go) => {}
         Some(Kind::Asm) => return unbuilt(ASSEMBLY),
         Some(Kind::Tmpl) => return unbuilt(TEMPLATE),
         _ => return Ok(String::new()),
     }
-    let clean = protocol::cleaned(uri).unwrap_or_default();
-    let held = match checking::package_of(server, place, &clean)? {
+    let held = match checking::package_of(server, place, uri)? {
         Ok(held) => held,
         Err(error) => {
             let error = format!("getting package for Highlight: {error}");

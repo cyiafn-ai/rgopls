@@ -1,5 +1,6 @@
 #[cfg(unix)]
 mod checked;
+mod defs;
 mod places;
 mod progress;
 #[cfg(unix)]

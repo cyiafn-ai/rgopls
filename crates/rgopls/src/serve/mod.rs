@@ -12,6 +12,7 @@ mod changed;
 mod checking;
 mod client;
 mod constrained;
+mod definition;
 mod diagnose;
 mod diagnostics;
 mod folders;

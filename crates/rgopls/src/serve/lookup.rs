@@ -19,6 +19,11 @@ use crate::metadata::of_arguments;
 use crate::settings::List;
 use crate::views;
 
+/// What rgopls answers where a node of a mended tree has no range.
+/// gopls then answers or logs positions of its own file set, which
+/// differ from run to run.
+pub const UNPLACED: &str = "rgopls: a node of the mended tree has no place in the file";
+
 /// Whether `view` has loaded a package that says what the file `uri`
 /// is part of: one the `go` command did not make for the file because
 /// the file was named, unless the file is a program of its own. The
@@ -168,6 +173,43 @@ where
     }
 }
 
+/// What a request about a place in a file names, and the view that
+/// answers for the file.
+#[derive(Clone, Copy, Debug)]
+pub struct Asked<'t> {
+    /// The selection: see [`selection`].
+    pub selection: Range,
+    /// The file, as the editor wrote it.
+    pub uri: &'t str,
+    /// Where the view of the file is among the views.
+    pub view: usize,
+    /// The kind of the file in that view.
+    pub kind: Option<Kind>,
+}
+
+/// What the parameters `params` of a request about a place in a file
+/// name. gopls reads the selection before it looks for the file.
+///
+/// # Errors
+///
+/// Those of [`selection`], then those of [`asked`].
+pub fn place<'t, W: Write + Send>(
+    server: &mut Server<W>,
+    params: Option<Value<'t, '_>>,
+) -> Result<Asked<'t>, ResponseError<'static>> {
+    let selection = selection(params)?;
+    let uri = params.and_then(|params| params.at(&["textDocument", "uri"]));
+    let uri = uri.map_or("", Value::text);
+    let view = asked(server, uri)?;
+    let kind = kind_of(server, view, uri);
+    Ok(Asked {
+        selection,
+        uri,
+        view,
+        kind,
+    })
+}
+
 /// The selection that the parameters `params` of a request about a
 /// place in a file name: their `range`, which is gopls's own addition
 /// to the protocol, or their `position` where the range is missing or
@@ -176,7 +218,7 @@ where
 /// # Errors
 ///
 /// gopls's words for a position outside the range, with code 0.
-pub fn selection(params: Option<Value<'_, '_>>) -> Result<Range, ResponseError<'static>> {
+fn selection(params: Option<Value<'_, '_>>) -> Result<Range, ResponseError<'static>> {
     let field = |name: &str| params?.field(name);
     let at = sync::position(field("position"));
     let range = sync::range(field("range"));

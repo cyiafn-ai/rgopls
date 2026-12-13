@@ -4,21 +4,25 @@
 
 mod findings;
 mod import;
+mod rows;
 #[cfg(test)]
 mod tests;
+mod version;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gocheck::{Checked, Config, Source, check};
+use gosyntax::ast::Pos;
 use gotypes::{PkgId, Store};
-use gover::version;
 use protocol::Lines;
 
 use self::findings::Sources;
 pub use self::findings::{Finder, Finding, Related};
 use self::import::Imports;
+use self::rows::Rows;
+use self::version::go_version;
 use crate::golang::File;
 use crate::metadata::{Graph, Id, Import, Package, Uri};
 use crate::views::ViewType;
@@ -81,6 +85,8 @@ enum Outcome {
         pkg: PkgId,
         /// What is wrong with it.
         findings: Arc<[Finding]>,
+        /// Where its files lie in the store's row of positions.
+        rows: Rows,
         /// What the checker found in each file, kept for a package
         /// with an open file and for one a request asked about.
         kept: Option<Arc<Checked>>,
@@ -132,43 +138,16 @@ impl Default for Typed {
     }
 }
 
-/// The oldest Go release whose language a package may ask for by the
-/// version of its module: the one gopls v0.24.0 is built with.
-const BUILT_WITH: &str = "go1.27";
-
-/// Whether `version` is a Go version as gopls takes one from a module
-/// for the checker: `go1`, `go1.2` or `go1.2.3` without leading
-/// zeros, and no newer than gopls's own Go. Its `validGoVersion`.
-fn valid_go_version(version: &str) -> bool {
-    let Some(numbers) = version.strip_prefix("go") else {
-        return false;
-    };
-    let number = |text: &str, zero: bool| {
-        let digits = !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
-        digits && (!text.starts_with('0') || (zero && text == "0"))
-    };
-    let mut parts = numbers.split('.');
-    let major = parts.next().is_some_and(|major| number(major, false));
-    let rest: Vec<&str> = parts.collect();
-    let well_formed = major && rest.len() <= 2 && rest.iter().all(|part| number(part, true));
-    well_formed && version::compare(BUILT_WITH, &version::lang(version)).is_ge()
-}
-
-/// The Go version `package` is checked at: that of its module, or
-/// else that of the `go` command of the view, whose release has the
-/// number `release`. Nothing, the newest, for a version gopls does
-/// not take.
-fn go_version(package: &Package, release: i64) -> String {
-    let named = package.module.as_ref().map(|module| &*module.go_version);
-    let version = match named {
-        Some(version) if !version.is_empty() => format!("go{version}"),
-        Some(_) | None => format!("go1.{release}"),
-    };
-    if valid_go_version(&version) {
-        version
-    } else {
-        String::new()
-    }
+/// A position of the store in its file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placed<'a> {
+    /// The file.
+    pub uri: &'a Uri,
+    /// The offset in the text of the file as it was checked, which
+    /// is the text gopls mended where the file has a syntax error.
+    pub offset: usize,
+    /// How many bytes that text has.
+    pub size: usize,
 }
 
 /// The texts `texts` of the files `uris` as gopls parses them, with
@@ -196,12 +175,18 @@ struct Pass<'a, T> {
     asked: Option<&'a Id>,
 }
 
+/// Which texts the files that a check of `package` reads are now:
+/// its Go files, then its assembly files.
+fn stamps<'p, T: Texts>(texts: &'p T, package: &'p Package) -> impl Iterator<Item = Stamp> + 'p {
+    let files = package.compiled_go_files.iter().chain(&package.asm_files);
+    files.map(|uri| texts.stamp(uri.as_str()))
+}
+
 impl<T: Texts> Pass<'_, T> {
     /// Whether the check `entry` of `package` still stands: it read
     /// what the package and its files and imports are now.
     fn stands(&self, entry: &Entry, package: &Arc<Package>, imports: &[Option<u64>]) -> bool {
-        let stamps = package.compiled_go_files.iter();
-        let mut stamps = stamps.map(|uri| self.texts.stamp(uri.as_str()));
+        let mut stamps = stamps(self.texts, package);
         Arc::ptr_eq(&entry.package, package)
             && entry.imports == imports
             && entry
@@ -257,9 +242,8 @@ impl<T: Texts> Pass<'_, T> {
         };
         let typed = &mut *self.typed;
         typed.checks += 1;
-        let stamps = package.compiled_go_files.iter();
         let entry = Entry {
-            stamps: stamps.map(|uri| self.texts.stamp(uri.as_str())).collect(),
+            stamps: stamps(self.texts, &package).collect(),
             package,
             imports,
             serial: typed.checks,
@@ -290,6 +274,7 @@ impl<T: Texts> Pass<'_, T> {
             return Outcome::Checked {
                 pkg: self.typed.store.universe.unsafe_pkg,
                 findings: Arc::from([]),
+                rows: Rows::default(),
                 kept: None,
             };
         }
@@ -303,6 +288,11 @@ impl<T: Texts> Pass<'_, T> {
         let Some(texts) = texts.filter(|texts| !texts.is_empty()) else {
             return Outcome::Declined;
         };
+        // gopls reads the assembly files of a package too, and fails
+        // where it cannot.
+        if !package.asm_files.iter().all(|uri| read(uri).is_some()) {
+            return Outcome::Declined;
+        }
         let files = parsed(self.texts, uris, &texts);
         // gopls places the syntax error of a file where a line
         // directive says, which may be in another file: that is not
@@ -356,6 +346,7 @@ impl<T: Texts> Pass<'_, T> {
         Outcome::Checked {
             pkg,
             findings,
+            rows: sources.into_rows(),
             kept,
         }
     }
@@ -451,6 +442,27 @@ impl Typed {
     #[must_use]
     pub const fn store(&self) -> &Store {
         &self.store
+    }
+
+    /// Where the position `pos` of the store is: Go's `FileSet.File`
+    /// and `File.Offset`. Nothing for no position and for one of a
+    /// package whose check no longer stands.
+    #[must_use]
+    pub fn place(&self, pos: Pos) -> Option<Placed<'_>> {
+        if !pos.is_valid() {
+            return None;
+        }
+        self.done.values().find_map(|entry| {
+            let Outcome::Checked { rows, .. } = &entry.outcome else {
+                return None;
+            };
+            let (file, offset) = rows.locate(pos.offset())?;
+            Some(Placed {
+                uri: entry.package.compiled_go_files.get(file)?,
+                offset,
+                size: rows.size(file)?,
+            })
+        })
     }
 
     /// Starts a new store. Of the checks, those stand that declined

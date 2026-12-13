@@ -8,7 +8,7 @@ use lsptypes::Value;
 use protocol::Range;
 
 use super::diagnostics::write_range;
-use super::lookup::{self, Read};
+use super::lookup::{self, Read, UNPLACED};
 use super::server::Server;
 use super::sync;
 use crate::golang::File;
@@ -19,11 +19,6 @@ use crate::kind::Kind;
 /// then logs.
 const STUCK: &str =
     "rgopls: selection ranges in a file that gopls changes ten times are not built yet";
-
-/// What rgopls answers where a node of a mended tree has no range. gopls
-/// then answers with positions of its own file set, which differ from
-/// run to run.
-const UNPLACED: &str = "rgopls: a node of the mended tree has no place in the file";
 
 /// The selection ranges of each position that `params` name in their
 /// file, as JSON: for each, the range of the innermost node there with

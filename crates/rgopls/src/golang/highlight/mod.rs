@@ -22,6 +22,7 @@ use self::ident::uses;
 use self::printf::{formatted, printf};
 use super::File;
 use super::find::{innermost, inspect};
+use super::objects;
 
 /// How a highlighted part is used: LSP's `DocumentHighlightKind`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -104,8 +105,7 @@ impl Look<'_> {
     /// The object an identifier declares or refers to: Go's
     /// `Info.ObjectOf`.
     fn object_of(&self, id: Id<Ident>) -> Option<ObjId> {
-        let declared = self.info.def(id).and_then(gocheck::Declared::object);
-        declared.or_else(|| self.info.use_of(id))
+        objects::object_of(self.info, id)
     }
 
     /// The object the label `label` declares, and none without a
