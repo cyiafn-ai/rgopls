@@ -11,7 +11,7 @@
 use std::borrow::Cow;
 
 use crate::compare::Compare;
-use crate::expand::expand;
+use crate::expand::unpack;
 use crate::id::{List, ObjId, TypeId, append};
 use crate::instance::{Instance, Need};
 use crate::instantiate::instance_of;
@@ -153,7 +153,7 @@ pub fn expand_method(store: &mut Store, typ: TypeId, index: u32) -> Option<ObjId
         return named.methods.of(&store.types.pools().objs).get(at).copied();
     }
     // Go unpacks an instance before it looks at its methods.
-    let unpacked = expand(store, typ).is_some();
+    let unpacked = unpack(store, typ);
     let (instance, orig) = origin(store, named)?;
     let mut named = named;
     if named.methods.len() != orig.methods.len() && !all_made(store, named) {
@@ -172,14 +172,46 @@ pub fn expand_method(store: &mut Store, typ: TypeId, index: u32) -> Option<ObjId
         Slot::Failed => return None,
         Slot::NotYet => {}
     }
+    if unpacked && undeclared(store, instance, at) {
+        return None;
+    }
     let made = unpacked.then(|| make(store, typ, instance, index));
     let made = made.flatten();
+    if made.is_none() && store.instances.checking() {
+        // The checker that is at work does not come back in Go.
+        store.types.stick();
+    }
     // What it is made from marks a method that cannot be made.
     let from = store.types.defined(instance.orig)?.methods;
     let mark = from.of(&store.types.pools().objs).get(at).copied()?;
     let places = named.methods.of_mut(&mut store.types.pools_mut().objs);
     *places.get_mut(at)? = made.unwrap_or(mark);
     made
+}
+
+/// Whether the method at the place `at` of the generic type of
+/// `instance` has no type yet while the checker that made the instance
+/// is at work, and notes that the instance waits for it. Go's
+/// `expandMethod` checks the declaration of that method first; the
+/// checker here does it when the question comes back, and asks again.
+/// Without a checker Go panics on a method that has no type.
+fn undeclared(store: &mut Store, instance: Instance, at: usize) -> bool {
+    if !instance.live {
+        return false;
+    }
+    let methods = store.types.defined(instance.orig).map(|orig| orig.methods);
+    let method = methods.and_then(|methods| methods.of(&store.types.pools().objs).get(at).copied());
+    let Some(method) = method else {
+        return false;
+    };
+    let typed = store
+        .objects
+        .get(method)
+        .is_some_and(|object| object.typ.is_some());
+    if !typed {
+        store.instances.wait_for(method);
+    }
+    !typed
 }
 
 /// Whether the instance `named` has made each method it has a place
@@ -191,7 +223,8 @@ fn all_made(store: &Store, named: Named) -> bool {
 }
 
 /// Makes each method of the instance `typ` that can be made, as Go's
-/// method set asks for them.
+/// method set asks for them. No checker asks for a method set, so no
+/// method waits for its declaration here.
 pub fn expand_methods(store: &mut Store, typ: TypeId) {
     let count = u32::try_from(num_methods(store, typ)).unwrap_or(u32::MAX);
     for index in 0..count {

@@ -335,7 +335,8 @@ pub fn identical(store: &Store, x: TypeId, y: TypeId) -> bool {
 /// Whether two types are identical where that needs no comparison: one
 /// type twice, or two basic types. It is most of what a checker asks.
 #[inline]
-fn at_once(store: &Store, x: TypeId, y: TypeId) -> Option<bool> {
+#[must_use]
+pub fn at_once(store: &Store, x: TypeId, y: TypeId) -> Option<bool> {
     if x == y {
         return Some(true);
     }

@@ -2,15 +2,14 @@
 //! passes to `later`, and `processDelayed`.
 
 use gosyntax::ast::{BlockStmt, ExprId, Id, Pos};
-use gotypes::{
-    Basic, ObjId, Type, TypeId, comparable, deref, is_type_param, settle_type_set, settled,
-    type_set, under,
-};
+use gotypes::{Basic, List, ObjId, Type, TypeId, deref, is_type_param, settle_type_set, settled};
 
+use crate::ask::{comparable, type_set, under};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::decl::valid_type_decl;
 use crate::funcs::{check_field_uniqueness, valid_recv};
+use crate::instances::check_instance;
 use crate::operand::type_text;
 use crate::report::{error, soft_error, span};
 use crate::stmt::func_body;
@@ -107,6 +106,20 @@ pub enum Delayed {
     /// Whether a field of the struct under the defined type has the
     /// name of one of its methods.
     FieldUniqueness(TypeId),
+    /// Whether the instance `made`, which `expr` writes in `file`
+    /// with the type arguments `targs`, has as many of them as its
+    /// generic type has type parameters, each satisfying its
+    /// constraint.
+    Instance {
+        /// The file of `expr`.
+        file: usize,
+        /// The index expression.
+        expr: ExprId,
+        /// The type arguments as they are written there.
+        targs: List<TypeId>,
+        /// The instance.
+        made: TypeId,
+    },
     /// The body `body` of a function or a function literal, in
     /// `file`: what Go's `funcBody` takes.
     FuncBody {
@@ -153,6 +166,21 @@ pub fn process_delayed(check: &mut Checker<'_>, top: usize) {
     resume(check, outer);
 }
 
+/// Reports the type `key` of the keys of a map, written at `expr`,
+/// when its values cannot be compared.
+fn check_map_key(check: &mut Checker<'_>, expr: ExprId, key: TypeId) {
+    if comparable(check.store, key) {
+        return;
+    }
+    let why = if is_type_param(check.store, key) {
+        " (missing comparable constraint)"
+    } else {
+        ""
+    };
+    let msg = format!("invalid map key type {}{why}", type_text(check, key));
+    error(check, span(check, expr), Code::IncomparableMapKey, msg);
+}
+
 /// Runs the check `action` that was put off.
 fn run(check: &mut Checker<'_>, action: Delayed) {
     match action {
@@ -163,15 +191,7 @@ fn run(check: &mut Checker<'_>, action: Delayed) {
         Delayed::ValidType { obj, file, rhs } => valid_type_decl(check, obj, file, rhs),
         Delayed::MapKey { file, expr, key } => {
             check.enter(file);
-            if !settled(check.store, |store| comparable(store, key)) {
-                let why = if is_type_param(check.store, key) {
-                    " (missing comparable constraint)"
-                } else {
-                    ""
-                };
-                let msg = format!("invalid map key type {}{why}", type_text(check, key));
-                error(check, span(check, expr), Code::IncomparableMapKey, msg);
-            }
+            check_map_key(check, expr, key);
         }
         Delayed::Embedded { file, expr, typ } => {
             check.enter(file);
@@ -201,6 +221,15 @@ fn run(check: &mut Checker<'_>, action: Delayed) {
             valid_recv(check, span(check, base), recv);
         }
         Delayed::FieldUniqueness(named) => check_field_uniqueness(check, named),
+        Delayed::Instance {
+            file,
+            expr,
+            targs,
+            made,
+        } => {
+            check.enter(file);
+            check_instance(check, expr, targs, made);
+        }
         Delayed::FuncBody {
             file,
             body,
@@ -251,7 +280,7 @@ fn check_var_type(check: &mut Checker<'_>, expr: ExprId, typ: TypeId) {
 /// type under the field's type can be asked for.
 fn check_embedded(check: &mut Checker<'_>, expr: ExprId, typ: TypeId) {
     let (base, pointer) = deref(check.store, typ);
-    let under = settled(check.store, |store| under(store, base));
+    let under = under(check.store, base);
     let under = under.map(|under| check.store.types.get(under));
     let mut code = Code::InvalidPtrEmbed;
     let msg = match under {

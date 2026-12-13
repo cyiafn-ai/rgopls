@@ -22,12 +22,20 @@ var patience = map[bool]time.Duration{false: time.Minute, true: 5 * time.Second}
 // one that Go panics on, so the record allows that answer.
 const silent = "silent\nor\n" + panicked
 
+// deadlock is what the Go runtime says when the checker waits for a
+// lock that it holds itself, as it does when it unpacks an instance
+// inside the unpacking of that instance: the process ends, where a
+// program with more goroutines would wait without end. The package
+// gets the answer silent.
+const deadlock = "fatal error: all goroutines are asleep - deadlock!"
+
 // survive records the packages of next in other processes of this
 // program, one after the other, because Go's checker can overflow its
 // stack, and that ends a process whatever it defers, and because it
 // can go on without end. A package that overflows the stack gets the
 // answer "overflow" and one that a process is silent on is killed and
-// gets the answer silent, and a new process goes on behind it.
+// gets the answer silent, as does one on which the checker waits for
+// itself (deadlock), and a new process goes on behind it.
 //
 // A process is asked for the packages from one on (-from). It writes
 // an empty line when it has come to that package and each record when
@@ -85,7 +93,7 @@ func survive(next func() (string, []string, bool), args []string) {
 		}
 		version, sources, ok := next()
 		answer := "overflow"
-		if killed {
+		if killed || bytes.Contains(said.Bytes(), []byte(deadlock)) {
 			answer = silent
 		} else if !bytes.Contains(said.Bytes(), []byte("fatal error: stack overflow")) {
 			ok = false

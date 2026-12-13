@@ -8,9 +8,10 @@ use std::collections::HashMap;
 use gosyntax::ast::{FieldList, FuncDecl, FuncType, Id, Ident, Pos, unparen};
 use gotypes::{
     Basic, Lookup, Name, ObjId, ObjKind, Signature, Store, Type, TypeId, add_method, deref,
-    identical, is_valid, lookup_impl, same_id, type_set, unalias, under,
+    is_valid, same_id, settled, unalias,
 };
 
+use crate::ask::{identical, lookup_impl, under};
 use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
@@ -407,7 +408,10 @@ pub fn declare_wanted(check: &mut Checker<'_>, (v, iface): (TypeId, TypeId), ask
     if !check.any_method {
         return;
     }
-    let Some(wanted) = wanted_methods(check.store, (v, iface), implements) else {
+    let wanted = settled(check.store, |store| {
+        wanted_methods(store, (v, iface), implements)
+    });
+    let Some(wanted) = wanted else {
         return;
     };
     for method in wanted {
@@ -416,11 +420,11 @@ pub fn declare_wanted(check: &mut Checker<'_>, (v, iface): (TypeId, TypeId), ask
         };
         let pkg = object.pkg;
         let name = check.store.names.get(object.name).to_owned();
-        let found = lookup_impl(check.store, v, (pkg, &name), false);
+        let found = lookup_impl(check, v, (pkg, &name), false);
         let obj = match found {
             Lookup::Found { obj, .. } => obj,
             Lookup::Missing if cause => {
-                if let Lookup::Found { obj, .. } = lookup_impl(check.store, v, (pkg, &name), true) {
+                if let Lookup::Found { obj, .. } = lookup_impl(check, v, (pkg, &name), true) {
                     declare_method(check, obj);
                 }
                 return;
@@ -465,13 +469,14 @@ fn wanted_methods(
     (v, iface): (TypeId, TypeId),
     implements: bool,
 ) -> Option<Vec<ObjId>> {
-    let (vu, tu) = (under(store, v)?, under(store, iface)?);
+    let under = |typ| gotypes::under(store, typ);
+    let (vu, tu) = (under(v)?, under(iface)?);
     if implements {
         if !is_valid(store, vu) || !is_valid(store, tu) {
             return None;
         }
         if let Type::Pointer(base) = store.types.get(vu)
-            && !under(store, base).is_some_and(|base| is_valid(store, base))
+            && !under(base).is_some_and(|base| is_valid(store, base))
         {
             return None;
         }
@@ -479,7 +484,7 @@ fn wanted_methods(
     if matches!(store.types.get(vu), Type::Interface(_)) {
         return None;
     }
-    let set = type_set(store, tu)?;
+    let set = gotypes::type_set(store, tu)?;
     if implements && (set.is_all() || set.is_empty()) {
         return None;
     }

@@ -170,6 +170,7 @@ pub fn unmet_cause(
             write!(text, " ({detail})").ok()?;
         }
         Unmet::NotComparable => text = format!("{v} does not {verb} comparable"),
+        Unmet::Later => text = format!("{v} to {verb} comparable requires go1.20 or later"),
     }
     (!cx.broken()).then_some(text)
 }

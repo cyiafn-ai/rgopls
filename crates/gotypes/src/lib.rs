@@ -70,18 +70,20 @@ pub use construct::{
 pub use declare::{
     id, innermost, insert, lookup_parent, name, names, new_package, new_scope, path,
 };
-pub use expand::{expand, fulfil, settled};
+pub use expand::{expand, fulfil, settled, unpack};
 pub use exprstring::{expr_string, write_expr};
 pub use id::{
     AliasRef, ConstRef, CtxId, IfaceRef, InstRef, List, NamedRef, ObjId, PkgId, ScopeId, SigRef,
     TypeId, append, extend,
 };
-pub use identical::{identical, identical_ignore_tags};
+pub use identical::{at_once as identical_at_once, identical, identical_ignore_tags};
 pub use ids::{Ids, same_id, same_pkg};
-pub use implements::{Unmet, assertable_to, assertion_lacks, implements, satisfies, unmet};
+pub use implements::{Rule, Unmet, assertable_to, assertion_lacks, implements, satisfies, unmet};
 pub use infer::{Argument, ArgumentKind, Call, Inferred, infer};
-pub use instance::{Instance, Instances, Need};
-pub use instantiate::{Refused, instance_of, instantiate, instantiate_checked, new_context};
+pub use instance::{Checking, Instance, Instances, Need};
+pub use instantiate::{
+    Refused, instance, instance_of, instantiate, instantiate_checked, new_context, verify,
+};
 pub use late::{
     declare_alias, declare_named, declare_type_param, resolve_alias, resolve_under, set_bound,
     set_rhs, settle_bound, settle_declared,
@@ -107,7 +109,7 @@ pub use store::{Store, Universe};
 pub use terms::{Terms, Typed, overlapping_term};
 pub use tparams::type_params;
 pub use types::{
-    Alias, Array, Chan, ChanDir, Interface, Len, Map, Named, Signature, Struct, Term, Type,
+    Alias, Array, Chan, ChanDir, Interface, Len, Map, Named, Places, Signature, Struct, Term, Type,
     TypeParam,
 };
 pub use typeset::{Method, TypeSet, settle_type_set, type_set};

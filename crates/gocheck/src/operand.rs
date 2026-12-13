@@ -3,10 +3,11 @@
 use goconstant::{Value, make_unknown};
 use gosyntax::ast::{ExprId, Pos};
 use gotypes::{
-    Basic, Builtin, Type, TypeId, expr_string, is_typed, is_valid, type_string, under, write_expr,
+    Basic, Builtin, Type, TypeId, expr_string, is_typed, is_valid, type_string, write_expr,
     write_type,
 };
 
+use crate::ask::under;
 use crate::checker::Checker;
 
 /// What kind of thing an operand is: Go's `operandMode`, with Go's
@@ -229,8 +230,9 @@ pub fn source_text(check: &Checker<'_>, raw: &[u8]) -> String {
 }
 
 /// The kind of the underlying type of `typ`: Go's `compositeKind`.
-pub fn kind_of(check: &Checker<'_>, typ: TypeId) -> &'static str {
-    under(check.store, typ).map_or("", |under| composite_kind(check.store.types.get(under)))
+pub fn kind_of(check: &mut Checker<'_>, typ: TypeId) -> &'static str {
+    let under = under(check.store, typ);
+    under.map_or("", |under| composite_kind(check.store.types.get(under)))
 }
 
 /// The expression of the operand `x` as written, or the name that
@@ -247,7 +249,7 @@ pub fn written(check: &Checker<'_>, x: &Operand) -> String {
 /// The expression comes first and the rest follows in parentheses:
 /// the mode, the value of a constant unless the expression says
 /// it, and the type.
-pub fn operand_text(check: &Checker<'_>, x: &Operand) -> String {
+pub fn operand_text(check: &mut Checker<'_>, x: &Operand) -> String {
     if x.is_nil() {
         return "nil".to_owned();
     }
@@ -305,7 +307,7 @@ fn says(check: &Checker<'_>, x: &Operand, expr: &str, val: &str) -> bool {
 /// the type, with the kind of a named type before it, or that the
 /// type is invalid, which an alias can be. No type is generic yet,
 /// so Go's word for that is not built.
-fn write_typed(check: &Checker<'_>, out: &mut String, typ: TypeId) {
+fn write_typed(check: &mut Checker<'_>, out: &mut String, typ: TypeId) {
     if !is_valid(check.store, typ) {
         out.push_str(" with invalid type");
         return;
@@ -313,7 +315,8 @@ fn write_typed(check: &Checker<'_>, out: &mut String, typ: TypeId) {
     out.push_str(" of ");
     if matches!(check.store.types.get(typ), Type::Alias(_) | Type::Named(_)) {
         let kind = kind_of(check, typ);
-        let basic = under(check.store, typ).map(|under| check.store.types.get(under));
+        let basic = under(check.store, typ);
+        let basic = basic.map(|under| check.store.types.get(under));
         let what = match basic {
             Some(Type::Basic(basic)) => basic.name(),
             Some(_) | None => kind,

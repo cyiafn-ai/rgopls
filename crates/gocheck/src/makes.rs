@@ -1,8 +1,9 @@
 //! The built-in functions that make or fill: `make`, `new` and
 //! `copy` of Go's `builtin` of `builtins.go`.
 
-use gotypes::{Basic, Info, Type, TypeId, all_basic, identical, is_typed, is_valid};
+use gotypes::{Basic, Info, Type, TypeId, is_typed, is_valid};
 
+use crate::ask::{all_basic, identical};
 use crate::assign::{assignable_to, assignment};
 use crate::builtins::{INVALID_ARG, Site, record_builtin, under_of_plain};
 use crate::checker::Checker;
@@ -148,7 +149,7 @@ pub fn copy(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
 }
 
 /// The element type of the slice that `x` is, if it is one.
-fn elem_of(check: &Checker<'_>, x: &Operand) -> Option<TypeId> {
+fn elem_of(check: &mut Checker<'_>, x: &Operand) -> Option<TypeId> {
     match under_of_plain(check, x.typ) {
         Some(Type::Slice(elem)) => Some(elem),
         Some(_) | None => None,

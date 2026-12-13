@@ -4,11 +4,9 @@
 use goconstant::{Kind, Misuse, Value, binary_op, imag, make_unknown, real, sign};
 use gosyntax::ast::{BinaryExpr, ExprId, Pos};
 use gosyntax::token::Token;
-use gotypes::{
-    Info, TypeId, all_basic, has_nil, identical, is_basic, is_interface, is_type_param, is_typed,
-    is_valid,
-};
+use gotypes::{Info, Store, TypeId, is_type_param, is_typed, is_valid, settled};
 
+use crate::ask::{all_basic, identical, is_basic, is_interface};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::comparison::comparison;
@@ -51,7 +49,7 @@ pub const fn is_comparison(op: Token) -> bool {
 
 /// Whether `typ` is an interface that is no type parameter: Go's
 /// `isNonTypeParamInterface`.
-pub fn is_plain_interface(check: &Checker<'_>, typ: TypeId) -> bool {
+pub fn is_plain_interface(check: &mut Checker<'_>, typ: TypeId) -> bool {
     is_interface(check.store, typ) && !is_type_param(check.store, typ)
 }
 
@@ -59,28 +57,30 @@ pub fn is_plain_interface(check: &Checker<'_>, typ: TypeId) -> bool {
 /// of the other: the `mayConvert` of Go's `matchTypes`. Go's last
 /// test there, that neither is a pointer, is reached only by nil
 /// and by pairs of typed operands, which have their answer before.
-fn may_convert(check: &Checker<'_>, x: &Operand, y: &Operand) -> bool {
-    let store = &*check.store;
-    let differ = |info| all_basic(store, x.typ, info) != all_basic(store, y.typ, info);
+fn may_convert(store: &Store, x: &Operand, y: &Operand) -> bool {
+    let all = |typ, info| gotypes::all_basic(store, typ, info);
+    let differ = |info| all(x.typ, info) != all(y.typ, info);
     if (is_typed(store, x.typ) && is_typed(store, y.typ)) || differ(Info::NUMERIC) {
         return false;
     }
-    if is_plain_interface(check, x.typ) || is_plain_interface(check, y.typ) {
+    let plain = |typ| gotypes::is_interface(store, typ) && !is_type_param(store, typ);
+    if plain(x.typ) || plain(y.typ) {
         return true;
     }
     if differ(Info::BOOLEAN) || differ(Info::STRING) {
         return false;
     }
     if x.is_nil() {
-        return has_nil(store, y.typ);
+        return gotypes::has_nil(store, y.typ);
     }
-    !y.is_nil() || has_nil(store, x.typ)
+    !y.is_nil() || gotypes::has_nil(store, x.typ)
 }
 
 /// Gives an untyped operand among `x` and `y` the type of the
 /// other where that may be: Go's `matchTypes`.
 pub fn match_types(check: &mut Checker<'_>, x: &mut Operand, y: &mut Operand) {
-    if !may_convert(check, x, y) {
+    // The questions of `may_convert` are asked as one.
+    if !settled(check.store, |store| may_convert(store, x, y)) {
         return;
     }
     convert_untyped(check, x, y.typ);

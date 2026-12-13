@@ -4,6 +4,7 @@
 use gosyntax::parser::{Mode, Parsed, parse_file};
 use gotypes::{PkgId, Store};
 
+use super::made::{instances, unders, written};
 use super::render::{Writer, letter};
 use super::ring::names_ring;
 use super::sets::type_sets;
@@ -139,7 +140,7 @@ fn settled(outcomes: Vec<Outcome>) -> Result<Checked, String> {
 /// recorder calls a record `check`. The packages are checked from
 /// the last to the first, and the word is the one of the first that
 /// has one, but `unbuilt`, which any package gives the record.
-pub(super) fn answer(version: &str, groups: &[Group]) -> Result<[String; 8], String> {
+pub(super) fn answer(version: &str, groups: &[Group]) -> Result<[String; 9], String> {
     let parsed = groups.iter().enumerate();
     let parsed: Vec<Parsing> = parsed.map(|(at, group)| Parsing::of(at, group)).collect();
     let sources = parsed.iter().zip(groups);
@@ -169,6 +170,14 @@ pub(super) fn answer(version: &str, groups: &[Group]) -> Result<[String; 8], Str
     let checked = settled(outcomes)?;
     rows.reverse();
     let sources = sources.first().ok_or_else(|| "no package".to_owned())?;
+    let made = written(&Writer {
+        store: &store,
+        sources,
+        rows: &rows,
+        checked: &checked,
+    });
+    // The type under an instance is found when it is asked for.
+    let unders = unders(&mut store, &made);
     let writer = Writer {
         store: &store,
         sources,
@@ -185,5 +194,6 @@ pub(super) fn answer(version: &str, groups: &[Group]) -> Result<[String; 8], Str
         writer.implicits(),
         type_sets(&writer),
         writer.selections(),
+        instances(&writer, &made, &unders),
     ])
 }

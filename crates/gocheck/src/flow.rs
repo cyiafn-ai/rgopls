@@ -8,8 +8,9 @@ use gosyntax::ast::{
     SelectStmt, Stmt, StmtId, SwitchStmt, unparen,
 };
 use gosyntax::token::Token;
-use gotypes::{Basic, Info, TypeId, all_basic, comparable, has_nil, identical};
+use gotypes::{Basic, Info, TypeId};
 
+use crate::ask::{all_basic, comparable, has_nil, identical};
 use crate::assign::assignment;
 use crate::checker::Checker;
 use crate::code::Code;

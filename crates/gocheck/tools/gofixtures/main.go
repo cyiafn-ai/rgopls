@@ -10,12 +10,12 @@
 // path of another package, whose files are the words after it: the
 // packages before it can import it. The answer is "unbuilt" for a package outside
 // what the Rust checker checks, "overflow" for one on which Go's
-// checker overflows its stack, or eight parts with " | " between
+// checker overflows its stack, or nine parts with " | " between
 // them: the errors, what is recorded for each expression, the
 // identifiers that declare, the identifiers that use, the scopes, the
-// objects without a name, the type sets of the interface types, and
-// what the selectors select. A part over 64 bytes is written as its
-// hash and its length.
+// objects without a name, the type sets of the interface types, what
+// the selectors select, and the instances of generic types. A part
+// over 64 bytes is written as its hash and its length.
 //
 //	go run . -n 300000 > /tmp/gocheck.tsv
 //	go run . -gate hand > /tmp/hand.tsv (its first 1,200 lines are recorded.tsv, the next 800 recorded2.tsv, the rest recorded3.tsv)
@@ -105,12 +105,15 @@ func write(out *bufio.Writer, words []string, answer string) {
 }
 
 // sequence gives the packages of a run one after the other: the ones
-// written by hand, each at two versions, unless the random file of the
-// gate is asked for, and then the random ones.
+// written by hand, each at two versions, and the ones written for a
+// version of their own, unless the random file of the gate is asked
+// for, and then the random ones.
 func sequence(gate string, count int, seed uint64) func() (string, []string, bool) {
 	var hand [][]string
+	var own []versioned
 	if gate != "random" {
 		hand = written()
+		own = versionedPackages
 	}
 	g := &generator{random: rand.New(rand.NewPCG(seed, 41))}
 	switch gate {
@@ -127,7 +130,10 @@ func sequence(gate string, count int, seed uint64) func() (string, []string, boo
 		if i := at - 1; i < 2*len(hand) {
 			return []string{"", "go1.12"}[i%2], hand[i/2], true
 		}
-		if at > 2*len(hand)+count {
+		if i := at - 1 - 2*len(hand); i < len(own) {
+			return own[i].version, own[i].files, true
+		}
+		if at > 2*len(hand)+len(own)+count {
 			return "", nil, false
 		}
 		version, sources := g.pkg()

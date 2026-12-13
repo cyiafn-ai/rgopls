@@ -9,7 +9,7 @@
 
 use std::mem::take;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::id::{IfaceRef, ObjId, PkgId};
 
@@ -67,10 +67,38 @@ pub struct Watch {
     mode: AtomicU8,
     /// The number of the package that the checker checks, or zero.
     pkg: AtomicU32,
-    /// Whether `found` holds anything.
-    any: AtomicBool,
+    /// How much `found` holds.
+    count: AtomicU32,
     /// What was found and not taken yet, in the order Go finds it.
     found: Mutex<Vec<Found>>,
+    /// How many computations of type sets run inside each other.
+    depth: AtomicU32,
+    /// Whether the computation that runs is one of an interface of
+    /// the checker, which is told what it finds.
+    noting: AtomicBool,
+    /// The interfaces whose type sets were computed and kept inside
+    /// an outermost computation that has not ended whole. They stay
+    /// when that one ends whole, and are forgotten when it needed an
+    /// instance.
+    held: Mutex<Vec<IfaceRef>>,
+    /// Whether `held` holds anything.
+    holding: AtomicBool,
+}
+
+/// What the outermost computation of a type set found before it
+/// began: how much of the list there was.
+#[derive(Clone, Copy, Debug)]
+pub struct Mark(u32);
+
+/// How many things `list` holds, as the watch counts them.
+fn count_of(list: &[Found]) -> u32 {
+    u32::try_from(list.len()).unwrap_or(u32::MAX)
+}
+
+/// The list behind a lock that a panic cannot have left half
+/// written: every writer pushes or takes whole items.
+fn open<T>(list: &Mutex<T>) -> MutexGuard<'_, T> {
+    list.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Watch {
@@ -114,25 +142,100 @@ impl Watch {
         self.mode.load(Ordering::Relaxed) == Self::EARLY
     }
 
-    /// Notes what a computation found, if a checker reads.
+    /// Notes what a computation found, if a checker reads and the
+    /// interface is one of its own.
     pub fn find(&self, found: Found) {
-        if self.is_on() {
-            let list = self.found.lock();
-            list.unwrap_or_else(PoisonError::into_inner).push(found);
-            self.any.store(true, Ordering::Relaxed);
+        if self.notes() {
+            self.change(|list| list.push(found));
+        }
+    }
+
+    /// Changes the list of what was found, and counts it again.
+    fn change(&self, change: impl FnOnce(&mut Vec<Found>)) {
+        let count = {
+            let mut list = open(&self.found);
+            change(&mut list);
+            count_of(&list)
+        };
+        self.count.store(count, Ordering::Relaxed);
+    }
+
+    /// Whether a checker reads and the type set that is computed is
+    /// one of an interface that it made: Go's computation has a
+    /// `Checker` then.
+    #[must_use]
+    pub fn notes(&self) -> bool {
+        self.is_on() && self.noting.load(Ordering::Relaxed)
+    }
+
+    /// Says whether the computations from here on are of an interface
+    /// that the checker made, and answers what was said before, to
+    /// say again when they end.
+    pub(crate) fn note(&self, live: bool) -> bool {
+        let was = self.noting.load(Ordering::Relaxed);
+        self.noting.store(live, Ordering::Relaxed);
+        was
+    }
+
+    /// Starts a computation of a type set. For the outermost the
+    /// answer is how much was found before it.
+    pub(crate) fn enter(&self) -> Option<Mark> {
+        let depth = self.depth.load(Ordering::Relaxed);
+        self.depth.store(depth + 1, Ordering::Relaxed);
+        (depth == 0).then(|| Mark(self.count.load(Ordering::Relaxed)))
+    }
+
+    /// Ends a computation of a type set, which is kept at `kept` if
+    /// it is kept at all, and says whether what it computed is the
+    /// set. `mark` is what [`Watch::enter`] answered and `needed`
+    /// whether an instance is wanted that is not expanded.
+    ///
+    /// A set inside another computation is kept for now and held.
+    /// When the outermost ends whole, the held sets stay. When it
+    /// needed an instance, what it found is forgotten: all of it is
+    /// computed again.
+    pub(crate) fn leave(&self, mark: Option<Mark>, kept: Option<IfaceRef>, needed: bool) -> bool {
+        let depth = self.depth.load(Ordering::Relaxed);
+        self.depth.store(depth.saturating_sub(1), Ordering::Relaxed);
+        let Some(mark) = mark else {
+            if let Some(at) = kept {
+                open(&self.held).push(at);
+                self.holding.store(true, Ordering::Relaxed);
+            }
+            return true;
+        };
+        if needed {
+            let before = usize::try_from(mark.0).unwrap_or(usize::MAX);
+            self.change(|list| list.truncate(before));
+        } else if self.holding.load(Ordering::Relaxed) {
+            self.holding.store(false, Ordering::Relaxed);
+            open(&self.held).clear();
+        }
+        !needed
+    }
+
+    /// The interfaces whose type sets were kept inside a computation
+    /// that needed an instance that is not expanded: all of it is
+    /// computed again, and they are forgotten.
+    pub(crate) fn take_held(&self) -> Vec<IfaceRef> {
+        if self.holding.load(Ordering::Relaxed) {
+            self.holding.store(false, Ordering::Relaxed);
+            take(&mut *open(&self.held))
+        } else {
+            Vec::new()
         }
     }
 
     /// Whether something was found and not taken.
     #[must_use]
     pub fn has_found(&self) -> bool {
-        self.any.load(Ordering::Relaxed)
+        self.count.load(Ordering::Relaxed) != 0
     }
 
     /// What was found since the last time, in the order Go finds it.
     #[must_use]
     pub fn take(&self) -> Vec<Found> {
-        self.any.store(false, Ordering::Relaxed);
-        take(&mut *self.found.lock().unwrap_or_else(PoisonError::into_inner))
+        self.count.store(0, Ordering::Relaxed);
+        take(&mut *open(&self.found))
     }
 }

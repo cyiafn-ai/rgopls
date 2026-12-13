@@ -4,10 +4,11 @@
 use goconstant::{make_int64, make_unknown, string_len};
 use gosyntax::ast::{CallExpr, ExprId, Pos};
 use gotypes::{Basic, Builtin, ChanDir, Info, List, Object, Signature, Type, TypeId, VarKind};
-use gotypes::{Name, default_type, is_valid, under};
+use gotypes::{Name, default_type, is_valid};
 
 use crate::appends::append;
 use crate::arguments::expr_list;
+use crate::ask::under;
 use crate::assign::assignment;
 use crate::built::{Built, kind};
 use crate::checker::Checker;
@@ -175,11 +176,10 @@ fn no_value(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>, params: &
 
 /// The type under `typ`, read through a pointer to an array: Go's
 /// `arrayPtrDeref` of the type under it.
-pub fn under_of(check: &Checker<'_>, typ: TypeId) -> Option<Type> {
-    let store = &*check.store;
-    let node = store.types.get(under(store, typ)?);
+pub fn under_of(check: &mut Checker<'_>, typ: TypeId) -> Option<Type> {
+    let node = under_of_plain(check, typ)?;
     if let Type::Pointer(base) = node
-        && let Some(array @ Type::Array(_)) = under(store, base).map(|base| store.types.get(base))
+        && let Some(array @ Type::Array(_)) = under_of_plain(check, base)
     {
         return Some(array);
     }
@@ -214,8 +214,7 @@ fn length(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
         Some(Type::Array(_) | Type::Slice(_) | Type::Chan(_)) => Mode::Value,
         Some(Type::Map(_)) if is_len => Mode::Value,
         Some(_) | None => {
-            let store = &*check.store;
-            if under(store, x.typ).is_some_and(|under| is_valid(store, under)) {
+            if under(check.store, x.typ).is_some_and(|under| is_valid(check.store, under)) {
                 let code = if is_len {
                     Code::InvalidLen
                 } else {
@@ -274,7 +273,8 @@ fn close(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
 }
 
 /// The type under `typ`.
-pub fn under_of_plain(check: &Checker<'_>, typ: TypeId) -> Option<Type> {
+#[inline]
+pub fn under_of_plain(check: &mut Checker<'_>, typ: TypeId) -> Option<Type> {
     under(check.store, typ).map(|under| check.store.types.get(under))
 }
 

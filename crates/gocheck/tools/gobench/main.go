@@ -634,4 +634,5 @@ func main() {
 	timedImporting("check/imports", exporting(count/8), importing(count))
 	timed("check/unsafes", sized(count))
 	timed("check/generics", generic(count))
+	timed("check/instances", instances(count))
 }

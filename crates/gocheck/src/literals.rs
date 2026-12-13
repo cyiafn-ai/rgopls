@@ -6,8 +6,9 @@ use std::collections::HashSet;
 
 use goconstant::int64_val;
 use gosyntax::ast::{CompositeLit, ExprId, FuncLit, Id};
-use gotypes::{Array, Basic, Len, Type, TypeId, is_valid, under};
+use gotypes::{Array, Basic, Len, Type, TypeId, is_valid};
 
+use crate::ask::under;
 use crate::assign::assignment;
 use crate::built::{Built, kind};
 use crate::checker::Checker;

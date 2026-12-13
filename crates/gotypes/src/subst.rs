@@ -9,7 +9,7 @@ use crate::instantiate::{alias_instance, instance};
 use crate::object::{ObjKind, Object};
 use crate::store::Store;
 use crate::tparams::type_params;
-use crate::types::{Array, Chan, Interface, Map, Signature, Struct, Term, Type, TypeParam};
+use crate::types::{Array, Chan, Interface, Map, Places, Signature, Struct, Term, Type, TypeParam};
 
 /// One substitution: Go's `subster`.
 pub struct Subst<'a> {
@@ -280,15 +280,23 @@ impl<'a> Subst<'a> {
         let embeddeds = new_embeddeds.map_or(interface.embeddeds, |embeddeds| {
             append(&mut self.store.types.pools_mut().types, &embeddeds)
         });
+        // A checker that is at work makes the interface its own and
+        // computes the type set when it cleans up. Without one Go
+        // computes the set at once.
+        let live = self.store.instances.checker().is_some();
         let new = self.store.types.push_interface(Interface {
             embeddeds,
+            live,
             ..interface
         });
+        if interface.places == Places::Present {
+            self.store.types.place_as(new, typ);
+        }
+        self.store.instances.needs_cleanup(new);
         replace_receivers(self.store, &mut methods, typ, new);
         let methods = append(&mut self.store.types.pools_mut().objs, &methods);
         set_methods(self.store, new, methods);
-        // Without a checker Go computes the type set at once.
-        self.broken |= !self.lazy && !complete(self.store, new);
+        self.broken |= !self.lazy && !live && !complete(self.store, new);
         Some(new)
     }
 }

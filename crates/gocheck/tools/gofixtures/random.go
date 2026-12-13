@@ -50,6 +50,10 @@ type generator struct {
 	// generics says that one type declaration in three has type
 	// parameters: one package of three with types does.
 	generics bool
+	// arity is how many type parameters a declared name mostly has in
+	// such a package, so that a type with type arguments mostly names
+	// a generic type and gives it as many as it takes.
+	arity map[string]int
 	// tnames are the type parameters of the type declaration that is
 	// being written, which its types name too.
 	tnames []string
@@ -326,8 +330,8 @@ func (g *generator) typ(depth int) string {
 	if g.selects && g.chance(30) {
 		return g.selector(pick(g, []string{"a", "T", "x", "b"}))
 	}
-	if g.indexes && g.chance(30) {
-		return g.instance()
+	if g.indexes && g.chance(30) || g.generics && g.chance(6) {
+		return g.instance(depth)
 	}
 	if g.asserts && g.chance(40) {
 		return g.asserted(pick(g, []string{"a", "x", "T"}))
@@ -689,6 +693,12 @@ func (g *generator) pkg() (string, []string) {
 	g.declares = g.chance(2)
 	g.imports = g.chance(3)
 	g.generics = g.types && g.chance(3)
+	g.arity = map[string]int{}
+	for _, name := range []string{"T", "U", "V", "A", "B"} {
+		if g.generics && g.chance(2) {
+			g.arity[name] = 1 + g.random.IntN(5)/2
+		}
+	}
 	name := "p"
 	if g.chance(15) {
 		name = pick(g, []string{"main", "_", "q", "init"})

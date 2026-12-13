@@ -52,6 +52,10 @@ pub struct Types {
     stuck: AtomicBool,
     /// The checker that reads source by these types, if one does.
     watch: Watch,
+    /// The interfaces made from one that a checker read from source,
+    /// by putting type arguments into it, each with that one: they
+    /// share the places of its elements. In the order they were made.
+    copies: Vec<(IfaceRef, IfaceRef)>,
 }
 
 /// A type that is found when it is first asked for and kept from then
@@ -108,6 +112,7 @@ impl Types {
             actuals: Vec::new(),
             stuck: AtomicBool::new(false),
             watch: Watch::default(),
+            copies: Vec::new(),
         }
     }
 
@@ -184,11 +189,41 @@ impl Types {
         self.sets.get(at.index())
     }
 
+    /// Forgets the type sets that were kept inside a computation
+    /// that needed an instance that is not expanded: they are not
+    /// the sets, and are computed again.
+    pub fn forget_held(&mut self) {
+        for at in self.watch.take_held() {
+            self.forget_set(at);
+        }
+    }
+
     /// What a checker that reads source tells these types and hears
     /// from them.
     #[must_use]
     pub const fn watch(&self) -> &Watch {
         &self.watch
+    }
+
+    /// Notes that the interface type `copy` was made from the
+    /// interface type `from` with type arguments in place, and has
+    /// the places of its elements: Go's `embedPos`, which the two
+    /// share.
+    pub(crate) fn place_as(&mut self, copy: TypeId, from: TypeId) {
+        if let (Type::Interface(copy), Type::Interface(from)) = (self.get(copy), self.get(from)) {
+            self.copies.push((copy, self.written(from)));
+        }
+    }
+
+    /// The interface that a checker read from source and that the
+    /// interface at `at` has the places of its elements from: itself,
+    /// unless it was made by putting type arguments into another.
+    #[must_use]
+    pub fn written(&self, at: IfaceRef) -> IfaceRef {
+        let found = self.copies.binary_search_by_key(&at, |&(copy, _)| copy);
+        found.map_or(at, |found| {
+            self.copies.get(found).map_or(at, |&(_, from)| from)
+        })
     }
 
     /// Forgets the type set of the interface at `at`, whose methods

@@ -3,12 +3,12 @@
 
 use std::cmp::Ordering;
 
-use gosyntax::ast::{Comment, Tree};
+use gosyntax::ast::{Comment, Node, Tree};
 use gover::version::{compare, lang};
 
 use crate::checker::Checker;
 use crate::code::Code;
-use crate::report::{Span, error};
+use crate::report::{Span, error, span};
 
 /// The newest Go version this checker knows: Go's `go_current`.
 pub const CURRENT: &str = "go1.27";
@@ -180,4 +180,39 @@ impl Checker<'_> {
         let msg = format!("{what} requires {} or later", since.name());
         error(self, at, Code::UnsupportedFeature, msg);
     }
+}
+
+/// Reports a Go version that is newer than the checker and gives
+/// each file its version: the second half of Go's `initFiles`.
+pub fn init_versions(check: &mut Checker<'_>) {
+    let package = check.conf.go_version;
+    if is_version(package) && too_new(package) {
+        check.enter(0);
+        let lang = lang(package);
+        let msg =
+            format!("package requires newer Go version {lang} (application built with {CURRENT})");
+        error(check, span(check, Node::File), Code::TooNew, msg);
+    }
+    for file in check.members.clone() {
+        check.enter(file);
+        let asked = asked(check.tree(), check.src());
+        if is_version(&asked)
+            && too_new(&asked)
+            && let Some(name) = check.tree().file().name
+        {
+            let lang = lang(&asked);
+            let msg =
+                format!("file requires newer Go version {lang} (application built with {CURRENT})");
+            error(check, span(check, name), Code::TooNew, msg);
+        }
+        let version = of_file(package, &asked);
+        if let Some(lang) = check.langs.get_mut(file) {
+            *lang = Lang::of(&version);
+        }
+        if let Some(info) = check.info.get_mut(file) {
+            info.set_version(version);
+        }
+    }
+    // The types were told of files that had no version yet.
+    check.told = usize::MAX;
 }

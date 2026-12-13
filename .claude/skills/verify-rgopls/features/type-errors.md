@@ -24,9 +24,10 @@ has after every change.
   types.
 - After a change the package of the changed file is told first, and
   then every package of the folder again.
-- A package that declares generic types and gives none of them type
-  arguments is checked like any other.
-- A package that imports `C`, gives a generic type its type
+- A package that declares generic types and gives them type
+  arguments is checked like any other: a type argument that does not
+  satisfy its constraint is an error.
+- A package that imports `C`, gives a generic alias its type
   arguments or has a function with type parameters, one that
   imports such a package, and one whose file cannot be read are not
   checked: rgopls logs a message of type 1 `rgopls: checking the
@@ -63,6 +64,9 @@ $C capture "$RUN" type-errors-same-disk -- sh -c "LSP_SERVER_PATH=\$PWD/target/v
 $C capture "$RUN" type-errors-generic-type -- sh -c 'printf "package typed\n\ntype L[T any] struct{ items []T }\n\nvar A int = \"a\"\n" > /tmp/verify-rgopls/typed/a.go'
 $C capture "$RUN" type-errors-generic-checked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
 $C capture "$RUN" type-errors-same-generic -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typed-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" type-errors-instance -- sh -c 'printf "package typed\n\ntype L[T comparable] struct{ items []T }\n\nvar A L[int]\n\nvar B L[[]int]\n" > /tmp/verify-rgopls/typed/a.go'
+$C capture "$RUN" type-errors-instance-checked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
+$C capture "$RUN" type-errors-same-instance -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typed-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" type-errors-generic -- sh -c 'printf "package typed\n\nfunc G[T any](t T) T { return t }\n" > /tmp/verify-rgopls/typed/a.go'
 $C capture "$RUN" type-errors-unchecked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
 $C capture "$RUN" type-errors-clear -- sh -c ': > target/verify-answers/listing'
@@ -101,6 +105,14 @@ type 1: the generic type `L` does not keep the package from being
 checked. `type-errors-same-generic` prints `same: 9 lines, the last
 is "exit code 0"` and exits 0.
 
+Expect, in `type-errors-instance-checked`, exit code 0 and one
+`textDocument/publishDiagnostics` for
+`file:///tmp/verify-rgopls/typed/a.go` with one diagnostic at
+`6:8`-`6:8`, `"code":"InvalidTypeArg"`, `[]int does not satisfy
+comparable`, and no log message of type 1: `L[int]` is checked and
+`L[[]int]` is refused. `type-errors-same-instance` prints `same: 9
+lines, the last is "exit code 0"` and exits 0.
+
 Expect, in `type-errors-unchecked`, exit code 0 and 8 lines: after the
 log message `go/packages.Load #1` comes the log message of type 1
 `rgopls: checking the types of packages is not built yet`, and no
@@ -111,7 +123,7 @@ there is no `same` drive.
 
 - The stand-in `go` lists one package and nothing of Go's own library,
   so the texts import nothing. A real Go lists the library too, and
-  much of it has generic functions and instances of generic types,
+  much of it has generic functions,
   so most packages that import it are not checked yet.
 - The texts keep clear of what gopls's analyzers speak of. A variable
   that is assigned the result of a call and not used, or code after
@@ -124,6 +136,10 @@ there is no `same` drive.
   and the stand-in answers with nothing. A stand-in that fails there
   makes gopls log `tidy: diagnosing <go.mod>: err: ...`, which rgopls
   does not.
+- On a busy machine gopls can read the opened text before it has
+  told the file on disk, and then leaves the diagnostics without a
+  version out: `type-errors-same` printed `different` once in five
+  runs on 2026-12-13, right after a build. Run it again.
 - The recorded proof is the seed sessions of
   `crates/rgopls/src/serve/tests/typed.tsv` and the random ones of
   `record.sh typed`. This drive shows the binary.

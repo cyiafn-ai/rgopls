@@ -5,8 +5,9 @@ use gosyntax::ast::{
     AssignStmt, CaseClause, Expr, ExprId, Id, Ident, List, Stmt, StmtId, TypeSwitchStmt, unparen,
 };
 use gosyntax::token::Token;
-use gotypes::{Basic, ObjId, ObjKind, Object, TypeId, VarKind, identical, is_interface, is_valid};
+use gotypes::{Basic, ObjId, ObjKind, Object, TypeId, VarKind, is_valid};
 
+use crate::ask::{identical, is_interface};
 use crate::assert::{Assertion, type_assertion};
 use crate::checker::Checker;
 use crate::code::Code;
@@ -198,7 +199,7 @@ fn case_types(
                 continue;
             }
         }
-        let same = |other: Option<TypeId>| match (last, other) {
+        let mut same = |other: Option<TypeId>| match (last, other) {
             (None, None) => true,
             (Some(typ), Some(other)) => identical(check.store, typ, other),
             (None, Some(_)) | (Some(_), None) => false,

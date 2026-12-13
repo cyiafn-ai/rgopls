@@ -36,6 +36,42 @@ pub enum Unmet {
     },
     /// The type is not comparable and the interface asks for that.
     NotComparable,
+    /// The type is comparable only as the specification has it from
+    /// Go 1.20, an interface or a type with one inside, and the file
+    /// that a checker reads is older.
+    Later,
+}
+
+/// How a type is asked to implement an interface.
+#[derive(Clone, Copy, Debug)]
+pub struct Rule {
+    /// As a type argument for a constraint: an interface then
+    /// satisfies `comparable`.
+    pub constraint: bool,
+    /// By a checker in a file before go1.20, where it does not.
+    pub early: bool,
+}
+
+impl Rule {
+    /// The rule for a type that implements, or with `constraint`
+    /// satisfies, without a checker.
+    #[must_use]
+    pub const fn of(constraint: bool) -> Self {
+        Self {
+            constraint,
+            early: false,
+        }
+    }
+
+    /// The rule for a type argument, in a file before go1.20 if
+    /// `early`.
+    #[must_use]
+    pub const fn constraint(early: bool) -> Self {
+        Self {
+            constraint: true,
+            early,
+        }
+    }
 }
 
 /// Whether a type is the invalid type. None, Go's nil, is not.
@@ -135,26 +171,23 @@ fn outside(cx: &mut Compare<'_>, terms: &Terms, v: (TypeId, Option<In>)) -> Opti
 /// Whether `v` is comparable as the interface with the type set `set`
 /// asks it to be. As a constraint an interface is, whatever its type
 /// set, as the specification has it from Go 1.20.
-fn comparable_as(
-    cx: &mut Compare<'_>,
-    set: &TypeSet,
-    v: TypeId,
-    constraint: bool,
-) -> Option<Unmet> {
+fn comparable_as(cx: &mut Compare<'_>, set: &TypeSet, v: TypeId, rule: Rule) -> Option<Unmet> {
     if !set_comparable(cx, set, &mut Nesting::default()) {
         return None;
     }
     let v = In::plain(v);
-    let strictly = comparable_type(cx, v, false, &mut Nesting::default());
-    if strictly || constraint && comparable_type(cx, v, true, &mut Nesting::default()) {
+    if comparable_type(cx, v, false, &mut Nesting::default()) {
         return None;
+    }
+    if rule.constraint && comparable_type(cx, v, true, &mut Nesting::default()) {
+        return rule.early.then_some(Unmet::Later);
     }
     Some(Unmet::NotComparable)
 }
 
 /// Why `v` does not implement `t`, or as a `constraint` does not
 /// satisfy it, and none if it does: Go's `Checker.implements`.
-pub fn check(cx: &mut Compare<'_>, v: TypeId, t: TypeId, constraint: bool) -> Option<Unmet> {
+pub fn check(cx: &mut Compare<'_>, v: TypeId, t: TypeId, rule: Rule) -> Option<Unmet> {
     let store = cx.store();
     let (under_v, under_t) = (cx.under(In::plain(v)), cx.under(In::plain(t)));
     // Something invalid was reported where it was made.
@@ -192,7 +225,7 @@ pub fn check(cx: &mut Compare<'_>, v: TypeId, t: TypeId, constraint: bool) -> Op
         None if limited => outside(cx, &set.terms, (v, under_v)),
         Some(_) | None => None,
     };
-    unmet.or_else(|| comparable_as(cx, &set, v, constraint))
+    unmet.or_else(|| comparable_as(cx, &set, v, rule))
 }
 
 /// The interface under `t` and whether it is one that every type
@@ -213,7 +246,7 @@ pub fn holds(cx: &mut Compare<'_>, v: TypeId, t: TypeId, constraint: bool) -> bo
             return false;
         }
     }
-    check(cx, v, t, constraint).is_none()
+    check(cx, v, t, Rule::of(constraint)).is_none()
 }
 
 /// The method that keeps a value of the interface `v` from having the
@@ -231,7 +264,7 @@ pub fn asserts(cx: &mut Compare<'_>, v: TypeId, t: TypeId) -> bool {
     if invalid(cx.under(In::plain(t))) {
         return false;
     }
-    cx.interface(In::plain(t)).is_some() || check(cx, t, v, false).is_none()
+    cx.interface(In::plain(t)).is_some() || check(cx, t, v, Rule::of(false)).is_none()
 }
 
 /// Whether the type `v` implements the interface `t`, as Go's
@@ -254,7 +287,7 @@ pub fn satisfies(store: &Store, v: TypeId, t: TypeId) -> bool {
 /// which takes the invalid type to implement anything.
 #[must_use]
 pub fn unmet(store: &Store, v: TypeId, t: TypeId, constraint: bool) -> Option<Unmet> {
-    check(&mut Compare::new(store), v, t, constraint)
+    check(&mut Compare::new(store), v, t, Rule::of(constraint))
 }
 
 /// Whether a value of the interface `v` can be asserted to have the

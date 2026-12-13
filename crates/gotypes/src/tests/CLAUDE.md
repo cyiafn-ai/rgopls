@@ -41,8 +41,10 @@
 - `instances.rs` tests instances where the records do not reach: 34
   type arguments of which no two may have one hash, a type inside
   itself that has none, an instance that is found again and makes no
-  type, an expansion 100 and 101 deep, an instance that failed, and
-  which of two contexts is asked first.
+  type, an expansion 100 and 101 deep through embedded interfaces
+  with the note of the one too deep, names that stand for each
+  other 300 deep, which are followed in a loop, an instance that
+  failed, and which of two contexts is asked first.
 - `methods.rs` tests the methods of instances where the records do
   not reach: a lookup makes the one method it finds, a method set is
   asked once more for all methods of an instance, and a type that is

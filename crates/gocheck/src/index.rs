@@ -5,9 +5,10 @@
 
 use goconstant::{int64_val, sign, string_len};
 use gosyntax::ast::{ExprId, Pos, SliceExpr, Tree};
-use gotypes::{Basic, Info, Map, Type, TypeId, all_basic, is_typed, resolve_under, under};
+use gotypes::{Basic, Info, Map, Type, TypeId, is_typed, is_valid};
 
-use crate::assign::assignment;
+use crate::ask::{all_basic, under};
+use crate::assign::{assignment, new_target};
 use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
@@ -115,16 +116,19 @@ pub fn index_expr(check: &mut Checker<'_>, x: &mut Operand, ix: Indexed<'_>) {
         return;
     }
     if x.mode == Mode::TypeExpr {
-        // Go reads the whole expression again as a type, which is
-        // never valid while no generic type is built, and keeps it.
+        // Go reads the whole expression again as a type, and it is
+        // one if that type is valid: an instance.
         x.invalidate();
         x.typ = var_type(check, ix.e);
+        if is_valid(check.store, x.typ) {
+            x.mode = Mode::TypeExpr;
+        }
         return;
     }
     if x.mode == Mode::Value {
         // Go asks first whether the value is a generic function to
         // instantiate, which reads the type under it.
-        resolve_under(check.store, x.typ);
+        new_target(check, x.typ);
     }
     if !is_complete(check, x.typ) {
         x.invalidate();
@@ -168,7 +172,11 @@ fn map_index(check: &mut Checker<'_>, x: &mut Operand, map: Map, ix: Indexed<'_>
 /// The length, -1 where it is not known, the mode and the type of an element
 /// of `x`, whose type has the type `found` under it, or none if `x`
 /// has no elements to index.
-fn element(check: &Checker<'_>, x: &Operand, found: Option<Type>) -> Option<(i64, Mode, TypeId)> {
+fn element(
+    check: &mut Checker<'_>,
+    x: &Operand,
+    found: Option<Type>,
+) -> Option<(i64, Mode, TypeId)> {
     Some(match found {
         Some(Type::Basic(basic)) if basic.info().any(Info::STRING) => {
             // An indexed string is a byte that is no constant, also

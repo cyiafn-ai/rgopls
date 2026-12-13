@@ -17,7 +17,9 @@ var (
 		"interface{ ~[]P }", "interface{ m() P }", "P", "Q", "~P", "P | int", "[]P", "interface{ P }", "*P", "chan Q",
 		"interface{ int | ~int }", "interface{ comparable | int }", "q.C", "q.I", "q.D", "q.Cmp", "interface{ q.C }",
 		"q.C | q.N", "~struct{ f P }", "x", "1", "nil", "interface{ *P }", "any | int", "interface{ any | error }",
-		"interface{ ~int | ~float64; ~int | ~string }", "map[P]Q", "func(P) Q", "interface{ m(P) Q; comparable }"}
+		"interface{ ~int | ~float64; ~int | ~string }", "map[P]Q", "func(P) Q", "interface{ m(P) Q; comparable }",
+		"T[P]", "U[int]", "interface{ U[P] }", "A[Q]", "interface{ m() T[P] }", "T[int] | U[string]", "~[]T[P]", "q.T[P]",
+		"interface{ B[P]; comparable }", "V[V[P]]"}
 	// subscripted are literals with subscript digits, which Go
 	// strips from a message unless bytes that are no UTF-8 make the
 	// stripped one longer.
@@ -47,6 +49,21 @@ var (
 		"type EmbT struct{ q.T }",
 		"type DotC interface{ C }",
 		"type DotG[P D] map[P]T",
+		"var _ q.T[int]",
+		"var _ = q.T[string]{A: \"a\"}.A",
+		"type InstT = q.T[int]",
+		"type DefU q.U[int, q.N]",
+		"var _ q.Pub[q.N]",
+		"var _ q.Pub[int]",
+		"type GenI[P any] struct{ f q.T[P] }",
+		"var _ q.Fn[int] = nil",
+		"func (q.T[int]) inst() {}",
+		"type EmbI struct{ q.T[string] }",
+		"var _ = EmbI{}.A + EmbI{}.b",
+		"type RecI struct{ f q.T[RecI] }",
+		"type LoopI[P any] struct{ f *q.T[LoopI[*P]] }",
+		"var _ q.U[q.T[int], q.Fn[q.N]]",
+		"func (InstT) alias() {}",
 	}
 	// depHeaders are the build lines of a file of a package that a
 	// record brings. Any of them gives the file go1.21 at least, which
@@ -104,21 +121,27 @@ const S = "s"
 func F(x int) (int, error) { return x, nil }
 `
 
-// tparams is a type parameter list. The types written until the
+// tparams is a type parameter list of count type parameters, or of
+// one to six for a count of 0. The types written until the
 // declaration ends name its type parameters too.
-func (g *generator) tparams() string {
+func (g *generator) tparams(count int) string {
 	var fields []string
-	for range 1 + g.random.IntN(5)/2 {
+	groups := 1 + g.random.IntN(5)/2
+	for left := count; len(fields) < groups || left > 0; {
 		names := []string{pick(g, paramNames)}
-		if g.chance(4) {
+		if left != 1 && g.chance(4) {
 			names = append(names, pick(g, paramNames))
 		}
+		left -= len(names)
 		g.tnames = append(g.tnames, names...)
 		bound := pick(g, constraints)
 		if g.chance(4) {
 			bound = g.typ(g.random.IntN(2))
 		}
 		fields = append(fields, strings.Join(names, ", ")+" "+bound)
+		if count > 0 && left <= 0 {
+			break
+		}
 	}
 	out := "[" + strings.Join(fields, ", ")
 	if g.chance(8) {
@@ -127,13 +150,16 @@ func (g *generator) tparams() string {
 	return out + "]"
 }
 
-// declaring is the name of a type declaration, one time in three in a
-// package with generic types, and now and then in any, with type
-// parameters. Who writes the type after it forgets them then
-// (g.tnames).
+// declaring is the name of a type declaration with the type
+// parameters that a package with generic types has chosen for it,
+// and now and then, in any package, with others or none. Who writes
+// the type after it forgets them then (g.tnames).
 func (g *generator) declaring(name string) string {
-	if !(g.generics && g.chance(3)) && !g.chance(40) {
+	if count := g.arity[name]; count > 0 && !g.chance(8) {
+		return name + g.tparams(count)
+	}
+	if !(g.generics && g.chance(8)) && !g.chance(40) {
 		return name
 	}
-	return name + g.tparams()
+	return name + g.tparams(0)
 }

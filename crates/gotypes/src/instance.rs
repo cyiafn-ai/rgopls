@@ -5,7 +5,9 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::id::{CtxId, InstRef, List, TypeId};
+use gosyntax::ast::Pos;
+
+use crate::id::{CtxId, InstRef, List, ObjId, TypeId};
 use crate::names::BuildMix;
 
 /// What a defined type was instantiated from: Go's `instance`.
@@ -21,6 +23,14 @@ pub struct Instance {
     pub ctxt: Option<CtxId>,
     /// Whether Go panics when it expands the instance.
     pub failed: bool,
+    /// Whether the checker that made the instance is still at work
+    /// and has not cleaned the instance up: Go's `check` of a defined
+    /// type. The instance is then expanded as that checker does it.
+    pub live: bool,
+    /// Where the instance was asked for: the place of the type name
+    /// that Go makes for each instance. An instance that is made
+    /// while another is expanded has the place of that one.
+    pub pos: Pos,
 }
 
 /// An instance that a context knows: Go's `ctxtEntry`.
@@ -70,7 +80,7 @@ const BOUND: u64 = 1 << 63;
 
 /// How deep an expansion may be inside another. Go has no limit and
 /// runs out of stack.
-const DEEPEST: u32 = 100;
+const DEEPEST: usize = 100;
 
 /// The instances of a store and its contexts.
 #[derive(Debug, Default)]
@@ -86,10 +96,33 @@ pub struct Instances {
     /// index of one, or the number of a type parameter and the top
     /// bit.
     wanted: AtomicU64,
-    /// How many expansions are running inside each other.
-    depth: u32,
+    /// The instances whose expansions are running inside each other.
+    running: Vec<InstRef>,
     /// A question needed something and was not asked again with it.
     stray: bool,
+    /// The checker that is at work.
+    work: Checking,
+    /// Whether an expansion was stopped because it was too deep.
+    deep: bool,
+    /// The method of a generic type that an instance waits for: a
+    /// checker has not read its declaration yet.
+    awaited: Option<ObjId>,
+}
+
+/// What a store knows of the checker that is at work on it.
+#[derive(Debug, Default)]
+pub struct Checking {
+    /// The context of the checker, if one is at work: Go's
+    /// `Checker.context`.
+    checker: Option<CtxId>,
+    /// Whether what is made now is made without the checker, while
+    /// an instance that it has cleaned up is expanded.
+    apart: bool,
+    /// Where the instances that are made now are asked for.
+    at: Pos,
+    /// What was made for the checker and needs its cleanup, in the
+    /// order it was made: Go's `cleaners`.
+    cleaners: Vec<TypeId>,
 }
 
 impl Instances {
@@ -147,8 +180,9 @@ impl Instances {
         self.entries.push(Link { entry, next: None });
     }
 
-    /// Notes what a question needed. The last need of a question is the
-    /// one that is kept.
+    /// Notes what a question needed. The first need of a question is
+    /// the one that is kept: Go makes it there, before what the
+    /// question needs after it.
     pub fn want(&self, need: Need) {
         let (typ, more) = match need {
             Need::Under(typ) => (typ, 0),
@@ -157,7 +191,9 @@ impl Instances {
             Need::Bound(param) => (param, BOUND >> HALF),
         };
         let wanted = more << HALF | u64::from(typ.number());
-        self.wanted.store(wanted, Ordering::Relaxed);
+        if self.wanted.load(Ordering::Relaxed) == 0 {
+            self.wanted.store(wanted, Ordering::Relaxed);
+        }
     }
 
     /// What a question needed since the last [`Self::take_wanted`]. The
@@ -180,8 +216,20 @@ impl Instances {
     /// Starts a question that is asked until it needs nothing. What
     /// a question before it needed and never got is a stray: that
     /// question was asked plainly and its answer was not Go's.
-    pub fn begin(&mut self) {
-        self.stray |= *self.wanted.get_mut() != 0;
+    #[inline]
+    pub fn begin(&mut self) -> bool {
+        let stale = self.wants();
+        if stale {
+            self.stray = true;
+        }
+        stale
+    }
+
+    /// Whether the last question needed something.
+    #[inline]
+    #[must_use]
+    pub fn wants(&mut self) -> bool {
+        *self.wanted.get_mut() != 0
     }
 
     /// Whether a question needed something and was not asked again
@@ -190,7 +238,29 @@ impl Instances {
     pub fn take_stray(&mut self) -> bool {
         self.begin();
         *self.wanted.get_mut() = 0;
+        self.stray |= self.awaited.take().is_some();
         std::mem::take(&mut self.stray)
+    }
+
+    /// Notes that an instance cannot make a method before a checker
+    /// has read the declaration of `method`, the one of its generic
+    /// type. Go's checker reads it right there; here the question
+    /// ends with an answer that is not Go's, and the checker reads
+    /// the declaration and asks again.
+    pub const fn wait_for(&mut self, method: ObjId) {
+        self.awaited = Some(method);
+    }
+
+    /// The method that the last question waits for, once. A checker
+    /// that never takes it gets a stray at the end ([`Self::take_stray`]).
+    pub const fn take_awaited(&mut self) -> Option<ObjId> {
+        self.awaited.take()
+    }
+
+    /// Whether a question waits for the declaration of a method.
+    #[must_use]
+    pub const fn waits(&self) -> bool {
+        self.awaited.is_some()
     }
 
     /// What a question needed, once.
@@ -200,15 +270,111 @@ impl Instances {
         wanted
     }
 
-    /// Starts an expansion inside the ones that are running. `false`
-    /// when they are too deep.
-    pub const fn enter(&mut self) -> bool {
-        self.depth += 1;
-        self.depth <= DEEPEST
+    /// Starts the expansion of `inst` inside the ones that are
+    /// running. `false` when they are too deep, which is noted.
+    pub fn enter(&mut self, inst: InstRef) -> bool {
+        self.running.push(inst);
+        self.deep |= self.running.len() > DEEPEST;
+        self.running.len() <= DEEPEST
     }
 
-    /// Ends an expansion.
-    pub const fn leave(&mut self) {
-        self.depth = self.depth.saturating_sub(1);
+    /// Whether each expansion that is running was started for an
+    /// instance that was made after the one around it: every one made
+    /// the next. Expansions that are too deep and do so go on without
+    /// end in Go, each with larger type arguments; ones that go into
+    /// the type arguments, which were made before, come to an end.
+    #[must_use]
+    pub fn each_made_the_next(&self) -> bool {
+        self.running
+            .is_sorted_by(|outer, inner| outer.index() < inner.index())
+    }
+
+    /// Whether the expansion of `inst` is running.
+    #[must_use]
+    pub fn runs(&self, inst: InstRef) -> bool {
+        self.running.contains(&inst)
+    }
+
+    /// Whether an expansion was stopped because it was too deep since
+    /// the last call. Go's stack overflows there.
+    pub const fn take_deep(&mut self) -> bool {
+        std::mem::replace(&mut self.deep, false)
+    }
+
+    /// Notes that a checker is at work from now on, with a new
+    /// context of its own. What is made until it is done is made for
+    /// it, as Go's types have a `check`. The answer is what was known
+    /// of the checker around it, an importer's caller, which
+    /// [`Self::checked`] takes back.
+    pub fn check(&mut self) -> Checking {
+        let work = Checking {
+            checker: self.new_context(),
+            ..Checking::default()
+        };
+        std::mem::replace(&mut self.work, work)
+    }
+
+    /// Notes that the checker at work is done, and that the one
+    /// around it, `outer`, goes on.
+    pub fn checked(&mut self, outer: Checking) {
+        self.work = outer;
+    }
+
+    /// Whether a checker is at work.
+    #[must_use]
+    pub const fn checking(&self) -> bool {
+        self.work.checker.is_some()
+    }
+
+    /// The context of the checker that what is made now is made for.
+    #[must_use]
+    pub fn checker(&self) -> Option<CtxId> {
+        self.work.checker.filter(|_| !self.work.apart)
+    }
+
+    /// Makes what is made from now on for the checker that is at
+    /// work if `live`, and without it if not. The answer is what to
+    /// hand to [`Self::resume`] afterwards.
+    pub const fn work(&mut self, live: bool) -> bool {
+        std::mem::replace(&mut self.work.apart, !live)
+    }
+
+    /// Goes back to what [`Self::work`] changed.
+    pub const fn resume(&mut self, apart: bool) {
+        self.work.apart = apart;
+    }
+
+    /// Says where the instances that are made from now on are asked
+    /// for, and answers what was said before, to say again
+    /// afterwards.
+    pub const fn at(&mut self, pos: Pos) -> Pos {
+        std::mem::replace(&mut self.work.at, pos)
+    }
+
+    /// Where the instances that are made now are asked for.
+    #[must_use]
+    pub const fn pos(&self) -> Pos {
+        self.work.at
+    }
+
+    /// Notes that `typ` was made for the checker at work and needs
+    /// its cleanup: Go's `needsCleanup`. Without a checker nothing is
+    /// noted.
+    pub fn needs_cleanup(&mut self, typ: TypeId) {
+        if self.checker().is_some() {
+            self.work.cleaners.push(typ);
+        }
+    }
+
+    /// What needs the cleanup of the checker at the place `at`, in
+    /// the order it was made. The list grows while it is cleaned up.
+    #[must_use]
+    pub fn cleaner(&self, at: usize) -> Option<TypeId> {
+        self.work.cleaners.get(at).copied()
+    }
+
+    /// Ends the expansion that was started last.
+    pub fn leave(&mut self) {
+        self.running.pop();
     }
 }

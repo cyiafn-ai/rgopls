@@ -5,8 +5,8 @@
 use gosyntax::ast::Pos;
 
 use crate::{
-    Basic, Found, Interface, ObjId, Object, PkgId, Signature, Store, Type, TypeId, fill_interface,
-    new_named, new_package, settle_type_set, type_set,
+    Basic, Found, Interface, ObjId, Object, PkgId, Places, Signature, Store, Type, TypeId,
+    fill_interface, new_named, new_package, settle_type_set, type_set,
 };
 
 /// A method `name` without parameters.
@@ -21,7 +21,8 @@ fn method(store: &mut Store, name: &str) -> ObjId {
 /// `names` and the embedded types `embeddeds`, as a checker makes one.
 fn filled(store: &mut Store, names: &[&str], embeddeds: &[TypeId]) -> TypeId {
     let interface = store.types.push_interface(Interface {
-        placed: true,
+        places: Places::Present,
+        live: true,
         ..Interface::EMPTY
     });
     let mut methods: Vec<ObjId> = names.iter().map(|name| method(store, name)).collect();

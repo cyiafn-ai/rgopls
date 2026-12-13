@@ -3,11 +3,9 @@
 
 use goconstant::Value;
 use gosyntax::ast::{ExprId, Tree};
-use gotypes::{
-    Basic, Info, Type, TypeId, TypeSet, all_basic, default_type, has_nil, is_basic, is_typed,
-    is_valid, max_type, type_set, under,
-};
+use gotypes::{Basic, Info, Type, TypeId, TypeSet, default_type, is_typed, is_valid, max_type};
 
+use crate::ask::{all_basic, has_nil, is_basic, type_set, under};
 use crate::binary::{is_comparison, is_shift};
 use crate::built::{Built, kind};
 use crate::checker::Checker;
@@ -131,11 +129,19 @@ pub fn update_expr_type(check: &mut Checker<'_>, x: ExprId, typ: TypeId, last: b
 /// the value of a constant rounded to it.
 type Implicit = (TypeId, Option<Value>);
 
+/// Whether the two basic types are both boolean, both numeric or
+/// both strings: a value that is no constant keeps its kind.
+fn same_kind(check: &mut Checker<'_>, x: TypeId, y: TypeId) -> bool {
+    [Info::BOOLEAN, Info::NUMERIC, Info::STRING]
+        .iter()
+        .any(|&info| is_basic(check.store, x, info) && is_basic(check.store, y, info))
+}
+
 /// The type and the value that the untyped operand `x` has where
 /// the type `target` is wanted, or why it cannot have that type:
 /// Go's `implicitTypeAndValue`. There is a value only for a
 /// constant, the one rounded to the type.
-pub fn implicit(check: &Checker<'_>, x: &Operand, target: TypeId) -> Result<Implicit, Code> {
+pub fn implicit(check: &mut Checker<'_>, x: &Operand, target: TypeId) -> Result<Implicit, Code> {
     let store = &*check.store;
     if !x.is_valid() || is_typed(store, x.typ) || !is_valid(store, target) {
         return Ok((x.typ, None));
@@ -147,34 +153,27 @@ pub fn implicit(check: &Checker<'_>, x: &Operand, target: TypeId) -> Result<Impl
             .ok_or(no);
     }
     let nil = Ok((Basic::UntypedNil.id(), None));
-    let Some(under) = under(store, target) else {
+    let Some(under) = under(check.store, target) else {
         return Err(no);
     };
-    match store.types.get(under) {
+    match check.store.types.get(under) {
         Type::Basic(basic) if x.is_const() => {
             let val = representation(check, x, basic)?;
             Ok((target, Some(val)))
         }
         Type::Basic(_) if x.is_nil() => {
-            if has_nil(store, target) {
+            if has_nil(check.store, target) {
                 nil
             } else {
                 Err(no)
             }
         }
-        Type::Basic(_) => {
-            // A value that is no constant keeps its kind: a
-            // boolean stays one, a number a number.
-            let fits = [Info::BOOLEAN, Info::NUMERIC, Info::STRING]
-                .iter()
-                .any(|&info| is_basic(store, x.typ, info) && is_basic(store, target, info));
-            if fits { Ok((target, None)) } else { Err(no) }
-        }
+        Type::Basic(_) if same_kind(check, x.typ, target) => Ok((target, None)),
         Type::Interface(_) if x.is_nil() => nil,
         Type::Interface(_) => {
-            let empty = type_set(store, under).is_some_and(TypeSet::is_all);
+            let empty = type_set(check.store, under).is_some_and(TypeSet::is_all);
             if empty {
-                Ok((default_type(store, x.typ), None))
+                Ok((default_type(check.store, x.typ), None))
             } else {
                 Err(no)
             }
@@ -184,7 +183,8 @@ pub fn implicit(check: &Checker<'_>, x: &Operand, target: TypeId) -> Result<Impl
         {
             nil
         }
-        Type::Pointer(_)
+        Type::Basic(_)
+        | Type::Pointer(_)
         | Type::Signature(_)
         | Type::Slice(_)
         | Type::Map(_)
@@ -201,15 +201,21 @@ pub fn implicit(check: &Checker<'_>, x: &Operand, target: TypeId) -> Result<Impl
 
 /// Gives the untyped operand `x` the type `target`, with Go's
 /// error if it cannot have it: Go's `convertUntyped`.
+#[inline]
 pub fn convert_untyped(check: &mut Checker<'_>, x: &mut Operand, target: TypeId) {
     match implicit(check, x, target) {
-        Err(code) => {
-            let under = under(check.store, target).unwrap_or(target);
-            invalid_conversion(check, code, x, under);
-            x.invalidate();
-        }
+        Err(code) => refuse(check, code, x, target),
         Ok((typ, val)) => take(check, x, typ, val),
     }
+}
+
+/// Reports that the untyped operand `x` cannot have the type
+/// `target`, and makes it invalid.
+#[cold]
+fn refuse(check: &mut Checker<'_>, code: Code, x: &mut Operand, target: TypeId) {
+    let under = under(check.store, target).unwrap_or(target);
+    invalid_conversion(check, code, x, under);
+    x.invalidate();
 }
 
 /// Gives the operand `x` the type `typ` and the value `val` that

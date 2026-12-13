@@ -1,7 +1,7 @@
 //! Interface types as written: Go's `interfaceType` of `interface.go`.
 
 use gosyntax::ast::{ExprId, FieldList, Id, Ident, InterfaceType};
-use gotypes::{Interface, Name, ObjId, Object, Type, TypeId, VarKind, fill_interface};
+use gotypes::{Interface, Name, ObjId, Object, Places, Type, TypeId, VarKind, fill_interface};
 
 use crate::built::Unchecked;
 use crate::checker::Checker;
@@ -68,10 +68,12 @@ fn placed(check: &mut Checker<'_>, elements: Elements, implicit: bool) -> TypeId
     let file = check.env.file;
     let new = Interface {
         implicit,
-        placed: true,
+        places: Places::Present,
+        live: true,
         ..Interface::EMPTY
     };
     let interface = check.store.types.push_interface(new);
+    check.store.instances.needs_cleanup(interface);
     if let Type::Interface(at) = check.store.types.get(interface) {
         let interface = at;
         check.faces.push(Written {

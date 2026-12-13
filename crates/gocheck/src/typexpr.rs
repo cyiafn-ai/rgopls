@@ -5,8 +5,9 @@ use goconstant::{Kind, int64_val, to_int};
 use gosyntax::ast::{ArrayType, ChanDir as Written, ChanType, ExprId, Id, MapType};
 use gosyntax::ast::{SelectorExpr, StarExpr};
 use gotypes::{Array, Basic, Chan, ChanDir, Info, Len, Map, ObjId, ObjKind, Type, TypeId};
-use gotypes::{is_basic, is_generic, is_type_param, is_typed, is_valid};
+use gotypes::{is_generic, is_type_param, is_typed, is_valid};
 
+use crate::ask::is_basic;
 use crate::built::{Built, Unchecked, kind};
 use crate::checker::Checker;
 use crate::code::Code;
@@ -16,6 +17,7 @@ use crate::delayed::{Delayed, later};
 use crate::expr::{INVALID_OP, expr};
 use crate::ident::{ident, lookup, use_expr};
 use crate::index::Indexed;
+use crate::instances::instantiated;
 use crate::interfaces::interface_type;
 use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
 use crate::report::{error, span, span_of, within};
@@ -216,11 +218,10 @@ fn not_a_type(check: &mut Checker<'_>, e: ExprId) {
 }
 
 /// Checks the type `e`, a generic type with type arguments: Go's
-/// `instantiatedType` and `genericType`. No instance is built yet, so
-/// a package where Go sets out to make one is declined. Go makes none
-/// of a type that is not generic, which is an error if the type is
-/// valid, and when a type argument is invalid. An alias of the
-/// invalid type is the type itself, as in Go.
+/// `instantiatedType` and `genericType`. Go makes no instance of a
+/// type that is not generic, which is an error if the type is valid,
+/// and none when a type argument is invalid. An alias of the invalid
+/// type is the type itself, as in Go.
 fn instantiated_type(check: &mut Checker<'_>, e: ExprId) -> TypeId {
     let Some(ix) = Indexed::of(check.tree(), e) else {
         return Basic::Invalid.id();
@@ -249,16 +250,14 @@ fn instantiated_type(check: &mut Checker<'_>, e: ExprId) -> TypeId {
     recorded(check, ix.x, typ);
     // Go's `typeList`: every argument is read, also after one that
     // is invalid.
-    let mut valid = true;
+    let mut targs = Vec::with_capacity(1 + ix.rest.len());
     for &arg in std::iter::once(&ix.first).chain(ix.rest) {
-        let arg = var_type(check, arg);
-        valid &= is_valid(check.store, arg);
+        targs.push(var_type(check, arg));
     }
-    if !valid {
+    if !targs.iter().all(|&targ| is_valid(check.store, targ)) {
         return Basic::Invalid.id();
     }
-    check.decline(Unchecked::Syntax);
-    typ
+    instantiated(check, ix, typ, &targs)
 }
 
 /// The channel type that `chan` is.

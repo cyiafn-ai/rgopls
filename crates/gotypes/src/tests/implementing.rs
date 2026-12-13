@@ -6,7 +6,7 @@
 use super::machine::{Item, Machine, Word};
 use crate::commonunder::common;
 use crate::compare::{Compare, In};
-use crate::implements::{asserts, check, holds, unassertable};
+use crate::implements::{Rule, asserts, check, holds, unassertable};
 use crate::{Qualifier, TypeId, instantiate_checked, missing_cause, type_string, unmet_cause};
 
 /// The answer of a question with the text of what it found, if it
@@ -52,7 +52,7 @@ pub fn of_impl(machine: &mut Machine, top: Item, constraint: bool) -> Option<Str
     let (v, t) = pair(machine, top)?;
     let store = &machine.store;
     let mut cx = Compare::new(store);
-    let unmet = check(&mut cx, v, t, constraint);
+    let unmet = check(&mut cx, v, t, Rule::of(constraint));
     let inner = verdict(cx.broken(), unmet, |unmet| {
         unmet_cause(store, (v, t), unmet, constraint, Qualifier::Path)
     });

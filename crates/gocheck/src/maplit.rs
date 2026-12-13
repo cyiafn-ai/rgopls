@@ -9,8 +9,9 @@ use goconstant::{
     Kind, Val, Value, float64_val, imag, int64_val, real, to_float, to_int, uint64_val,
 };
 use gosyntax::ast::ExprId;
-use gotypes::{Map, TypeId, identical};
+use gotypes::{Map, Store, TypeId};
 
+use crate::ask::identical;
 use crate::assign::assignment;
 use crate::binary::is_plain_interface;
 use crate::built::{Built, kind};
@@ -79,7 +80,7 @@ pub fn map_lit(check: &mut Checker<'_>, x: &mut Operand, elts: &[ExprId], map: M
         if !x.is_valid() {
             continue;
         }
-        if x.is_const() && is_duplicate(check, &mut keys, x, by_type) {
+        if x.is_const() && is_duplicate(check.store, &mut keys, x, by_type) {
             let msg = format!("duplicate key {} in map literal", x.val);
             error(check, span_of(check, x), Code::DuplicateLitKey, msg);
             continue;
@@ -91,7 +92,7 @@ pub fn map_lit(check: &mut Checker<'_>, x: &mut Operand, elts: &[ExprId], map: M
 
 /// Whether the constant key `x` is among `keys` already, and notes
 /// it there. With `by_type` only a key of an identical type counts.
-fn is_duplicate(check: &Checker<'_>, keys: &mut Keys, x: &Operand, by_type: bool) -> bool {
+fn is_duplicate(store: &mut Store, keys: &mut Keys, x: &Operand, by_type: bool) -> bool {
     let Some(key) = key_val(&x.val) else {
         return false;
     };
@@ -108,7 +109,7 @@ fn is_duplicate(check: &Checker<'_>, keys: &mut Keys, x: &Operand, by_type: bool
         return duplicate;
     }
     let types = visited.or_default();
-    let duplicate = types.iter().any(|&typ| identical(check.store, typ, x.typ));
+    let duplicate = types.iter().any(|&typ| identical(store, typ, x.typ));
     types.push(x.typ);
     duplicate
 }

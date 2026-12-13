@@ -6,8 +6,9 @@ use crate::compare::Compare;
 use crate::expand::settled;
 use crate::id::{CtxId, List, PkgId, TypeId, append};
 use crate::identical::identical;
-use crate::implements::{Unmet, check};
+use crate::implements::{Rule, Unmet, check};
 use crate::instance::{Entry, Instance};
+use crate::late::settle_bound;
 use crate::store::Store;
 use crate::subst::Subst;
 use crate::tparams::type_params;
@@ -91,16 +92,28 @@ impl Refused {
 
 /// Whether each type argument satisfies the constraint of its type
 /// parameter, and the first that does not, as Go's `Checker.verify`.
-/// `None` where Go panics.
-fn verify(
+///
+/// `targs` are as many as `orig` has type parameters. A checker asks
+/// with `early` when the Go version of its file is before go1.20,
+/// where an interface does not satisfy `comparable` (see
+/// [`Unmet::Later`]). `None` where Go panics.
+///
+/// # Errors
+///
+/// [`Refused::Argument`] for the first type argument that does not
+/// satisfy its constraint.
+pub fn verify(
     store: &mut Store,
     orig: TypeId,
     targs: &[TypeId],
-    ctxt: CtxId,
+    (ctxt, early): (CtxId, bool),
 ) -> Option<Result<(), Refused>> {
     let tparams = type_params(store, orig);
     let tparams = tparams.of(&store.types.pools().types).to_vec();
     for (index, (&tparam, &arg)) in tparams.iter().zip(targs).enumerate() {
+        // A constraint that a checker has not made an interface yet
+        // becomes one here, as by Go's `iface`.
+        settle_bound(store, tparam);
         let Type::TypeParam(param) = store.types.get(tparam) else {
             return None;
         };
@@ -109,7 +122,10 @@ fn verify(
         let bound = substituted(store, (orig, param.bound?), targs, None, ctxt)?;
         let (unmet, broken) = settled(store, |store| {
             let mut cx = Compare::new(store);
-            (check(&mut cx, arg, bound, true), cx.broken())
+            (
+                check(&mut cx, arg, bound, Rule::constraint(early)),
+                cx.broken(),
+            )
         });
         if broken {
             return None;
@@ -158,7 +174,7 @@ pub fn instantiate_checked(
     if got != want {
         return Some(Err(Refused::Count { got, want }));
     }
-    if let Err(refused) = verify(store, orig, targs, ctxt)? {
+    if let Err(refused) = verify(store, orig, targs, (ctxt, false))? {
         return Some(Err(refused));
     }
     instance(store, (orig, targs), None, ctxt).map(Ok)
@@ -307,11 +323,14 @@ fn new_named(
         targs: list,
         ctxt,
         failed: false,
+        live: store.instances.checker().is_some(),
+        pos: store.instances.pos(),
     })?;
     let made = store.types.push_named(Named {
         inst: Some(inst),
         ..Named::of(generic.obj, None)
     });
+    store.instances.needs_cleanup(made);
     Some((made, list))
 }
 
