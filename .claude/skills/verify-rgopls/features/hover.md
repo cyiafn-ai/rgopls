@@ -3,8 +3,8 @@
 What an editor shows when the pointer rests on a place is
 `textDocument/hover`. rgopls answers it as gopls v0.24.0 does on a
 `return`, on an expression that is no name and no constant, on a
-variable, a field, a function, a method, a constant, a label or a
-built-in, and
+variable, a field, a function, a method, a constant, a label, a
+type or a built-in, and
 where gopls shows nothing, for a Go file whose package it checks. Everything else gopls shows there is refused by name.
 
 ## Sub-features
@@ -41,6 +41,16 @@ where gopls shows nothing, for a Go file whose package it checks. Everything els
   of the built-ins itself gets the same hover where the universe has
   that name, and `null` elsewhere. A built-in that the file does not
   declare answers code 0, `internal error: no object for <name>`.
+- On a type: its declaration as gopls prints it, with the comments of
+  its fields, and at its declaration ` // size=S` at the end of the
+  first line, with ` (N% wasted)` where sorting the fields would save
+  a fifth or more and `, class=C` for a larger size class; the
+  fields embedded fields promote in a table, `// Embedded fields:`,
+  and the methods of the type and its pointer that the package sees,
+  each fenced apart after the doc comment; an alias of a defined type
+  adds that type's declaration after a blank line. A type parameter
+  is `type parameter P C`. `Structured` and `NoDocumentation` show the
+  declaration and the methods without the table.
 - On a variable: `var name T`, written as the file names packages,
   as the signature, the text of its doc comment, and for an exported
   package-level variable a link `[`pkg.Name` on pkg.go.dev](https://pkg.go.dev/path#Name)`
@@ -102,6 +112,8 @@ $C capture "$RUN" hover-func -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answe
 $C capture "$RUN" hover-same-func -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-func.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" hover-builtin -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-builtin.jsonl target/release/rgopls"
 $C capture "$RUN" hover-same-builtin -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-builtin.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" hover-type -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-type.jsonl target/release/rgopls"
+$C capture "$RUN" hover-same-type -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-type.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" hover-clear -- sh -c ': > target/verify-answers/listing'
 ```
 
@@ -168,9 +180,16 @@ int int\n```" with the link to `builtin#int`; id 4, on `len` in
 `hover-same-builtin` prints `same: 11 lines, the last is "exit code
 0"`.
 
-Expect, in `hover-name`: id 2, on `T` in its declaration, `rgopls:
-hovers of names of types and packages are not built yet`; id 3, on
-`lib`, the same; id 4, on the import path,
+Expect, in `hover-type`: id 2, on `T` in its declaration,
+"```go\ntype T struct{ Count int } // size=8\n```", a rule, "T has a
+count.", a rule and
+"[`typed.T` on pkg.go.dev](https://pkg.go.dev/example.com/typed#T)"
+with the range 5:5 to 5:6; id 3, on `T` in `[]T`, the same without
+` // size=8`. `hover-same-type` prints `same: 10 lines, the last is
+"exit code 0"`.
+
+Expect, in `hover-name`: id 3, on `lib`, `rgopls: hovers of names
+of packages are not built yet`; id 4, on the import path,
 `rgopls: hovers of imports are not built yet`. gopls answers there,
 so there is no `same` drive.
 
@@ -186,6 +205,6 @@ so there is no `same` drive.
 - The recorded proof is the seed sessions of
   `crates/rgopls/src/serve/tests/hovered.tsv`, `hoveredexpr.tsv`,
   `hoveredvar.tsv`, `hoveredfield.tsv`, `hoveredfunc.tsv` and
-  `hoveredbuiltin.tsv`
+  `hoveredbuiltin.tsv`, `hoveredtype.tsv`
   and the random ones of
   `record.sh hovered`. This drive shows the binary.

@@ -49,7 +49,7 @@ can do, and asks here. An answer that needs types is handed what
   `golang.Hover` as far as it is built, which is the order gopls
   looks at a selection in, the hover of a `return`, of an
   expression that is no name and no constant and of a variable, a
-  field, a function, a constant, a label or a built-in, the selections without
+  field, a function, a constant, a label, a type or a built-in, the selections without
   one, and `Told::text`, gopls's `formatHover`. Everything else
   gopls shows is an `Unbuilt`.
 - `objectpath/` is the name of an object within its package, by
@@ -316,6 +316,28 @@ a file of 100 functions, 3.92 against 22.55 for 2,000 and 4.43
 against 15.43 in a package of 20 files of 100, with Go's own
 `builtin.go`, every answer equal to gopls's; peak 7, 24 and 22 MB
 against 128, 284 and 165.
+
+Hovers of types, 2026-12-13: the same 5,000 random sessions show
+12,540 of gopls's 13,437 hovers, every one of the 422 on a type among
+them; what is left is refused by name (521 package clauses, 223
+imports, 127 package names, 52 type-switch cases, 40 constant
+expressions), and record 731 differs in diagnostics, as before. The
+five seed sessions of `hoveredtype.tsv` show all 200 of gopls's
+hovers the same. The printer's root for a type spec is equal to Go
+on 4,750 seed, 4,423 random and 8,078 standard library specs
+(`gofmt`). Of 36 deliberate breaks of `hover/typename.rs`,
+`hover/size.rs`, `hover/told.rs`, `hover/name.rs` and the method set
+of a pointer in `gotypes` the gate catches 33, after seeds for an
+alias of a pointer, waste under a half, a field of a wasteful struct
+type and a library type with an unexported field and method; one
+does not compile. The two that pass change no answer: the tab width
+of the printer, which Go ignores when it pads with blanks, and the
+check that skips the lookup of a struct's own fields, which the
+lookup's depth rules out anyway. Keystroke plus hover of a type at
+its declaration takes 0.43 ms against 2.53 for gopls in a file of 100
+functions, 5.37 against 27.39 for 2,000 and 4.57 against 16.89 in a
+package of 20 files of 100, every answer equal to gopls's; peak 7, 24
+and 22 MB against 128, 187 and 172. Eleven more marker tests pass.
 
 Folding:
 

@@ -84,6 +84,7 @@ pub fn told<F: FnOnce() -> Standing>(
         symbol_name: name.to_owned(),
         link_path: "builtin".to_owned(),
         link_anchor: name.to_owned(),
+        ..Told::default()
     })
 }
 

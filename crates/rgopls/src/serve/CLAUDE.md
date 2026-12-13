@@ -957,7 +957,19 @@ of the file holds for every question gopls answers with `FileOf`.
   generic text); a
   `time.Duration` shows the duration there. A label gets `label name`
   and no link. The variable of a type-switch case gets `var v T`, its
-  type in that clause, with no package.
+  type in that clause, with no package. A type gets its declaration
+  as Go's `format.Node` prints the spec without its doc and line
+  comments (the comments of fields stay), with ` // size=S (N%
+  wasted), class=C` at the end of the first line at its declaration
+  in the hovered file (the waste where sorting the fields from the
+  largest down saves a fifth or more), then, after the doc comment,
+  the fields its embedded fields promote as a table and the methods
+  of its pointer (of itself for an interface or a pointer type) that
+  the package sees, less those an interface names one to a line,
+  each fenced apart; an alias of a defined type adds the declaration
+  of that type after a blank line, but not to the signature, which
+  is the declaration and the methods (what `Structured` and
+  `NoDocumentation` show). A type parameter gets `type parameter P C`.
   A function without results, a node that is no name and no
   expression, an expression the checker gave no type, and a literal
   that says what it is (a decimal number, a float, a string without
@@ -1147,7 +1159,7 @@ it is `diagnoseChangedViews` (`round.rs`).
   the cases of a type switch`, `of constants` (an expression with a
   value that gopls shows: any
   but a literal, a character, a number to another base than ten, a
-  string with a backslash), `of names of types and packages`, `of built-ins without the
+  string with a backslash), `of names of packages`, `of built-ins without the
   package builtin` (a view that did not load it, where gopls says
   `no builtin package for view` with the folder), `of names
   whose doc comment may hold a doc link` (any `[` in the comment), `of

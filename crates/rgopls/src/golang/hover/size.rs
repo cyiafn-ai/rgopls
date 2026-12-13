@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use gotypes::{ObjId, Sizes, Store, Type, TypeId};
+use gotypes::{ObjId, ObjKind, Sizes, Store, Type, TypeId};
 
 /// Whether `typ` has a type parameter that it does not bind itself, so
 /// that its size cannot be computed: x/tools' `Free.Has`.
@@ -112,6 +112,30 @@ fn format(x: i64) -> String {
     }
 }
 
+/// How much of `size`, the size of the type name `obj`, its struct
+/// wastes, in percent: what the fields leave out when gopls sorts them
+/// from the largest down with Go's sort and lays them out again.
+fn wasted(store: &Store, sizes: Sizes, obj: ObjId, size: i64) -> Option<i64> {
+    let object = store.objects.get(obj)?;
+    if !matches!(object.kind, ObjKind::TypeName) || size <= 0 {
+        return None;
+    }
+    let under = gotypes::under(store, object.typ?)?;
+    let Type::Struct(strukt) = store.types.get(under) else {
+        return None;
+    };
+    let fields = strukt.fields.of(&store.types.pools().objs);
+    let mut by_size = fields
+        .iter()
+        .map(|&field| Some((field, sizes.sizeof(store, store.objects.get(field)?.typ?)?)))
+        .collect::<Option<Vec<_>>>()?;
+    gosort::sort_by(&mut by_size, |a, b| a.1 > b.1);
+    let &(_, last) = by_size.last()?;
+    let sorted: Vec<ObjId> = by_size.into_iter().map(|(field, _)| field).collect();
+    let compact = sizes.offsetsof(store, &sorted)?.last()? + last;
+    Some(100 * (size - compact) / size)
+}
+
 /// What gopls appends to the signature of the field or type `obj`
 /// at its declaration, after `// `, or nothing. `fields` are the
 /// fields of the innermost struct type around the declaration, for a
@@ -127,6 +151,11 @@ pub fn size_offset(store: &Store, sizes: Sizes, obj: ObjId, fields: &[ObjId]) ->
     if let Some(size) = typ.and_then(|typ| sizes.sizeof(store, typ)) {
         out.push_str("size=");
         out.push_str(&format(size));
+        if let Some(wasted) = wasted(store, sizes, obj, size).filter(|&wasted| wasted >= 20) {
+            out.push_str(" (");
+            out.push_str(&wasted.to_string());
+            out.push_str("% wasted)");
+        }
         if let Some(class) = size_class(size).filter(|&class| class > size) {
             out.push_str(", class=");
             out.push_str(&format(class));

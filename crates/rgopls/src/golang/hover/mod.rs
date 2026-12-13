@@ -15,6 +15,7 @@ mod name;
 mod signature;
 mod size;
 mod told;
+mod typename;
 
 use std::borrow::Cow;
 
@@ -61,8 +62,8 @@ pub enum Unbuilt {
     /// An expression that is no name and has a value: gopls shows
     /// the value, or the character that a literal stands for.
     Constant,
-    /// A name that means a type or a package.
-    Object,
+    /// A name that means a package.
+    PkgName,
     /// A built-in of a view that did not load the package
     /// `builtin`, whose folder gopls names as the editor does.
     Builtin,

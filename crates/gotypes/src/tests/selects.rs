@@ -8,7 +8,8 @@ use gosyntax::ast::Pos;
 use crate::{
     Basic, List, Lookup, ObjKind, Object, PkgId, Qualifier, Selection, SelectionKind, Signature,
     Store, Type, TypeId, VarKind, add_method, lookup_any_case, lookup_field_or_method,
-    lookup_selection, method_set, missing_method, new_named, new_package, selection_string,
+    lookup_selection, method_set, missing_method, new_named, new_package, pointer_method_set,
+    selection_string,
 };
 
 /// A store with the defined type `T` over `int`, which has a method `m`
@@ -50,6 +51,21 @@ fn a_method_without_a_type_remembers_that_its_receiver_is_a_pointer() {
     let pointer = store.types.push(Type::Pointer(typ));
     assert_eq!(way_to_m(&store, pkg, pointer, false), Ok(1));
     assert_eq!(method_set(&store, pointer).selections().len(), 1);
+}
+
+#[test]
+fn the_method_set_of_a_pointer_is_found_without_the_pointer_type() {
+    let (mut store, _, typ) = untyped_method(true);
+    let alone = pointer_method_set(&store, typ);
+    assert_eq!(alone.selections().len(), 1);
+    assert_eq!(alone.selections().first().map(|s| s.recv), Some(typ));
+    let pointer = store.types.push(Type::Pointer(typ));
+    let objs = |set: &crate::MethodSet| set.selections().iter().map(|s| s.obj).collect::<Vec<_>>();
+    assert_eq!(objs(&alone), objs(&method_set(&store, pointer)));
+    // A pointer to an interface has no methods.
+    let error = store.universe.error;
+    assert_eq!(method_set(&store, error).selections().len(), 1);
+    assert_eq!(pointer_method_set(&store, error).selections(), []);
 }
 
 #[test]

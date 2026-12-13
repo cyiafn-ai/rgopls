@@ -29,7 +29,7 @@ the rules as the request sees them.
   its type as the file would write it, with the names its imports
   give.
 - `name.rs` is the hover of a name with an object: a variable, a
-  field, a function or method, a constant or a label (its signature,
+  field, a function or method, a constant, a label or a type (its signature,
   which at a use of a generic function is that of the instance the
   checker records there with the generic one in a comment,
   doc comment, synopsis and pkg.go.dev link, with the receiver gopls
@@ -42,10 +42,17 @@ the rules as the request sees them.
   of its receiver and a space after it, a constant with its value and,
   where it differs, the expression that declares it, printed with the
   lines of its file, and a duration of package `time` as a duration.
-- `size.rs` is the size, size class and offset gopls shows at the
-  declaration of a field (`computeSizeOffsetInfo`, `sizeClass`, with
+- `size.rs` is the size, waste, size class and offset gopls shows
+  at the declaration of a field or a type (`computeSizeOffsetInfo`, `sizeClass`, with
   Go 1.27's size classes), and x/tools' `typeparams.Free`, without
   the terms of an interface: no type that has a size holds one.
+- `typename.rs` is what the hover of a type adds: its declaration
+  printed as `format.Node` prints the spec without its comments
+  (gopls's `typeDeclContent`) with the size spliced into its first
+  line, the promoted fields as gopls's `promotedFields` finds them in
+  a table of Go's tab writer, the methods of x/tools'
+  `IntuitiveMethodSet` that the package sees, and the declaration
+  of the defined type an alias names (`findRhsTypeDecl`).
 - `told.rs` is `Told`, gopls's `hoverResult`, and `Told::text`,
   gopls's `formatHover`: the text for each `hoverKind`, with the
   documentation as Markdown where the editor reads it.
@@ -56,9 +63,13 @@ show an empty text for it with its range, as in gopls. A variable has
 a signature, documentation and a link: `Told::text` writes the
 sections of `formatHover` with a rule between them in Markdown.
 
-Refused by name in `name.rs`: types and package names (gopls prints
-their declarations with `format.Node` and lists methods and promoted
-fields), doc comments that may hold a doc link (gopls appends link
+A type also has its declaration, promoted fields and methods, which
+`Told::text` shows in place of the signature and after the doc
+comment; the JSON of `Structured` leaves them out, as gopls's
+unexported fields are.
+
+Refused by name in `name.rs`: package names (gopls shows the
+documentation of the imported package), doc comments that may hold a doc link (gopls appends link
 definitions), and exported package-level names, fields and methods of
 the standard library (gopls adds the "Added in" footer). gopls knows the standard library
 by a list of its package paths; rgopls takes a package outside every

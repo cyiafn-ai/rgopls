@@ -20,6 +20,13 @@ pub struct Told {
     pub link_path: String,
     /// The part of that page the link goes to.
     pub link_anchor: String,
+    /// The declaration of a type, shown in place of the signature.
+    /// gopls keeps it out of the JSON.
+    pub type_decl: String,
+    /// The methods of a type, one to a line.
+    pub methods: String,
+    /// The table of the fields that embedded fields of a type promote.
+    pub promoted_fields: String,
 }
 
 /// How much of what is told an editor asks for: gopls's `HoverKind`.
@@ -135,18 +142,19 @@ impl Told {
     #[must_use]
     pub fn text(&self, form: Form<'_>) -> String {
         let markdown = form.format == Format::Markdown;
-        // gopls leaves an empty signature bare and takes the line
-        // feeds off the ends of any other.
-        let signature = if markdown && !self.signature.is_empty() {
-            let trimmed = self.signature.trim_matches('\n');
-            format!("```go\n{trimmed}\n```")
-        } else {
-            self.signature.clone()
+        // gopls leaves an empty text bare and takes the line feeds off
+        // the ends of any other.
+        let fenced = |text: &str| {
+            if markdown && !text.is_empty() {
+                format!("```go\n{}\n```", text.trim_matches('\n'))
+            } else {
+                text.to_owned()
+            }
         };
         let doc = match form.detail {
             Detail::SingleLine => return self.single_line.clone(),
             Detail::Structured => return self.structured(),
-            Detail::NoDocumentation => return signature,
+            Detail::NoDocumentation => return fenced(&self.signature),
             Detail::Synopsis => &self.synopsis,
             Detail::Full => &self.documentation,
         };
@@ -157,20 +165,40 @@ impl Told {
         } else {
             doc.clone()
         };
-        // The sections of gopls's `formatHover` that a hover of a variable
-        // fills, each with one part; a rule sets a section off in Markdown.
-        let between = if markdown { "\n\n---\n\n" } else { "\n" };
-        let link = self.link(form);
+        let head = if self.type_decl.is_empty() {
+            &self.signature
+        } else {
+            &self.type_decl
+        };
+        // The sections of gopls's `formatHover`; a rule sets a section
+        // off in Markdown where something is above it.
+        let sections = [
+            [fenced(head), String::new(), String::new()],
+            [doc, fenced(&self.promoted_fields), fenced(&self.methods)],
+            [String::new(), self.link(form), String::new()],
+        ];
+        let newline = if markdown { "\n\n" } else { "\n" };
         let mut out = String::new();
-        for part in [&signature, &doc, &link] {
-            if part.is_empty() {
-                continue;
+        for section in sections {
+            let start = out.len();
+            for part in section.iter().filter(|part| !part.is_empty()) {
+                let ruled = markdown && out.len() == start && start > 0;
+                push_part(&mut out, part, ruled, newline);
             }
-            if !out.is_empty() {
-                out.push_str(between);
-            }
-            out.push_str(part);
         }
         out
     }
+}
+
+/// Appends `part` to `out` after `newline`, and first a rule where
+/// `ruled`.
+fn push_part(out: &mut String, part: &str, ruled: bool, newline: &str) {
+    if ruled {
+        out.push_str(newline);
+        out.push_str("---");
+    }
+    if !out.is_empty() {
+        out.push_str(newline);
+    }
+    out.push_str(part);
 }

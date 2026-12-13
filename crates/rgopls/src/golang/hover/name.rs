@@ -1,5 +1,6 @@
 //! The hover of a name that means an object, as far as it is built:
-//! variables, fields among them, and the name of a type switch.
+//! variables, fields among them, functions, constants, labels, types
+//! and the name of a type switch.
 
 use std::sync::Arc;
 
@@ -14,6 +15,7 @@ use super::super::objects;
 use super::decl::Declared;
 use super::{
     File, Hover, Standing, Told, Types, Unbuilt, builtin, decl, field, renamed, signature, size,
+    typename,
 };
 
 /// Where an object is declared, as the server knows it.
@@ -251,6 +253,27 @@ fn member_of(
     }
 }
 
+/// The type the link of `obj`, named at the end of `path`, names it a
+/// member of: the one it is declared in where that is exported, else
+/// the one the selector around it finds.
+fn receiver(
+    store: &Store,
+    info: &FileInfo,
+    (obj, path): (ObjId, &[Node]),
+    declaring: &Declaring,
+    declared: Declared,
+) -> Option<ObjId> {
+    let exported = |recv: &ObjId| {
+        store
+            .objects
+            .get(*recv)
+            .is_some_and(|object| store.names.is_exported(object.name))
+    };
+    member_of(store, obj, declaring, declared)
+        .filter(exported)
+        .or_else(|| enclosing(info, store, path))
+}
+
 /// What gopls shows in place of the signature of the generic function
 /// `obj` at a use of it, the name `path` ends with: the signature of
 /// the instance there, and the generic one in a comment after it.
@@ -278,8 +301,8 @@ fn inferred(
     Some(format!("{shown}{space}// {written}"))
 }
 
-/// The hover of the object `obj`, which is no type, no package name
-/// and no built-in, named at `path` of `file`.
+/// The hover of the object `obj`, which is no package name and no
+/// built-in, named at `path` of `file`.
 fn described(
     file: &File,
     info: &FileInfo,
@@ -309,15 +332,7 @@ fn described(
     if is_field || is_method {
         signature.push_str(&field::through(store, info, path, spelling));
     }
-    let exported = |recv: &ObjId| {
-        store
-            .objects
-            .get(*recv)
-            .is_some_and(|object| store.names.is_exported(object.name))
-    };
-    let recv = member_of(store, obj, &declaring, declared)
-        .filter(exported)
-        .or_else(|| enclosing(info, store, path));
+    let recv = receiver(store, info, (obj, path), &declaring, declared);
     let single_line = signature.clone();
     if let Some(tag) = field::tag(&declaring.file, declared) {
         signature.push(' ');
@@ -326,13 +341,19 @@ fn described(
     if let Some(instance) = inferred(store, info, (obj, path), spelling) {
         signature = instance;
     }
-    if is_field && declaring.here && at_declaration {
+    let is_type = object.is_some_and(|object| matches!(object.kind, ObjKind::TypeName));
+    let size = if (is_field || is_type) && declaring.here && at_declaration {
         let fields = field::struct_fields(store, info, path);
-        let shown = size::size_offset(store, types.sources.sizes(), obj, fields);
-        if !shown.is_empty() {
-            signature.push_str(" // ");
-            signature.push_str(&shown);
-        }
+        size::size_offset(store, types.sources.sizes(), obj, fields)
+    } else {
+        String::new()
+    };
+    let shown = typename::shown(types, obj, place, spelling, &size)?.unwrap_or_default();
+    if !shown.signature.is_empty() {
+        signature = shown.signature;
+    } else if !size.is_empty() {
+        signature.push_str(" // ");
+        signature.push_str(&size);
     }
     let (symbol_name, link_path, link_anchor) = linked(types, obj, recv, &declaring)?;
     Ok(Told {
@@ -344,6 +365,9 @@ fn described(
         symbol_name,
         link_path,
         link_anchor,
+        type_decl: shown.decl,
+        methods: shown.methods,
+        promoted_fields: shown.promoted,
     })
 }
 
@@ -389,10 +413,12 @@ pub fn named(
         ObjKind::Builtin(_) | ObjKind::Nil => {
             builtin::told(store, obj, || types.sources.built_in(obj))
         }
-        ObjKind::TypeName | ObjKind::PkgName { .. } => Err(Hover::Unbuilt(Unbuilt::Object)),
-        ObjKind::Var { .. } | ObjKind::Func { .. } | ObjKind::Const(_) | ObjKind::Label { .. } => {
-            described(file, info, types, obj, path).map_err(Hover::Unbuilt)
-        }
+        ObjKind::PkgName { .. } => Err(Hover::Unbuilt(Unbuilt::PkgName)),
+        ObjKind::Var { .. }
+        | ObjKind::Func { .. }
+        | ObjKind::Const(_)
+        | ObjKind::Label { .. }
+        | ObjKind::TypeName => described(file, info, types, obj, path).map_err(Hover::Unbuilt),
     };
     match told {
         Ok(told) => Hover::Told(range, Box::new(told)),

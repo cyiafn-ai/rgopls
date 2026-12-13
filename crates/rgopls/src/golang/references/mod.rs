@@ -202,7 +202,7 @@ pub fn declared(
 
 /// The object that `obj` was instantiated from, or itself: Go's
 /// `Origin` of a variable or a function.
-fn origin(store: &Store, obj: ObjId) -> ObjId {
+pub fn origin(store: &Store, obj: ObjId) -> ObjId {
     let kind = store.objects.get(obj).map(|object| object.kind);
     let Some(ObjKind::Var { origin, .. } | ObjKind::Func { origin, .. }) = kind else {
         return obj;

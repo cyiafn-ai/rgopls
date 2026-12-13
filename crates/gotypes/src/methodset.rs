@@ -179,6 +179,13 @@ pub fn methods_of(cx: &mut Compare<'_>, typ: TypeId) -> MethodSet {
     if pointer && cx.interface(In::plain(base)).is_some() {
         return MethodSet::default();
     }
+    walked(cx, typ, (base, pointer))
+}
+
+/// The methods found from `base`, or from a pointer to it with
+/// `pointer`, for a method set of `recv`.
+fn walked(cx: &mut Compare<'_>, recv: TypeId, (base, pointer): (TypeId, bool)) -> MethodSet {
+    let store = cx.store();
     let mut walk = Walk::new(base, pointer);
     let mut table = Table {
         ids: Ids::with_room(ROOM),
@@ -201,7 +208,7 @@ pub fn methods_of(cx: &mut Compare<'_>, typ: TypeId) -> MethodSet {
         };
         Some(Selection {
             kind: SelectionKind::MethodVal,
-            recv: typ,
+            recv,
             obj: method.obj,
             index: walk.path(method.at, method.index),
             indirect: method.indirect,
@@ -217,4 +224,16 @@ pub fn methods_of(cx: &mut Compare<'_>, typ: TypeId) -> MethodSet {
 #[must_use]
 pub fn method_set(store: &Store, typ: TypeId) -> MethodSet {
     methods_of(&mut Compare::new(store), typ)
+}
+
+/// The method set of a pointer to `typ`, as Go's
+/// `NewMethodSet(NewPointer(typ))`, without a pointer type in a store
+/// that is shared: its selections name `typ` as their receiver.
+#[must_use]
+pub fn pointer_method_set(store: &Store, typ: TypeId) -> MethodSet {
+    let mut cx = Compare::new(store);
+    if cx.interface(In::plain(typ)).is_some() {
+        return MethodSet::default();
+    }
+    walked(&mut cx, typ, (typ, true))
 }
