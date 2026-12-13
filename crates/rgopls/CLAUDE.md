@@ -29,7 +29,9 @@ The language server: the `rgopls` binary that editors start in place of gopls.
 - `examples/` holds the benchmarks.
 - `passing.txt` lists the marker tests of gopls that rgopls passes. Add
   a name with the change that makes its test pass: the gate fails when
-  a listed test fails.
+  a listed test fails. `cargo run --release -p marker --example run --
+  third_party/gopls/marker/testdata target/release/rgopls` with Go
+  1.27 first in `PATH` says which pass.
 - `tools/gofixtures/` asks gopls itself. `record.sh` installs gopls
   v0.24.0 and builds a recorder inside a copy of the gopls module,
   because the recorder calls gopls's internal `cmd` and `cache`
