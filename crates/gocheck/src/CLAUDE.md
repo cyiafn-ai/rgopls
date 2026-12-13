@@ -109,7 +109,11 @@ takes the `Checker`, because a type has one `impl` block here.
 - `structs.rs` is a struct type as written: Go's `structType`,
   `embeddedFieldIdent`, `declareInSet` and `tag`.
 - `signature.rs` is a function type as written: Go's `funcType`,
-  `collectRecv`, `collectParams` and `declareParams`.
+  `collectParams` and `declareParams`.
+- `recv.rs` is the receiver of a method: Go's `collectRecv`, with the
+  type parameters that type arguments of the receiver declare,
+  `unpackRecv` (`Unpacked`, which the resolver uses too) and
+  `recordParenthesizedRecvTypes`.
 - `instances.rs` is an instance of a generic type that the source
   writes: what Go's `instantiatedType` does once the type arguments
   are read (`instantiated`) and what it puts off (`check_instance`:
@@ -1289,8 +1293,8 @@ was made of the same type with identical arguments again, and puts
   (`unpointer`), and an alias that stands for an instance is `cannot
   define new methods on instantiated type T[int]` with the invalid
   type for the receiver (`not_instantiated`). `T[int]` written as
-  the receiver itself is Go's receiver with type parameters, which
-  is not built.
+  the receiver itself is Go's receiver with type parameters:
+  `receiver type parameter int must be an identifier`.
 - `valid_type` (`validtype.rs`) keeps Go's two lists: `nest`, the
   types whose values hold the type that is looked at, and `path`,
   every defined type on the way. A type that is identical to one in
@@ -1480,6 +1484,33 @@ own (`targeted_expr`), so that `raw_expr` stays as small as before.
   parameter of the functions around it, declared before it, to the
   local type, so `func f[P any]() { type L []P; f[L]() }` is an
   `instantiation cycle` with `L implicitly parameterized by P`.
+
+## Receivers with type arguments
+
+`func (r *T[P, Q]) m()` declares the type parameters `P` and `Q`
+(`recv.rs`, Go's `collectRecv`). The order is Go's, and each step
+can be seen in an error or a record:
+
+- Every index that is no name is `receiver type parameter X must be
+  an identifier`, first; a type parameter `_` stands for it, which Go
+  records for a name that is in no file (`blank_param`).
+- The base type is read before any type parameter is declared, so
+  `func (T[T]) m()` reads the type `T`; `generic_type` reports what
+  is no generic type and an alias (`cannot define new methods on
+  generic alias type`), and the receiver type is invalid then.
+- The type parameters are declared from the start of the signature
+  on, after the method's name, and recorded as a definition, a use
+  and a type. A receiver named like one of them is `redeclared`.
+- If they are as many as the base type has, each gets the bound of
+  the base type's parameter at its place, with the base type's
+  parameters in it renamed (`gotypes::substitute`), and `mono` maps
+  it to that parameter (`record_canon`), so an instance a method
+  writes of its own type is an edge of the base type's graph. Else
+  `receiver declares 2 type parameters, but receiver base type
+  declares 1` at the base, and the instance is made all the same.
+- The instance of the base type with them is the receiver type,
+  recorded in `Info.Instances` for the base's name and for each
+  expression inside parentheses and the pointer.
 
 ## Positions
 
@@ -1746,5 +1777,4 @@ Go's whole tables, though not every kind occurs.
 
 ## Not here yet
 
-Receivers with type arguments, methods with type parameters and
-cgo.
+Methods with type parameters and cgo.

@@ -51,7 +51,7 @@ fn a_request_about_a_package_that_is_not_checked_gets_nothing() {
     let (_, mut world) = pair();
     world.write(
         GENERIC,
-        "package generic\n\ntype L[T any] int\n\nfunc (L[T]) m() {}\n",
+        "package generic\n\ntype L int\n\nfunc (L) m[T any]() {}\n",
     );
     world.write(BAD, BAD_TEXT);
     world.write(OVER, "package over\n\nimport _ \"m/generic\"\n");

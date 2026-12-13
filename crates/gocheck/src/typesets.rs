@@ -91,13 +91,13 @@ fn duplicate(check: &mut Checker<'_>, at: Pos, method: ObjId, other_at: Pos) {
 }
 
 /// Reports the method `method` that an element at `at` brought a
-/// second time, after `other` from `other_at`: before go1.14 always,
-/// and later when the two differ in type. Go checks it when all types
-/// are complete.
+/// second time, after `other` from `other_at`: before go1.14 where
+/// the element has a place, and always when the two differ in type.
+/// Go checks it when all types are complete.
 pub fn overlap(check: &mut Checker<'_>, at: Pos, (method, other): (ObjId, ObjId), other_at: Pos) {
     let types = type_of(check, method).zip(type_of(check, other));
     let same = types.is_some_and(|(typ, other)| identical(check.store, typ, other));
-    if !same || !check.env.lang.allows(Since::Go1_14) {
+    if !same || at.is_valid() && !check.env.lang.allows(Since::Go1_14) {
         duplicate(check, at, method, other_at);
     }
 }

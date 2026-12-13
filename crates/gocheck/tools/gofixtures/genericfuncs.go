@@ -675,7 +675,33 @@ func (g *generator) genericFunc() string {
 		}
 		fields = append(fields, name+" "+bound)
 	}
-	out += g.bound("["+strings.Join(fields, ", ")+"]") + "("
+	out += g.bound("[" + strings.Join(fields, ", ") + "]")
+	out = g.genericRest(out)
+	g.tnames = kept
+	return out
+}
+
+// genericMethod is a random method whose receiver has type arguments,
+// with parameters, results and a body like those of genericFunc that
+// use the type parameters the receiver declares.
+func (g *generator) genericMethod() string {
+	kept := g.tnames
+	g.tnames = nil
+	recv := pick(g, recvArgs)
+	for _, name := range []string{"P", "Q", "R"} {
+		if strings.Contains(recv, name) {
+			g.tnames = append(g.tnames, name)
+		}
+	}
+	out := g.genericRest("func (" + recv + ") " + pick(g, funcNames))
+	g.tnames = kept
+	return out
+}
+
+// genericRest is the parameters, results and now and then the body of
+// a generic function or method whose declaration so far is out.
+func (g *generator) genericRest(out string) string {
+	out += "("
 	var params []string
 	for _, name := range funcVars {
 		if g.chance(3) {
@@ -691,7 +717,6 @@ func (g *generator) genericFunc() string {
 		out += " " + g.bound(pick(g, []string{"P", "P", "Q", "(P, Q)", "(r P)", "[]P", "*P", "(P, error)", "int", "bool"}))
 	}
 	if g.chance(20) {
-		g.tnames = kept
 		return out
 	}
 	out += " {\n"
@@ -705,6 +730,5 @@ func (g *generator) genericFunc() string {
 			out += "\t" + g.bound(pick(g, boundStmts)) + "\n"
 		}
 	}
-	g.tnames = kept
 	return out + "}"
 }

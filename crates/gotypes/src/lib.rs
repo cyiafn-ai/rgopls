@@ -64,8 +64,8 @@ pub use causes::{missing_cause, unmet_cause};
 pub use commonunder::{NoCommon, common_under, common_under_if};
 pub use compare::{Env, In};
 pub use construct::{
-    add_method, fill_interface, new_alias, new_interface, new_named, new_signature, new_struct,
-    new_type_param, set_constraint, set_type_params, set_underlying,
+    add_method, bind_type_params, fill_interface, new_alias, new_interface, new_named,
+    new_signature, new_struct, new_type_param, set_constraint, set_type_params, set_underlying,
 };
 pub use declare::{
     id, innermost, insert, lookup_parent, name, names, new_package, new_scope, path,

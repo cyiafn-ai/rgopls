@@ -113,10 +113,9 @@ pub fn update_expr_type(check: &mut Checker<'_>, x: ExprId, typ: TypeId, last: b
     }
     // Go asserts that a constant is recorded with a type of constants.
     // One without a value passes for a value of a defined type that
-    // has the invalid type under it. A basic type is never the one:
-    // the conversion before refuses what is no type of constants.
+    // has the invalid type under it. The conversion before refuses a
+    // known value for `unsafe.Pointer`, but not an unknown one.
     if old.mode == Mode::Constant
-        && !matches!(check.store.types.get(typ), Type::Basic(_))
         && is_valid(check.store, typ)
         && !all_basic(check.store, typ, Info::CONST_TYPE)
     {

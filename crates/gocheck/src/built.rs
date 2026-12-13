@@ -17,8 +17,6 @@ use gosyntax::ast::{
 use gosyntax::literal::unquote_bytes;
 use gosyntax::token::Token;
 
-use crate::signature::receiver_base;
-
 /// Why a package is not checked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unchecked {
@@ -180,19 +178,14 @@ fn is_built(tree: &Tree, src: &[u8], node: Node) -> bool {
                 let tok = tree.get::<GenDecl>(decl).tok;
                 matches!(tok, Token::Const | Token::Var | Token::Type | Token::Import)
             }
-            // A receiver with type arguments declares type parameters,
-            // and a method with type parameters of its own is generic.
+            // A method with type parameters of its own is generic.
             Decl::Func(decl) => {
                 let decl: FuncDecl = tree.get(decl);
                 let recv = decl
                     .recv
                     .map(|list| tree.list(tree.get::<FieldList>(list).list));
-                let generic = recv.and_then(<[_]>::first).is_some_and(|field| {
-                    let base = receiver_base(tree, field.ty).0;
-                    matches!(kind(base), Built::Index(_) | Built::IndexList(_))
-                });
                 let own = tree.get::<FuncType>(decl.ty).type_params.is_some();
-                !(generic || own && recv.is_some_and(|recv| !recv.is_empty()))
+                !(own && recv.is_some_and(|recv| !recv.is_empty()))
             }
         },
         // The parser gives a function type that is an expression no

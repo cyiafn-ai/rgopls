@@ -62,12 +62,16 @@ pub struct Mono {
     /// Whether a defined type of the package has a vertex, for those
     /// asked about: Go's `nameIdx` with -1.
     named: HashMap<TypeId, Option<usize>, BuildMix>,
+    /// The type parameter of a generic type that each type parameter
+    /// of a receiver stands for: Go's `canon`.
+    canon: HashMap<TypeId, TypeId, BuildMix>,
 }
 
 impl Mono {
     /// The vertex of the type parameter `param`, a new one the first
     /// time: Go's `typeParamVertex`.
     fn vertex(&mut self, param: TypeId) -> usize {
+        let param = self.canon.get(&param).copied().unwrap_or(param);
         let vertices = &mut self.vertices;
         *self.places.entry(param).or_insert_with(|| {
             vertices.push(Vertex {
@@ -78,6 +82,13 @@ impl Mono {
             });
             vertices.len() - 1
         })
+    }
+
+    /// Notes that the type parameter `recv` of a receiver stands for
+    /// the type parameter `base` of its base type: Go's
+    /// `recordCanon`.
+    pub fn record_canon(&mut self, recv: TypeId, base: TypeId) {
+        self.canon.insert(recv, base);
     }
 
     /// The last edge of the heaviest way to the vertex `v`.

@@ -1,20 +1,17 @@
-//! Function types as written: Go's `funcType`, `collectRecv`,
-//! `collectParams` and `declareParams` of `signature.go`.
+//! Function types as written: Go's `funcType`, `collectParams` and
+//! `declareParams` of `signature.go`.
 
-use gosyntax::ast::{
-    Ellipsis, ExprId, Field, FieldList, FuncType, Id, Ident, Pos, StarExpr, unparen,
-};
+use gosyntax::ast::{Ellipsis, ExprId, Field, FieldList, FuncType, Id, Ident, Pos};
 use gotypes::{
-    Basic, List, Name, ObjId, Object, Signature, Type, TypeId, VarKind, new_scope, type_params,
-    unpack,
+    List, Name, ObjId, Object, Signature, Type, TypeId, VarKind, new_scope, type_params,
 };
 
 use crate::built::{Built, Unchecked, kind};
 use crate::checker::Checker;
 use crate::code::Code;
-use crate::delayed::{Delayed, later};
-use crate::operand::{Mode, type_text};
-use crate::report::{error, soft_error, span};
+use crate::operand::Mode;
+use crate::recv::collect_recv;
+use crate::report::{soft_error, span};
 use crate::resolve::ident_text;
 use crate::scope::declare;
 use crate::tparams::collect_type_params;
@@ -56,7 +53,10 @@ pub fn signature(
         info.record_scope(tree, func, scope);
     }
     check.env.scope = scope;
-    let recv = recv.and_then(|list| collect_recv(check, list));
+    // The type parameters of a receiver are seen from the start of
+    // the signature on, its name with the parameters.
+    let tparams_pos = check.files.lift(check.env.file, tree.pos(func));
+    let recv = recv.and_then(|list| collect_recv(check, list, tparams_pos));
     // The type parameters of a declared function are those of the
     // signature that stands for it while its own is read.
     let tparams = if let (Some(owner), Some(list)) = (owner, written.type_params) {
@@ -68,7 +68,7 @@ pub fn signature(
     let (params, variadic) = collect_params(check, VarKind::Param, Some(written.params));
     let (results, _) = collect_params(check, VarKind::Result, written.results);
     let scope_pos = check.files.lift(check.env.file, tree.end(func));
-    if let Some((Some(name), var)) = recv {
+    if let Some((Some(name), var, _)) = recv {
         declare(check, scope, Some(name), var, scope_pos);
     }
     declare_params(check, &params, scope_pos);
@@ -79,110 +79,14 @@ pub fn signature(
         check.store.types.tuple(&vars)
     };
     Signature {
-        recv: recv.map(|(_, var)| var),
+        recv: recv.map(|(_, var, _)| var),
         params: tuple(check, &params),
         results: tuple(check, &results),
         tparams,
-        rparams: List::EMPTY,
+        rparams: recv.map_or(List::EMPTY, |(_, _, rparams)| rparams),
         scope: Some(scope),
         variadic,
     }
-}
-
-/// The receiver of a method, which `list` holds, with the identifier
-/// that names it: Go's `collectRecv` for a receiver without type
-/// parameters. Only the first of several receivers counts.
-fn collect_recv(check: &mut Checker<'_>, recv: Id<FieldList>) -> Option<Param> {
-    let tree = check.tree();
-    let written = tree.get::<FieldList>(recv).list;
-    let fields = tree.list(written);
-    if let (true, Some(last)) = (fields.len() > 1, fields.len().checked_sub(1)) {
-        let msg = "method has multiple receivers".to_owned();
-        error(check, span(check, written.id(last)), Code::InvalidRecv, msg);
-    }
-    let field = *fields.first()?;
-    let id = written.id(0);
-    let base = receiver_base(tree, field.ty).0;
-    let typ = var_type(check, field.ty);
-    let typ = not_instantiated(check, typ, base);
-    let names = tree.list(field.names);
-    if let (true, Some(&extra)) = (names.len() > 1, names.last()) {
-        let msg = "method has multiple receivers".to_owned();
-        error(check, span(check, extra), Code::InvalidRecv, msg);
-    }
-    let pkg = Some(check.pkg);
-    let lift = |pos: Pos| check.files.lift(check.env.file, pos);
-    let (name, var) = if let Some(&name) = names.first() {
-        let pos = lift(tree.get(name).pos);
-        let text = check.store.names.intern(ident_text(check, name));
-        let object = Object::var(VarKind::Recv, pos, pkg, text).of(Some(typ));
-        (Some(name), check.store.objects.push(object))
-    } else {
-        let pos = lift(tree.pos(id));
-        let object = Object::var(VarKind::Recv, pos, pkg, Name::EMPTY).of(Some(typ));
-        let var = check.store.objects.push(object);
-        if let Some(info) = check.found() {
-            info.record_implicit(tree, id, var);
-        }
-        (None, var)
-    };
-    let file = check.env.file;
-    later(
-        check,
-        Delayed::ValidRecv {
-            file,
-            base,
-            recv: var,
-        },
-    );
-    Some((name, var))
-}
-
-/// What the pointer type `typ` points to in the end, however many
-/// pointers lead there, and any other type itself: Go's `unpointer`,
-/// which looks through no name.
-fn unpointer(check: &Checker<'_>, mut typ: TypeId) -> TypeId {
-    while let Type::Pointer(base) = check.store.types.get(typ) {
-        typ = base;
-    }
-    typ
-}
-
-/// The receiver type `typ`, or the invalid type with an error at
-/// `base` if an alias on the way to its base type stands for an
-/// instance: no method is declared for one.
-fn not_instantiated(check: &mut Checker<'_>, typ: TypeId, base: ExprId) -> TypeId {
-    let mut at = unpointer(check, typ);
-    while let Type::Alias(alias) = check.store.types.get(at) {
-        let rhs = check.store.types.alias(alias).and_then(|alias| alias.rhs);
-        let Some(rhs) = rhs else {
-            break;
-        };
-        at = unpointer(check, rhs);
-        // Go asks for the type parameters, which unpacks an instance.
-        unpack(check.store, at);
-        let named = matches!(check.store.types.get(at), Type::Named(_) | Type::Alias(_));
-        if named && !type_params(check.store, at).is_empty() {
-            let msg = format!(
-                "cannot define new methods on instantiated type {}",
-                type_text(check, at)
-            );
-            error(check, span(check, base), Code::InvalidRecv, msg);
-            return Basic::Invalid.id();
-        }
-    }
-    typ
-}
-
-/// The base type of the receiver type `written` without parentheses,
-/// and whether a pointer leads to it: Go's `unpackRecv` without type
-/// parameters.
-pub fn receiver_base(tree: &gosyntax::ast::Tree, written: ExprId) -> (ExprId, bool) {
-    let base = unparen(tree, written);
-    if let Built::Star(star) = kind(base) {
-        return (unparen(tree, tree.get::<StarExpr>(star).x), true);
-    }
-    (base, false)
 }
 
 /// The parameters or the results of `list`, not yet declared, and

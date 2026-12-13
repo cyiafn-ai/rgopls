@@ -311,7 +311,7 @@ fn highlights_that_are_not_built_are_refused() {
         (
             2,
             "func F() int",
-            "func (X[T]) F() int",
+            "func (X) F[T any]() int",
             "checking the types of packages",
         ),
         (
@@ -368,7 +368,7 @@ fn definitions_that_are_not_built_are_refused() {
         (
             2,
             "func sum(xs ...int)",
-            "func (X[T]) sum(xs ...int)",
+            "func (X) sum[T any](xs ...int)",
             "checking the types of packages",
         ),
         (

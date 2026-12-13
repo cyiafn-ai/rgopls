@@ -22,7 +22,7 @@ func plain(n ast.Node) bool {
 	case *ast.TypeSpec:
 	case *ast.FuncDecl:
 		// A method with type parameters of its own is generic too.
-		return !genericRecv(n.Recv) && (n.Type.TypeParams == nil || n.Recv.NumFields() == 0)
+		return n.Type.TypeParams == nil || n.Recv.NumFields() == 0
 	case *ast.BadStmt, *ast.EmptyStmt, *ast.ExprStmt, *ast.SendStmt, *ast.IncDecStmt, *ast.AssignStmt, *ast.GoStmt,
 		*ast.DeferStmt, *ast.ReturnStmt, *ast.BlockStmt, *ast.DeclStmt:
 		// Statements that go straight on.
@@ -40,23 +40,6 @@ func plain(n ast.Node) bool {
 		return false
 	}
 	return true
-}
-
-// genericRecv reports whether a receiver has type arguments, which
-// declare type parameters.
-func genericRecv(recv *ast.FieldList) bool {
-	if recv == nil || len(recv.List) == 0 {
-		return false
-	}
-	base := ast.Unparen(recv.List[0].Type)
-	if star, _ := base.(*ast.StarExpr); star != nil {
-		base = ast.Unparen(star.X)
-	}
-	switch base.(type) {
-	case *ast.IndexExpr, *ast.IndexListExpr:
-		return true
-	}
-	return false
 }
 
 // sortable reports whether the methods of an interface type stay in

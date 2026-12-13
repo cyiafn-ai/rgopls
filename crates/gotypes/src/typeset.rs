@@ -18,6 +18,20 @@ use crate::watch::Found;
 /// The type set of an interface that is being computed.
 pub static TOP: TypeSet = TypeSet::TOP;
 
+/// How many type sets may be computed inside each other. Go has no
+/// limit and runs out of stack, or never ends.
+const DEEPEST: usize = 100;
+
+/// Whether a type set computed inside `depth` others is too deep, which
+/// is noted as a panic of Go.
+pub fn too_deep(cx: &Compare<'_>, depth: usize) -> bool {
+    let deep = depth >= DEEPEST;
+    if deep {
+        cx.fail();
+    }
+    deep
+}
+
 /// Go's `maxTermCount`: a union of more terms is left out of a type set.
 const MOST_TERMS: usize = 100;
 

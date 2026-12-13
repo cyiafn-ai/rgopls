@@ -15,7 +15,7 @@ use crate::late;
 use crate::store::Store;
 use crate::tparams::type_params;
 use crate::types::{Type, TypeParam};
-use crate::typeset::{TOP, TypeSet, compute};
+use crate::typeset::{TOP, TypeSet, compute, too_deep};
 
 /// What the type parameters of a type stand for: none, or a frame of a
 /// comparison and the frames around it.
@@ -470,7 +470,7 @@ impl<'s> Compare<'s> {
             }
             return set;
         }
-        if self.computing.contains(&(at, env)) {
+        if self.computing.contains(&(at, env)) || too_deep(self, self.computing.len()) {
             return Cow::Borrowed(&TOP);
         }
         self.computing.push((at, env));
