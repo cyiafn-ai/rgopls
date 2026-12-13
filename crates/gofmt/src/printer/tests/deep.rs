@@ -6,7 +6,7 @@ use std::thread;
 use gosyntax::parser::{Mode as ParseMode, parse_file};
 
 use super::super::deep::Stack;
-use super::super::{Source, attempt, print_file};
+use super::super::{Root, Source, attempt, print_file};
 use crate::Config;
 use crate::tests::limited;
 
@@ -23,7 +23,7 @@ fn both(src: &[u8], budget: usize) -> (Printed, Printed) {
         tree: &parsed.tree,
         lines: &parsed.lines,
     };
-    let first = attempt(Config::GOFMT, source, None, Stack::here(budget));
+    let first = attempt(Config::GOFMT, source, Root::File(None), Stack::here(budget));
     (first, print_file(Config::GOFMT, source).ok())
 }
 

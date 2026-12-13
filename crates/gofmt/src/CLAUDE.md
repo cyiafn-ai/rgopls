@@ -1,7 +1,9 @@
 # crates/gofmt/src
 
 - `lib.rs` is the public face: `Mode` and `Config`, which are Go's
-  `printer.Mode` and `printer.Config`, and the exports.
+  `printer.Mode` and `printer.Config`, and the exports: `source`,
+  `print_file`, and `print_expr`, Go's `Fprint` for one expression,
+  which gopls uses where it shows a type alone.
 - `format.rs` is `source`, Go's `format.Source`: a whole file with its
   imports sorted, or a list of declarations or of statements, which is
   parsed inside a made-up file and cut out of what the printer gives.

@@ -8,7 +8,7 @@ use gounicode::{lossy, trim_space};
 
 use crate::Config;
 use crate::imports::Sorted;
-use crate::printer::{Source, TooDeep, print, print_file};
+use crate::printer::{Root, Source, TooDeep, print, print_file};
 
 /// Why a source is not formatted.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,7 +73,7 @@ pub fn source(src: &[u8]) -> Result<Vec<u8>, FormatError> {
             lines: &whole.lines,
         };
         let sorted = Sorted::of(src, &whole.tree, &whole.lines);
-        return Ok(print(Config::GOFMT, source, sorted.as_ref())?);
+        return Ok(print(Config::GOFMT, source, Root::File(sorted.as_ref()))?);
     }
     if !first_says(&whole, "expected 'package'") {
         return Err(syntax(src, &whole));

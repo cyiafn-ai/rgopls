@@ -9,11 +9,10 @@
 use std::error::Error;
 use std::{fmt, mem, ptr, thread};
 
-use gosyntax::ast::{Node, Tree, children};
+use gosyntax::ast::{ExprId, Node, Tree, children};
 
-use super::{Source, attempt};
+use super::{Root, Source, attempt};
 use crate::Config;
-use crate::imports::Sorted;
 
 /// How much stack a tree of the usual depth may take on the stack of
 /// the caller: an eighth of the 2 MiB that Rust gives a thread. The
@@ -113,23 +112,34 @@ fn depth(tree: &Tree) -> usize {
 /// [`TooDeep`] when the tree nests deeper than the caller's stack has
 /// room for and the system gives no thread with a larger one.
 pub fn print_file(config: Config, source: Source<'_>) -> Result<Vec<u8>, TooDeep> {
-    print(config, source, None)
+    print(config, source, Root::File(None))
 }
 
-/// [`print_file`] after `ast.SortImports`, which left `sorted`.
+/// Go's `Config.Fprint` for an `ast.Expr`: the expression `x` of the
+/// file of `source` as Go source text. The comments of the file are
+/// left out, as Go leaves them out for a node that is no file.
+///
+/// # Errors
+///
+/// [`TooDeep`], as [`print_file`].
+pub fn print_expr(config: Config, source: Source<'_>, x: ExprId) -> Result<Vec<u8>, TooDeep> {
+    print(config, source, Root::Expr(x))
+}
+
+/// What Go's `Config.Fprint` writes for `root`.
 ///
 /// A tree of the usual depth is printed on the caller's stack. One that
 /// is deeper is printed again on a thread whose stack is sized for it.
 pub fn print<'src>(
     config: Config,
     source: Source<'src>,
-    sorted: Option<&'src Sorted<'src>>,
+    root: Root<'src>,
 ) -> Result<Vec<u8>, TooDeep> {
-    if let Some(out) = attempt(config, source, sorted, Stack::here(SHALLOW_STACK)) {
+    if let Some(out) = attempt(config, source, root, Stack::here(SHALLOW_STACK)) {
         return Ok(out);
     }
     let size = STACK_BASE + depth(source.tree) * STACK_PER_LEVEL;
-    let deep = || attempt(config, source, sorted, Stack::here(size - STACK_BASE / 2));
+    let deep = || attempt(config, source, root, Stack::here(size - STACK_BASE / 2));
     let printed = thread::scope(|scope| {
         let builder = thread::Builder::new().stack_size(size);
         let handle = builder.spawn_scoped(scope, deep).ok()?;

@@ -4,13 +4,15 @@
 mod ported;
 
 use std::borrow::Cow;
+use std::mem;
 use std::path::Path;
 use std::time::Duration;
 
+use gosyntax::ast::{Node, Pos, children};
 use gosyntax::literal::quote_bytes;
 use gosyntax::parser::{Mode as ParseMode, parse_file};
 
-use crate::{Config, Mode, Source, print_file, source};
+use crate::{Config, Mode, Source, print_expr, print_file, source};
 
 /// Go's answers for the files and texts of its own tests, for the texts
 /// that the recorder lists, and for 300 random texts.
@@ -20,8 +22,10 @@ const SEEDS: &[u8] = include_bytes!("seeds.tsv");
 const THIRD_PARTY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../third_party/go/src");
 
 /// What a `print` header asks for: the file of `src` printed with the
-/// mode, the tab width and the indentation that `numbers` gives.
-fn print(numbers: &str, src: &[u8]) -> Option<Vec<u8>> {
+/// mode, the tab width and the indentation that `numbers` gives. A
+/// `types` header asks for the types of its fields instead, each
+/// printed alone: then `whole` is not set.
+fn print(numbers: &str, src: &[u8], whole: bool) -> Option<Vec<u8>> {
     let mut numbers = numbers.split(' ').map(str::parse::<u32>);
     let mode = numbers.next()?.ok()?;
     let tabwidth = usize::try_from(numbers.next()?.ok()?).ok()?;
@@ -38,7 +42,42 @@ fn print(numbers: &str, src: &[u8]) -> Option<Vec<u8>> {
         tree: &parsed.tree,
         lines: &parsed.lines,
     };
+    if !whole {
+        return Some(field_types(config, source));
+    }
     print_file(config, source).ok()
+}
+
+/// What the recorder's `fieldTypes` writes: the type of every field
+/// of the file, each printed alone, in the order of their places. A
+/// place past the end of the text is 0, as in a file set of Go.
+fn field_types(config: Config, source: Source<'_>) -> Vec<u8> {
+    let tree = source.tree;
+    let place = |pos: Pos| Some(pos.offset()).filter(|&at| at <= source.src.len());
+    let mut all = Vec::new();
+    // Only what the file holds: the parser also keeps nodes that it
+    // made and then gave up.
+    let (mut level, mut held) = (vec![Node::File], Vec::new());
+    while !level.is_empty() {
+        for &node in &level {
+            children(tree, node, &mut held);
+            let Node::Field(field) = node else {
+                continue;
+            };
+            let ty = tree.get(field).ty;
+            let printed = print_expr(config, source, ty);
+            let text = printed.map_or_else(|_| "error".to_owned(), |out| quote_bytes(&out));
+            let (pos, end) = (place(tree.pos(ty)), place(tree.end(ty)));
+            all.push((pos.unwrap_or(0), end.unwrap_or(0), text));
+        }
+        level.clear();
+        mem::swap(&mut level, &mut held);
+    }
+    all.sort_by_key(|&(pos, end, _)| (pos, end));
+    let lines = all
+        .iter()
+        .map(|(pos, end, text)| format!("{pos} {end} {text}\n"));
+    lines.collect::<Vec<_>>().concat().into_bytes()
 }
 
 /// The answer for the input of a record: a header, and a text after a
@@ -53,9 +92,18 @@ fn answer(input: &[u8]) -> String {
         || Cow::Borrowed(text.get(1..).unwrap_or_default()),
         |(_, path)| Cow::Owned(std::fs::read(Path::new(THIRD_PARTY).join(path)).unwrap()),
     );
-    let out = header
+    let asked = header
         .strip_prefix("print ")
-        .map_or_else(|| source(&src).ok(), |numbers| print(numbers, &src));
+        .map(|numbers| (numbers, true))
+        .or_else(|| {
+            header
+                .strip_prefix("types ")
+                .map(|numbers| (numbers, false))
+        });
+    let out = asked.map_or_else(
+        || source(&src).ok(),
+        |(numbers, whole)| print(numbers, &src, whole),
+    );
     let text = out.map_or_else(|| "error".to_owned(), |out| quote_bytes(&out));
     if path.is_some() {
         recorded::shorten(text)
@@ -82,7 +130,7 @@ where
 #[test]
 fn the_seeds_come_out_as_go_formats_them() {
     let compared = limited(|| recorded::compare(SEEDS, answer));
-    assert_eq!(compared, Ok(2534));
+    assert_eq!(compared, Ok(3080));
 }
 
 #[test]
