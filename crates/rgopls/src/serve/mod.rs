@@ -23,6 +23,7 @@ mod fresh;
 mod handshake;
 mod head;
 mod highlight;
+mod hover;
 mod lifecycle;
 mod loading;
 mod location;

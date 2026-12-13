@@ -38,7 +38,7 @@ use gosyntax::scanner::line_column;
 use gosyntax::token::Token;
 
 use deep::Stack;
-pub use deep::{TooDeep, print, print_expr, print_file};
+pub use deep::{TooDeep, print, print_bare, print_expr, print_file};
 use space::Pending;
 use tabwriter::{Flags, Layout, Sink as _, Writer};
 use trim::Trimmer;
@@ -182,6 +182,16 @@ struct Printer<'src> {
     /// The size in bytes of a node printed on one line, for each node
     /// that was asked for.
     node_sizes: HashMap<Node, usize>,
+    places: Places,
+}
+
+/// What the file set of a printer knows of the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Places {
+    /// Where each node is.
+    Known,
+    /// Nothing: no node has a line.
+    Unknown,
 }
 
 /// Go's `noExtraBlank`: no blank after a `/* */` comment.
@@ -227,14 +237,16 @@ impl<'src> Printer<'src> {
             stack: Stack::UNLIMITED,
             open: Vec::new(),
             node_sizes: HashMap::new(),
+            places: Places::Known,
         }
     }
 
     /// Go's `posFor`.
     fn pos_for(&self, pos: Pos) -> Position {
         let offset = pos.offset();
-        if !pos.is_valid() || offset > self.source.src.len() {
-            // Go's file set knows no file for a position past the end.
+        if self.places == Places::Unknown || !pos.is_valid() || offset > self.source.src.len() {
+            // Go's file set knows no file for a position past the end,
+            // and one without files knows none at all.
             return Position::default();
         }
         let at = line_column(self.source.lines, u32::try_from(offset).unwrap_or(u32::MAX));
@@ -330,6 +342,10 @@ pub enum Root<'src> {
     /// comments that belong to its own nodes are printed, as Go does
     /// for a node that is no file.
     Expr(ExprId),
+    /// One expression as [`Root::Expr`] has it, printed with a file
+    /// set that knows no file, so that no node has a line: Go's
+    /// `Fprint` with a file set of its own.
+    Bare(ExprId),
 }
 
 /// Prints `root` within the stack that `stack` allows. `None` when
@@ -342,16 +358,19 @@ fn attempt<'src>(
 ) -> Option<Vec<u8>> {
     let sorted = match root {
         Root::File(sorted) => sorted,
-        Root::Expr(_) => None,
+        Root::Expr(_) | Root::Bare(_) => None,
     };
     let length = match root {
         Root::File(_) => source.src.len(),
-        Root::Expr(_) => 64,
+        Root::Expr(_) | Root::Bare(_) => 64,
     };
     let lines = sorted.map_or(source.lines, Sorted::lines);
     let mut p = Printer::new(config, Source { lines, ..source }, length + length / 4);
     p.sorted = sorted;
     p.stack = stack;
+    if matches!(root, Root::Bare(_)) {
+        p.places = Places::Unknown;
+    }
     match root {
         Root::File(_) => {
             let groups = sorted.map_or_else(|| source.tree.all::<CommentGroup>(), Sorted::groups);
@@ -365,7 +384,7 @@ fn attempt<'src>(
         }
         // A printer without the comments of the file has no next
         // comment to find.
-        Root::Expr(x) => exprs::expr(&mut p, x),
+        Root::Expr(x) | Root::Bare(x) => exprs::expr(&mut p, x),
     }
     if p.stack.is_spent() {
         return None;

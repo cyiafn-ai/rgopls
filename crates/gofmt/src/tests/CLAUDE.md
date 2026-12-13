@@ -8,7 +8,7 @@ The crate against Go: `format.Source` and the printer in several modes.
   answered for a text with syntax errors too: the parser makes a tree of
   any text, and Go prints it. A `types` record is the type of every
   field of the text, each printed alone with `print_expr`, with its
-  place: only the fields the file holds, because the parser keeps
+  place, and a `bare` record the same with `print_bare`: only the fields the file holds, because the parser keeps
   nodes that it made and gave up. `limited` is the time limit that every
   test of the crate formats under: a deliberate mistake in the import
   sorter or the printer can loop forever, and then the test must fail.

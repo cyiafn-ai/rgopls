@@ -126,6 +126,19 @@ pub fn print_expr(config: Config, source: Source<'_>, x: ExprId) -> Result<Vec<u
     print(config, source, Root::Expr(x))
 }
 
+/// Go's `Config.Fprint` for an `ast.Expr` and an empty file set.
+///
+/// That is [`print_expr`] where no node has a line, so that what
+/// spans lines in the source is joined. gopls prints the types of
+/// results so.
+///
+/// # Errors
+///
+/// [`TooDeep`], as [`print_file`].
+pub fn print_bare(config: Config, source: Source<'_>, x: ExprId) -> Result<Vec<u8>, TooDeep> {
+    print(config, source, Root::Bare(x))
+}
+
 /// What Go's `Config.Fprint` writes for `root`.
 ///
 /// A tree of the usual depth is printed on the caller's stack. One that

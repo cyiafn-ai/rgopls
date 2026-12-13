@@ -75,7 +75,7 @@ pub fn initialize<W: Write>(server: &mut Server<W>, params: Option<Value<'_, '_>
     let name = params.and_then(|params| params.at(&["clientInfo", "name"]));
     server.client = name.map_or("", Value::text).into();
     server.pending = pending(params);
-    let (options, settings) = (server.options, &server.settings);
+    let (options, settings) = (&server.options, &server.settings);
     Ok(capabilities::result(params, options, settings))
 }
 
@@ -83,7 +83,7 @@ pub fn initialize<W: Write>(server: &mut Server<W>, params: Option<Value<'_, '_>
 /// `job`, and returns its answer: a refusal is one. It returns nothing
 /// if the connection ended meanwhile.
 fn listen<W: Write>(server: &Server<W>, job: &Job) -> Option<Reply> {
-    let options = server.options;
+    let options = &server.options;
     // gopls registers for changes to the settings only with an editor
     // that it can also ask for them.
     if options.can(Ability::Configuration) && options.can(Ability::DynamicConfiguration) {

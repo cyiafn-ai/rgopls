@@ -2,7 +2,8 @@
 
 - `lib.rs` is the public face: `Mode` and `Config`, which are Go's
   `printer.Mode` and `printer.Config`, and the exports: `source`,
-  `print_file`, and `print_expr`, Go's `Fprint` for one expression,
+  `print_file`, and `print_expr` and `print_bare`, Go's `Fprint` for one
+  expression with the file set of its file and with an empty one,
   which gopls uses where it shows a type alone.
 - `format.rs` is `source`, Go's `format.Source`: a whole file with its
   imports sorted, or a list of declarations or of statements, which is

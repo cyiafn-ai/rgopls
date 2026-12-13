@@ -991,6 +991,7 @@ func seedGroups() map[string][][][]step {
 		"highlit":    {highlitSeeds()},
 		"defined":    {definedSeeds()},
 		"referenced": {referencedSeeds()},
+		"hovered":    {hoveredSeeds()},
 		"swept":      {referencedTokenSeeds(false)},
 		"sweptlib":   {referencedTokenSeeds(true)},
 	}
@@ -1000,7 +1001,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined", "referenced", "swept", "sweptlib"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined", "referenced", "swept", "sweptlib", "hovered"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)
@@ -1042,6 +1043,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 	defined := rand.New(rand.NewSource(12))
 	// With the group referenced named, all ask for references.
 	referenced := rand.New(rand.NewSource(13))
+	// With the group hovered named, all ask for hovers.
+	hovered := rand.New(rand.NewSource(14))
 	for n := 0; n < count; n++ {
 		script := randomSession(rng)
 		kind := n % 8
@@ -1072,6 +1075,9 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 		if about == "referenced" {
 			kind = 15
 		}
+		if about == "hovered" {
+			kind = 16
+		}
 		switch kind {
 		case 1:
 			script = movedSession(moves)
@@ -1099,6 +1105,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 			script = definedSession(defined)
 		case 15:
 			script = referencedSession(referenced)
+		case 16:
+			script = hoveredSession(hovered)
 		}
 		scripts = append(scripts, script)
 	}

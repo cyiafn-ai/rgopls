@@ -243,6 +243,27 @@ pub fn place_built<'t, W: Write + Send>(
     Err(ResponseError::new(0, unbuilt.to_owned()))
 }
 
+/// What [`place`] says for a request that only Go files have an
+/// answer for: nothing for a file of another kind, whose answer is
+/// `null`.
+///
+/// # Errors
+///
+/// Those of [`place`], then for a file of a kind that `unbuilt` lists
+/// the error beside it: gopls answers there with what is not built.
+pub fn place_go<'t, W: Write + Send>(
+    server: &mut Server<W>,
+    params: Option<Value<'t, '_>>,
+    unbuilt: &[(Kind, &'static str)],
+) -> Result<Option<Asked<'t>>, ResponseError<'static>> {
+    let asked = place(server, params)?;
+    let mut listed = unbuilt.iter();
+    if let Some((_, error)) = listed.find(|(kind, _)| asked.kind == Some(*kind)) {
+        return Err(ResponseError::new(0, (*error).to_owned()));
+    }
+    Ok((asked.kind == Some(Kind::Go)).then_some(asked))
+}
+
 /// The selection that the parameters `params` of a request about a
 /// place in a file name: their `range`, which is gopls's own addition
 /// to the protocol, or their `position` where the range is missing or

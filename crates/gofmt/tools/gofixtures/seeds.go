@@ -278,4 +278,11 @@ func _() {
 	"package p\n\nfunc f() {\n\tselect /* c */ {}\n}\n",
 	// A list of results whose last one ends before the first one starts.
 	"package p\n\nfunc f() {\n\n\treturn x.ReshapeToUint64s(\n// c\n).BitsToInt64,\n()\n\n}\n",
+	// Types that hold a function literal with a body on one line, a
+	// struct and an interface over several lines, and a comment: with
+	// an empty file set no node has a line.
+	"package p\n\nfunc f() ([unsafe.Sizeof(func() { g() })]byte, struct {\n\ta int // c\n\n\tb, c string\n}, interface {\n\tm()\n\n\tn(x int) (y int)\n}, func(\n\ta int,\n) (\n\tb int,\n), map[k]struct{}, <-chan /* c */ int) {\n\treturn\n}\n",
+	// A struct with one field, whose type is short only when it is
+	// measured without lines too.
+	"package p\n\nfunc f() struct {\n\ta struct {\n\t\tx int\n\t}\n} {\n\treturn\n}\n",
 }

@@ -196,12 +196,12 @@ fn answer_after(input: &str, old: &str, new: &str) -> String {
 
 /// A session by its place in a file of records, a text of it, the
 /// text to put there, and what rgopls then says is not built.
-type Case<'a> = (usize, &'a str, &'a str, &'a str);
+pub type Case<'a> = (usize, &'a str, &'a str, &'a str);
 
 /// Checks that each of `cases` is refused: the session at a place of
 /// the records `recorded`, with a text of it replaced by another, is
 /// answered with what rgopls says of the thing named last.
-fn refused(recorded: &[u8], cases: &[Case<'_>]) {
+pub fn refused(recorded: &[u8], cases: &[Case<'_>]) {
     for &(place, old, new, what) in cases {
         let answered = answer_after(&input_of(recorded, place), old, new);
         // The answers are quoted as Go quotes a string.

@@ -100,11 +100,18 @@ impl Ability {
 
 /// What the editor can do. gopls's `ClientOptions`, and what its
 /// `progress.Tracker` knows of the editor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Options {
     /// The bits of its abilities.
     abilities: u32,
+    /// The format it named first for what a hover shows, if it named
+    /// any: gopls's `PreferredContentFormat`.
+    markup: Option<Box<str>>,
 }
+
+/// Where the parameters of `initialize` list the formats an editor
+/// shows a hover in.
+const HOVER_FORMATS: [&str; 4] = ["capabilities", "textDocument", "hover", "contentFormat"];
 
 impl Options {
     /// gopls's defaults, which hold until `initialize`: an editor that
@@ -117,6 +124,7 @@ impl Options {
             | Ability::DynamicConfiguration.bit()
             | Ability::DynamicWatchedFiles.bit()
             | Ability::HierarchicalSymbols.bit(),
+        markup: None,
     };
 
     /// What the editor that sent `params` with its `initialize` can do.
@@ -126,14 +134,24 @@ impl Options {
         let announced = Ability::ALL
             .into_iter()
             .filter(|ability| is_set(params, ability.path()));
+        let formats = params.and_then(|params| params.at(&HOVER_FORMATS));
+        let first = formats.and_then(|formats| formats.items().next());
         Self {
             abilities: announced.fold(0, |bits, ability| bits | ability.bit()),
+            markup: first.map(|first| first.text().into()),
         }
+    }
+
+    /// The format of what a hover shows: the one the editor named
+    /// first, or Markdown, which gopls takes for one that named none.
+    #[must_use]
+    pub fn markup(&self) -> &str {
+        self.markup.as_deref().unwrap_or("markdown")
     }
 
     /// Whether the editor can do what `ability` names.
     #[must_use]
-    pub const fn can(self, ability: Ability) -> bool {
+    pub const fn can(&self, ability: Ability) -> bool {
         self.abilities & ability.bit() != 0
     }
 }

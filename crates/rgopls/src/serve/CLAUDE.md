@@ -84,6 +84,10 @@ highlights of a file.
   what that names: the files of an imported package, the package
   clauses of the package, the file that declares an object
   (`Typed::place`), the files of the built-ins and the assembly.
+- `hover.rs` holds `textDocument/hover`: it asks
+  `crate::golang::hover` what the selection gets in the checked
+  package of the file and writes it in the format the editor named
+  and with the detail of the setting `hoverKind`.
 - `references.rs` holds `textDocument/references`: the answer, and
   the references to an object, for which it works out the packages
   to search, checks them and asks `crate::golang::references` about
@@ -182,7 +186,9 @@ highlights of a file.
   the place where an editor announces it. Before `initialize` it holds
   the three of gopls's defaults: the editor answers
   `workspace/configuration` and lets the server register for settings
-  and for watched files.
+  and for watched files. It also keeps the format the editor named
+  first for what a hover shows (`markup`), which is Markdown for an
+  editor that named none.
 - `capabilities.rs` writes the result of `initialize` for an editor.
 - `stamp.rs` writes the time at the start of a log message.
 - `table/` holds what is written from gopls itself: its methods.
@@ -887,6 +893,30 @@ of the file holds for every question gopls answers with `FileOf`.
   first assembly file of the package that has one, or `can't find
   non-Go definition of <name>`.
 
+- Hovers (`hover.rs`): a file of a kind without hovers answers
+  `null`. For a Go file the package is found and checked as for
+  highlights; a file without one is code 0, `no package metadata for
+  file <URI>`, and so is a selection that is not in the file, with
+  gopls's words. gopls looks at the selection in this order: the
+  name of the package clause, an embed directive, a linkname
+  directive, a doc link, the imports, then the innermost node: a
+  `return`, a clause of a type switch, an expression that is no
+  name, and at last the object of a name. On a `return` the answer
+  is `returns (T1, T2)`, the types of the results of the innermost
+  function, each as Go's printer writes it with no configuration and
+  a file set of its own: a struct over several lines comes out with
+  its line feeds and without its blanks. The range is the statement.
+  A function without results, a node that is no name and no
+  expression, an expression the checker gave no type, and a literal
+  that says what it is (a decimal number, a float, a string without
+  a backslash) answer `null`. The answer is
+  `{"contents":{"kind":K,"value":V},"range":R}`: `K` is the first
+  format of the editor's `textDocument.hover.contentFormat`, whatever
+  it says, or `markdown` without one; `V` is, by the setting
+  `hoverKind` of the folder, nothing (`SingleLine`), the signature
+  (the others, fenced as Go code only when `K` is `markdown`), or
+  the JSON of gopls's result with its seven members (`Structured`).
+
 - References (`references.rs`, `package_references.rs`): a file of
   a kind other than Go,
   `go.mod`, assembly or template answers `null`, and a Go file a
@@ -1032,7 +1062,8 @@ it is `diagnoseChangedViews` (`round.rs`).
   does not is answered with code 0 and `rgopls: the method "<Function>"
   is not built yet`. Of the questions about Go code only folding
   ranges, selection ranges, document symbols, formatting,
-  highlights, definitions and references are answered.
+  highlights, definitions, references and the hover of a `return`
+  are answered.
 - Highlights answer code 0 where they are not built: `rgopls:
   highlights in assembly files are not built yet` and `rgopls:
   highlights in template files are not built yet` for files gopls
@@ -1046,6 +1077,22 @@ it is `diagnoseChangedViews` (`round.rs`).
   logs a position of its file set.
 - gopls answers highlights in the order of a Go map, which differs
   from run to run. Here they are in the order of the text.
+- Hovers answer code 0 where they are not built, which is nearly
+  everywhere gopls shows something: `rgopls: hovers in assembly
+  files are not built yet`, and so for template, `go.mod` and
+  `go.work` files and for `the file of the built-ins`; the message
+  for a package that is not checked; `rgopls: hovers of package
+  names are not built yet`; `rgopls: hovers of linkname directives`,
+  `of embed directives` and `of doc links in comments`, for the same
+  selections as with definitions; `rgopls: hovers of imports`, `of
+  the cases of a type switch`, `of expressions` (one with a type and
+  no value), `of constants` (one with a value that gopls shows: any
+  but a literal, a character, a number to another base than ten, a
+  string with a backslash) and `of names` (a name with an object);
+  `rgopls: hovers in a file that gopls changes ten times are not
+  built yet`; the message for a node without a place; and `rgopls:
+  hovers of types that nest too deep to print are not built yet`,
+  which no test reaches.
 - Definitions answer code 0 where they are not built: `rgopls:
   definitions in assembly files are not built yet` and `rgopls:
   definitions in template files are not built yet`; the message for

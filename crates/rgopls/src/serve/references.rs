@@ -351,12 +351,14 @@ fn of_object<W: Write + Send>(server: &mut Server<W>, asked: Asked<'_>) -> Found
 /// a package scope where assembly files may name them, and in a
 /// package whose types are not checked here.
 pub fn locations<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_, '_>>) -> Reply {
-    let asked = lookup::place_built(server, params, ASSEMBLY, TEMPLATE)?;
-    match asked.kind {
-        Some(Kind::Go) => {}
-        Some(Kind::Mod) => return failed(MODULE),
-        Some(Kind::Asm | Kind::Tmpl | Kind::Sum | Kind::Work) | None => return Ok(String::new()),
-    }
+    let unbuilt = [
+        (Kind::Asm, ASSEMBLY),
+        (Kind::Tmpl, TEMPLATE),
+        (Kind::Mod, MODULE),
+    ];
+    let Some(asked) = lookup::place_go(server, params, &unbuilt)? else {
+        return Ok(String::new());
+    };
     let (uri, selection) = (asked.uri, asked.selection);
     let named = lookup::with_text(server, uri, |text, lines| {
         header::names_package(text, &location::mapper(text, lines), selection)
