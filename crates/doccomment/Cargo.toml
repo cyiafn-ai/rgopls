@@ -1,6 +1,6 @@
 [package]
 name = "doccomment"
-description = "Go's go/doc/comment: a doc comment parsed and printed in gofmt's standard form."
+description = "Go's go/doc/comment: a doc comment parsed and printed in gofmt's standard form or as Markdown."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

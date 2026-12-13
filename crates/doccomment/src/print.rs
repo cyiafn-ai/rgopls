@@ -1,6 +1,9 @@
-//! A parsed comment written in gofmt's standard form. Go's
-//! `Printer.Comment`.
+//! A parsed comment written in gofmt's standard form, Go's
+//! `Printer.Comment`, or as Markdown, Go's `Printer.Markdown`. The two
+//! differ in the text of a paragraph and a heading and in what is
+//! between blocks.
 
+use super::markdown::Links;
 use super::{Block, Doc, List, Span, Text};
 
 /// What a continuation line of a list item starts with.
@@ -9,20 +12,36 @@ const ITEM_INDENT: &[u8] = b"    ";
 struct Printer<'doc> {
     doc: &'doc Doc,
     out: Vec<u8>,
+    /// The target of doc links, for Markdown. Without it the comment is
+    /// written in the standard form.
+    markdown: Option<Links<'doc>>,
+}
+
+impl<'doc> Printer<'doc> {
+    /// Writes the blocks of `doc`.
+    fn blocks(doc: &'doc Doc, markdown: Option<Links<'doc>>) -> Self {
+        let mut printer = Self {
+            doc,
+            out: Vec::with_capacity(doc.bytes.len() + doc.bytes.len() / 8),
+            markdown,
+        };
+        for (at, &block) in doc.blocks.iter().enumerate() {
+            let tight = matches!(block, Block::List(list) if !list.blank_before);
+            if at > 0 && (printer.markdown.is_some() || !tight) {
+                printer.out.push(b'\n');
+            }
+            printer.block(block);
+        }
+        printer
+    }
+}
+
+pub fn markdown(doc: &Doc, link_target: &[u8]) -> Vec<u8> {
+    Printer::blocks(doc, Some(Links::to(doc, link_target))).out
 }
 
 pub fn comment(doc: &Doc) -> Vec<u8> {
-    let mut printer = Printer {
-        doc,
-        out: Vec::with_capacity(doc.bytes.len() + doc.bytes.len() / 8),
-    };
-    for (at, &block) in doc.blocks.iter().enumerate() {
-        let tight = matches!(block, Block::List(list) if !list.blank_before);
-        if at > 0 && !tight {
-            printer.out.push(b'\n');
-        }
-        printer.block(block);
-    }
+    let mut printer = Printer::blocks(doc, None);
     // The definitions that a link uses, then the others: to drop the
     // unused ones, delete the last block.
     for used in [true, false] {
@@ -53,8 +72,13 @@ impl Printer<'_> {
                 self.out.push(b'\n');
             }
             Block::Heading(text) => {
-                self.out.extend_from_slice(b"# ");
-                self.bytes(text);
+                if let Some(links) = &mut self.markdown {
+                    self.out.extend_from_slice(b"### ");
+                    links.line(&mut self.out, &[Text::Plain(text)]);
+                } else {
+                    self.out.extend_from_slice(b"# ");
+                    self.bytes(text);
+                }
                 self.out.push(b'\n');
             }
             Block::Code(code) => self.code(code),
@@ -116,10 +140,14 @@ impl Printer<'_> {
         let texts = usize::try_from(at)
             .ok()
             .and_then(|at| self.doc.paragraphs.get(at));
-        for &text in texts.map_or(&[][..], |texts| texts.of(&self.doc.texts)) {
+        let texts = texts.map_or(&[][..], |texts| texts.of(&self.doc.texts));
+        if let Some(links) = &mut self.markdown {
+            return links.line(&mut self.out, texts);
+        }
+        for &text in texts {
             let (open, span, close): (&[u8], _, &[u8]) = match text {
-                Text::Plain(span) => (b"", span, b""),
-                Text::Link(span) => (b"[", span, b"]"),
+                Text::Plain(span) | Text::Url(span) => (b"", span, b""),
+                Text::Link(span, _) | Text::DocLink(span) => (b"[", span, b"]"),
             };
             self.out.extend_from_slice(open);
             let mut lines = span.of(&self.doc.bytes).split(|&byte| byte == b'\n');

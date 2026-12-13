@@ -15,18 +15,26 @@
   below.
 - `stdpkgs.rs` is the list of standard library packages that a doc link
   may name without a path.
-- `print.rs` writes a `Doc` in the standard form.
+- `print.rs` writes a `Doc` in the standard form or as Markdown: the
+  blocks are the same in both, the text of a paragraph and of a heading is
+  not.
+- `markdown.rs` is that text as Markdown: the escapes, the links and the
+  URL of a doc link as gopls makes it.
 - `tests.rs` compares with Go's answers.
 - `seeds.tsv` is Go's answers for the seeds, recorded by `tools/gofixtures`
-  in the crate's directory.
+  in the crate's directory, and `markdown.tsv` Go's Markdown for the same
+  texts.
 
 ## Differences from go/doc/comment
 
-- A `Doc` holds what the comment printer reads and no more. A piece of a
-  paragraph is plain text or the text of a link. Go also keeps the URL of
-  a link, the package, receiver and name of a doc link, and automatic
-  links as pieces of their own. Whoever ports the Markdown printer for
-  hover adds those where `text.rs` finds them.
+- A `Doc` holds what the two printers read and no more. A piece of a
+  paragraph is plain text, a URL in it, the text of a link with the index
+  of its definition, or the text of a doc link. Go also keeps the package,
+  receiver and name of a doc link: `text::doc_link_parts` reads them from
+  the text again, which holds nothing that the parser changes, because a
+  doc link has no quotes.
+- The Markdown printer is not Go's zero `Printer` but the one gopls sets
+  up: no id after a heading, and its own URL for a doc link.
 - The parser is Go's zero `Parser`: no `Words`, so no italics, and no
   `LookupPackage` or `LookupSym`, so a doc link needs a package, which is
   a path with a slash or one of `stdpkgs.rs`. gofmt and gopls both use the
