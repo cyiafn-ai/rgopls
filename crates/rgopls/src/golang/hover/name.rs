@@ -4,9 +4,11 @@
 use std::sync::Arc;
 
 use gocheck::FileInfo;
-use gosyntax::ast::{CommentGroup, ExprId, Id, Ident, Node, Pos};
+use gosyntax::ast::{CommentGroup, Expr, ExprId, Id, Ident, Node, Pos};
 use gotypes::path as import_path;
-use gotypes::{ObjId, ObjKind, Sizes, Spelling, Store, Type, TypeId, object_string_as};
+use gotypes::{
+    ObjId, ObjKind, Sizes, Spelling, Store, Type, TypeId, object_string_as, type_string,
+};
 
 use super::super::objects;
 use super::decl::Declared;
@@ -239,19 +241,31 @@ fn member_of(
     }
 }
 
-/// Whether `obj` is a function with type parameters named elsewhere
-/// than at its declaration `at`, where gopls shows the signature of
-/// the instance, which the checker does not keep.
-fn generic_use(store: &Store, obj: ObjId, at: bool) -> bool {
-    let Some(Type::Signature(sig)) = store
-        .objects
-        .get(obj)
-        .and_then(|object| object.typ)
-        .map(|typ| store.types.get(typ))
-    else {
-        return false;
+/// What gopls shows in place of the signature of the generic function
+/// `obj` at a use of it, the name `path` ends with: the signature of
+/// the instance there, and the generic one in a comment after it.
+fn inferred(
+    store: &Store,
+    info: &FileInfo,
+    (obj, path): (ObjId, &[Node]),
+    spelling: Spelling<'_>,
+) -> Option<String> {
+    let Some(&Node::Expr(x)) = path.last() else {
+        return None;
     };
-    !at && !store.types.signature(sig).tparams.is_empty()
+    let Expr::Ident(id) = x.kind() else {
+        return None;
+    };
+    let instance = info.instance(id)?;
+    let Type::Signature(_) = store.types.get(gotypes::unalias(store, instance.typ)) else {
+        return None;
+    };
+    let generic = store.objects.get(obj)?.typ?;
+    let shown = object_string_as(store, obj, instance.typ, spelling);
+    // gopls keeps a long line short.
+    let space = if shown.len() > 60 { '\n' } else { ' ' };
+    let written = type_string(store, Some(generic), spelling);
+    Some(format!("{shown}{space}// {written}"))
 }
 
 /// The hover of the object `obj`, which is no type, no package name
@@ -269,9 +283,6 @@ fn described(
     let at_declaration = path
         .last()
         .is_some_and(|&node| tree.pos(node) == declaring.pos);
-    if generic_use(store, obj, at_declaration) {
-        return Err(Unbuilt::Generic);
-    }
     let declared = decl::declared(&declaring.file, declaring.pos);
     let documentation = doc_text(&declaring.file, declared.doc)?;
     let renamed = renamed(file);
@@ -301,6 +312,9 @@ fn described(
     if let Some(tag) = field::tag(&declaring.file, declared) {
         signature.push(' ');
         signature.push_str(&tag);
+    }
+    if let Some(instance) = inferred(store, info, (obj, path), spelling) {
+        signature = instance;
     }
     if is_field && declaring.here && at_declaration {
         let fields = field::struct_fields(store, info, path);

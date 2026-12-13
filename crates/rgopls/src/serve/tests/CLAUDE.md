@@ -230,7 +230,9 @@
   methods promoted through embedded fields of this package and of the
   library, a generic function at its declaration, constants whose
   declaration differs from their value (iota, expressions, big
-  numbers, long strings), in four formats and details.
+  numbers, long strings), in four formats and details, and uses of
+  generic functions, inferred and explicit, around the 60 bytes where
+  gopls breaks the line.
   `referenced.tsv` is for `textDocument/references`,
   in the folder `refs`: without a view, files on disk, names in
   their package, in the packages that import it and in those

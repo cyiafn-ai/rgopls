@@ -86,6 +86,29 @@ var funcAsks = []hoverAsk{
 	{", Half\n", 2}, {"bare()", 0}, {"outer:", 0}, {"break outer", 6}, {"Recv.Value", 5}, {"anon.Anon", 5}, {"{ Anon", 2}, {"\tMulti", 1}, {"_ = Multi", 4},
 }
 
+// defsGenerics is a text for e.go with uses of generic functions,
+// where gopls shows the signature of the instance and the generic one
+// after it: inferred, explicit (where gopls cannot infer them, since
+// its analyzer that says so publishes late), and of 60 and 61 bytes, over 60 putting the
+// generic one on a line of its own.
+const defsGenerics = "package def\n\n" +
+	"func Id[T any](x T) T { return x }\n\n" +
+	"func Long[A comparable, B any](first A, second B, third []A) map[A]B { return nil }\n\n" +
+	"func S60[T any](aaaaaaaaaaaaaaaaaaa T, b T) (T, int) { return b, 0 }\n\n" +
+	"func S61[T any](aaaaaaaaaaaaaaaaaaaa T, b T) (T, int) { return b, 0 }\n\n" +
+	"func gen() {\n" +
+	"\t_ = Id(1) + 2\n" +
+	"\t_ = Id[int]\n" +
+	"\t_ = Long(\"x\", 1.5, nil)\n" +
+	"\t_ = Long[string, int]\n" +
+	"\t_, _ = S60(\"\", \"\")\n" +
+	"\t_, _ = S61(\"\", \"\")\n" +
+	"}\n"
+
+// genericAsks are the places of defsGenerics that gopls shows a
+// function at.
+var genericAsks = []hoverAsk{{"func Id", 5}, {"Id(1)", 0}, {"Id[int]", 0}, {"Long(\"x", 0}, {"Long[string", 0}, {"S60(", 0}, {"S61(", 0}}
+
 // hoveredFuncSeeds are sessions in which an editor asks for the hover
 // of functions, constants and labels, in the formats and details that
 // show their parts.
@@ -100,7 +123,12 @@ func hoveredFuncSeeds() [][]step {
 		}
 		return hoverWith(formats, never+options, append(steps, stop)...)
 	}
+	generics := []step{opened(1, e, "go", 1, defsGenerics)}
+	for i, ask := range genericAsks {
+		generics = append(generics, hoverAt(2+i, e, placeOf(defsGenerics, ask.needle, ask.off)))
+	}
 	return [][]step{
+		hoverWith("", never+`,"hoverKind":"Structured"`, append(generics, stop)...),
 		with("", ""),
 		with("", `,"hoverKind":"SingleLine"`),
 		with("", `,"hoverKind":"Structured"`),

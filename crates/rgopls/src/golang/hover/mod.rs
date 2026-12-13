@@ -61,9 +61,6 @@ pub enum Unbuilt {
     Object,
     /// A built-in, which gopls shows from the file of the built-ins.
     Builtin,
-    /// A use of a function with type parameters, where gopls shows the
-    /// signature of the instance.
-    Generic,
     /// A name whose doc comment may hold a doc link, which gopls
     /// resolves to a place.
     DocLinks,

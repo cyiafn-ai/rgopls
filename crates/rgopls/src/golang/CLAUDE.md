@@ -290,6 +290,14 @@ of a function at its declaration takes 0.26 ms against 2.12 for gopls
 in a file of 100 functions, 4.33 against 19.78 for 2,000 and 3.45
 against 13.46 in a package of 20 files of 100; peak 6, 22 and 20 MB
 against 128, 188 and 168.
+Uses of generic functions, once the checker recorded their instances
+(gocheck, pull request 153): the fifth seed session of
+`hoveredfunc.tsv` shows all seven hovers as gopls does; of six breaks
+the gate caught four, then a seed at 60 and 61 bytes caught the line
+break, and a check that the function has type parameters, which every
+recorded instance has, is gone. gopls's analyzer that calls explicit
+type arguments needless publishes late and races the hovers, so the
+seeds write none it could infer.
 
 Folding:
 

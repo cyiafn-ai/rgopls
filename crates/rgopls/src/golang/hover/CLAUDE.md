@@ -23,6 +23,8 @@ the rules as the request sees them.
   give.
 - `name.rs` is the hover of a name with an object: a variable, a
   field, a function or method, a constant or a label (its signature,
+  which at a use of a generic function is that of the instance the
+  checker records there with the generic one in a comment,
   doc comment, synopsis and pkg.go.dev link, with the receiver gopls
   finds in the declaring type, the receiver of a method or the
   enclosing selector) and the variable of a type-switch case. `Sources` is what it asks of the server: the
@@ -48,10 +50,7 @@ sections of `formatHover` with a rule between them in Markdown.
 
 Refused by name in `name.rs`: types and package names (gopls prints
 their declarations with `format.Node` and lists methods and promoted
-fields), built-ins (gopls reads the file of the built-ins), uses of a
-function with type parameters away from its declaration (gopls shows
-the signature of the instance, which the checker does not record; it
-does not check such calls yet either, so no checked package has one),
+fields), built-ins (gopls reads the file of the built-ins),
 doc comments that may hold a doc link (gopls appends link
 definitions), and exported package-level names, fields and methods of
 the standard library (gopls adds the "Added in" footer). gopls knows the standard library

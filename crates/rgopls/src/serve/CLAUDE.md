@@ -950,7 +950,11 @@ of the file holds for every question gopls answers with `FileOf`.
   finds. A constant gets `const name T = V`: `V` is Go's short text
   of the value, or for a constant that is not a string the expression
   that declares it as Go's printer writes it with the lines of its
-  file, with the value after ` // ` where the two differ; a
+  file, with the value after ` // ` where the two differ. At a use
+  of a generic function the signature is that of the instance, then
+  ` // ` and the generic type, on a line of its own where the
+  instance's text is longer than 60 bytes (the one line keeps the
+  generic text); a
   `time.Duration` shows the duration there. A label gets `label name`
   and no link. The variable of a type-switch case gets `var v T`, its
   type in that clause, with no package.
@@ -1143,9 +1147,7 @@ it is `diagnoseChangedViews` (`round.rs`).
   the cases of a type switch`, `of constants` (an expression with a
   value that gopls shows: any
   but a literal, a character, a number to another base than ten, a
-  string with a backslash), `of names of types and packages`, `of built-ins`, `of uses of
-  functions with type parameters` (a name of such a function away from
-  its declaration, which no checked package has yet), `of names
+  string with a backslash), `of names of types and packages`, `of built-ins`, `of names
   whose doc comment may hold a doc link` (any `[` in the comment), `of
   exported names of the standard library` (exported package-level
   names, fields and methods of a package outside every module whose
