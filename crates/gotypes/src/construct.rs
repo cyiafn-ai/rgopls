@@ -282,7 +282,7 @@ pub fn add_method(store: &mut Store, named: TypeId, method: ObjId) -> bool {
 /// `SetTypeParams`. `false` where Go panics, and for another type.
 pub fn set_type_params(store: &mut Store, typ: TypeId, tparams: &[TypeId]) -> bool {
     let node = store.types.get(typ);
-    if !matches!(node, Type::Named(_) | Type::Alias(_)) {
+    if !matches!(node, Type::Named(_) | Type::Alias(_) | Type::Signature(_)) {
         return false;
     }
     let Some(list) = bind(store, tparams) else {
@@ -297,6 +297,11 @@ pub fn set_type_params(store: &mut Store, typ: TypeId, tparams: &[TypeId]) -> bo
         && let Some(alias) = store.types.alias_mut(at)
     {
         alias.tparams = list;
+    }
+    if let Type::Signature(at) = node
+        && let Some(signature) = store.types.signature_mut(at)
+    {
+        signature.tparams = list;
     }
     true
 }

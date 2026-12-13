@@ -1,11 +1,12 @@
 //! The built-in functions that make or fill: `make`, `new` and
 //! `copy` of Go's `builtin` of `builtins.go`.
 
-use gotypes::{Basic, Info, Type, TypeId, is_typed, is_valid};
+use gotypes::{Basic, Info, NoCommon, Type, is_typed, is_valid};
 
-use crate::ask::{all_basic, identical};
-use crate::assign::{assignable_to, assignment};
-use crate::builtins::{INVALID_ARG, Site, record_builtin, under_of_plain};
+use crate::appends::{bytes_from, slice_elem};
+use crate::ask::{all_basic, common_under_if, identical};
+use crate::assign::assignment;
+use crate::builtins::{INVALID_ARG, Site, record_builtin};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::expr::{INVALID_OP, Wanted, exclude, expr_or_type};
@@ -14,6 +15,11 @@ use crate::operand::{Mode, Operand, expr_text, operand_text, type_text};
 use crate::report::{error, span, span_of};
 use crate::typexpr::{valid_var_type, var_type};
 use crate::version::Since;
+
+/// Whether `make` makes a value of a type with `under` under it.
+const fn makes(under: Type) -> bool {
+    matches!(under, Type::Slice(_) | Type::Map(_) | Type::Chan(_))
+}
 
 /// `make(T, n)` and `make(T, n, m)`, whose arguments are not checked
 /// yet.
@@ -25,18 +31,22 @@ pub fn make(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
     if !is_valid(check.store, typ) {
         return false;
     }
-    let least = match under_of_plain(check, typ) {
-        Some(Type::Slice(_)) => 2,
-        Some(Type::Map(_) | Type::Chan(_)) => 1,
-        Some(_) => {
+    let least = match common_under_if(check.store, typ, makes) {
+        Ok(under) if matches!(check.store.types.get(under), Type::Slice(_)) => 2,
+        Ok(_) => 1,
+        Err(none) => {
+            let why = if matches!(none, NoCommon::Unfit(_)) {
+                "type must be slice, map, or channel".to_owned()
+            } else {
+                none.text(check.store, check.qualifier())
+            };
             let msg = format!(
-                "{INVALID_ARG}cannot make {}: type must be slice, map, or channel",
+                "{INVALID_ARG}cannot make {}: {why}",
                 expr_text(check, Some(*arg0))
             );
             error(check, span(check, *arg0), Code::InvalidMake, msg);
             return false;
         }
-        None => return false,
     };
     let found = call.written.len();
     if found < least || least + 1 < found {
@@ -111,63 +121,35 @@ pub fn copy(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
     let Some(y) = call.args.get(1) else {
         return false;
     };
-    let Some(into) = slice_elem(check, x) else {
-        return false;
+    let refuse = |check: &mut Checker<'_>, at: &Operand, why: String| {
+        let msg = format!("invalid copy: {why}");
+        error(check, span_of(check, at), Code::InvalidCopy, msg);
+        false
     };
-    let bytes = check.store.types.push(Type::Slice(Basic::Byte.id()));
-    let special = assignable_to(check, x, bytes, false).is_ok()
-        && match under_of_plain(check, y.typ) {
-            Some(Type::Slice(elem)) => identical(check.store, elem, Basic::Byte.id()),
-            Some(Type::Basic(basic)) => basic.info().any(Info::STRING),
-            Some(_) | None => false,
-        };
-    if !special {
-        let from = if all_basic(check.store, y.typ, Info::STRING) {
-            elem_of(check, y).unwrap_or(Basic::Byte.id())
-        } else {
-            let Some(from) = slice_elem(check, y) else {
-                return false;
-            };
-            from
+    let into = match slice_elem(check, x) {
+        Ok(into) => into,
+        Err(why) => return refuse(check, x, why),
+    };
+    // The bytes of a string can be copied into a `[]byte`.
+    if bytes_from(check, x, y).is_none() {
+        let from = match slice_elem(check, y) {
+            Ok(from) => from,
+            Err(_) if all_basic(check.store, y.typ, Info::STRING) => Basic::Byte.id(),
+            Err(why) => return refuse(check, y, why),
         };
         if !identical(check.store, into, from) {
-            let msg = format!(
-                "invalid copy: arguments {} and {} have different element types {} and {}",
+            let why = format!(
+                "arguments {} and {} have different element types {} and {}",
                 operand_text(check, x),
                 operand_text(check, y),
                 type_text(check, into),
                 type_text(check, from)
             );
-            error(check, span_of(check, x), Code::InvalidCopy, msg);
-            return false;
+            return refuse(check, x, why);
         }
     }
     record_builtin(check, call.call.fun, Some(Basic::Int.id()), &[x.typ, y.typ]);
     x.mode = Mode::Value;
     x.typ = Basic::Int.id();
     true
-}
-
-/// The element type of the slice that `x` is, if it is one.
-fn elem_of(check: &mut Checker<'_>, x: &Operand) -> Option<TypeId> {
-    match under_of_plain(check, x.typ) {
-        Some(Type::Slice(elem)) => Some(elem),
-        Some(_) | None => None,
-    }
-}
-
-/// The element type of the slice that `x` is, and Go's error for
-/// what is none: Go's `sliceElem`.
-fn slice_elem(check: &mut Checker<'_>, x: &Operand) -> Option<TypeId> {
-    let elem = elem_of(check, x);
-    if elem.is_none() {
-        let have = if x.is_nil() {
-            "untyped nil".to_owned()
-        } else {
-            operand_text(check, x)
-        };
-        let msg = format!("invalid copy: argument must be a slice; have {have}");
-        error(check, span_of(check, x), Code::InvalidCopy, msg);
-    }
-    elem
 }

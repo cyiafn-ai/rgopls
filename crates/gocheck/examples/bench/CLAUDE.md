@@ -12,7 +12,10 @@
   literals of their instances, struct types that embed and hold
   instances, and values that select through them. The file of the case
   of aliases is the same with generic aliases of struct, map and
-  slice types.
+  slice types. The file of the case of generic functions is
+  1,000 functions with type parameters of eight kinds, none of them
+  called, whose bodies add, compare, index, slice, range, convert
+  and call built-in functions on values of type-parameter type.
 - `imports.rs` makes the two files of the case of imports, a package
   of 125 groups of declarations and one of 1,000 declarations that
   use them, and the file of the case of package `unsafe`, 1,000

@@ -115,6 +115,48 @@ func G() int {}
 // starts with a colon is the path of the package whose files follow,
 // for the packages before it to import.
 var importedPackages = [][]string{
+	// A generic function of another package, as a value, called and where a type is wanted: not built.
+	{`package p
+
+import "q"
+
+var a = q.G
+`, ":q", `package q
+
+func G[P any](x P) P { return x }
+`},
+	{`package p
+
+import "q"
+
+var a = q.G(1)
+var b = q.H
+`, ":q", `package q
+
+func G[P any](x P) P { return x }
+func H() {}
+`},
+	{`package p
+
+import "q"
+
+var a q.G
+`, ":q", `package q
+
+func G[P any](x P) P { return x }
+`},
+	// A package that only imports one with generic functions is checked.
+	{`package p
+
+import "q"
+
+var b = q.H
+var c int = q.H
+`, ":q", `package q
+
+func G[P ~int | ~string](x P) P { return x + x }
+func H() {}
+`},
 	// What a qualified name can be.
 	{`package p
 

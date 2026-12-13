@@ -3,9 +3,9 @@
 
 use gosyntax::ast::{ExprId, Id, RangeStmt, StmtId};
 use gosyntax::token::Token;
-use gotypes::{Basic, ChanDir, Info, ObjId, SigRef, Type, TypeId, VarKind};
+use gotypes::{Basic, Info, NoCommon, ObjId, SigRef, Type, TypeId, VarKind};
 
-use crate::ask::{identical, is_basic, under};
+use crate::ask::{common_under_if, identical, is_basic};
 use crate::assign::{assignment, init_var};
 use crate::assignments::assign_var;
 use crate::built::{Built, kind};
@@ -19,6 +19,7 @@ use crate::report::{error, soft_error, span, span_of, within};
 use crate::resolve::{ident_text, new_var};
 use crate::scope::declare;
 use crate::stmt::{Ctxt, open_scope, stmt};
+use crate::unary::not_send_only;
 use crate::version::Since;
 
 /// The types of the two iteration variables that a range clause
@@ -197,7 +198,16 @@ fn range_key_val(check: &mut Checker<'_>, orig: TypeId) -> Result<KeyVal, String
             Err(format!("requires {} or later", since.name()))
         }
     };
-    match under_of(check, orig) {
+    // The types of a type set must share what is under them, and a
+    // channel among them must give values.
+    let shared = common_under_if(check.store, orig, not_send_only).map_err(|none| {
+        if let NoCommon::Unfit(chan) = none {
+            format!("receive from send-only channel {}", type_text(check, chan))
+        } else {
+            none.text(check.store, check.qualifier())
+        }
+    })?;
+    match under_of(check, shared) {
         Some(Type::Basic(basic)) if basic.info().any(Info::STRING) => {
             Ok([int, Some(Basic::Rune.id())])
         }
@@ -208,10 +218,6 @@ fn range_key_val(check: &mut Checker<'_>, orig: TypeId) -> Result<KeyVal, String
         Some(Type::Array(array)) => Ok([int, Some(array.elem)]),
         Some(Type::Slice(elem)) => Ok([int, Some(elem)]),
         Some(Type::Map(map)) => Ok([Some(map.key), Some(map.elem)]),
-        Some(Type::Chan(chan)) if chan.dir == ChanDir::SendOnly => Err(format!(
-            "receive from send-only channel {}",
-            type_text(check, orig)
-        )),
         Some(Type::Chan(chan)) => Ok([Some(chan.elem), None]),
         Some(Type::Signature(sig)) => {
             allows(Since::Go1_23)?;
@@ -237,11 +243,18 @@ fn yielded(check: &mut Checker<'_>, sig: SigRef) -> Result<KeyVal, String> {
     if !store.types.vars(sig.results).is_empty() {
         return bad("unexpected results");
     }
-    let under_yield = type_of(check, parameter).and_then(|typ| under(check.store, typ));
+    let Some(yield_typ) = type_of(check, parameter) else {
+        return bad("argument is not func");
+    };
+    let under_yield = match common_under_if(check.store, yield_typ, |_| true) {
+        Ok(under_yield) => under_yield,
+        Err(none) => {
+            let none = none.text(check.store, check.qualifier());
+            return Err(format!("{ITERATOR}in yield type, {none}"));
+        }
+    };
     let store = &*check.store;
-    let Some((under_yield, Type::Signature(func))) =
-        under_yield.map(|typ| (typ, store.types.get(typ)))
-    else {
+    let Type::Signature(func) = store.types.get(under_yield) else {
         return bad("argument is not func");
     };
     let func = store.types.signature(func);

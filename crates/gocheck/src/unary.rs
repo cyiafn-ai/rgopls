@@ -3,9 +3,9 @@
 use goconstant::{Kind, make_unknown, unary_op};
 use gosyntax::ast::{ExprId, UnaryExpr, unparen};
 use gosyntax::token::Token;
-use gotypes::{ChanDir, Info, Type, TypeId, settled};
+use gotypes::{ChanDir, Info, NoCommon, Type, TypeId, is_type_param, settled};
 
-use crate::ask::{all_basic, is_basic, under};
+use crate::ask::{all_basic, common_under_if, is_basic, under};
 use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
@@ -134,28 +134,57 @@ fn receive(check: &mut Checker<'_>, x: &mut Operand) {
     }
 }
 
+/// Whether a type with `under` under it is a channel that gives
+/// values.
+const fn receives(under: Type) -> bool {
+    matches!(under, Type::Chan(chan) if !matches!(chan.dir, ChanDir::SendOnly))
+}
+
+/// Whether a type with `under` under it is a channel that takes
+/// values.
+const fn sends(under: Type) -> bool {
+    matches!(under, Type::Chan(chan) if !matches!(chan.dir, ChanDir::RecvOnly))
+}
+
+/// Whether a type with `under` under it is no channel that only
+/// takes values: what can be ranged over, if anything can.
+pub const fn not_send_only(under: Type) -> bool {
+    !matches!(under, Type::Chan(chan) if matches!(chan.dir, ChanDir::SendOnly))
+}
+
 /// The type of the elements of the channel `x` that is received
 /// from, with `recv`, or sent to: Go's `chanElem`. Anything else is
 /// reported at `at`.
 pub fn chan_elem(check: &mut Checker<'_>, at: Span, x: &Operand, recv: bool) -> Option<TypeId> {
-    let chan = under(check.store, x.typ);
-    let chan = chan.map(|under| check.store.types.get(under));
-    let refused = if recv {
-        ChanDir::SendOnly
+    let fits = if recv { receives } else { sends };
+    let cause = match common_under_if(check.store, x.typ, fits) {
+        Ok(chan) => {
+            return if let Type::Chan(chan) = check.store.types.get(chan) {
+                Some(chan.elem)
+            } else {
+                None
+            };
+        }
+        Err(NoCommon::NoSpecific) => "no specific channel type".to_owned(),
+        Err(NoCommon::Unfit(typ)) => {
+            let chan = under(check.store, typ);
+            let chan = chan.map(|under| check.store.types.get(under));
+            let what = match chan {
+                Some(Type::Chan(_)) if recv => "send-only channel",
+                Some(Type::Chan(_)) => "receive-only channel",
+                Some(_) | None => "non-channel",
+            };
+            format!("{what} {}", type_text(check, typ))
+        }
+        Err(differ) => differ.text(check.store, check.qualifier()),
+    };
+    let what = if recv { "receive from" } else { "send to" };
+    let x_text = operand_text(check, x);
+    let msg = if is_type_param(check.store, x.typ) {
+        format!("{INVALID_OP}cannot {what} {x_text}: {cause}")
     } else {
-        ChanDir::RecvOnly
+        format!("{INVALID_OP}cannot {what} {cause} {x_text}")
     };
-    let (cause, what) = match chan {
-        Some(Type::Chan(chan)) if chan.dir != refused => return Some(chan.elem),
-        Some(Type::Chan(_)) if recv => ("send-only channel", "receive from"),
-        Some(Type::Chan(_)) => ("receive-only channel", "send to"),
-        Some(_) | None => ("non-channel", if recv { "receive from" } else { "send to" }),
-    };
-    let msg = format!(
-        "{INVALID_OP}cannot {what} {cause} {} {}",
-        type_text(check, x.typ),
-        operand_text(check, x)
-    );
     let code = if recv {
         Code::InvalidReceive
     } else {

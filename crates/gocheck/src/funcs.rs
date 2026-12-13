@@ -23,6 +23,7 @@ use crate::report::{Span, at_obj, error, report, soft_error, span};
 use crate::resolve::{ident_text, new_object, package_is_main, push_decl};
 use crate::scope::declare;
 use crate::signature::{receiver_base, signature};
+use crate::tparams::own_type_params;
 
 /// A method whose receiver names its base type, waiting until every
 /// type of the package is declared: Go's `methodInfo`.
@@ -70,6 +71,7 @@ pub fn declare_func(check: &mut Checker<'_>, id: Id<FuncDecl>) {
             _ => None,
         };
         let ty: FuncType = check.tree().get(written.ty);
+        own_type_params(check, ty.type_params, code.map(|code| (code, name)));
         if let Some(code) = code
             && (num_fields(check, Some(ty.params)) != 0 || ty.results.is_some())
         {
@@ -212,11 +214,15 @@ pub fn func_decl(check: &mut Checker<'_>, obj: ObjId, id: Id<FuncDecl>) {
     let written: FuncDecl = tree.get(id);
     let lift = |pos| check.files.lift(check.env.file, pos);
     let extent = [lift(tree.pos(id)), lift(tree.end(id))];
-    let read = signature(check, written.ty, extent, written.recv);
+    let read = signature(check, written.ty, extent, written.recv, Some(placeholder));
     if let Type::Signature(at) = check.store.types.get(placeholder)
         && let Some(signature) = check.store.types.signature_mut(at)
     {
         *signature = read;
+    }
+    if written.body.is_none() && tree.get::<FuncType>(written.ty).type_params.is_some() {
+        let msg = "generic function is missing function body".to_owned();
+        soft_error(check, span(check, written.name), Code::BadDecl, msg);
     }
     if let Some(body) = written.body {
         let action = Delayed::FuncBody {

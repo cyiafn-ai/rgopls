@@ -8,7 +8,7 @@ use crate::id::TypeId;
 use crate::nesting::Nesting;
 use crate::store::Store;
 use crate::terms::Terms;
-use crate::types::Type;
+use crate::types::{Term, Type};
 use crate::typeset::{TOP, TypeSet};
 use crate::under::{as_named, unalias, under};
 
@@ -218,6 +218,23 @@ pub fn specific<'s>(cx: &mut Compare<'s>, at: In) -> Option<Cow<'s, TypeSet>> {
     Some(interface.map_or(Cow::Borrowed(&TOP), |(interface, env)| {
         cx.interface_set(interface, env)
     }))
+}
+
+/// The terms of the type set of the type parameter `typ`, which Go's
+/// `typeset` goes through, and none for another type. No term stands
+/// for a set without specific types: every type, or none.
+#[must_use]
+pub fn specific_terms(store: &Store, typ: TypeId) -> Option<Vec<Term>> {
+    let set = specific(&mut Compare::new(store), In::plain(typ))?;
+    let terms = set.terms.terms().iter();
+    Some(
+        terms
+            .map(|term| Term {
+                tilde: term.tilde,
+                typ: term.at.typ,
+            })
+            .collect(),
+    )
 }
 
 /// Whether every type of a type set is comparable, as Go's

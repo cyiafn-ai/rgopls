@@ -636,4 +636,5 @@ func main() {
 	timed("check/generics", generic(count))
 	timed("check/instances", instances(count))
 	timed("check/aliases", aliases(count))
+	timed("check/tparams", parametrized(count))
 }

@@ -2,11 +2,11 @@
 //! and `assignment`, `initConst` and `initVar` of `assignments.go`.
 
 use gotypes::{
-    Basic, ChanDir, ObjId, Store, Type, TypeId, default_type, has_name, is_typed, is_valid,
-    resolve_under, settled, unalias, unmet_cause,
+    Basic, ChanDir, ObjId, Store, Type, TypeId, default_type, has_name, is_type_param, is_typed,
+    is_valid, resolve_under, settled, unalias, unmet_cause,
 };
 
-use crate::ask::{identical, is_interface, under, unmet};
+use crate::ask::{common_under, identical, is_interface, specific, under, unmet};
 use crate::binary::is_plain_interface;
 use crate::checker::Checker;
 use crate::code::Code;
@@ -34,16 +34,6 @@ pub struct Unassignable {
     pub cause: String,
 }
 
-impl Unassignable {
-    /// A refusal with Go's usual code and the cause `cause`.
-    const fn because(cause: String) -> Self {
-        Self {
-            code: Code::IncompatibleAssign,
-            cause,
-        }
-    }
-}
-
 /// Whether the valid operand `x` can be assigned to a variable of
 /// the type `target`: Go's `assignableTo`. Anything can be assigned
 /// to an invalid type, which an alias can stand for, so that its
@@ -55,46 +45,61 @@ pub fn assignable_to(
     target: TypeId,
     explain: bool,
 ) -> Result<(), Unassignable> {
+    let mut cause = String::new();
+    let answer = assignable(check, x, target, explain.then_some(&mut cause));
+    answer.map_err(|code| Unassignable { code, cause })
+}
+
+/// Go's `assignableTo` with its cause, which is written only where
+/// Go writes it: what it held before stays otherwise, and a
+/// conversion to the types of a type set shows it.
+pub fn assignable(
+    check: &mut Checker<'_>,
+    x: &Operand,
+    target: TypeId,
+    mut cause: Option<&mut String>,
+) -> Result<(), Code> {
     let store = &mut *check.store;
     let (v, t) = (unalias(store, x.typ), unalias(store, target));
     if !is_valid(store, t) || identical(store, v, t) {
         return Ok(());
     }
-    let no = Err(Unassignable::because(String::new()));
+    let no = Err(Code::IncompatibleAssign);
     let (Some(vu), Some(tu)) = (under(store, v), under(store, t)) else {
         return no;
     };
+    let (vp, tp) = (is_type_param(store, v), is_type_param(store, t));
     if !is_typed(store, vu) {
-        return implicit(check, x, t).map_or(no, |_| Ok(()));
+        return if untyped_fits(check, x, t, tp) {
+            Ok(())
+        } else {
+            no
+        };
     }
     // Go compares the two before it asks for their names, and the
     // comparison of two interfaces computes their type sets.
     let unnamed = !has_name(store, v) || !has_name(store, t);
-    if identical(store, vu, tu) && unnamed {
+    if identical(store, vu, tu) && unnamed && !vp && !tp {
         return Ok(());
     }
     let interface = |store: &Store, typ| matches!(store.types.get(typ), Type::Interface(_));
-    if interface(check.store, tu) || is_interface_ptr(check, tu) {
-        declare_wanted(check, (v, t), Asker::Implements { cause: explain });
-        let Some(lacking) = unmet(check.store, v, t, false) else {
-            return Ok(());
-        };
-        let qualifier = check.qualifier();
-        let cause = explain.then(|| {
-            settled(check.store, |store| {
-                unmet_cause(store, (v, t), &lacking, false, qualifier)
-            })
-        });
-        let cause = cause.flatten();
-        return Err(Unassignable {
-            code: Code::InvalidIfaceAssign,
-            cause: cause.unwrap_or_default(),
-        });
+    if (interface(check.store, tu) && !tp) || is_interface_ptr(check, tu) {
+        let implemented = implements(check, (v, t), vp, cause.as_deref_mut());
+        if implemented || !vp {
+            return if implemented {
+                Ok(())
+            } else {
+                Err(Code::InvalidIfaceAssign)
+            };
+        }
     }
-    if interface(check.store, vu) {
+    if interface(check.store, vu) && !vp {
         declare_wanted(check, (t, v), Asker::Implements { cause: false });
         if unmet(check.store, t, v, false).is_none() {
-            return Err(Unassignable::because("need type assertion".to_owned()));
+            if let Some(cause) = cause {
+                "need type assertion".clone_into(cause);
+            }
+            return no;
         }
     }
     // A channel that sends and receives can become one that does
@@ -107,13 +112,113 @@ pub fn assignable_to(
         return if unnamed {
             Ok(())
         } else {
-            Err(Unassignable {
-                code: Code::InvalidChanAssign,
-                cause: String::new(),
-            })
+            Err(Code::InvalidChanAssign)
         };
     }
+    if tp && !has_name(check.store, v) {
+        return each_term(check, x, (t, target), false, cause);
+    }
+    if vp && !has_name(check.store, t) {
+        return each_term(check, x, (v, target), true, cause);
+    }
     no
+}
+
+/// Whether the type `v` implements the interface `t`, with Go's
+/// cause in `cause` if not. A type parameter (`param`) that does not
+/// may still be assigned by the types of its type set, so it leaves
+/// no cause.
+fn implements(
+    check: &mut Checker<'_>,
+    (v, t): (TypeId, TypeId),
+    param: bool,
+    cause: Option<&mut String>,
+) -> bool {
+    declare_wanted(
+        check,
+        (v, t),
+        Asker::Implements {
+            cause: cause.is_some(),
+        },
+    );
+    let Some(lacking) = unmet(check.store, v, t, false) else {
+        return true;
+    };
+    if let Some(cause) = cause {
+        let qualifier = check.qualifier();
+        let found = settled(check.store, |store| {
+            unmet_cause(store, (v, t), &lacking, false, qualifier)
+        });
+        *cause = found.filter(|_| !param).unwrap_or_default();
+    }
+    false
+}
+
+/// Whether the untyped operand `x` can have the type `t`: of a type
+/// parameter (`param`), each type of its type set, of which there
+/// must be one.
+fn untyped_fits(check: &mut Checker<'_>, x: &Operand, t: TypeId, param: bool) -> bool {
+    if !param {
+        return implicit(check, x, t).is_ok();
+    }
+    let terms = specific(check.store, t).unwrap_or_default();
+    !terms.is_empty()
+        && terms
+            .iter()
+            .all(|term| implicit(check, x, term.typ).is_ok())
+}
+
+/// Puts `msg` before what the cause `cause` holds, on a line of its
+/// own: the `errorf` of Go's `assignableTo` and `convertibleTo`.
+pub fn explain_with(cause: &mut String, mut msg: String) {
+    if !cause.is_empty() {
+        msg.push_str("\n\t");
+        msg.push_str(cause);
+    }
+    *cause = msg;
+}
+
+/// Whether the operand `x` can be assigned to each type of the type
+/// set of the type parameter `param` that it goes to, or with `from`
+/// a value of each type of the type set of its own type `param` to
+/// the type `target`: the two last rules of Go's `assignableTo`. A
+/// type set without specific types has no such type.
+fn each_term(
+    check: &mut Checker<'_>,
+    x: &Operand,
+    (param, target): (TypeId, TypeId),
+    from: bool,
+    mut cause: Option<&mut String>,
+) -> Result<(), Code> {
+    let terms = specific(check.store, param).unwrap_or_default();
+    if terms.is_empty() {
+        return Err(Code::IncompatibleAssign);
+    }
+    for term in terms {
+        let refusal = if from {
+            let mut value = x.clone();
+            value.typ = term.typ;
+            assignable(check, &value, target, cause.as_deref_mut())
+        } else {
+            assignable(check, x, term.typ, cause.as_deref_mut())
+        };
+        let Err(code) = refusal else {
+            continue;
+        };
+        if let Some(cause) = cause {
+            let [typ, param] = [term.typ, param].map(|typ| type_text(check, typ));
+            let msg = if from {
+                let target = type_text(check, target);
+                format!("cannot assign {typ} (in {param}) to {target}")
+            } else {
+                let value = type_text(check, x.typ);
+                format!("cannot assign {value} to {typ} (in {param})")
+            };
+            explain_with(cause, msg);
+        }
+        return Err(code);
+    }
+    Ok(())
 }
 
 /// Asks for what is under the type `typ` that a value goes to: Go's
@@ -124,7 +229,12 @@ pub fn assignable_to(
 /// later found to be inside itself is invalid only if nothing asked
 /// before.
 pub fn new_target(check: &mut Checker<'_>, typ: TypeId) {
-    settled(check.store, |store| resolve_under(store, typ));
+    if is_type_param(check.store, typ) {
+        // Go asks what the types of the type set share.
+        common_under(check.store, typ);
+    } else {
+        settled(check.store, |store| resolve_under(store, typ));
+    }
 }
 
 /// Checks that the operand `x` can be assigned to a variable of the

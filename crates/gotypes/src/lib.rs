@@ -61,7 +61,7 @@ mod watch;
 pub use arena::{Pools, Types};
 pub use basic::{Basic, Info};
 pub use causes::{missing_cause, unmet_cause};
-pub use commonunder::{NoCommon, common_under};
+pub use commonunder::{NoCommon, common_under, common_under_if};
 pub use compare::{Env, In};
 pub use construct::{
     add_method, fill_interface, new_alias, new_interface, new_named, new_signature, new_struct,
@@ -100,7 +100,7 @@ pub use path::Path;
 pub use predicates::{
     all_basic, comparable, default_type, has_name, has_nil, incomparable_field, is_basic,
     is_generic, is_interface, is_type_lit, is_type_param, is_typed, is_untyped_numeric, is_valid,
-    max_type,
+    max_type, specific_terms,
 };
 pub use scope::{Scope, Scopes};
 pub use selection::{Selection, SelectionKind, lookup_selection, selection_string};
@@ -112,7 +112,7 @@ pub use types::{
     Alias, Array, Chan, ChanDir, Interface, Len, Map, Named, Places, Signature, Struct, Term, Type,
     TypeParam,
 };
-pub use typeset::{Method, TypeSet, settle_type_set, type_set};
+pub use typeset::{Method, TypeSet, has_empty_type_set, settle_type_set, type_set};
 pub use typestring::{
     Qualifier, file_type_string, type_string, write_signature, write_type, write_type_params,
 };

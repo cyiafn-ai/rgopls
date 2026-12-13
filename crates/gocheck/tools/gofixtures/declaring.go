@@ -52,11 +52,17 @@ func (g *generator) funcDecl() string {
 	return out + " " + g.block(2)
 }
 
-// funcDecls are the random functions and methods of a file.
+// funcDecls are the random functions and methods of a file: one in
+// five has type parameters, and half of those of a package with
+// generic types.
 func (g *generator) funcDecls() string {
 	var out []string
 	for range g.random.IntN(5) {
-		out = append(out, g.funcDecl())
+		if g.chance(5) || g.generics && g.chance(2) {
+			out = append(out, g.genericFunc())
+		} else {
+			out = append(out, g.funcDecl())
+		}
 	}
 	if g.chance(4) {
 		out = append(out, "var "+pick(g, []string{"f", "g", "x", "v", "fl"})+" = "+g.funcLit(1))

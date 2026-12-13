@@ -7,7 +7,7 @@ use gosyntax::token::Token;
 use gotypes::{Basic, List, Type, is_generic, is_typed};
 use gounicode::lossy;
 
-use crate::ask::under;
+use crate::ask::{identical, unders};
 use crate::assert::type_assert;
 use crate::binary::binary;
 use crate::built::{Built, Unchecked, kind};
@@ -203,18 +203,31 @@ fn star(check: &mut Checker<'_>, x: &mut Operand, star: StarExpr) {
         x.typ = check.store.types.push(Type::Pointer(x.typ));
         return;
     }
-    let pointer = under(check.store, x.typ).map(|under| check.store.types.get(under));
-    if let Some(Type::Pointer(base)) = pointer {
-        if is_complete(check, base) {
-            x.mode = Mode::Variable;
-            x.typ = base;
-        } else {
-            x.invalidate();
-        }
-    } else {
-        let msg = format!("{INVALID_OP}cannot indirect {}", operand_text(check, x));
+    // Each type of a type set must be a pointer, all to one type.
+    let mut shared = None;
+    for &pointer in unders(check.store, x.typ).as_slice() {
+        let pointer = pointer.map(|under| check.store.types.get(under));
+        let (what, rest) = match (pointer, shared) {
+            (Some(Type::Pointer(base)), Some(shared)) if !identical(check.store, base, shared) => {
+                ("pointers of ", " must have identical base types")
+            }
+            (Some(Type::Pointer(base)), _) => {
+                shared = Some(base);
+                continue;
+            }
+            _ => ("cannot indirect ", ""),
+        };
+        let msg = format!("{INVALID_OP}{what}{}{rest}", operand_text(check, x));
         error(check, span_of(check, x), Code::InvalidIndirection, msg);
         x.invalidate();
+        return;
+    }
+    match shared {
+        Some(base) if is_complete(check, base) => {
+            x.mode = Mode::Variable;
+            x.typ = base;
+        }
+        Some(_) | None => x.invalidate(),
     }
 }
 

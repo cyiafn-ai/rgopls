@@ -1,7 +1,7 @@
 //! Type parameter lists as written: Go's `collectTypeParams`, `bound`
 //! and `declareTypeParam` of `decl.go`.
 
-use gosyntax::ast::{ExprId, FieldList, Id, Ident, Pos, TypeSpec};
+use gosyntax::ast::{ExprId, Field, FieldList, Id, Ident, Pos, TypeSpec};
 use gosyntax::token::Token;
 use gotypes::{
     Basic, Interface, ObjKind, Object, TypeId, declare_type_param, is_type_param, new_scope,
@@ -12,10 +12,11 @@ use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::interfaces::implicit_interface;
-use crate::report::{error, span};
+use crate::report::{error, soft_error, span};
 use crate::resolve::ident_text;
 use crate::scope::declare;
 use crate::typexpr::type_expr;
+use crate::version::Since;
 
 /// Opens the scope of the type parameters of the spec `id`, which
 /// reaches over the spec: Go's `openScope` for a type declaration.
@@ -107,4 +108,32 @@ fn declare_param(check: &mut Checker<'_>, name: Id<Ident>, scope_pos: Pos) -> Ty
     check.store.instances.needs_cleanup(param);
     declare(check, check.env.scope, Some(name), obj, scope_pos);
     param
+}
+
+/// The first field of the type parameter list `list`, if it has one:
+/// Go's `tparam0`.
+pub fn first_param(check: &Checker<'_>, list: Option<Id<FieldList>>) -> Option<Id<Field>> {
+    let fields = check.tree().get(list?).list;
+    (!fields.is_empty()).then(|| fields.id(0))
+}
+
+/// What the type parameter list `list` of a function that is no
+/// method asks, as Go's `collectObjects` does: `init` and `main`,
+/// given as `entry` with their code, must have none, and any other
+/// function needs go1.18.
+pub fn own_type_params(
+    check: &mut Checker<'_>,
+    list: Option<Id<FieldList>>,
+    entry: Option<(Code, &str)>,
+) {
+    let Some(first) = first_param(check, list) else {
+        return;
+    };
+    let at = span(check, first);
+    if let Some((code, name)) = entry {
+        let msg = format!("func {name} must have no type parameters");
+        soft_error(check, at, code, msg);
+    } else {
+        check.verify_version(at, Since::Go1_18, "type parameter");
+    }
 }

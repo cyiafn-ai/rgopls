@@ -111,7 +111,8 @@ diagnostics, and asks for the package of a request about a file.
 `Typed::diagnose` answers nothing for a package it cannot check, and
 `serve::checking` then logs that types are not checked:
 
-- `gocheck` declines the package (today `import "C"` and anything
+- `gocheck` declines the package (today `import "C"`, a use of a
+  generic function, a receiver with type arguments and a method
   with type parameters), or a package it imports is declined.
 - A file for the compiler cannot be read, or there is none, or an
   assembly file of the package cannot be read: gopls reads those in

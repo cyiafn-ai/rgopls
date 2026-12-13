@@ -12,6 +12,7 @@ use crate::predicates::comparable_type;
 use crate::store::Store;
 use crate::terms::{Terms, Typed, intersect, union};
 use crate::types::{Places, Term, Type};
+use crate::under::unalias;
 use crate::watch::Found;
 
 /// The type set of an interface that is being computed.
@@ -320,6 +321,30 @@ pub fn type_set(store: &Store, interface: TypeId) -> Option<&TypeSet> {
         Cow::Borrowed(set) => Some(set),
         Cow::Owned(_) => None,
     }
+}
+
+/// Whether the constraint of the type parameter `typ` has a type set
+/// that is computed and empty, as Go's `hasEmptyTypeset`, which a
+/// message asks. Nothing is computed for it.
+#[must_use]
+pub fn has_empty_type_set(store: &Store, typ: TypeId) -> bool {
+    let types = &store.types;
+    let Type::TypeParam(param) = types.get(unalias(store, typ)) else {
+        return false;
+    };
+    let under = param.bound.and_then(|bound| {
+        let bound = unalias(store, bound);
+        let Type::Named(at) = types.get(bound) else {
+            return Some(bound);
+        };
+        let named = types.named_at(at)?;
+        named.underlying.or_else(|| types.late_under(at))
+    });
+    let Some(Type::Interface(at)) = under.map(|under| types.get(under)) else {
+        return false;
+    };
+    let set = types.type_set(at).and_then(OnceLock::get);
+    set.is_some_and(TypeSet::is_empty)
 }
 
 /// Computes the type set of the interface type `interface` unless it

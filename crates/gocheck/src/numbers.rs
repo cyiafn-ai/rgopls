@@ -2,10 +2,14 @@
 //! `min` and `max` of Go's `builtin` of `builtins.go`.
 
 use goconstant::{binary_op, compare, imag, make_imag, make_unknown, real, sign, to_float};
+use gosyntax::ast::Pos;
 use gosyntax::token::Token;
-use gotypes::{Basic, Builtin, Info, Type, is_typed};
+use gotypes::{
+    Basic, Builtin, Info, ObjKind, Object, Term, Type, TypeId, declare_type_param, is_typed,
+    new_interface, set_bound, unalias,
+};
 
-use crate::ask::{all_basic, identical, is_basic};
+use crate::ask::{all_basic, identical, is_basic, specific};
 use crate::assign::assignment;
 use crate::binary::match_types;
 use crate::builtins::{INVALID_ARG, Site, record_builtin, under_of_plain};
@@ -13,9 +17,75 @@ use crate::checker::Checker;
 use crate::code::Code;
 use crate::expr::INVALID_OP;
 use crate::operand::{Mode, Operand, expr_text, operand_text, type_text, written};
-use crate::report::{error, span, span_of};
+use crate::report::{error, soft_error, span, span_of};
 use crate::untyped::{convert_untyped, update_expr_type};
 use crate::version::Since;
+
+/// The types of floating-point numbers and the complex types that
+/// are made of two of each.
+const PARTS: [(Basic, Basic); 3] = [
+    (Basic::Float32, Basic::Complex64),
+    (Basic::Float64, Basic::Complex128),
+    (Basic::UntypedFloat, Basic::UntypedComplex),
+];
+
+/// The complex type of two parts of the type `basic`, or with
+/// `part` the type of a part of the complex type `basic`.
+fn paired(basic: Basic, part: bool) -> Option<Basic> {
+    PARTS.iter().find_map(|&(float, complex)| {
+        let (from, to) = if part {
+            (complex, float)
+        } else {
+            (float, complex)
+        };
+        (from == basic).then_some(to)
+    })
+}
+
+/// The type that `made` gives for the basic type under the type of
+/// `x`: Go's `applyTypeFunc`. For a type parameter it is a new type
+/// parameter of the same name, whose type set has what `made` gives
+/// for each type of the type set of `x`, after Go's error that the
+/// built-in function `id` does not take one. None where `made` gives
+/// nothing for a type.
+fn apply(
+    check: &mut Checker<'_>,
+    x: &Operand,
+    (id, code): (Builtin, Code),
+    made: impl Fn(Basic) -> Option<Basic>,
+) -> Option<TypeId> {
+    let of = |check: &mut Checker<'_>, typ| match under_of_plain(check, typ) {
+        Some(Type::Basic(basic)) => made(basic).map(Basic::id),
+        Some(_) | None => None,
+    };
+    let Type::TypeParam(param) = check.store.types.get(unalias(check.store, x.typ)) else {
+        return of(check, x.typ);
+    };
+    let terms = specific(check.store, x.typ).filter(|terms| !terms.is_empty())?;
+    let mut results = Vec::with_capacity(terms.len());
+    for term in terms {
+        let typ = of(check, term.typ)?;
+        results.push(Term {
+            tilde: term.tilde,
+            typ,
+        });
+    }
+    let msg = format!(
+        "{} not supported as argument to built-in {} for go1.18 (see go.dev/issue/50937)",
+        operand_text(check, x),
+        id.name()
+    );
+    soft_error(check, span_of(check, x), code, msg);
+    let name = check.store.objects.get(param.obj)?.name;
+    let object = Object::new(ObjKind::TypeName, Pos::NONE, Some(check.pkg), name);
+    let obj = check.store.objects.push(object);
+    let union = check.store.types.union(&results);
+    let bound = new_interface(check.store, &[], &[union])?;
+    let result = declare_type_param(check.store, obj);
+    set_bound(check.store, result, bound);
+    check.store.instances.needs_cleanup(result);
+    Some(result)
+}
 
 /// `complex(x, y)`.
 pub fn complex(check: &mut Checker<'_>, x: &mut Operand, call: &mut Site<'_>) -> bool {
@@ -53,18 +123,15 @@ pub fn complex(check: &mut Checker<'_>, x: &mut Operand, call: &mut Site<'_>) ->
         error(check, span_of(check, x), Code::InvalidComplex, msg);
         return false;
     }
-    let made = match under_of_plain(check, x.typ) {
-        Some(Type::Basic(Basic::Float32)) => Basic::Complex64,
-        Some(Type::Basic(Basic::Float64)) => Basic::Complex128,
-        Some(Type::Basic(Basic::UntypedFloat)) => Basic::UntypedComplex,
-        Some(_) | None => {
-            let msg = format!(
-                "{INVALID_ARG}arguments have type {}, expected floating-point",
-                type_text(check, x.typ)
-            );
-            error(check, span_of(check, x), Code::InvalidComplex, msg);
-            return false;
-        }
+    let Some(made) = apply(check, x, (call.id, Code::InvalidComplex), |basic| {
+        paired(basic, false)
+    }) else {
+        let msg = format!(
+            "{INVALID_ARG}arguments have type {}, expected floating-point",
+            type_text(check, x.typ)
+        );
+        error(check, span_of(check, x), Code::InvalidComplex, msg);
+        return false;
     };
     if x.is_const() && y.is_const() {
         let sum = make_imag(&to_float(&y.val))
@@ -72,9 +139,9 @@ pub fn complex(check: &mut Checker<'_>, x: &mut Operand, call: &mut Site<'_>) ->
         x.val = sum.unwrap_or_else(|_| make_unknown());
     } else {
         x.mode = Mode::Value;
-        record_builtin(check, call.call.fun, Some(made.id()), &[x.typ, x.typ]);
+        record_builtin(check, call.call.fun, Some(made), &[x.typ, x.typ]);
     }
-    x.typ = made.id();
+    x.typ = made;
     true
 }
 
@@ -90,23 +157,18 @@ pub fn part(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
             x.typ = Basic::UntypedComplex.id();
         }
     }
-    let made = match under_of_plain(check, x.typ) {
-        Some(Type::Basic(Basic::Complex64)) => Basic::Float32,
-        Some(Type::Basic(Basic::Complex128)) => Basic::Float64,
-        Some(Type::Basic(Basic::UntypedComplex)) => Basic::UntypedFloat,
-        Some(_) | None => {
-            let code = if call.id == Builtin::Real {
-                Code::InvalidReal
-            } else {
-                Code::InvalidImag
-            };
-            let msg = format!(
-                "{INVALID_ARG}argument has type {}, expected complex type",
-                type_text(check, x.typ)
-            );
-            error(check, span_of(check, x), code, msg);
-            return false;
-        }
+    let code = if call.id == Builtin::Real {
+        Code::InvalidReal
+    } else {
+        Code::InvalidImag
+    };
+    let Some(made) = apply(check, x, (call.id, code), |basic| paired(basic, true)) else {
+        let msg = format!(
+            "{INVALID_ARG}argument has type {}, expected complex type",
+            type_text(check, x.typ)
+        );
+        error(check, span_of(check, x), code, msg);
+        return false;
     };
     if x.is_const() {
         let value = if call.id == Builtin::Real {
@@ -117,9 +179,9 @@ pub fn part(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
         x.val = value.unwrap_or_else(|_| make_unknown());
     } else {
         x.mode = Mode::Value;
-        record_builtin(check, call.call.fun, Some(made.id()), &[x.typ]);
+        record_builtin(check, call.call.fun, Some(made), &[x.typ]);
     }
-    x.typ = made.id();
+    x.typ = made;
     true
 }
 

@@ -1087,7 +1087,7 @@ it is `diagnoseChangedViews` (`round.rs`).
   highlights in template files are not built yet` for files gopls
   reads with parsers of its own, `rgopls: checking the types of
   packages is not built yet` for a package that is not checked here
-  (one with type parameters or `import "C"`, one the `go` command
+  (one that uses a generic function or has `import "C"`, one the `go` command
   found something wrong with, and a file that is not among the files
   for the compiler of its package), `rgopls: highlights in a file
   that gopls changes ten times are not built yet`, and `rgopls: a

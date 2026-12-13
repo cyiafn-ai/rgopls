@@ -8,7 +8,7 @@ use goconstant::int64_val;
 use gosyntax::ast::{CompositeLit, ExprId, FuncLit, Id};
 use gotypes::{Array, Basic, Len, Type, TypeId, is_valid};
 
-use crate::ask::under;
+use crate::ask::common_under;
 use crate::assign::assignment;
 use crate::built::{Built, kind};
 use crate::checker::Checker;
@@ -58,7 +58,7 @@ pub fn composite_lit(
         return;
     }
     let elts = check.tree().list(written.elts);
-    let under = under(check.store, literal.base);
+    let under = common_under(check.store, literal.base);
     match under.map(|under| check.store.types.get(under)) {
         Some(Type::Struct(fields)) => struct_lit(check, x, (written, e), (fields, literal.base)),
         Some(Type::Array(array)) => {
@@ -106,7 +106,7 @@ fn type_of_literal(
         (typ, typ, false)
     } else if let Some(hint) = hint {
         // A pointer type that is left out stands for `&T{}`.
-        let pointer = under(check.store, hint).map(|under| check.store.types.get(under));
+        let pointer = common_under(check.store, hint).map(|under| check.store.types.get(under));
         let base = if let Some(Type::Pointer(base)) = pointer {
             base
         } else {
@@ -178,12 +178,18 @@ fn no_literal(
         };
         use_expr(check, value, false);
     }
-    if !under.is_some_and(|under| is_valid(check.store, under)) {
+    if under.is_some_and(|under| !is_valid(check.store, under)) {
         return true;
     }
     let element = if literal.is_elem { " element" } else { "" };
+    // The types of a type set share no underlying type.
+    let cause = if under.is_none() {
+        " (no common underlying type)"
+    } else {
+        ""
+    };
     let typ = type_text(check, literal.typ);
-    let msg = format!("invalid composite literal{element} type {typ}");
+    let msg = format!("invalid composite literal{element} type {typ}{cause}");
     error(check, span(check, e), Code::InvalidLit, msg);
     x.invalidate();
     false
@@ -281,7 +287,7 @@ pub fn func_lit(check: &mut Checker<'_>, x: &mut Operand, (lit, e): (Id<FuncLit>
     let written: FuncLit = tree.get(lit);
     let place = |pos| check.files.lift(check.env.file, pos);
     let extent = [place(tree.pos(e)), place(tree.end(e))];
-    let read = signature(check, written.ty, extent, None);
+    let read = signature(check, written.ty, extent, None, None);
     let sig = check.store.types.push_signature(read);
     recorded(check, written.ty.into(), sig);
     let iota = check

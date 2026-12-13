@@ -34,6 +34,7 @@ mod funcs;
 mod ident;
 mod imports;
 mod index;
+mod indexset;
 mod info;
 mod initorder;
 mod instances;

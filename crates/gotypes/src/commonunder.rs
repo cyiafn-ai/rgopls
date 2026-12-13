@@ -23,6 +23,8 @@ pub enum NoCommon {
     Directions(TypeId, TypeId),
     /// The underlying types differ.
     Differ(TypeId, TypeId),
+    /// This type is not what the question wants: the caller says why.
+    Unfit(TypeId),
 }
 
 impl NoCommon {
@@ -31,7 +33,7 @@ impl NoCommon {
     pub fn text(&self, store: &Store, qualifier: Qualifier) -> String {
         let pair = |x, y| [x, y].map(|typ| type_string(store, Some(typ), qualifier));
         match *self {
-            Self::NoSpecific => "no specific type".to_owned(),
+            Self::NoSpecific | Self::Unfit(_) => "no specific type".to_owned(),
             Self::Elements(x, y) => {
                 let [x, y] = pair(x, y);
                 format!("channels {x} and {y} have different element types")
@@ -104,14 +106,32 @@ fn pair_of(cx: &Compare<'_>, term: Typed) -> Option<Pair> {
 /// Go's `commonUnder` without a condition, for a question that is
 /// being asked.
 pub fn common(cx: &mut Compare<'_>, typ: TypeId) -> Result<TypeId, NoCommon> {
+    common_if(cx, typ, |_| true)
+}
+
+/// Go's `commonUnder` with the condition `fits`, which is asked of
+/// what is under each type of the type set before the type is
+/// compared with those before it.
+fn common_if(
+    cx: &mut Compare<'_>,
+    typ: TypeId,
+    fits: fn(Type) -> bool,
+) -> Result<TypeId, NoCommon> {
     let at = In::plain(typ);
     let Some(set) = specific(cx, at) else {
         let under = cx.under(at).ok_or(NoCommon::NoSpecific)?;
-        return Ok(under.typ);
+        return if fits(cx.store().types.get(under.typ)) {
+            Ok(under.typ)
+        } else {
+            Err(NoCommon::Unfit(typ))
+        };
     };
     let mut shared: Option<Pair> = None;
     for &term in set.terms.terms() {
         let next = pair_of(cx, term).ok_or(NoCommon::NoSpecific)?;
+        if !fits(cx.store().types.get(next.under.typ)) {
+            return Err(NoCommon::Unfit(next.typ));
+        }
         shared = Some(match shared {
             Some(so_far) => join(cx, so_far, next)?,
             None => next,
@@ -131,4 +151,20 @@ pub fn common(cx: &mut Compare<'_>, typ: TypeId) -> Result<TypeId, NoCommon> {
 /// The types share none, or the type set has no specific types.
 pub fn common_under(store: &Store, typ: TypeId) -> Result<TypeId, NoCommon> {
     common(&mut Compare::new(store), typ)
+}
+
+/// The underlying type that all types of the type set of `typ` share
+/// when each of them fits: Go's `commonUnder` with a condition.
+/// `fits` is asked of what is under a type.
+///
+/// # Errors
+///
+/// A type does not fit ([`NoCommon::Unfit`]), the types share no
+/// underlying type, or the type set has no specific types.
+pub fn common_under_if(
+    store: &Store,
+    typ: TypeId,
+    fits: fn(Type) -> bool,
+) -> Result<TypeId, NoCommon> {
+    common_if(&mut Compare::new(store), typ, fits)
 }
