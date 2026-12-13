@@ -32,7 +32,7 @@ pub struct Fold {
 /// `line_only` is set. A file with a syntax error has none, as in
 /// gopls, which cannot tell where its blocks end.
 #[must_use]
-pub fn ranges(file: &File<'_>, line_only: bool) -> Vec<Fold> {
+pub fn ranges(file: &File, line_only: bool) -> Vec<Fold> {
     if file.broken() {
         return Vec::new();
     }
@@ -59,7 +59,7 @@ pub fn ranges(file: &File<'_>, line_only: bool) -> Vec<Fold> {
 
 /// The range of a group of comments on more than one line: from the
 /// end of the first line of its first comment to the end of the group.
-fn of_comments(file: &File<'_>, group: Id<CommentGroup>) -> Option<Fold> {
+fn of_comments(file: &File, group: Id<CommentGroup>) -> Option<Fold> {
     let tree = file.tree();
     // The end is Go's: before as many bytes as the last comment has
     // carriage returns, which Go takes out of its text.
@@ -93,7 +93,7 @@ impl Span {
     /// bracket stays in view. That is before the start when both
     /// brackets are on one line, and [`Self::placed`] finds no range
     /// then.
-    fn between(file: &File<'_>, brackets: Brackets, line_only: bool) -> Option<Self> {
+    fn between(file: &File, brackets: Brackets, line_only: bool) -> Option<Self> {
         let Brackets { open, close, kind } = brackets;
         let end = if line_only {
             file.line_start(file.line(close))?.minus(1)
@@ -112,7 +112,7 @@ impl Span {
 
     /// The range of the span, unless it is empty, or on one line for
     /// an editor that folds whole lines only.
-    fn placed(self, file: &File<'_>, line_only: bool) -> Option<Fold> {
+    fn placed(self, file: &File, line_only: bool) -> Option<Fold> {
         let Self { start, end, kind } = self;
         if start == end || (line_only && file.line(start) == file.line(end)) {
             return None;
@@ -172,7 +172,7 @@ impl Brackets {
 }
 
 /// What `node` folds, if it is of a kind that folds.
-fn of_node(file: &File<'_>, node: Node, line_only: bool) -> Option<Span> {
+fn of_node(file: &File, node: Node, line_only: bool) -> Option<Span> {
     let tree = file.tree();
     if let Some(brackets) = Brackets::of(tree, node) {
         return Span::between(file, brackets, line_only);

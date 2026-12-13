@@ -14,7 +14,9 @@ can do, and asks here. An answer that needs types is handed what
   editor names them. `File::parsed` is the tree with the scanner's
   tables, as the type checker reads a file, and `File::displaced`
   says that a line directive puts the first syntax error into a file
-  of another name.
+  of another name. A `File` owns its text and borrows nothing, so
+  the server keeps one behind an `Arc` for the check and for every
+  answer about the same text (`serve::session`).
 - `mend/` is gopls's repair of a file with syntax errors, which
   `File` always runs.
 - `folding.rs` is `ranges`, the folding ranges of a file: gopls's

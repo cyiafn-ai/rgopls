@@ -22,6 +22,8 @@ the definition at a place and the references to what a place names.
 That is the primary surface. `scripts/lsp.sh` plays a file of messages to a server
 and prints what it sends, and `scripts/lsp-same.sh` plays one file to
 rgopls and to the real gopls and compares.
+`scripts/lsp-rewrite.sh` plays one file to several servers and rewrites
+a file on disk in the middle of each session.
 `scripts/cli-same.sh` does the same for one command line. A change that
 adds a capability adds a feature file for it, with a session file under
 `sessions/` and a comparison against gopls on that session.

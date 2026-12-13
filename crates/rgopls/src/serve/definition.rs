@@ -156,7 +156,7 @@ impl<W: Write + Send> Seek<'_, W> {
     /// declares `name`, or the first method of the interface `name`
     /// with `method`.
     fn declared(&self, uri: &str, name: &str, method: bool) -> Found {
-        let place = |file: &File<'_>| builtin::place(file, name, method);
+        let place = |file: &File| builtin::place(file, name, method);
         let range = match lookup::parse_go(self.server, uri, place) {
             Read::Go(Ok(range)) => range,
             Read::Go(Err(Lost::Undeclared)) => {
@@ -203,8 +203,7 @@ impl<W: Write + Send> Seek<'_, W> {
 
     /// Where the object `object` is declared: gopls's
     /// `ObjectLocation`. The name is looked for in the text of its
-    /// file as it is now, at the offset it had when the file was
-    /// checked.
+    /// file that was checked, at the offset it had then.
     fn object(&self, object: ObjId) -> Found {
         let store = self.view.typed.store();
         let Some(object) = store.objects.get(object) else {
@@ -233,8 +232,10 @@ impl<W: Write + Send> Seek<'_, W> {
             return failed(ODD);
         }
         let uri = placed.uri.as_str();
-        match self.server.session.text(uri) {
-            Ok(text) => self.part(uri, &text, placed.offset, end.min(placed.size)),
+        // gopls counts the offset, which is one of the text it
+        // mended, in the text as it was given.
+        match self.server.session.go_file(uri) {
+            Ok(file) => self.part(uri, file.given(), placed.offset, end.min(placed.size)),
             Err(error) => failed(error),
         }
     }
@@ -286,7 +287,7 @@ fn in_go<W: Write + Send>(server: &mut Server<W>, asked: Asked<'_>) -> Found {
     let Some((view, info)) = server.views.get(asked.view).zip(held.info()) else {
         return failed(checking::UNCHECKED);
     };
-    let target = |file: &File<'_>| {
+    let target = |file: &File| {
         let target = definition::of(file, info, view.typed.store(), selection);
         (!file.stuck()).then_some(target)
     };

@@ -62,7 +62,7 @@ pub fn highlights<W: Write + Send>(server: &mut Server<W>, params: Option<Value<
     let Some((view, info)) = found else {
         return unbuilt(checking::UNCHECKED);
     };
-    let answer = |file: &File<'_>| {
+    let answer = |file: &File| {
         let found = highlight::of(file, info, view.typed.store(), selection);
         (!file.stuck()).then_some(found)
     };

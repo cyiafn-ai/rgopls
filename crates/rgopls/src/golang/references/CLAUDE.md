@@ -121,13 +121,20 @@ others change no answer in 2,000 of the random sessions either:
 
 Measured against gopls v0.24.0 with `go1.27`, a one-character change
 and a references request until the answer, median of 100, best of 5
-runs: a parameter in 100 functions 0.31 ms against 1.71, in 2,000
-functions 3.83 ms against 15.05, a function in 20 files of 100
-functions 3.33 ms against 10.31; a name of a library that 20
-packages of 100 functions use, after a change to one of them 1.60 ms
-against 2.37, asked again without a change 1.33 ms against 0.90, and
-after a change to the library 3.98 ms against 1.35. Peak memory is
-6 to 21 MB against 128 to 281. gopls keeps parsed files and checks
-on four threads; here every file is parsed once for the check and
-once for the search, which is 44% of the last case, so a cache of
-parsed files per stamp is the next step.
+runs, each change a text the session has not had before: a
+parameter in 100 functions 0.24 ms against 1.77, in 2,000 functions
+2.89 ms against 16.45, a function in 20 files of 100 functions
+2.12 ms against 9.91; a name of a library that 20 packages of 100
+functions use, after a change to one of them 0.79 ms against 2.39,
+asked again without a change 0.58 ms against 0.98, and after a
+change to the library 2.56 ms against 6.97. Peak memory is 6 to
+21 MB against 75 to 259. Before the session kept parsed files the
+six were 0.33, 4.17, 3.15, 1.75, 4.25 and 1.46 ms. A change that
+types one of ten texts in turn measures gopls's cache on disk
+instead: gopls then answers the library case in 1.35 ms.
+
+Where the texts to search pass what the session keeps parsed, every
+file is parsed for every request: a name that 300 packages of 400
+functions use takes 108 ms against 43 for gopls, at 149 MB against
+690. gopls reads an index of the uses in each package there. Such
+an index, made when a package is checked, is the next step.

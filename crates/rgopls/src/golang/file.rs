@@ -10,55 +10,44 @@ use protocol::{Lines, MapError, Mapper, Position, Range};
 use super::mend::{self, Mended, Text};
 
 /// A Go file: its text, its tree, and the places of the text as an
-/// editor names them.
+/// editor names them. It owns them all, so that one parse can be kept
+/// and shared by every answer about the same text.
 ///
 /// Where the file has a syntax error, the text and the tree are what
 /// gopls makes of them: [`mend::parse`] may have added to the text, and
 /// then the places are those of the text with the additions, as in gopls.
 #[derive(Debug)]
-pub struct File<'src> {
+pub struct File {
     /// The text as the editor or the disk gave it.
-    given: &'src [u8],
-    /// The text, with gopls's additions where it has any.
-    src: Cow<'src, [u8]>,
-    /// Where the lines of the text start, as editors count them.
-    lines: Cow<'src, Lines>,
-    /// The tree, the syntax errors and the scanner's tables.
+    given: Vec<u8>,
+    /// Where the lines of the text start, as editors count them: of
+    /// the text with gopls's additions where it has any.
+    lines: Lines,
+    /// The tree, the syntax errors, the scanner's tables, and the
+    /// text with gopls's additions where it has any.
     mended: Mended,
 }
 
-impl<'src> File<'src> {
+impl File {
     /// Parses `src` as gopls parses a file for an answer.
     #[must_use]
-    pub fn parse(src: &'src [u8]) -> Self {
-        Self::mapped(src, None)
-    }
-
-    /// [`Self::parse`] for a text whose line starts are known: an
-    /// open file, of which the server keeps them.
-    #[must_use]
-    pub fn with_lines(src: &'src [u8], lines: &'src Lines) -> Self {
-        Self::mapped(src, Some(lines))
+    pub fn parse(src: &[u8]) -> Self {
+        Self::mapped(Cow::Borrowed(src), None)
     }
 
     /// [`Self::parse`] for the text `given`, whose lines start as
-    /// `lines` says where that is known.
+    /// `lines` says where that is known: for an open file, of which
+    /// the server keeps them.
     #[must_use]
-    pub fn mapped(given: &'src [u8], lines: Option<&'src Lines>) -> Self {
-        let mut mended = mend::parse(given);
-        let (src, lines) = mended.src.take().map_or_else(
-            || {
-                let lines = lines.map_or_else(|| Cow::Owned(Lines::of(given)), Cow::Borrowed);
-                (Cow::Borrowed(given), lines)
-            },
-            |added| {
-                let lines = Cow::Owned(Lines::of(&added));
-                (Cow::Owned(added), lines)
-            },
-        );
+    pub fn mapped(given: Cow<'_, [u8]>, lines: Option<&Lines>) -> Self {
+        let mended = mend::parse(&given);
+        let lines = match (&mended.src, lines) {
+            (Some(added), _) => Lines::of(added),
+            (None, Some(known)) => known.clone(),
+            (None, None) => Lines::of(&given),
+        };
         Self {
-            given,
-            src,
+            given: given.into_owned(),
             lines,
             mended,
         }
@@ -67,14 +56,14 @@ impl<'src> File<'src> {
     /// The text, with gopls's additions where it has any.
     #[must_use]
     pub fn src(&self) -> &[u8] {
-        &self.src
+        self.mended.src.as_deref().unwrap_or(&self.given)
     }
 
     /// The text as the editor or the disk gave it, before gopls added
     /// to it: what gopls formats when the file has a syntax error.
     #[must_use]
-    pub const fn given(&self) -> &[u8] {
-        self.given
+    pub fn given(&self) -> &[u8] {
+        &self.given
     }
 
     /// The tree, mended where the file has a syntax error.
@@ -112,8 +101,8 @@ impl<'src> File<'src> {
         }
         // The tables of the text as it was given, which the errors
         // are of.
-        let given = mend::full(self.given);
-        let at = adjusted_error(self.given, &given.lines, &given.directives, first);
+        let given = mend::full(&self.given);
+        let at = adjusted_error(&self.given, &given.lines, &given.directives, first);
         at.file.is_some()
     }
 
@@ -134,7 +123,7 @@ impl<'src> File<'src> {
     #[must_use]
     pub fn text(&self) -> Text<'_> {
         Text {
-            src: &self.src,
+            src: self.src(),
             lines: &self.mended.parsed.lines,
         }
     }
@@ -157,7 +146,7 @@ impl<'src> File<'src> {
     /// How an editor names the places of the text.
     #[must_use]
     pub fn mapper(&self) -> Mapper<'_> {
-        Mapper::with_lines(&self.src, &self.lines)
+        Mapper::with_lines(self.src(), &self.lines)
     }
 
     /// The range from `start` up to `end` as an editor names it, or
@@ -182,7 +171,7 @@ impl<'src> File<'src> {
     /// The offset of `pos`: gopls's `safetoken.Offset`, which takes a
     /// position one byte past the end of the file for the end.
     fn offset(&self, pos: Pos) -> Option<usize> {
-        let (offset, len) = (pos.offset(), self.src.len());
+        let (offset, len) = (pos.offset(), self.src().len());
         if !pos.is_valid() || offset > len + 1 {
             return None;
         }

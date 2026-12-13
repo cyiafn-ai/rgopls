@@ -16,7 +16,6 @@ use std::sync::Arc;
 use gocheck::{Checked, Config, Source, check};
 use gosyntax::ast::Pos;
 use gotypes::{PkgId, Store};
-use protocol::Lines;
 
 use self::findings::Sources;
 pub use self::findings::{Finder, Finding, Related};
@@ -46,8 +45,13 @@ pub trait Texts {
     /// Which text of the file `uri` that is.
     fn stamp(&self, uri: &str) -> Stamp;
 
-    /// Where the lines of that text start, where that is known.
-    fn lines(&self, uri: &str) -> Option<&Lines>;
+    /// The Go file `uri` as gopls parses it, or nothing where it
+    /// cannot be read. One that keeps what it parsed gives the same
+    /// file for the same [`Self::stamp`].
+    fn parsed(&self, uri: &str) -> Option<Arc<File>> {
+        let text = self.read(uri)?;
+        Some(Arc::new(File::mapped(text, None)))
+    }
 }
 
 /// The text of a file.
@@ -148,13 +152,6 @@ pub struct Placed<'a> {
     pub offset: usize,
     /// How many bytes that text has.
     pub size: usize,
-}
-
-/// The texts `texts` of the files `uris` as gopls parses them, with
-/// the line starts that `known` has of a file.
-fn parsed<'t, T: Texts>(known: &'t T, uris: &[Uri], texts: &'t [Text<'t>]) -> Vec<File<'t>> {
-    let parse = |(text, uri): (&'t Text<'t>, &Uri)| File::mapped(text, known.lines(uri.as_str()));
-    texts.iter().zip(uris).map(parse).collect()
 }
 
 /// One pass over the packages: what was looked at in it stands for
@@ -280,21 +277,21 @@ impl<T: Texts> Pass<'_, T> {
             return Outcome::Declined;
         }
         let uris = &package.compiled_go_files;
-        let read = |uri: &Uri| self.texts.read(uri.as_str());
-        let texts: Option<Vec<Text<'_>>> = uris.iter().map(read).collect();
-        let Some(texts) = texts.filter(|texts| !texts.is_empty()) else {
+        let parsed = |uri: &Uri| self.texts.parsed(uri.as_str());
+        let files: Option<Vec<Arc<File>>> = uris.iter().map(parsed).collect();
+        let Some(files) = files.filter(|files| !files.is_empty()) else {
             return Outcome::Declined;
         };
         // gopls reads the assembly files of a package too, and fails
         // where it cannot.
-        if !package.asm_files.iter().all(|uri| read(uri).is_some()) {
+        let read = |uri: &Uri| self.texts.read(uri.as_str()).is_some();
+        if !package.asm_files.iter().all(read) {
             return Outcome::Declined;
         }
-        let files = parsed(self.texts, uris, &texts);
         // gopls places the syntax error of a file where a line
         // directive says, which may be in another file: that is not
         // built.
-        if files.iter().any(File::displaced) {
+        if files.iter().any(|file| file.displaced()) {
             return Outcome::Declined;
         }
         let paths: Vec<Cow<'_, str>> = uris
@@ -335,7 +332,7 @@ impl<T: Texts> Pass<'_, T> {
     }
 
     /// What is kept of `checked`, the check of `package` in `files`.
-    fn outcome(&self, package: &Package, files: &[File<'_>], checked: Checked) -> Outcome {
+    fn outcome(&self, package: &Package, files: &[Arc<File>], checked: Checked) -> Outcome {
         let sources = Sources::new(&package.compiled_go_files, files, checked.base);
         let findings = findings::of(&sources, &checked, self.request.related).into();
         let pkg = checked.pkg;

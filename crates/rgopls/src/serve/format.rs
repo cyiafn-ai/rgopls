@@ -58,7 +58,7 @@ pub fn edits<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_, '
 /// is formatted from the text it was given, where gofmt may still find
 /// a list of declarations, and its edits are those of the text that
 /// gopls repaired, as gopls does.
-fn go(file: &File<'_>, gofumpt: bool) -> Result<String, String> {
+fn go(file: &File, gofumpt: bool) -> Result<String, String> {
     if !file.broken() && gofumpt {
         return Err(GOFUMPT.to_owned());
     }

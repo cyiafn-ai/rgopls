@@ -39,7 +39,7 @@ fn paths(input: &[u8]) -> Option<String> {
     let (len, texts) = question(input);
     let (dep, src) = texts.split_at(len.parse().unwrap());
     let mut store = Store::new();
-    let checked = |store: &mut Store, brought, path: &str, file: &File<'_>| {
+    let checked = |store: &mut Store, brought, path: &str, file: &File| {
         let brought = Brought(brought);
         let conf = Config {
             go_version: "go1.27",

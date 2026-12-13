@@ -74,7 +74,7 @@ fn pos(offset: usize) -> Pos {
 }
 
 /// gopls's words for a place of `file` that names no object.
-fn words(file: &File<'_>, missing: Missing) -> String {
+fn words(file: &File, missing: Missing) -> String {
     let tree = file.tree();
     match missing {
         Missing::Ident => "no identifier found".to_owned(),
@@ -94,7 +94,7 @@ fn words(file: &File<'_>, missing: Missing) -> String {
 /// The objects at the part from `start` up to `end` of `file`, with
 /// the node that names them.
 fn objects_at(
-    file: &File<'_>,
+    file: &File,
     info: &FileInfo,
     (start, end): (usize, usize),
 ) -> Result<objects::Found, Lost> {
@@ -123,7 +123,7 @@ fn is_method(store: &Store, object: &Object) -> bool {
 /// gopls's, when the selection is not in the file or names no
 /// object, and [`Lost::Generic`].
 pub fn subject(
-    file: &File<'_>,
+    file: &File,
     info: &FileInfo,
     store: &Store,
     selection: Range,
@@ -181,7 +181,7 @@ pub struct Declared {
 ///
 /// gopls's, when the place names no object, and [`Lost::Unplaced`].
 pub fn declared(
-    file: &File<'_>,
+    file: &File,
     info: &FileInfo,
     store: &Store,
     offset: usize,
@@ -212,7 +212,7 @@ fn origin(store: &Store, obj: ObjId) -> ObjId {
 
 /// Shows `visit` every identifier of `file` that is written `name`
 /// and uses an object, with that object.
-fn each_use<V: FnMut(Ident, ObjId)>(file: &File<'_>, info: &FileInfo, name: &[u8], mut visit: V) {
+fn each_use<V: FnMut(Ident, ObjId)>(file: &File, info: &FileInfo, name: &[u8], mut visit: V) {
     let tree = file.tree();
     let used = |id: Id<Ident>| {
         let ident = tree.get(id);
@@ -238,7 +238,7 @@ fn each_use<V: FnMut(Ident, ObjId)>(file: &File<'_>, info: &FileInfo, name: &[u8
 ///
 /// [`Lost::Unplaced`].
 pub fn uses(
-    file: &File<'_>,
+    file: &File,
     info: &FileInfo,
     store: &Store,
     declared: &Declared,
@@ -323,7 +323,7 @@ impl<'a> External<'a> {
     /// [`Lost::Generic`].
     pub fn uses(
         &mut self,
-        file: &File<'_>,
+        file: &File,
         info: &FileInfo,
         store: &Store,
         found: &mut Vec<Range>,

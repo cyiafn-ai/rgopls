@@ -220,7 +220,7 @@ fn import(look: &mut Look<'_>, spec: Id<ImportSpec>) {
 /// When the selection is not in the file or a highlighted node has no
 /// place in the file.
 pub fn of(
-    file: &File<'_>,
+    file: &File,
     info: &FileInfo,
     store: &Store,
     selection: Range,
