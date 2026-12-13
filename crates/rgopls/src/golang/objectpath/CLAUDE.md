@@ -59,9 +59,13 @@ imports, and the same goes for the test copy of a package.
 - Go has a second way to the same answers that builds an index of a
   whole package, which gopls's index of references uses. It gives an
   object the first path the same walk finds, so `of` is both.
-- `Unbuilt` is for objects that Go makes for an instance of a generic
-  type when they are asked for: the checker declines a package with
-  instances, so nothing asks for one yet.
+- A field or a method of an instance of a generic type has no path:
+  the walk stops at a defined type, so it comes to the parts of the
+  generic type and never to those of an instance. gopls therefore
+  finds no reference to such a field from another package.
+- `Unbuilt` is left for a walk that comes to the methods of an
+  instance through an alias, and to an interface without a type
+  set.
 
 ## Proof
 

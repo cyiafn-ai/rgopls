@@ -1,12 +1,12 @@
-//! The object at a place of a checked file: gopls's `objectsAt`,
+//! The objects at a place of a checked file: gopls's `objectsAt`,
 //! which its answers about a place start from.
 
 use gocheck::{Declared, FileInfo};
-use gosyntax::ast::{Expr, Id, Ident, Node, Stmt, StmtId, Tree};
+use gosyntax::ast::{Expr, ExprId, Id, Ident, ImportSpec, Node, Spec, Stmt, StmtId, Tree};
 use gotypes::ObjId;
 
 /// Something with the identifier that names it.
-pub type Named<T> = (T, Id<Ident>);
+type Named<T> = (T, Id<Ident>);
 
 /// The object an identifier declares or refers to: Go's
 /// `Info.ObjectOf`.
@@ -36,13 +36,10 @@ fn switched_name(tree: &Tree, stmt: StmtId) -> Option<Named<StmtId>> {
     Some((switch.body.into(), name))
 }
 
-/// The variable that the first clause with one declares for `id`
-/// when it is the name of the innermost type switch among `around`:
-/// the first of gopls's `typeSwitchVars`. gopls answers the same for
-/// a name that means the variable of any clause; each is declared at
-/// the name of the switch, so its own variable leads to the same
-/// place.
-fn clause_var(tree: &Tree, info: &FileInfo, around: &[Node], id: Id<Ident>) -> Option<ObjId> {
+/// The name `v` of the innermost type switch among `around` when it
+/// is written `switch v := x.(type)`, and the variables its clauses
+/// declare for `v`, in the order of the clauses.
+fn switch_vars(tree: &Tree, info: &FileInfo, around: &[Node]) -> Option<Named<Vec<ObjId>>> {
     let innermost = around.iter().rev().find_map(|&node| {
         let Node::Stmt(stmt) = node else {
             return None;
@@ -54,20 +51,13 @@ fn clause_var(tree: &Tree, info: &FileInfo, around: &[Node], id: Id<Ident>) -> O
         return None;
     };
     let clauses = tree.list(tree.get(body).list).iter();
-    let mut vars = clauses.filter_map(|&clause| info.clause_var(clause));
-    vars.next().filter(|_| name == id)
+    let vars = clauses.filter_map(|&clause| info.clause_var(clause));
+    Some((vars.collect(), name))
 }
 
-/// The object at the innermost node `path` ends with, and the
-/// identifier that names it there.
-///
-/// The first answer of gopls's `objectsAt`. The `*` of `*T` or `*p`
-/// stands for its operand, and a
-/// name of a type switch `switch v := x.(type)` for the variable of
-/// its first clause. Nothing where the node is no identifier, which
-/// includes the path of an import, or means no object.
-#[must_use]
-pub fn at(tree: &Tree, info: &FileInfo, path: &[Node]) -> Option<Named<ObjId>> {
+/// The identifier that the innermost node `path` ends with stands
+/// for: itself, or the operand of the `*` of `*T` or `*p`.
+fn named(tree: &Tree, path: &[Node]) -> Option<Id<Ident>> {
     let Some(&Node::Expr(x)) = path.last() else {
         return None;
     };
@@ -79,6 +69,60 @@ pub fn at(tree: &Tree, info: &FileInfo, path: &[Node]) -> Option<Named<ObjId>> {
     let Expr::Ident(id) = operand.kind() else {
         return None;
     };
-    let object = clause_var(tree, info, path, id).or_else(|| object_of(info, id))?;
-    Some((object, id))
+    Some(id)
+}
+
+/// Why a place names no object: the errors of gopls's `objectsAt`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Missing {
+    /// The innermost node is no identifier.
+    Ident,
+    /// The identifier means no object.
+    Object(Id<Ident>),
+    /// The import declares no package name.
+    Import(Id<ImportSpec>),
+}
+
+/// The import whose path the innermost node `path` ends with is.
+fn import_of(tree: &Tree, path: &[Node]) -> Option<Id<ImportSpec>> {
+    let [.., Node::Spec(around), Node::Expr(x)] = path else {
+        return None;
+    };
+    let Spec::Import(spec) = around.kind() else {
+        return None;
+    };
+    (ExprId::from(tree.get(spec).path) == *x).then_some(spec)
+}
+
+/// Objects at a place, and the node that names them there.
+pub type Found = (Vec<ObjId>, Node);
+
+/// The objects at the innermost node `path` ends with, and the node
+/// that names them there: gopls's `objectsAt`.
+///
+/// The path of an import stands for the package name the import
+/// declares, named there by the whole import. The `*` of `*T` or
+/// `*p` stands for its operand. The name
+/// of a type switch `switch v := x.(type)`, and a name that means
+/// the variable of one of its clauses, stand for the variables of
+/// all its clauses. Any other identifier stands for its one object.
+///
+/// # Errors
+///
+/// Why the place names no object.
+pub fn at(tree: &Tree, info: &FileInfo, path: &[Node]) -> Result<Found, Missing> {
+    if let Some(spec) = import_of(tree, path) {
+        let declared = info.import(spec).ok_or(Missing::Import(spec))?;
+        return Ok((vec![declared], Node::Spec(spec.into())));
+    }
+    let id = named(tree, path).ok_or(Missing::Ident)?;
+    let node = Node::Expr(id.into());
+    if let Some((vars, name)) = switch_vars(tree, info, path)
+        && !vars.is_empty()
+        && (name == id || info.use_of(id).is_some_and(|used| vars.contains(&used)))
+    {
+        return Ok((vars, node));
+    }
+    let object = object_of(info, id).ok_or(Missing::Object(id))?;
+    Ok((vec![object], node))
 }

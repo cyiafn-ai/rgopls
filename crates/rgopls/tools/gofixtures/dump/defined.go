@@ -223,50 +223,59 @@ func defsWith(packages, options string, steps ...step) []step {
 	return session
 }
 
-// definitionAt asks for the definition of what the file name has at
-// the place at, line:character. With a selection,
+// placeAsk is the request method about what the file name has at the
+// place at, line:character, with the members more after the
+// position. With a selection,
 // startLine:startCharacter-endLine:endCharacter, the request has
 // gopls's range beside the position.
-func definitionAt(id any, name, at string, selection ...string) step {
+func placeAsk(method string, id any, name, at, more string, selection ...string) step {
 	place := func(at string) string {
 		line, character, _ := strings.Cut(at, ":")
 		return `{"line":` + line + `,"character":` + character + `}`
 	}
-	more := ""
 	if len(selection) > 0 {
 		start, end, _ := strings.Cut(selection[0], "-")
-		more = `,"range":{"start":` + place(start) + `,"end":` + place(end) + `}`
+		more += `,"range":{"start":` + place(start) + `,"end":` + place(end) + `}`
 	}
-	return call(id, "textDocument/definition", `{"textDocument":{"uri":"`+uriOf(name)+`"},"position":`+place(at)+more+`}`)
+	return call(id, method, `{"textDocument":{"uri":"`+uriOf(name)+`"},"position":`+place(at)+more+`}`)
+}
+
+// definitionAt asks for the definition of what the file name has at
+// the place at, line:character. A selection is the range of
+// placeAsk.
+func definitionAt(id any, name, at string, selection ...string) step {
+	return placeAsk("textDocument/definition", id, name, at, "", selection...)
 }
 
 // definedTokens are requests for the definition at the start of
 // every token of text, the text of the file name, and at the end of
 // every second name, numbered from id.
 func definedTokens(id int, name, text string) []step {
-	return definedTokensOf(id, name, text, true)
+	return tokenAsks(id, text, true, func(id int, at string) step { return definitionAt(id, name, at) })
 }
 
 // definedCode is definedTokens without the comments of the text.
 func definedCode(id int, name, text string) []step {
-	return definedTokensOf(id, name, text, false)
+	return tokenAsks(id, text, false, func(id int, at string) step { return definitionAt(id, name, at) })
 }
 
-// definedTokensOf is definedTokens, with the comments of the text or
-// without.
-func definedTokensOf(id int, name, text string, comments bool) []step {
+// tokenAsks are the requests that ask makes of a number and a place,
+// line:character, for the start of every token of text and the end
+// of every second name, numbered from id, with the comments of the
+// text or without.
+func tokenAsks(id int, text string, comments bool, ask func(id int, at string) step) []step {
 	mapper := protocol.NewMapper("file:///f/d.go", []byte(text))
 	fset := token.NewFileSet()
 	file := fset.AddFile("d.go", -1, len(text))
 	var s scanner.Scanner
 	s.Init(file, []byte(text), nil, scanner.ScanComments)
 	var steps []step
-	ask := func(offset int) {
+	asked := func(offset int) {
 		at, err := mapper.OffsetPosition(offset)
 		if err != nil {
 			panic(err)
 		}
-		steps = append(steps, definitionAt(id+len(steps), name, fmt.Sprintf("%d:%d", at.Line, at.Character)))
+		steps = append(steps, ask(id+len(steps), fmt.Sprintf("%d:%d", at.Line, at.Character)))
 	}
 	for names := 0; ; {
 		pos, tok, lit := s.Scan()
@@ -276,10 +285,10 @@ func definedTokensOf(id int, name, text string, comments bool) []step {
 		if tok == token.SEMICOLON && lit == "\n" || tok == token.COMMENT && !comments {
 			continue
 		}
-		ask(file.Offset(pos))
+		asked(file.Offset(pos))
 		if tok == token.IDENT {
 			if names++; names%2 == 0 {
-				ask(file.Offset(pos) + len(lit))
+				asked(file.Offset(pos) + len(lit))
 			}
 		}
 	}

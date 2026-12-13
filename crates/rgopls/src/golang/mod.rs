@@ -7,10 +7,12 @@ mod file;
 pub mod find;
 pub mod fmtstr;
 pub mod folding;
+pub mod header;
 pub mod highlight;
 pub mod mend;
 pub mod objectpath;
 pub mod objects;
+pub mod references;
 pub mod selection;
 pub mod symbols;
 

@@ -60,6 +60,16 @@ fn to_ask(package: &Package) -> Vec<PkgPath> {
     std::iter::once(path.clone()).chain(more).collect()
 }
 
+/// Whether `package` is made for the test of another package and is
+/// neither that package with its test files nor the test outside it:
+/// a package between the two, which the test sees with the package
+/// under test as it is in the test. gopls's
+/// `IsIntermediateTestVariant`.
+pub fn between(package: &Package) -> bool {
+    let (path, tested) = (package.pkg_path.as_str(), package.for_test.as_str());
+    !tested.is_empty() && tested != path && path.strip_suffix("_test") != Some(tested)
+}
+
 impl Packages {
     /// Takes `graph` in place of the graph.
     fn graph_is(&mut self, graph: Graph) {
@@ -80,15 +90,22 @@ impl Packages {
     /// the one with the fewest files for the compiler. gopls's
     /// `NarrowestMetadataForFile`.
     pub fn narrowest(&self, uri: &str) -> Option<&Package> {
-        let between = |package: &&Package| {
-            let (path, tested) = (package.pkg_path.as_str(), package.for_test.as_str());
-            !tested.is_empty() && tested != path && path.strip_suffix("_test") != Some(tested)
-        };
-        let of_file = self.graph.for_file(uri).map(|package| &**package);
-        // Of two with as many files the first stays first.
-        of_file
-            .filter(|package| !between(package))
-            .min_by_key(|package| package.compiled_go_files.len())
+        let variants = self.variants(uri).into_iter();
+        variants
+            .map(|package| &**package)
+            .find(|package| !between(package))
+    }
+
+    /// The packages of the file `uri`, those with fewer files for the
+    /// compiler first, and of two with as many the one that is not
+    /// made for the test of another package: what gopls's
+    /// `MetadataForFile` answers once the `go` command was asked.
+    pub fn variants(&self, uri: &str) -> Vec<&Arc<Package>> {
+        let mut variants: Vec<&Arc<Package>> = self.graph.for_file(uri).collect();
+        // Go sorts so few packages in place, one after the other, so
+        // equal ones keep their order.
+        variants.sort_by_key(|package| (package.compiled_go_files.len(), between(package)));
+        variants
     }
 
     /// Puts into `hit` the packages with a file in the directory of
@@ -389,5 +406,24 @@ mod tests {
             let found = kept.narrowest(a).map(|package| package.id.as_str());
             assert_eq!(found, want, "{packages:?}");
         }
+    }
+
+    /// The packages of a file come with the fewest files first, and
+    /// of two with as many the one built for the test of another
+    /// package last, whatever their IDs.
+    #[test]
+    fn the_packages_of_a_file_end_with_the_one_built_for_another_test() {
+        let a = "file:///a.go";
+        let package = Package::plain;
+        let packages = vec![
+            package("a [z.test]", "z", &[a]),
+            package("b", "", &[a]),
+            package("c [c.test]", "c", &[a, "file:///a_test.go"]),
+        ];
+        let mut kept = Packages::default();
+        kept.graph_is(Graph::default().with(packages));
+        let found = kept.variants(a);
+        let ids: Vec<&str> = found.iter().map(|package| package.id.as_str()).collect();
+        assert_eq!(ids, ["b", "a [z.test]", "c [c.test]"]);
     }
 }

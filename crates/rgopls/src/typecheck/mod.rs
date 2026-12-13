@@ -153,10 +153,7 @@ pub struct Placed<'a> {
 /// The texts `texts` of the files `uris` as gopls parses them, with
 /// the line starts that `known` has of a file.
 fn parsed<'t, T: Texts>(known: &'t T, uris: &[Uri], texts: &'t [Text<'t>]) -> Vec<File<'t>> {
-    let parse = |(text, uri): (&'t Text<'t>, &Uri)| {
-        let lines = known.lines(uri.as_str());
-        lines.map_or_else(|| File::parse(text), |lines| File::with_lines(text, lines))
-    };
+    let parse = |(text, uri): (&'t Text<'t>, &Uri)| File::mapped(text, known.lines(uri.as_str()));
     texts.iter().zip(uris).map(parse).collect()
 }
 

@@ -5,7 +5,7 @@ use std::io::Write;
 
 use jsonrpc::ResponseError;
 use lsptypes::Value;
-use protocol::{Position, Range};
+use protocol::{Lines, Position, Range};
 
 use super::changed;
 use super::diagnose;
@@ -156,21 +156,35 @@ where
     Ok(parse_go(server, uri, answer))
 }
 
+/// The answer `answer` makes of the text of the file `uri`, the one
+/// the editor has or else the one on disk, and of where its lines
+/// start if the file is open.
+///
+/// # Errors
+///
+/// Go's, where the file is not open and cannot be read.
+pub fn with_text<W, T, F>(server: &Server<W>, uri: &str, answer: F) -> Result<T, String>
+where
+    F: FnOnce(&[u8], Option<&Lines>) -> T,
+{
+    if let Some(open) = server.session.overlay(uri) {
+        return Ok(answer(open.text(), Some(open.lines())));
+    }
+    let text = server.session.text(uri)?;
+    Ok(answer(&text, None))
+}
+
 /// The answer `answer` makes of the Go file `uri`, with the text the
 /// editor has or else the one on disk: gopls's `ParseGo`. A file that
 /// cannot be read is [`Read::Unread`].
 pub fn parse_go<W, T, F>(server: &Server<W>, uri: &str, answer: F) -> Read<T>
 where
-    W: Write + Send,
     F: FnOnce(&File<'_>) -> T,
 {
-    if let Some(open) = server.session.overlay(uri) {
-        return Read::Go(answer(&File::with_lines(open.text(), open.lines())));
-    }
-    match server.session.text(uri) {
-        Ok(text) => Read::Go(answer(&File::parse(&text))),
-        Err(error) => Read::Unread(error),
-    }
+    let parsed = with_text(server, uri, |text, lines| {
+        answer(&File::mapped(text, lines))
+    });
+    parsed.map_or_else(Read::Unread, Read::Go)
 }
 
 /// What a request about a place in a file names, and the view that
@@ -208,6 +222,27 @@ pub fn place<'t, W: Write + Send>(
         view,
         kind,
     })
+}
+
+/// What [`place`] says for a request that is not built for assembly
+/// and template files: there the error `assembly` or `template`.
+///
+/// # Errors
+///
+/// Those of [`place`], then the one of the two for such a file.
+pub fn place_built<'t, W: Write + Send>(
+    server: &mut Server<W>,
+    params: Option<Value<'t, '_>>,
+    assembly: &'static str,
+    template: &'static str,
+) -> Result<Asked<'t>, ResponseError<'static>> {
+    let asked = place(server, params)?;
+    let unbuilt = match asked.kind {
+        Some(Kind::Asm) => assembly,
+        Some(Kind::Tmpl) => template,
+        Some(Kind::Go | Kind::Mod | Kind::Sum | Kind::Work) | None => return Ok(asked),
+    };
+    Err(ResponseError::new(0, unbuilt.to_owned()))
 }
 
 /// The selection that the parameters `params` of a request about a

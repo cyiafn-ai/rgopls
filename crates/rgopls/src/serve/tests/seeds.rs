@@ -194,6 +194,22 @@ fn answer_after(input: &str, old: &str, new: &str) -> String {
     answer(changed.as_bytes())
 }
 
+/// A session by its place in a file of records, a text of it, the
+/// text to put there, and what rgopls then says is not built.
+type Case<'a> = (usize, &'a str, &'a str, &'a str);
+
+/// Checks that each of `cases` is refused: the session at a place of
+/// the records `recorded`, with a text of it replaced by another, is
+/// answered with what rgopls says of the thing named last.
+fn refused(recorded: &[u8], cases: &[Case<'_>]) {
+    for &(place, old, new, what) in cases {
+        let answered = answer_after(&input_of(recorded, place), old, new);
+        // The answers are quoted as Go quotes a string.
+        let refusal = format!(r#"\"message\":\"rgopls: {what} "#);
+        assert!(answered.contains(&refusal), "{what}: {answered}");
+    }
+}
+
 /// gopls formats a Go file without errors with gofumpt when the setting
 /// `gofumpt` is on, which is not ported. The last seed with formatting
 /// has the setting and a broken file, which gofmt formats; made clean,
@@ -245,6 +261,32 @@ fn the_seeds_with_definitions_get_the_answers_of_gopls() {
     assert_eq!(recorded::compare_on(8, recorded, answer), Ok(19));
 }
 
+/// And every seed in which an editor asks for references: in every
+/// state of the session, of files on disk and open, to names in
+/// their package, in the packages that import it and in those
+/// further off, with the declarations and without, to a package by
+/// its name, with the tests of a package listed, with a range, at
+/// places outside the file, of files of other kinds and without a
+/// package, in a broken file and right after a change.
+#[cfg(unix)]
+#[test]
+fn the_seeds_with_references_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("referenced.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(11));
+}
+
+/// And every seed that asks for the references at every token of
+/// the packages that use a library, and of the library, its tests
+/// and the package between.
+#[cfg(unix)]
+#[test]
+fn the_seeds_with_references_at_every_token_get_the_answers_of_gopls() {
+    let users: &[u8] = include_bytes!("swept.tsv");
+    assert_eq!(recorded::compare_on(8, users, answer), Ok(5));
+    let library: &[u8] = include_bytes!("sweptlib.tsv");
+    assert_eq!(recorded::compare_on(8, library, answer), Ok(6));
+}
+
 /// gopls highlights assembly and template files with parsers of its
 /// own, checks the types of every package, also of one the `go`
 /// command found something wrong with, and logs the tenth change of
@@ -285,12 +327,7 @@ fn highlights_that_are_not_built_are_refused() {
             "highlights in a file that gopls changes ten times",
         ),
     ];
-    for (place, old, new, what) in cases {
-        let answered = answer_after(&input_of(recorded, place), old, new);
-        // The answers are quoted as Go quotes a string.
-        let refusal = format!(r#"\"message\":\"rgopls: {what} "#);
-        assert!(answered.contains(&refusal), "{answered}");
-    }
+    refused(recorded, &cases);
 }
 
 /// gopls finds definitions in assembly and template files with
@@ -359,10 +396,93 @@ fn definitions_that_are_not_built_are_refused() {
             "gopls dies of a builtin file",
         ),
     ];
-    for (place, old, new, what) in cases {
-        let answered = answer_after(&input_of(recorded, place), old, new);
-        // The answers are quoted as Go quotes a string.
-        let refusal = format!(r#"\"message\":\"rgopls: {what} "#);
-        assert!(answered.contains(&refusal), "{what}: {answered}");
+    refused(recorded, &cases);
+}
+
+/// gopls finds references in assembly, template and `go.mod` files
+/// with readers of its own, finds the methods that correspond to a
+/// method through interfaces, reads the assembly of a package for
+/// the names of its scope, checks the types of every package, and
+/// logs the tenth change of its repair of a file, none of which is
+/// built. The seeds ask about none of them; changed to one, each is
+/// refused.
+#[cfg(unix)]
+#[test]
+fn references_that_are_not_built_are_refused() {
+    let recorded = include_bytes!("referenced.tsv");
+    let root = r#"\"Name\":\"ref\",\"GoFiles\""#;
+    let cases = [
+        (6, "refs/f.txt", "refs/x.s", "references in assembly files"),
+        (7, "plaintext", "gotmpl", "references in template files"),
+        (6, "refs/f.txt", "refs/go.mod", "references in go.mod files"),
+        (
+            9,
+            r"// Count counts.\\nvar Count = 1",
+            r"func (Named\\n)   M() {}; var Count = 1",
+            "references to methods",
+        ),
+        (
+            1,
+            root,
+            r#"\"Name\":\"ref\",\"SFiles\":[\"../defs/a.s\"],\"GoFiles\""#,
+            "references in packages with assembly files",
+        ),
+        (
+            1,
+            root,
+            r#"\"Name\":\"ref\",\"Error\":{\"Pos\":\"\",\"Err\":\"wrong\"},\"GoFiles\""#,
+            "checking the types of packages",
+        ),
+        (
+            8,
+            r"func broken( {\\n\\tvar x int\\n\\treturn x\\n}",
+            r"func f() {\\nif a\\nif b\\nif c\\nif d\\nif e\\nif f\\nif g\\nif h\\nif i\\nif j\\nif k\\n}",
+            "references in a file that gopls changes ten times",
+        ),
+    ];
+    refused(recorded, &cases);
+    // Assembly can name only what other packages see of a package
+    // scope: a name of the library that the root package imports is
+    // refused for the root package's assembly, and a field and a name
+    // of the library that no other package sees are answered.
+    let (_, old, new, what) = cases[4];
+    let answered = answer_after(&input_of(recorded, 1), old, new);
+    let refusal = format!(r#"rgopls: {what} are not built yet\"}},\"id\":1}}"#);
+    assert!(answered.contains(&refusal), "{answered}");
+    for id in [5, 6] {
+        let refusal = format!(r#" are not built yet\"}},\"id\":{id}}}"#);
+        assert!(!answered.contains(&refusal), "{id}: {answered}");
+        assert!(
+            answered.contains(&format!(r#"}}}}}}],\"id\":{id}}}"#)),
+            "{id}: {answered}"
+        );
     }
+}
+
+/// A package to search is checked only if a file of it holds the
+/// name asked about. The package with a type parameter, which is
+/// not checked here, is listed in place of the package on top, which
+/// imports the package between: a name of that one which neither
+/// holds is then answered as before.
+#[cfg(unix)]
+#[test]
+fn references_leave_a_package_without_the_name_unchecked() {
+    let input = input_of(include_bytes!("referenced.tsv"), 1);
+    let to = |id: u32, answers: &str| {
+        let end = format!(r#"\"id\":{id}}}""#);
+        let line = answers.lines().find(|line| line.ends_with(&end));
+        line.map(str::to_owned)
+    };
+    let listed =
+        r#"/refs/top\",\"Name\":\"top\",\"GoFiles\":[\"t.go\"],\"CompiledGoFiles\":[\"t.go\"]"#;
+    let unchecked =
+        r#"/refs/gen\",\"Name\":\"gen\",\"GoFiles\":[\"g.go\"],\"CompiledGoFiles\":[\"g.go\"]"#;
+    let before = answer(input.as_bytes());
+    let after = answer_after(&input, listed, unchecked);
+    let found = to(23, &before);
+    assert!(
+        found.as_ref().is_some_and(|line| line.contains("mid/m.go")),
+        "{before}"
+    );
+    assert_eq!(to(23, &after), found, "{after}");
 }

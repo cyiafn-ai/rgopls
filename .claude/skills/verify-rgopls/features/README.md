@@ -94,6 +94,11 @@ files beside the code.
   `break`, `continue` and functions in assembly, with a position or
   a range, the errors, the packages rgopls does not check yet, and
   the same sessions played to gopls.
+- [References](./references.md): `textDocument/references` on names
+  of the file, of its package and of an imported package, on the
+  name of an import and on the package name, with the declarations
+  or without, the errors, the methods rgopls does not answer yet,
+  and the same sessions played to gopls.
 - [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
   on a tree with one planted violation per check.
 - [Full gate](./full-gate.md): `cargo xtask check`, the hooks-installed rule,
@@ -108,7 +113,8 @@ files beside the code.
 
 - What a language server answers about Go code beyond folding ranges,
   selection ranges, document symbols, formatting, highlights,
-  definitions and the errors of types: hover, completion, what
+  definitions, references and the errors of types: hover,
+  completion, what
   gopls's analyzers find and the rest.
   rgopls refuses those methods for now, and the language server
   feature shows the refusal.

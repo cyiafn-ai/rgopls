@@ -195,8 +195,7 @@ pub fn package_of<W: Write + Send>(
 ) -> Result<Result<Held, String>, ResponseError<'static>> {
     let unchecked = || ResponseError::new(0, UNCHECKED.to_owned());
     orphans::seek(server, place, uri);
-    let related = server.options.can(Ability::RelatedInformation);
-    let view = server.views.get_mut(place).ok_or_else(unchecked)?;
+    let view = server.views.get(place).ok_or_else(unchecked)?;
     let Some(package) = view.packages.narrowest(uri) else {
         return Ok(Err(format!("no package metadata for file {uri}")));
     };
@@ -205,11 +204,22 @@ pub fn package_of<W: Write + Send>(
     let at = at.filter(|_| listed_whole(package)).ok_or_else(unchecked)?;
     let id = package.id.clone();
     let package = view.packages.graph.package(id.as_str()).cloned();
-    let (typed, request) = view.checker(related);
-    let checked = typed.inspect(request, &server.session, &id);
     Ok(Ok(Held {
-        checked: checked.ok_or_else(unchecked)?,
+        checked: inspected(server, place, &id).ok_or_else(unchecked)?,
         at,
         package: package.ok_or_else(unchecked)?,
     }))
+}
+
+/// What the checker found in the package `id` of the view at
+/// `place`, after a check if none stands: gopls's
+/// `Snapshot.TypeCheck` of one package. Nothing for a package that is
+/// not checked here. Asking for a package after those it imports
+/// saves checks: a package that kept nothing is checked again, and
+/// what imports it after that.
+pub fn inspected<W: Write>(server: &mut Server<W>, place: usize, id: &Id) -> Option<Arc<Checked>> {
+    let related = server.options.can(Ability::RelatedInformation);
+    let view = server.views.get_mut(place)?;
+    let (typed, request) = view.checker(related);
+    typed.inspect(request, &server.session, id)
 }

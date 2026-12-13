@@ -9,13 +9,11 @@ reads the other files a target names, with the readers here.
 - `mod.rs` is `of`, `Target` and `Unbuilt`, and the rules in gopls's
   order: imports, the package name, what is not built, `return`,
   `goto`, `break` and `continue`, and the object at the selection.
-- `texts.rs` is `header`, the package clause and imports of a Go
-  file as gopls's header mode reads them, and `in_assembly`, the
-  `TEXT` line of a function in an assembly file: gopls's
-  `nonGoDefinition`.
+- `assembly.rs` is `in_assembly`, the `TEXT` line of a function in
+  an assembly file: gopls's `nonGoDefinition`.
 - `builtin.rs` is `place`, where a file that stands for Go's
   `builtin.go` or `unsafe.go` declares a name: gopls's `builtinDecl`.
-- `tests.rs` tests the readers of `texts.rs` and `builtin.rs` with
+- `tests.rs` tests the readers of `assembly.rs` and `builtin.rs` with
   texts no session has. The rules of `mod.rs` are compared with
   gopls by the sessions of `../../serve/tests/defined.tsv`.
 
@@ -55,9 +53,9 @@ reads the other files a target names, with the readers here.
   interface `error`; gopls dies where there is none.
 - gopls reads the files of an imported package in header mode, which
   stops after the imports and mends nothing, because its repairs are
-  all of statements and expressions. `header` therefore parses the
-  text as given. A file whose package clause the parser gives up on
-  has no header.
+  all of statements and expressions. `super::header::header`
+  therefore parses the text as given. A file whose package clause
+  the parser gives up on has no header.
 
 ## Proof
 

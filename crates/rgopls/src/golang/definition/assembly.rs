@@ -1,43 +1,5 @@
-//! What a definition reads of the text of another file: the header
-//! of a Go file and the `TEXT` line of a function in assembly.
-
-use gosyntax::ast::Node;
-use gosyntax::parser::{Mode, parse_file};
-
-/// The package clause and the imports of a Go file, by their offsets:
-/// what gopls reads of a file in its header mode.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Header {
-    /// Whether a comment documents the package.
-    pub documented: bool,
-    /// Where the `package` keyword is.
-    pub package: usize,
-    /// Where the name of the package starts and ends.
-    pub name: (usize, usize),
-    /// Where the last import declaration ends, or the name without
-    /// one: the end of Go's `File` when the parser stops there.
-    pub end: usize,
-}
-
-/// The header of the Go file `src`, or nothing for a file whose
-/// package clause the parser gives up on. gopls mends nothing a
-/// header can hold, so the text is read as it is.
-#[must_use]
-pub fn header(src: &[u8]) -> Option<Header> {
-    let mode = Mode::IMPORTS_ONLY | Mode::PARSE_COMMENTS | Mode::ALL_ERRORS;
-    let parsed = parse_file(src, mode);
-    let tree = &parsed.tree;
-    let file = tree.file();
-    let name = tree.get(file.name?);
-    let last = tree.list(file.decls).last();
-    let end = last.map_or_else(|| name.end(), |&decl| tree.end(Node::Decl(decl)));
-    Some(Header {
-        documented: file.doc.is_some(),
-        package: file.package_pos.offset(),
-        name: (name.pos.offset(), name.end().offset()),
-        end: end.offset(),
-    })
-}
+//! What a definition reads of the text of an assembly file: the
+//! `TEXT` line of a function.
 
 /// Whether `byte` is of a word, as `\b` of a Go regular expression
 /// counts.

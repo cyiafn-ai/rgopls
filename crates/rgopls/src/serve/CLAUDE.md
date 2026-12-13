@@ -59,8 +59,9 @@ highlights of a file.
   gopls's `SnapshotOf`, `file_of`, its `FileOf`, and `asked`, which
   a request about a file starts with; `kind_of`, gopls's
   `Snapshot.FileKind`; `read_go`, which reads the Go file of a
-  request for an answer, and `parse_go`, gopls's `ParseGo`, its last
-  step; `place`, which a request about a place starts with, and
+  request for an answer, `parse_go`, gopls's `ParseGo`, its last
+  step, and `with_text`, the text of a file as the session has it
+  with the line table of an open one; `place`, which a request about a place starts with, and
   `Asked`, what it finds: the range or position, the file, its view
   and its kind; `UNPLACED`, the refusal for a node of a mended tree that
   has no place.
@@ -79,13 +80,28 @@ highlights of a file.
   what that names: the files of an imported package, the package
   clauses of the package, the file that declares an object
   (`Typed::place`), the files of the built-ins and the assembly.
+- `references.rs` holds `textDocument/references`: the answer, and
+  the references to an object, for which it works out the packages
+  to search, checks them and asks `crate::golang::references` about
+  each of their files that holds the name.
+- `package_references.rs` is the references to a package by its
+  name: the imports in the packages that import it and the package
+  clauses of its files.
+- `dependents.rs` is the packages that can name an object of a
+  package, gopls's reverse dependencies among the packages the view
+  works on (`of`), and the order to check them in, each after those
+  it imports (`imports_first`).
+- `location.rs` is `Location`, a part of a file as an answer names
+  it, in gopls's order of locations, with `written`, a list of them
+  as JSON, and `failed`, an answer of code 0.
 - `format.rs` holds `textDocument/formatting`: the edits, by
   `godiff`, from the text to what `gofmt` prints for a Go file and
   what `gomodfile` prints for a `go.mod` or `go.work` file.
 - `checking.rs` is the types of the packages a diagnosis or a
   request is about: `package_of` is gopls's
   `NarrowestPackageForFile`, the checked package of a file for a
-  request, with what the `go` command listed of it, and
+  request, with what the `go` command listed of it, `inspected` is
+  the check of one package with what the checker found in it, and
   `packages` checks them with `crate::typecheck` and adds what is
   wrong to the report, gopls's `Snapshot.PackageDiagnostics`, and
   `workspace` does so for the packages a view works on, the part of
@@ -103,7 +119,11 @@ highlights of a file.
   the view works on, `land`, what a load puts into the graph
   (gopls's `Snapshot.load` after `packages.Load`), `reckon`, which
   finds the packages the view works on again, `hit_by` and `lose`,
-  which find and drop the packages a change makes stale. Its
+  which find and drop the packages a change makes stale;
+  `variants`, the packages of a file in gopls's order
+  (`MetadataForFile`), and `between`, whether a package is one
+  between a test and the package under test
+  (`IsIntermediateTestVariant`). Its
   own test is of `narrowest`: every package of an open file is one
   the view works on, so no session shows which of several it picks.
 - `status.rs` is `Status`, the work `Error loading workspace` that
@@ -851,6 +871,52 @@ of the file holds for every question gopls answers with `FileOf`.
   first assembly file of the package that has one, or `can't find
   non-Go definition of <name>`.
 
+- References (`references.rs`, `package_references.rs`): a file of
+  a kind other than Go,
+  `go.mod`, assembly or template answers `null`, and a Go file a
+  list, `[]` when it is empty. The declarations come first when
+  `context.includeDeclaration` asks for them, then the rest, each
+  part in the order of the URIs as strings and then of the ranges,
+  and a location that follows an equal one is dropped. A selection
+  within the name of the package clause, ends included, asks about
+  the package (`header::names_package`), anything else about an
+  object; a file whose package clause does not parse asks about the
+  package exactly when the selection is outside the file.
+  For a package gopls takes the packages of the file in the order
+  of `Packages::variants`, `found no package containing <URI>`
+  without one. The first is the package asked about; when it is
+  made for a test and the file is a test file, the package under
+  test is asked about instead, found through the first file of the
+  first that is no test file, and the test outside a package has
+  none. The references are the imports of that package in the
+  files of the packages the view works on that import it, each from
+  the name of the import or its path to the end of the path, and as
+  declarations the name in the package clause of each file of the
+  last of the packages of the file, the one with the most files.
+  For an object the package is found and checked as for highlights
+  and the object is the first of gopls's `objectsAt`
+  (`golang::objects::at`): `no identifier found`, `no object
+  found for "<name>"` and `no object found for import <path>` are
+  gopls's words, and an object of the universe or of package
+  `unsafe` is `references to builtin "<name>" are not supported`.
+  The search goes by the file and the offset of the declaration in
+  every package of that file but those between a test and its
+  package (`no packages for file "<URI>"` without one), where the
+  object is found again and its uses are collected in every file of
+  the package. If the object is exported and has an object path
+  (`golang::objectpath`), the packages the view works on that import
+  one of those packages are searched too, the direct importers for
+  an object of the package scope and all that reach it otherwise,
+  for identifiers that use an object of that package path and
+  object path. Before gopls looks for importers it asks for the
+  packages a change made stale (`diagnose::await_loaded`), for a
+  package and for an object alike.
+  Each package is checked right before its files are read, the
+  importers after the packages they import, because a check of a
+  closed package is a new one with new objects; a file whose text
+  does not hold the name is not parsed, and an importer without
+  such a file is not checked.
+
 ## Files in a session with views
 
 Once a folder has a view, a change to the files is gopls's
@@ -950,7 +1016,7 @@ it is `diagnoseChangedViews` (`round.rs`).
   does not is answered with code 0 and `rgopls: the method "<Function>"
   is not built yet`. Of the questions about Go code only folding
   ranges, selection ranges, document symbols, formatting,
-  highlights and definitions are answered.
+  highlights, definitions and references are answered.
 - Highlights answer code 0 where they are not built: `rgopls:
   highlights in assembly files are not built yet` and `rgopls:
   highlights in template files are not built yet` for files gopls
@@ -988,6 +1054,22 @@ it is `diagnoseChangedViews` (`round.rs`).
   because the file of the built-ins has no method of `error`, the
   answer is `rgopls: gopls dies of a builtin file without the method
   of error`.
+- References answer code 0 where they are not built: `rgopls:
+  references in assembly files are not built yet`, `rgopls:
+  references in template files are not built yet` and `rgopls:
+  references in go.mod files are not built yet`; the message for a
+  package that is not checked, also when it is only one of the
+  packages to search; `rgopls: references to methods are not built
+  yet` for any method, where gopls also finds the methods that
+  correspond to it through interfaces; `rgopls: references in
+  packages with assembly files are not built yet` for an object of
+  a package scope when a package to search lists assembly files,
+  which gopls reads for such names; `rgopls: references to objects
+  of generic types are not built yet` for an object made for an
+  instance; `rgopls: references in a file that gopls changes ten
+  times are not built yet`; the message for a node without a place;
+  and `rgopls: references to objects without a place in a file are
+  not built yet`.
 - A file on disk is read when a definition leads to it. gopls keeps
   the text it read for the check until it is told of a change, so a
   file that changed on disk without a word to the server is named at

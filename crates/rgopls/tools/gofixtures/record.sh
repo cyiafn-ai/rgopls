@@ -13,7 +13,11 @@
 #                              taken.tsv, retuned.tsv, landed.tsv,
 #                              reloaded.tsv, folded.tsv, selected.tsv,
 #                              symbolled.tsv, formatted.tsv, typed.tsv,
-#                              highlit.tsv and defined.tsv there,
+#                              highlit.tsv, defined.tsv,
+#                              referenced.tsv, swept.tsv and
+#                              sweptlib.tsv there,
+#                              the files of
+#                              src/serve/tests/folders,
 #                              src/settings/tests/seeds.tsv, the seeds
 #                              alone, src/settings/tests/defaults.tsv
 #                              and src/settings/tests/changes.tsv,
@@ -44,6 +48,8 @@
 #                              for highlights, for RGOPLS_SESSIONS
 #   record.sh defined > FILE   records 5,000 sessions with requests
 #                              for definitions, for RGOPLS_SESSIONS
+#   record.sh referenced > FILE records 5,000 sessions with requests
+#                              for references, for RGOPLS_SESSIONS
 #   record.sh highlight > FILE records what gopls highlights in 3,000
 #                              files, for RGOPLS_HIGHLIGHT
 #   record.sh objectpath > FILE records the object paths of the
@@ -122,9 +128,10 @@ table)
     ;;
 seeds)
     "$work/dump" -gopls "$work/gopls" -seeds > "$crate/src/cli/tests/lines.tsv"
-    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded selected symbolled formatted typed highlit defined; do
+    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded selected symbolled formatted typed highlit defined referenced swept sweptlib; do
         "$work/dump" -gopls "$work/gopls" -sessions=0 -about="$about" > "$crate/src/serve/tests/$about.tsv"
     done
+    "$work/dump" -files "$crate/src/serve/tests/folders"
     "$work/dump" -src "$work/src" -settings=0 > "$crate/src/settings/tests/seeds.tsv"
     "$work/dump" -table=defaults > "$crate/src/settings/tests/defaults.tsv"
     "$work/dump" -src "$work/src" -changes=0 > "$crate/src/settings/tests/changes.tsv"
@@ -152,6 +159,7 @@ formatted) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=formatted ;;
 typed) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=typed ;;
 highlit) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=highlit ;;
 defined) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=defined ;;
+referenced) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=referenced ;;
 highlight) "$work/dump" -src "$work/src" -highlight=3000 ;;
 objectpath) "$work/dump" -src "$work/src" -objectpath=30000 ;;
 settings) "$work/dump" -src "$work/src" -settings=100000 ;;
@@ -167,7 +175,7 @@ enclosing) "$work/dump" -src "$work/src" -enclosing=30000 ;;
 mended) "$work/dump" -src "$work/src" -mended=30000 ;;
 symbols) "$work/dump" -src "$work/src" -symbols=30000 ;;
 *)
-    echo "usage: record.sh table|seeds|all|sessions|landed|folded|selected|symbolled|formatted|typed|highlit|defined|settings|changes|views|constraints|listed|graphs|filters|folding|selection|enclosing|mended|symbols|highlight|objectpath|bench" >&2
+    echo "usage: record.sh table|seeds|all|sessions|landed|folded|selected|symbolled|formatted|typed|highlit|defined|referenced|settings|changes|views|constraints|listed|graphs|filters|folding|selection|enclosing|mended|symbols|highlight|objectpath|bench" >&2
     exit 2
     ;;
 esac

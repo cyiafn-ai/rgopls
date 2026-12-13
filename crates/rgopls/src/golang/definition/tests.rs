@@ -1,11 +1,11 @@
-//! What no recorded session shows of the texts a definition reads:
-//! the header of a Go file, a function in assembly, and the names of
-//! a file that stands for Go's built-ins.
+//! What no recorded session shows of the texts a definition reads: a
+//! function in assembly, and the names of a file that stands for
+//! Go's built-ins.
 
 use protocol::{Position, Range};
 
 use super::builtin::{Lost, place};
-use super::{Header, header, in_assembly};
+use super::in_assembly;
 use crate::golang::File;
 
 /// The range from `start` to `end` on line `line`.
@@ -14,48 +14,6 @@ fn on_line(line: u32, start: u32, end: u32) -> Range {
     Range {
         start: at(start),
         end: at(end),
-    }
-}
-
-#[test]
-fn a_header_ends_with_the_name_or_the_last_leading_import() {
-    let bare = Header {
-        documented: false,
-        package: 0,
-        name: (8, 9),
-        end: 9,
-    };
-    assert_eq!(header(b"package p\n\nfunc F() {\n"), Some(bare));
-    // A comment above the clause documents the package, one after a
-    // blank line does not.
-    let documented = Header {
-        documented: true,
-        package: 8,
-        name: (16, 17),
-        end: 17,
-    };
-    assert_eq!(header(b"// Doc.\npackage p\n"), Some(documented));
-    let apart = header(b"// Not.\n\npackage p\n").unwrap();
-    assert!(!apart.documented);
-    // The end is that of the last import declaration before any
-    // other: its parenthesis, or its last path.
-    let listed =
-        header(b"package p\n\nimport (\n\t\"a\"\n)\n\nvar X int\n\nimport \"b\"\n").unwrap();
-    assert_eq!((listed.package, listed.name, listed.end), (0, (8, 9), 26));
-    let single = header(b"package p; import \"a\"; import b \"c\"\nfunc F( {").unwrap();
-    assert_eq!(single.end, 35);
-}
-
-#[test]
-fn a_file_without_a_package_clause_has_no_header() {
-    for text in [
-        "",
-        "func F() {}\n",
-        "package\n",
-        "package 1\n",
-        "package p q\n",
-    ] {
-        assert_eq!(header(text.as_bytes()), None, "{text:?}");
     }
 }
 

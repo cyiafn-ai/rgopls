@@ -46,13 +46,10 @@ pub fn highlights<W: Write + Send>(server: &mut Server<W>, params: Option<Value<
         uri,
         view: place,
         kind,
-    } = lookup::place(server, params)?;
+    } = lookup::place_built(server, params, ASSEMBLY, TEMPLATE)?;
     let unbuilt = |text: &str| Err(ResponseError::new(0, text.to_owned()));
-    match kind {
-        Some(Kind::Go) => {}
-        Some(Kind::Asm) => return unbuilt(ASSEMBLY),
-        Some(Kind::Tmpl) => return unbuilt(TEMPLATE),
-        _ => return Ok(String::new()),
+    if kind != Some(Kind::Go) {
+        return Ok(String::new());
     }
     let held = match checking::package_of(server, place, uri)? {
         Ok(held) => held,

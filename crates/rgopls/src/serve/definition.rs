@@ -10,16 +10,17 @@ use gosyntax::literal::quote;
 use gotypes::{ObjId, ObjKind, Object};
 use jsonrpc::{Reply, ResponseError};
 use lsptypes::Value;
-use protocol::{Mapper, Range};
 
 use super::checking::{self, Held};
-use super::diagnostics::write_range;
+use super::location::{self, Location, failed, written};
 use super::lookup::{self, Asked, Read, UNPLACED};
+use super::overlay::Overlay;
 use super::server::Server;
 use super::view::View;
 use crate::golang::File;
 use crate::golang::definition::builtin::{self, Lost};
-use crate::golang::definition::{self, Header, Target, Unbuilt};
+use crate::golang::definition::{self, Target, Unbuilt};
+use crate::golang::header::{self, Header};
 use crate::kind::Kind;
 use crate::metadata::Package;
 
@@ -69,23 +70,11 @@ const FATAL: &str = "rgopls: gopls dies of a builtin file without the method of 
 /// the universe nor the method of `error`.
 const ODD: &str = "rgopls: definitions of objects without a place in a file are not built yet";
 
-/// A part of a file.
-#[derive(Debug, PartialEq, Eq)]
-struct Location {
-    uri: String,
-    range: Range,
-}
-
 /// The header of a Go file with the text it was read from.
 type Headed = (Header, Vec<u8>);
 
 /// The places a request finds, or what it says instead.
 type Found = Result<Vec<Location>, ResponseError<'static>>;
-
-/// The error `text`, as the answer of a request.
-fn failed<T, S: Into<String>>(text: S) -> Result<T, ResponseError<'static>> {
-    Err(ResponseError::new(0, text.into()))
-}
 
 /// The file `uri` is in the view and the package that a request asks
 /// about, with the session that reads their files.
@@ -101,18 +90,8 @@ impl<W: Write + Send> Seek<'_, W> {
     /// The part from `start` up to `end` of the file `uri`, whose
     /// text is `text`: gopls's `Mapper.OffsetLocation`.
     fn part(&self, uri: &str, text: &[u8], start: usize, end: usize) -> Found {
-        let open = self.server.session.overlay(uri);
-        let range = open.map_or_else(
-            || Mapper::new(text).offset_range(start, end),
-            |open| Mapper::with_lines(text, open.lines()).offset_range(start, end),
-        );
-        match range {
-            Ok(range) => Ok(vec![Location {
-                uri: uri.to_owned(),
-                range,
-            }]),
-            Err(error) => failed(error.to_string()),
-        }
+        let lines = self.server.session.overlay(uri).map(Overlay::lines);
+        Location::of(uri, &location::mapper(text, lines), start, end).map(|part| vec![part])
     }
 
     /// The header of the Go file `uri` with its text, or nothing for
@@ -125,7 +104,7 @@ impl<W: Write + Send> Seek<'_, W> {
         let Ok(text) = self.server.session.text(uri) else {
             return Ok(None);
         };
-        let header = definition::header(&text);
+        let header = header::header(&text);
         header.map_or_else(
             || failed(CLAUSE),
             |header| Ok(Some((header, text.into_owned()))),
@@ -341,31 +320,10 @@ fn in_go<W: Write + Send>(server: &mut Server<W>, asked: Asked<'_>) -> Found {
 /// built: in assembly and template files, on directives and doc
 /// links, and in a package whose types are not checked here.
 pub fn locations<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_, '_>>) -> Reply {
-    let asked = lookup::place(server, params)?;
-    match asked.kind {
-        Some(Kind::Go) => in_go(server, asked).map(|found| written(&found)),
-        Some(Kind::Asm) => failed(ASSEMBLY),
-        Some(Kind::Tmpl) => failed(TEMPLATE),
-        kind => {
-            let name = Kind::name(kind);
-            failed(format!("can't find definitions for file type {name}"))
-        }
+    let asked = lookup::place_built(server, params, ASSEMBLY, TEMPLATE)?;
+    if asked.kind == Some(Kind::Go) {
+        return in_go(server, asked).map(|found| written(&found));
     }
-}
-
-/// `found` as the JSON of gopls's `[]protocol.Location`, which is
-/// `null` without any.
-fn written(found: &[Location]) -> String {
-    let mut out = String::new();
-    for (at, one) in found.iter().enumerate() {
-        out.push_str(if at == 0 { "[{\"uri\":" } else { ",{\"uri\":" });
-        json::write_str(&mut out, &one.uri);
-        out.push_str(",\"range\":");
-        write_range(&mut out, one.range);
-        out.push('}');
-    }
-    if !found.is_empty() {
-        out.push(']');
-    }
-    out
+    let name = Kind::name(asked.kind);
+    failed(format!("can't find definitions for file type {name}"))
 }

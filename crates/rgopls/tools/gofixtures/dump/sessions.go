@@ -969,27 +969,30 @@ func (s session) answer() string {
 // because a file that a test includes must stay under a megabyte.
 func seedGroups() map[string][][][]step {
 	return map[string][][][]step{
-		"sessions":  {sessionSeeds, misfitSeeds(), editorSeeds()},
-		"settings":  {configuredSeeds(), changeSeeds()},
-		"progress":  {progressSeeds()},
-		"documents": {documentSeeds()},
-		"folders":   {folderSeeds()},
-		"goenv":     {goenvSeeds()},
-		"loads":     {loadSeeds()},
-		"kept":      {keptSeeds()},
-		"files":     {fileSeeds()},
-		"asked":     {askedSeeds()},
-		"taken":     {takenSeeds()},
-		"retuned":   {retunedSeeds()},
-		"landed":    {landedSeeds()},
-		"reloaded":  {reloadedSeeds()},
-		"folded":    {foldedSeeds()},
-		"selected":  {selectedSeeds()},
-		"symbolled": {symbolledSeeds()},
-		"formatted": {formattedSeeds()},
-		"typed":     {typedSeeds()},
-		"highlit":   {highlitSeeds()},
-		"defined":   {definedSeeds()},
+		"sessions":   {sessionSeeds, misfitSeeds(), editorSeeds()},
+		"settings":   {configuredSeeds(), changeSeeds()},
+		"progress":   {progressSeeds()},
+		"documents":  {documentSeeds()},
+		"folders":    {folderSeeds()},
+		"goenv":      {goenvSeeds()},
+		"loads":      {loadSeeds()},
+		"kept":       {keptSeeds()},
+		"files":      {fileSeeds()},
+		"asked":      {askedSeeds()},
+		"taken":      {takenSeeds()},
+		"retuned":    {retunedSeeds()},
+		"landed":     {landedSeeds()},
+		"reloaded":   {reloadedSeeds()},
+		"folded":     {foldedSeeds()},
+		"selected":   {selectedSeeds()},
+		"symbolled":  {symbolledSeeds()},
+		"formatted":  {formattedSeeds()},
+		"typed":      {typedSeeds()},
+		"highlit":    {highlitSeeds()},
+		"defined":    {definedSeeds()},
+		"referenced": {referencedSeeds()},
+		"swept":      {referencedTokenSeeds(false)},
+		"sweptlib":   {referencedTokenSeeds(true)},
 	}
 }
 
@@ -997,7 +1000,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined", "referenced", "swept", "sweptlib"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)
@@ -1037,6 +1040,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 	highlit := rand.New(rand.NewSource(11))
 	// With the group defined named, all ask for definitions.
 	defined := rand.New(rand.NewSource(12))
+	// With the group referenced named, all ask for references.
+	referenced := rand.New(rand.NewSource(13))
 	for n := 0; n < count; n++ {
 		script := randomSession(rng)
 		kind := n % 8
@@ -1064,6 +1069,9 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 		if about == "defined" {
 			kind = 14
 		}
+		if about == "referenced" {
+			kind = 15
+		}
 		switch kind {
 		case 1:
 			script = movedSession(moves)
@@ -1089,6 +1097,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 			script = highlitSession(highlit)
 		case 14:
 			script = definedSession(defined)
+		case 15:
+			script = referencedSession(referenced)
 		}
 		scripts = append(scripts, script)
 	}
