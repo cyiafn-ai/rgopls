@@ -1,3 +1,35 @@
 # The marker tests of gopls that rgopls passes, one name a line, in order.
 # `tests/marker.rs` holds rgopls to the list. A name here has to be in
 # `crates/marker/ported.txt`, the tests that gopls itself passes.
+definition/branch_issue73797.txt
+definition/issue78553.txt
+definition/nearby.txt
+definition/return.txt
+diagnostics/initcycle.txt
+diagnostics/issue59005.txt
+diagnostics/issue60544.txt
+diagnostics/issue60605.txt
+diagnostics/issue69505.txt
+diagnostics/issue71812.txt
+diagnostics/issue81590.txt
+diagnostics/parseerr.txt
+diagnostics/rundespiteerrors.txt
+diagnostics/strangefiles.txt
+fixedbugs/issue61543.txt
+fixedbugs/issue66876.txt
+foldingrange/parse_errors.txt
+format/noparse.txt
+highlight/controlflow.txt
+highlight/highlight_kind.txt
+highlight/issue68918.txt
+highlight/issue79335.txt
+highlight/switchbreak.txt
+modfile/godebug_bad.txt
+references/crosspackage.txt
+references/intrapackage.txt
+references/issue60369.txt
+references/issue76872.txt
+references/shadow.txt
+references/typeswitch.txt
+symbol/generic.txt
+workfile/godebug_bad.txt

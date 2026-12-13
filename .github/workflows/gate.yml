@@ -1,6 +1,7 @@
 # Runs the same gate as the git hooks, so a skipped hook cannot reach main.
 # Plain shell steps only: an action would be a dependency, and those need the
-# project owner's approval.
+# project owner's approval. The gate itself fetches Go 1.27.0 with the
+# runner's `go` command, which the owner approved.
 name: gate
 
 on:

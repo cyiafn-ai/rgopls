@@ -2,7 +2,7 @@
 //! and docs through cargo. The git hooks run exactly this.
 
 use crate::checks;
-use crate::process::cargo;
+use crate::process::{cargo, path_with_go};
 use crate::workspace::Workspace;
 
 /// The cargo invocations of the gate, cheapest first.
@@ -52,7 +52,8 @@ pub fn guard(workspace: &Workspace) -> Result<(), String> {
 /// Runs everything a commit must pass.
 pub fn check(workspace: &Workspace) -> Result<(), String> {
     guard(workspace)?;
+    let path = path_with_go()?;
     CARGO_STEPS
         .iter()
-        .try_for_each(|args| cargo(workspace.root(), args))
+        .try_for_each(|args| cargo(workspace.root(), &path, args))
 }

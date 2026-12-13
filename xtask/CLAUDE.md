@@ -12,7 +12,14 @@ can never disagree about what passes.
 - `cargo xtask check` runs the whole gate: the static checks, then
   `cargo fmt --check`, `cargo clippy` with warnings denied, `cargo test` and
   `cargo doc`, all for the whole workspace. It fails if the hooks are not
-  installed.
+  installed. The cargo steps run with the `go` command of Go 1.27.0
+  first in `PATH`: the gate asks the installed `go` where that release
+  is (`GOTOOLCHAIN=go1.27.0 go env GOROOT`), which downloads it once per
+  machine and per CI run. The owner approved that download on
+  2026-12-13; it is what lets the gate run gopls's marker tests that
+  `crates/rgopls/passing.txt` lists, whose expected output is for that
+  release. A machine without a `go` command of Go 1.21 or later fails
+  the gate there.
 - `cargo xtask guard` runs only the static checks.
 - `cargo xtask install-hooks` points `core.hooksPath` at `.githooks/`.
 - `cargo xtask hook pre-commit` and `cargo xtask hook pre-push` are what the

@@ -102,7 +102,8 @@ files beside the code.
 - [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
   on a tree with one planted violation per check.
 - [Full gate](./full-gate.md): `cargo xtask check`, the hooks-installed rule,
-  and a failure at each cargo step.
+  a failure at each cargo step, and Go 1.27 first in `PATH` for the listed
+  marker tests.
 - [Git hooks](./git-hooks.md): `git commit` and `git push` with the hooks
   installed, on `work` and on `main`.
 - [Marker runner](./marker-runner.md): the command that runs gopls's marker

@@ -22,9 +22,10 @@ of `internal/cmd` run gopls.
   tests of gopls that rgopls passes, with the runner of `crates/marker`.
   A listed test has to pass. The tests that are not listed run only
   with `RGOPLS_UNLISTED_TIMEOUT` set to a number of seconds, because
-  rgopls loads no workspace yet and each of the 408 would wait out its
-  time limit: then one that passes has to be listed. As soon as a test
-  runs, `go` has to be go1.27, which the expected output is for.
+  many of them wait out their time limit: then one that passes has to
+  be listed. `go` has to be go1.27, which the expected output is for:
+  `cargo xtask check` puts that release first in `PATH`, and a bare
+  `cargo test` needs it there too.
 
 `bug.hlp` there has no command: gopls v0.24.0 has no `bug` command and
 its own test never reads the file.
