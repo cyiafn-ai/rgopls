@@ -3,11 +3,13 @@
 
 use std::io::Write;
 
+use gocheck::FileInfo;
 use jsonrpc::ResponseError;
 use lsptypes::Value;
 use protocol::{Lines, Position, Range};
 
 use super::changed;
+use super::checking::{self, Held};
 use super::diagnose;
 use super::round;
 use super::server::{Server, State};
@@ -183,6 +185,39 @@ where
 {
     let parsed = server.session.go_file(uri);
     parsed.map_or_else(Read::Unread, |file| Read::Go(answer(&file)))
+}
+
+/// What [`in_checked`] gives: the answer made of a Go file, `None`
+/// where the repair of the file gave up, and the checked package of
+/// the file.
+pub type Checked<T> = (Read<Option<T>>, Held);
+
+/// What `answer` makes of the Go file that `asked` names, its checked
+/// types and its view, with the checked package of the file: the
+/// start of every request that reads types. The answer is `None`
+/// where the repair of the file gave up.
+///
+/// # Errors
+///
+/// gopls's for a file without a package, and [`checking::UNCHECKED`]
+/// for a package whose types are not checked here.
+pub fn in_checked<W, T, F>(
+    server: &mut Server<W>,
+    asked: &Asked<'_>,
+    answer: F,
+) -> Result<Checked<T>, ResponseError<'static>>
+where
+    W: Write + Send,
+    F: FnOnce(&File, &FileInfo, &View, &Held) -> T,
+{
+    let held = checking::held(server, asked.view, asked.uri)?;
+    let found = server.views.get(asked.view).zip(held.info());
+    let Some((view, info)) = found else {
+        return Err(ResponseError::new(0, checking::UNCHECKED.to_owned()));
+    };
+    let answer = |file: &File| (!file.stuck()).then(|| answer(file, info, view, &held));
+    let read = parse_go(server, asked.uri, answer);
+    Ok((read, held))
 }
 
 /// What a request about a place in a file names, and the view that

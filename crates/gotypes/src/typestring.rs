@@ -32,6 +32,10 @@ pub enum Qualifier {
     /// quoted import path where two packages have that name among
     /// this package and what it imports, directly or not.
     Name(PkgId),
+    /// Not at all for this package and by its name for another: what
+    /// x/tools' `FileQualifier` writes for a file that gives no
+    /// import a name of its own. See [`file_type_string`].
+    Called(PkgId),
 }
 
 impl Qualifier {
@@ -40,13 +44,17 @@ impl Qualifier {
     #[must_use]
     pub fn prefix(self, store: &Store, pkg: PkgId) -> Cow<'_, str> {
         Cow::Borrowed(match self {
-            Self::RelativeTo(this) | Self::Name(this) if this == pkg => "",
+            Self::RelativeTo(this) | Self::Name(this) | Self::Called(this) if this == pkg => "",
             Self::RelativeTo(_) | Self::Path => path(store, pkg),
             Self::Name(this) => {
                 let name = store.packages.get(pkg).map_or(Name::EMPTY, |pkg| pkg.name);
                 if shared(store, this, name) {
                     return Cow::Owned(quote(path(store, pkg)));
                 }
+                store.names.get(name)
+            }
+            Self::Called(_) => {
+                let name = store.packages.get(pkg).map_or(Name::EMPTY, |pkg| pkg.name);
                 store.names.get(name)
             }
         })
@@ -89,6 +97,9 @@ struct Writer<'a> {
     out: &'a mut String,
     /// How packages are written.
     qualifier: Qualifier,
+    /// The names a file gives to imports, each after the import path,
+    /// which go before the qualifier for any package but its own.
+    renamed: &'a [(&'a str, &'a str)],
     /// The types that are being written.
     path: Nesting,
     /// The work that is left, last piece first.
@@ -118,6 +129,25 @@ pub const ROOM: usize = 64;
 pub fn type_string(store: &Store, typ: Option<TypeId>, qualifier: Qualifier) -> String {
     let mut out = String::with_capacity(ROOM);
     write_type(store, &mut out, typ, qualifier);
+    out
+}
+
+/// The text of `typ` as a file of the package `this` would write it:
+/// Go's `TypeString` with x/tools' `FileQualifier`.
+///
+/// `renamed` are the imports of the file that have a name other than
+/// `_`: the import path and the name, in the order of the file.
+#[must_use]
+pub fn file_type_string(
+    store: &Store,
+    typ: Option<TypeId>,
+    this: PkgId,
+    renamed: &[(&str, &str)],
+) -> String {
+    let mut out = String::with_capacity(ROOM);
+    let mut writer = Writer::new(store, &mut out, Qualifier::Called(this));
+    writer.renamed = renamed;
+    writer.run(|writer| writer.step(Step::Type(typ)));
     out
 }
 
@@ -178,6 +208,7 @@ impl<'a> Writer<'a> {
             store,
             out,
             qualifier,
+            renamed: &[],
             path: Nesting::default(),
             todo: Vec::new(),
             names: true,
@@ -270,7 +301,15 @@ impl<'a> Writer<'a> {
             return;
         };
         let prefix = object.pkg.map_or(Cow::Borrowed(""), |pkg| {
-            self.qualifier.prefix(self.store, pkg)
+            let renamed = |&&(path, _): &&(&str, &str)| path == self::path(self.store, pkg);
+            let own = self.qualifier == Qualifier::Called(pkg);
+            // The last import of a path names it, and a dot leaves
+            // the names bare.
+            match self.renamed.iter().rfind(renamed).filter(|_| !own) {
+                Some(&(_, ".")) => Cow::Borrowed(""),
+                Some(&(_, name)) => Cow::Borrowed(name),
+                None => self.qualifier.prefix(self.store, pkg),
+            }
         });
         if !prefix.is_empty() {
             self.out.push_str(&prefix);

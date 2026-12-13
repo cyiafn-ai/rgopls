@@ -65,7 +65,9 @@ highlights of a file.
   `Snapshot.FileKind`; `read_go`, which reads the Go file of a
   request for an answer, `parse_go`, gopls's `ParseGo`, its last
   step, and `with_text`, the text of a file as the session has it
-  with the line table of an open one; `place`, which a request about a place starts with, and
+  with the line table of an open one; `in_checked`, the start of a
+  request that reads types: the checked package of the file, then the
+  answer made of the parsed file, its types and its view; `place`, which a request about a place starts with, and
   `Asked`, what it finds: the range or position, the file, its view
   and its kind; `UNPLACED`, the refusal for a node of a mended tree that
   has no place.
@@ -87,7 +89,8 @@ highlights of a file.
 - `hover.rs` holds `textDocument/hover`: it asks
   `crate::golang::hover` what the selection gets in the checked
   package of the file and writes it in the format the editor named
-  and with the detail of the setting `hoverKind`.
+  and with the detail of the setting `hoverKind`, with the site of
+  `linkTarget` for the doc links of documentation.
 - `references.rs` holds `textDocument/references`: the answer, and
   the references to an object, for which it works out the packages
   to search, checks them and asks `crate::golang::references` about
@@ -906,6 +909,14 @@ of the file holds for every question gopls answers with `FileOf`.
   function, each as Go's printer writes it with no configuration and
   a file set of its own: a struct over several lines comes out with
   its line feeds and without its blanks. The range is the statement.
+  An expression that is no name and has a type and no value gets
+  its type as documentation, written as the file would write it
+  (x/tools' `FileQualifier`: no package for its own, the name the
+  file's last import of a path gives it, nothing for a dot, else the
+  name of the package), and the kind of expression as the first
+  sentence (x/tools' `NodeDescription`, such as `binary + operation`
+  or `function call (or conversion)`), with no signature; the range
+  is the expression.
   A function without results, a node that is no name and no
   expression, an expression the checker gave no type, and a literal
   that says what it is (a decimal number, a float, a string without
@@ -913,9 +924,16 @@ of the file holds for every question gopls answers with `FileOf`.
   `{"contents":{"kind":K,"value":V},"range":R}`: `K` is the first
   format of the editor's `textDocument.hover.contentFormat`, whatever
   it says, or `markdown` without one; `V` is, by the setting
-  `hoverKind` of the folder, nothing (`SingleLine`), the signature
-  (the others, fenced as Go code only when `K` is `markdown`), or
-  the JSON of gopls's result with its seven members (`Structured`).
+  `hoverKind` of the folder, the one line (`SingleLine`, empty so
+  far), the signature (`NoDocumentation`, fenced as Go code only
+  when `K` is `markdown`), the signature and the first sentence
+  (`SynopsisDocumentation`) or the documentation
+  (`FullDocumentation`, the default), or the JSON of gopls's result
+  with its seven members (`Structured`). With `markdown` the
+  sentence or the documentation is read as a doc comment and written
+  as Markdown (`doccomment`), so a type comes out with a backslash
+  before each `[`, `*`, `_` and `<` and a line feed after it, and a
+  rule goes between a signature and it.
 
 - References (`references.rs`, `package_references.rs`): a file of
   a kind other than Go,
@@ -1085,8 +1103,8 @@ it is `diagnoseChangedViews` (`round.rs`).
   names are not built yet`; `rgopls: hovers of linkname directives`,
   `of embed directives` and `of doc links in comments`, for the same
   selections as with definitions; `rgopls: hovers of imports`, `of
-  the cases of a type switch`, `of expressions` (one with a type and
-  no value), `of constants` (one with a value that gopls shows: any
+  the cases of a type switch`, `of constants` (an expression with a
+  value that gopls shows: any
   but a literal, a character, a number to another base than ten, a
   string with a backslash) and `of names` (a name with an object);
   `rgopls: hovers in a file that gopls changes ten times are not

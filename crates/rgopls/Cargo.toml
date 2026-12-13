@@ -10,6 +10,7 @@ publish.workspace = true
 buildconstraint = { path = "../buildconstraint" }
 gobuild = { path = "../gobuild" }
 gocheck = { path = "../gocheck" }
+doccomment = { path = "../doccomment" }
 goconstant = { path = "../goconstant" }
 godiff = { path = "../godiff" }
 gofmt = { path = "../gofmt" }

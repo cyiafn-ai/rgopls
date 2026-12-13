@@ -100,7 +100,8 @@ files beside the code.
   name of an import and on the package name, with the declarations
   or without, the errors, the methods rgopls does not answer yet,
   and the same sessions played to gopls.
-- [Hover](./hover.md): `textDocument/hover` on `return`, with a
+- [Hover](./hover.md): `textDocument/hover` on `return` and on an
+  expression that is no name, with a
   position or a range, in each format and with each detail an editor
   asks for, the answers that are `null` and the errors, what rgopls
   does not show yet, and the same sessions played to gopls.
@@ -119,7 +120,8 @@ files beside the code.
 
 - What a language server answers about Go code beyond folding ranges,
   selection ranges, document symbols, formatting, highlights,
-  definitions, references, the hover of a `return` and the errors
+  definitions, references, the hover of a `return` and of an
+  expression and the errors
   of types: the hover of a name,
   completion, what
   gopls's analyzers find and the rest.

@@ -3,20 +3,36 @@
 //!
 //! This is `internal/golang/hover.go` as far as it is built: the
 //! order in which gopls looks at a selection, the hover of a `return`
-//! and the selections that have none. What gopls shows for anything
-//! else is named by [`Unbuilt`].
+//! and of an expression that is no name and no constant, and the
+//! selections that have none. What gopls shows for anything else is
+//! named by [`Unbuilt`].
+
+mod expr;
+mod told;
 
 use gocheck::FileInfo;
 use goconstant::Kind;
 use gofmt::{Config, Mode, Source, print_bare};
 use gosyntax::ast::{BasicLit, Expr, Node, Pos, Stmt, StmtId, Tree};
 use gosyntax::token::Token;
+use gotypes::{PkgId, Store};
 use protocol::{MapError, Range};
+
+pub use told::{Detail, Form, Told};
 
 use super::File;
 use super::definition::{self, beside_syntax};
 use super::find::{function, innermost};
 use super::objects;
+
+/// The types of the package of a file.
+#[derive(Clone, Copy, Debug)]
+pub struct Types<'a> {
+    /// Where the types are.
+    pub store: &'a Store,
+    /// The package of the file.
+    pub pkg: PkgId,
+}
 
 /// What gopls shows that is not built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,8 +45,6 @@ pub enum Unbuilt {
     Import,
     /// A `case` or `default` of a type switch.
     TypeCase,
-    /// An expression that is no name and has a type.
-    Expression,
     /// An expression that is no name and has a value: gopls shows
     /// the value, or the character that a literal stands for.
     Constant,
@@ -40,70 +54,6 @@ pub enum Unbuilt {
     Unplaced,
     /// A type that nests deeper than a thread has room to print.
     Deep,
-}
-
-/// What gopls tells of a selection: its `hoverResult`, as far as it
-/// is built.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Told {
-    /// What the selection is, as Go source text.
-    pub signature: String,
-}
-
-/// How much of what is told an editor asks for: gopls's `HoverKind`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Detail {
-    /// One line.
-    SingleLine,
-    /// The signature alone.
-    NoDocumentation,
-    /// Everything, as JSON.
-    Structured,
-    /// The signature and the documentation, or the first sentence of
-    /// it. Without documentation the two are one.
-    Documentation,
-}
-
-impl Detail {
-    /// The detail that the setting `hoverKind` names by `word`.
-    #[must_use]
-    pub fn named(word: &str) -> Self {
-        match word {
-            "SingleLine" => Self::SingleLine,
-            "NoDocumentation" => Self::NoDocumentation,
-            "Structured" => Self::Structured,
-            _ => Self::Documentation,
-        }
-    }
-}
-
-impl Told {
-    /// The text an editor shows, with `detail`, as Markdown if
-    /// `markdown` is set: gopls's `formatHover`.
-    #[must_use]
-    pub fn text(&self, detail: Detail, markdown: bool) -> String {
-        match detail {
-            Detail::SingleLine => String::new(),
-            Detail::Structured => {
-                let mut out = String::from("{\"synopsis\":\"\",\"fullDocumentation\":\"\",");
-                out.push_str("\"signature\":");
-                json::write_str(&mut out, &self.signature);
-                out.push_str(",\"singleLine\":\"\",\"symbolName\":\"\",");
-                out.push_str("\"linkPath\":\"\",\"linkAnchor\":\"\"}");
-                out
-            }
-            Detail::NoDocumentation | Detail::Documentation => {
-                // gopls leaves an empty signature bare and takes the
-                // line feeds off the ends of one: a `returns (...)`
-                // is neither empty nor has it any.
-                if markdown {
-                    format!("```go\n{}\n```", self.signature)
-                } else {
-                    self.signature.clone()
-                }
-            }
-        }
-    }
 }
 
 /// What a selection gets.
@@ -156,7 +106,11 @@ fn returned(file: &File, path: &[Node], stmt: StmtId) -> Hover {
     }
     signature.push(b')');
     let signature = String::from_utf8_lossy(&signature).into_owned();
-    Hover::Told(range, Told { signature })
+    let told = Told {
+        signature,
+        ..Told::default()
+    };
+    Hover::Told(range, told)
 }
 
 /// Whether the statement that `path` ends with is a clause of a type
@@ -188,7 +142,7 @@ fn told_of(file: &File, lit: BasicLit, kind: Kind) -> bool {
 
 /// The hover of the innermost node `path` ends with, after the
 /// package clause, the directives, the doc links and the imports.
-fn at_node(file: &File, info: &FileInfo, path: &[Node]) -> Hover {
+fn at_node(file: &File, info: &FileInfo, types: Types<'_>, path: &[Node]) -> Hover {
     let tree = file.tree();
     match path.last() {
         Some(&Node::Stmt(stmt)) if matches!(stmt.kind(), Stmt::Return(_)) => {
@@ -198,11 +152,11 @@ fn at_node(file: &File, info: &FileInfo, path: &[Node]) -> Hover {
             return Hover::Unbuilt(Unbuilt::TypeCase);
         }
         Some(&Node::Expr(x)) if !matches!(x.kind(), Expr::Ident(_)) => {
-            let Some(typed) = info.type_of(x) else {
+            let Some(found) = info.type_of(x) else {
                 return Hover::Nothing;
             };
-            let shown = match (typed.value, x.kind()) {
-                (None, _) => return Hover::Unbuilt(Unbuilt::Expression),
+            let shown = match (found.value, x.kind()) {
+                (None, _) => return expr::typed(file, types, x, found.typ),
                 (Some(value), Expr::BasicLit(lit)) => told_of(file, tree.get(lit), value.kind()),
                 (Some(_), _) => true,
             };
@@ -231,12 +185,18 @@ fn in_import(tree: &Tree, start: Pos, end: Pos) -> bool {
 }
 
 /// What the selection `selection` in `file` gets, where `info` is
-/// what the checker found in the file.
+/// what the checker found in the file and `types` the types of its
+/// package.
 ///
 /// # Errors
 ///
 /// gopls's, when the selection is not in the file.
-pub fn of(file: &File, info: &FileInfo, selection: Range) -> Result<Hover, MapError> {
+pub fn of(
+    file: &File,
+    info: &FileInfo,
+    types: Types<'_>,
+    selection: Range,
+) -> Result<Hover, MapError> {
     let (start, end) = file.mapper().range_offsets(selection)?;
     let pos = |offset: usize| Pos::at(u32::try_from(offset).unwrap_or(u32::MAX));
     let (start, end) = (pos(start), pos(end));
@@ -255,5 +215,5 @@ pub fn of(file: &File, info: &FileInfo, selection: Range) -> Result<Hover, MapEr
     if in_import(tree, start, end) {
         return Ok(Hover::Unbuilt(Unbuilt::Import));
     }
-    Ok(at_node(file, info, &path))
+    Ok(at_node(file, info, types, &path))
 }
