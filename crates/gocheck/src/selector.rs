@@ -5,11 +5,12 @@ use gosyntax::ast::{Expr, ExprId, Id, Ident, SelectorExpr};
 use gosyntax::token::is_exported;
 use gotypes::{
     Basic, List, Lookup, Name, ObjId, ObjKind, Object, Path, PkgId, Selection, SelectionKind,
-    Signature, Type, TypeId, VarKind, is_interface, is_valid, lookup_any_case,
-    lookup_field_or_method, name, names, under,
+    Signature, Type, TypeId, VarKind, is_valid, name, names,
 };
 use gounicode::equal_fold;
 
+use crate::ask::{is_interface, lookup_any_case, lookup_field_or_method, under};
+use crate::builtins::under_of_plain;
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::cycles::is_complete;
@@ -199,7 +200,7 @@ fn qualified(
 fn look_up(check: &mut Checker<'_>, x: &Operand, name: Id<Ident>) -> Option<Found> {
     let sel = ident_text(check, name);
     let wanted = (Some(check.pkg), sel);
-    let found = lookup_field_or_method(check.store, x.typ, x.mode == Mode::Variable, wanted);
+    let found = lookup_field_or_method(check, x.typ, x.mode == Mode::Variable, wanted);
     if let Lookup::Found {
         obj,
         index,
@@ -255,12 +256,11 @@ fn fail(check: &mut Checker<'_>, x: &mut Operand, sel: Id<Ident>, code: Code, ms
 /// Why the type of `x` has no field or method `sel`: Go's
 /// `interfacePtrError`, or `lookupError` for what the type has under
 /// the name in other letters or in another package.
-fn why_missing(check: &Checker<'_>, x: &Operand, sel: &str) -> String {
-    let store = &*check.store;
+fn why_missing(check: &mut Checker<'_>, x: &Operand, sel: &str) -> String {
     let typ = type_text(check, x.typ);
-    let pointer = under(store, x.typ).map(|under| store.types.get(under));
+    let pointer = under_of_plain(check, x.typ);
     if let Some(Type::Pointer(base)) = pointer
-        && is_interface(store, base)
+        && is_interface(check.store, base)
     {
         return format!("type {typ} is pointer to interface, not interface");
     }
@@ -273,7 +273,7 @@ fn why_missing(check: &Checker<'_>, x: &Operand, sel: &str) -> String {
     } else {
         "method"
     };
-    let other = store.names.get(alt.name);
+    let other = check.store.names.get(alt.name);
     match how {
         Alt::Misspelled => format!("{missing}, but does have {what} {other}"),
         Alt::Unexported => format!("{missing}, but does have unexported {what} {other}"),
@@ -308,17 +308,18 @@ pub enum Alt {
 /// of another package if what is exported of the two names agrees:
 /// both, or one of two that differ in the first letter alone, or
 /// neither of two that are equal.
-pub fn alternative<'c>(
-    check: &'c Checker<'_>,
+pub fn alternative(
+    check: &mut Checker<'_>,
     typ: TypeId,
     addressable: bool,
     sel: &str,
-) -> Option<(&'c Object, Alt)> {
-    let store = &*check.store;
-    let Lookup::Found { obj, .. } = lookup_any_case(store, typ, addressable, sel) else {
+) -> Option<(Object, Alt)> {
+    let found = lookup_any_case(check, typ, addressable, sel);
+    let Lookup::Found { obj, .. } = found else {
         return None;
     };
-    let alt = store.objects.get(obj)?;
+    let store = &*check.store;
+    let alt = *store.objects.get(obj)?;
     let other = store.names.get(alt.name);
     let how = if alt.pkg == Some(check.pkg) {
         Alt::Misspelled

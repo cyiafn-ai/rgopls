@@ -12,7 +12,9 @@
 use crate::arena::Types;
 use crate::basic::Basic;
 use crate::construct::{declare, set_constraint};
+use crate::expand::expand;
 use crate::id::{AliasRef, NamedRef, ObjId, TypeId};
+use crate::instance::Need;
 use crate::store::Store;
 use crate::types::{Alias, Named, Type, TypeParam};
 
@@ -31,32 +33,49 @@ pub fn actual(types: &Types, at: AliasRef) -> Option<TypeId> {
     Some(typ)
 }
 
-/// The underlying type of the defined type at `at`, as Go's
-/// `resolveUnderlying`: the end of the right-hand sides, which every
+/// The underlying type of the defined type `typ`, kept at `at`, as
+/// Go's `resolveUnderlying`: the end of the right-hand sides, which every
 /// defined type on the way keeps.
 ///
 /// None while a type on the way has no right-hand side yet, where Go
 /// panics, and for names that lead back to themselves, where Go never
-/// ends.
-pub fn under(types: &Types, at: NamedRef) -> Option<TypeId> {
-    let found = walk(types, at, None)?;
-    walk(types, at, Some(found))
+/// ends. None too when an instance on the way has no underlying type
+/// yet: it is noted as wanted, and [`crate::settled`] gives it one.
+#[inline]
+pub fn under(store: &Store, at: NamedRef, typ: TypeId) -> Option<TypeId> {
+    // Most questions are about a type that was asked about before.
+    if let Some(kept) = store.types.late_under(at) {
+        return Some(kept);
+    }
+    let found = walk(store, typ, None)?;
+    walk(store, typ, Some(found))
 }
 
-/// Follows the right-hand sides from the defined type at `at` to a type
+/// Follows the right-hand sides from the defined type `typ` to a type
 /// that is no name or to a defined type that knows its underlying
 /// type, and gives every defined type before that `keep`.
 ///
 /// Where Go does not come back, the types are stuck: at a type of a
 /// checker without a right-hand side Go panics, and after an alias
 /// without one or names in a ring it never ends.
-fn walk(types: &Types, mut at: NamedRef, keep: Option<TypeId>) -> Option<TypeId> {
+fn walk(store: &Store, mut typ: TypeId, keep: Option<TypeId>) -> Option<TypeId> {
+    let types = &store.types;
     for _ in 0..=types.defined_len() {
+        let Type::Named(at) = types.get(typ) else {
+            return Some(typ);
+        };
         let named = types.named_at(at)?;
         if let Some(under) = named.underlying.or_else(|| types.late_under(at)) {
             return Some(under);
         }
-        let Some(mut typ) = named.rhs else {
+        if let Some(inst) = named.inst {
+            // Only a store that can be written unpacks an instance.
+            if store.instances.get(inst).is_some_and(|inst| !inst.failed) {
+                store.instances.want(Need::Under(typ));
+            }
+            return None;
+        }
+        let Some(rhs) = named.rhs else {
             if types.awaits_under(at) {
                 types.stick();
             }
@@ -65,16 +84,13 @@ fn walk(types: &Types, mut at: NamedRef, keep: Option<TypeId>) -> Option<TypeId>
         if let Some(under) = keep {
             types.keep_under(at, under);
         }
-        if let Type::Alias(alias) = types.get(typ) {
+        typ = rhs;
+        if let Type::Alias(alias) = types.get(rhs) {
             let Some(actual) = actual(types, alias) else {
                 break;
             };
             typ = actual;
         }
-        let Type::Named(next) = types.get(typ) else {
-            return Some(typ);
-        };
-        at = next;
     }
     types.stick();
     None
@@ -102,8 +118,8 @@ fn resolve_name(store: &Store, typ: TypeId) {
     } else {
         Some(typ)
     };
-    if let Some(Type::Named(at)) = typ.map(|typ| store.types.get(typ)) {
-        under(&store.types, at);
+    if let Some((typ, Type::Named(at))) = typ.map(|typ| (typ, store.types.get(typ))) {
+        under(store, at, typ);
     }
 }
 
@@ -205,7 +221,8 @@ pub fn set_rhs(store: &mut Store, typ: TypeId, rhs: TypeId) {
 pub fn settle_declared(store: &mut Store, typ: TypeId) {
     let node = store.types.get(typ);
     if let Type::Named(at) = node {
-        let under = under(&store.types, at);
+        // Every defined type on the way keeps what is found.
+        let under = expand(store, typ);
         if let Some(named) = store.types.named_mut(at) {
             named.underlying = named.underlying.or(under);
         }

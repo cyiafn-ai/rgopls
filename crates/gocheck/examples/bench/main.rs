@@ -19,7 +19,7 @@ mod generics;
 mod imports;
 
 use funcs::{bodied, closure, declared, flowing, invoked, labelled, localized, ranged, switched};
-use generics::generic;
+use generics::{generic, instance};
 use imports::{EXPORTS, IMPORTS, Known, exporting, importing, sizes};
 
 /// How many constants the large cases declare.
@@ -475,5 +475,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         format!("{IMPORTS}{text}"),
     )?;
     timed("check/unsafes", vec![sizes(COUNT)])?;
-    timed("check/generics", vec![file((0..COUNT).map(generic))])
+    timed("check/generics", vec![file((0..COUNT).map(generic))])?;
+    timed("check/instances", vec![file((0..COUNT).map(instance))])
 }

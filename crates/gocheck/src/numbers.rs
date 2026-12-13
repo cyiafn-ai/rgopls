@@ -3,8 +3,9 @@
 
 use goconstant::{binary_op, compare, imag, make_imag, make_unknown, real, sign, to_float};
 use gosyntax::token::Token;
-use gotypes::{Basic, Builtin, Info, Type, all_basic, identical, is_basic, is_typed};
+use gotypes::{Basic, Builtin, Info, Type, is_typed};
 
+use crate::ask::{all_basic, identical, is_basic};
 use crate::assign::assignment;
 use crate::binary::match_types;
 use crate::builtins::{INVALID_ARG, Site, record_builtin, under_of_plain};

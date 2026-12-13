@@ -3,8 +3,9 @@
 use goconstant::{Kind, Value, make_unknown, sign, to_int, uint64_val};
 use gosyntax::ast::Pos;
 use gosyntax::token::Token;
-use gotypes::{Basic, Info, all_basic, is_basic, is_typed};
+use gotypes::{Basic, Info, is_typed};
 
+use crate::ask::{all_basic, is_basic};
 use crate::binary::Operation;
 use crate::checker::Checker;
 use crate::code::Code;

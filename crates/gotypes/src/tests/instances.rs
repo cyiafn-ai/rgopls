@@ -134,17 +134,33 @@ fn nested(machine: &mut Machine, generic: TypeId, depth: usize) -> TypeId {
 
 #[test]
 fn an_expansion_goes_a_hundred_deep_and_no_deeper() {
-    // The underlying type of `G[T]` is that of `T`, so each `G` is
+    // `G[T]` embeds `T`, and its type set, which Go computes when it
+    // makes the interface, needs what is under `T`: each `G` is
     // expanded inside the one around it.
-    let (mut machine, generic) = generic("load:2");
-    let int = Some(Basic::Int.id());
+    let (mut machine, generic) = generic("load:2 iface:0:1");
     let deep = nested(&mut machine, generic, 100);
-    assert_eq!(expand(&mut machine.store, deep), int);
+    assert!(expand(&mut machine.store, deep).is_some());
+    assert!(!machine.store.instances.take_deep());
     let deeper = nested(&mut machine, generic, 101);
     assert_eq!(expand(&mut machine.store, deeper), None);
+    assert!(machine.store.instances.take_deep());
     // What was too deep leaves nothing behind that counts.
     let again = nested(&mut machine, generic, 100);
-    assert_eq!(expand(&mut machine.store, again), int);
+    assert!(expand(&mut machine.store, again).is_some());
+    let flat = nested(&mut machine, generic, 2);
+    let under = settled(&mut machine.store, |store| under(store, flat));
+    assert!(under.is_some());
+}
+
+#[test]
+fn names_that_stand_for_each_other_are_followed_without_depth() {
+    // The underlying type of `G[T]` is that of `T`: Go follows the
+    // right-hand sides in a loop.
+    let (mut machine, generic) = generic("load:2");
+    let int = Some(Basic::Int.id());
+    let deep = nested(&mut machine, generic, 300);
+    assert_eq!(expand(&mut machine.store, deep), int);
+    assert!(!machine.store.instances.take_deep());
     let flat = nested(&mut machine, generic, 2);
     assert_eq!(settled(&mut machine.store, |store| under(store, flat)), int);
 }

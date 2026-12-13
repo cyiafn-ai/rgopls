@@ -164,7 +164,8 @@ impl Interface {
         methods: List::EMPTY,
         embeddeds: List::EMPTY,
         implicit: false,
-        placed: false,
+        places: Places::Absent,
+        live: false,
     };
 }
 
@@ -181,6 +182,16 @@ impl Signature {
     };
 }
 
+/// Whether the embedded elements of an interface have places in a
+/// source that a checker reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Places {
+    /// They have none, or the checker has let go of them.
+    Absent,
+    /// Each element has its place.
+    Present,
+}
+
 /// An interface type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Interface {
@@ -195,7 +206,12 @@ pub struct Interface {
     /// checks, so that each embedded element has a place there: Go's
     /// `embedPos`. Only at a place does the computation of the type
     /// set ask for the Go version of an element.
-    pub placed: bool,
+    pub places: Places,
+    /// Whether a checker made the interface, from the source or by
+    /// putting type arguments into one: Go's `check` of an interface.
+    /// Only the computation of the type set of such an interface
+    /// tells the checker what it finds.
+    pub live: bool,
 }
 
 /// A defined type: `type T U`.

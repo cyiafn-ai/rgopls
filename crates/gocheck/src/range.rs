@@ -3,10 +3,9 @@
 
 use gosyntax::ast::{ExprId, Id, RangeStmt, StmtId};
 use gosyntax::token::Token;
-use gotypes::{
-    Basic, ChanDir, Info, ObjId, SigRef, Type, TypeId, VarKind, identical, is_basic, under,
-};
+use gotypes::{Basic, ChanDir, Info, ObjId, SigRef, Type, TypeId, VarKind};
 
+use crate::ask::{identical, is_basic, under};
 use crate::assign::{assignment, init_var};
 use crate::assignments::assign_var;
 use crate::built::{Built, kind};
@@ -87,7 +86,7 @@ pub fn range_stmt(check: &mut Checker<'_>, inner: Ctxt, id: Id<RangeStmt>) {
 /// operand `x`. A clause that cannot range over it, or that has a
 /// variable too many, is reported and has no types or one less.
 fn key_val_of(check: &mut Checker<'_>, x: &Operand, s: &RangeStmt) -> KeyVal {
-    let what = |check: &Checker<'_>| operand_text(check, x);
+    let what = |check: &mut Checker<'_>| operand_text(check, x);
     let (place, code, msg, types) = match range_key_val(check, x.typ) {
         Err(cause) => {
             let colon = if cause.is_empty() { "" } else { ": " };
@@ -188,10 +187,11 @@ fn assign(check: &mut Checker<'_>, lhs: ExprId, (typ, over_int): (TypeId, bool),
 ///
 /// The cause why nothing ranges over the type, which is empty where
 /// Go gives none.
-fn range_key_val(check: &Checker<'_>, orig: TypeId) -> Result<KeyVal, String> {
+fn range_key_val(check: &mut Checker<'_>, orig: TypeId) -> Result<KeyVal, String> {
     let int = Some(Basic::Int.id());
+    let lang = check.env.lang;
     let allows = |since: Since| {
-        if check.env.lang.allows(since) {
+        if lang.allows(since) {
             Ok(())
         } else {
             Err(format!("requires {} or later", since.name()))
@@ -227,9 +227,9 @@ fn range_key_val(check: &Checker<'_>, orig: TypeId) -> Result<KeyVal, String> {
 /// # Errors
 ///
 /// The cause why the function is no iterator.
-fn yielded(check: &Checker<'_>, sig: SigRef) -> Result<KeyVal, String> {
-    let store = &*check.store;
+fn yielded(check: &mut Checker<'_>, sig: SigRef) -> Result<KeyVal, String> {
     let bad = |cause: &str| Err(format!("{ITERATOR}{cause}"));
+    let store = &*check.store;
     let sig = store.types.signature(sig);
     let &[parameter] = store.types.vars(sig.params) else {
         return bad("wrong argument count");
@@ -237,7 +237,8 @@ fn yielded(check: &Checker<'_>, sig: SigRef) -> Result<KeyVal, String> {
     if !store.types.vars(sig.results).is_empty() {
         return bad("unexpected results");
     }
-    let under_yield = type_of(check, parameter).and_then(|typ| under(store, typ));
+    let under_yield = type_of(check, parameter).and_then(|typ| under(check.store, typ));
+    let store = &*check.store;
     let Some((under_yield, Type::Signature(func))) =
         under_yield.map(|typ| (typ, store.types.get(typ)))
     else {
@@ -251,16 +252,17 @@ fn yielded(check: &Checker<'_>, sig: SigRef) -> Result<KeyVal, String> {
     }
     let results = store.types.vars(func.results);
     let result = type_at(results, 0).filter(|_| results.len() == 1);
-    if !result.is_some_and(|result| identical(store, result, Basic::Bool.id())) {
-        return if result.is_some_and(|result| is_basic(store, result, Info::BOOLEAN)) {
+    let (key_val, variadic) = ([type_at(params, 0), type_at(params, 1)], func.variadic);
+    if !result.is_some_and(|result| identical(check.store, result, Basic::Bool.id())) {
+        return if result.is_some_and(|result| is_basic(check.store, result, Info::BOOLEAN)) {
             bad("yield func returns user-defined boolean, not bool")
         } else {
             bad("yield func does not return bool")
         };
     }
-    if func.variadic {
+    if variadic {
         let func = type_text(check, under_yield);
         return Err(format!("yield func of type {func} cannot be variadic"));
     }
-    Ok([type_at(params, 0), type_at(params, 1)])
+    Ok(key_val)
 }

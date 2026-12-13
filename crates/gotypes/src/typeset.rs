@@ -1,6 +1,7 @@
 //! The type set of an interface: Go's `typeset.go`.
 
 use std::borrow::Cow;
+use std::sync::OnceLock;
 
 use crate::compare::{Compare, Env, In};
 use crate::id::{IfaceRef, ObjId, TypeId};
@@ -10,7 +11,7 @@ use crate::nesting::Nesting;
 use crate::predicates::comparable_type;
 use crate::store::Store;
 use crate::terms::{Terms, Typed, intersect, union};
-use crate::types::{Term, Type};
+use crate::types::{Places, Term, Type};
 use crate::watch::Found;
 
 /// The type set of an interface that is being computed.
@@ -192,7 +193,8 @@ fn element(cx: &mut Compare<'_>, typ: In, index: u32, all: &mut Gathered) -> Opt
     let watch = cx.store().types.watch();
     // Only at a place in the source that a checker reads does Go ask
     // whether the Go version has the element.
-    let early = watch.is_early() && cx.store().types.interface(all.interface).placed;
+    let placed = cx.store().types.interface(all.interface).places == Places::Present;
+    let early = watch.is_early() && watch.notes() && placed;
     if let Some((interface, env)) = cx.interface(typ) {
         if cx.is_type_param(typ) {
             cx.fail();
@@ -310,6 +312,10 @@ pub fn type_set(store: &Store, interface: TypeId) -> Option<&TypeSet> {
     let Type::Interface(at) = store.types.get(interface) else {
         return None;
     };
+    // Nearly every set that is asked for is kept already.
+    if let Some(set) = store.types.type_set(at).and_then(OnceLock::get) {
+        return Some(set);
+    }
     match Compare::new(store).interface_set(at, Env::NONE) {
         Cow::Borrowed(set) => Some(set),
         Cow::Owned(_) => None,
@@ -320,7 +326,9 @@ pub fn type_set(store: &Store, interface: TypeId) -> Option<&TypeSet> {
 /// is kept already: what Go's checker does for each interface type of
 /// the source once the declarations are checked.
 pub fn settle_type_set(store: &Store, interface: TypeId) {
-    if let Type::Interface(at) = store.types.get(interface) {
+    if let Type::Interface(at) = store.types.get(interface)
+        && store.types.type_set(at).and_then(OnceLock::get).is_none()
+    {
         Compare::new(store).interface_set(at, Env::NONE);
     }
 }

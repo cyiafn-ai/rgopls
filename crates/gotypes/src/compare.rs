@@ -92,18 +92,12 @@ pub enum Seat {
 
 impl PartialEq for Seat {
     fn eq(&self, other: &Self) -> bool {
-        match (*self, *other) {
-            (Self::Free(a), Self::Free(b)) => a == b,
-            (
-                Self::Fresh { binder, index, .. },
-                Self::Fresh {
-                    binder: other,
-                    index: place,
-                    ..
-                },
-            ) => binder == other && index == place,
-            (Self::Free(_), Self::Fresh { .. }) | (Self::Fresh { .. }, Self::Free(_)) => false,
-        }
+        // Where the constraint is read tells no two seats apart.
+        let key = |seat: Self| match seat {
+            Self::Free(typ) => (Some(typ), 0, 0),
+            Self::Fresh { binder, index, .. } => (None, binder, index),
+        };
+        key(*self) == key(*other)
     }
 }
 
@@ -355,7 +349,7 @@ impl<'s> Compare<'s> {
                 (Some(under), None) => Some(In::plain(under)),
                 // An instance is read as it is itself.
                 (Some(under), Some(_)) => Some(at.inner(under)),
-                (None, None) => late::under(types, declared).map(In::plain),
+                (None, None) => late::under(self.store, declared, at.typ).map(In::plain),
                 (None, Some(inst)) => self.unexpanded(at.typ, inst),
             };
         }
@@ -399,10 +393,17 @@ impl<'s> Compare<'s> {
             self.store.instances.want(Need::Bound(param));
             return;
         };
+        let types = &self.store.types;
         if found.env == Env::NONE
-            && let Type::Interface(interface) = self.store.types.get(found.typ)
+            && let Type::Interface(interface) = types.get(found.typ)
+            && let Some(set) = types.type_set(interface)
+            && set.get().is_none()
         {
-            Compare::new(self.store).interface_set(interface, Env::NONE);
+            // The sets that are being computed stay known: the
+            // constraint may be one of them.
+            let mut inner = Compare::new(self.store);
+            inner.computing.clone_from(&self.computing);
+            inner.interface_set(interface, Env::NONE);
         }
     }
 
@@ -433,6 +434,11 @@ impl<'s> Compare<'s> {
 
     /// The type set of an interface read in `env`. The one of an
     /// interface as the store has it is computed once and kept.
+    ///
+    /// A set that is computed inside another is kept and held
+    /// (`Watch::leave`): when the outermost needed an instance, the
+    /// sets inside it are forgotten before it is run again
+    /// (`Arena::forget_held`), so that it finds everything again.
     pub fn interface_set(&mut self, at: IfaceRef, env: Env) -> Cow<'s, TypeSet> {
         let store = self.store;
         let interface = store.types.interface(at);
@@ -444,26 +450,36 @@ impl<'s> Compare<'s> {
             env
         };
         let kept = store.types.type_set(at).filter(|_| env == Env::NONE);
-        if let Some(set) = kept.and_then(|kept| kept.get()) {
+        let watch = store.types.watch();
+        if let Some(set) = kept.and_then(|kept| kept.get()).map(Cow::Borrowed) {
             // Go panics for the set of an interface that embeds one
             // whose set it panicked for.
             if set.broken {
                 self.fail();
             }
-            return Cow::Borrowed(set);
+            return set;
         }
         if self.computing.contains(&(at, env)) {
             return Cow::Borrowed(&TOP);
         }
         self.computing.push((at, env));
+        // The first interface of a question says whether a checker
+        // hears what is found, as the `Checker` that Go's computation
+        // hands on to the interfaces inside.
+        let first = self.computing.len() == 1;
+        let noted = first.then(|| watch.note(interface.live && env == Env::NONE));
+        let mark = watch.enter();
         let was = self.broken.replace(false);
         let mut set = compute(self, at, env);
         set.broken |= self.broken.get();
         self.broken.set(was || set.broken);
         self.computing.pop();
-        // A set that was computed without an instance it needed is not
-        // the set, so it is not kept.
-        match kept.filter(|_| store.instances.pending().is_none()) {
+        if let Some(noted) = noted {
+            watch.note(noted);
+        }
+        let needed = store.instances.pending().is_some();
+        let whole = watch.leave(mark, kept.map(|_| at), needed);
+        match kept.filter(|_| whole) {
             Some(kept) => Cow::Borrowed(kept.get_or_init(|| set)),
             None => Cow::Owned(set),
         }

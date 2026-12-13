@@ -5,16 +5,16 @@
 use goconstant::make_int64;
 use gosyntax::ast::{ExprId, Field, FieldList, Id, TypeSpec};
 use gotypes::{
-    Basic, Info, ObjId, Type, TypeId, as_named, declare_alias, declare_named, is_basic,
-    is_type_param, is_valid, set_rhs, settle_bound, settle_declared, settled, type_params,
-    type_set, under,
+    Basic, Info, ObjId, TypeId, as_named, declare_alias, declare_named, is_type_param, is_valid,
+    set_rhs, type_params,
 };
 
+use crate::ask::{is_basic, type_set, under};
 use crate::assign::{init_const, init_var, new_target};
 use crate::assignments::init_vars;
 use crate::checker::Checker;
 use crate::code::Code;
-use crate::cycles::{rhs_of, valid_cycle, valid_type};
+use crate::cycles::{rhs_of, valid_cycle};
 use crate::declinfo::{Decl, Declares};
 use crate::delayed::{Delayed, later};
 use crate::expr::expr;
@@ -24,6 +24,7 @@ use crate::report::{at, error, span};
 use crate::tparams::{collect_type_params, open_scope};
 use crate::typesets::{resume, settle};
 use crate::typexpr::{defined_type, type_expr, var_type};
+use crate::validtype::valid_type;
 use crate::version::Since;
 
 /// Checks every object of the package scope: Go's `packageObjects`.
@@ -215,7 +216,7 @@ pub fn type_decl(check: &mut Checker<'_>, obj: ObjId, id: Id<TypeSpec>) {
     } else {
         declare_named(check.store, obj)
     };
-    check.declared.push(typ);
+    check.store.instances.needs_cleanup(typ);
     let outer = check.env.scope;
     if let Some(list) = spec.type_params {
         open_scope(check, id);
@@ -258,10 +259,9 @@ pub fn valid_type_decl(check: &mut Checker<'_>, obj: ObjId, file: usize, written
         return;
     }
     check.enter(file);
-    let constraint = settled(check.store, |store| {
-        let set = under(store, rhs).and_then(|under| type_set(store, under));
-        set.is_some_and(|set| !set.is_method_set())
-    });
+    let under = under(check.store, rhs);
+    let set = under.and_then(|under| type_set(check.store, under));
+    let constraint = set.is_some_and(|set| !set.is_method_set());
     if constraint {
         let what = format!("using type constraint {}", type_text(check, rhs));
         check.verify_version(span(check, written), Since::Go1_18, &what);
@@ -350,19 +350,4 @@ pub fn const_decl(
         expr(check, &mut x, init);
     }
     init_const(check, obj, &mut x);
-}
-
-/// Finds what every type of the declarations stands for, which the
-/// declarations left open until it was asked: Go's `cleanup`.
-pub fn cleanup(check: &mut Checker<'_>) {
-    for at in 0..check.declared.len() {
-        let Some(&typ) = check.declared.get(at) else {
-            break;
-        };
-        if matches!(check.store.types.get(typ), Type::TypeParam(_)) {
-            settle_bound(check.store, typ);
-        } else {
-            settle_declared(check.store, typ);
-        }
-    }
 }

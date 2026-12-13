@@ -4,9 +4,10 @@
 use goconstant::{Kind, make_from_literal};
 use gosyntax::ast::{BasicLit, ExprId, Id, StarExpr};
 use gosyntax::token::Token;
-use gotypes::{Basic, List, Type, is_generic, is_typed, under};
+use gotypes::{Basic, List, Type, is_generic, is_typed};
 use gounicode::lossy;
 
+use crate::ask::under;
 use crate::assert::type_assert;
 use crate::binary::binary;
 use crate::built::{Built, Unchecked, kind};
@@ -57,6 +58,7 @@ pub enum ExprKind {
 /// `rawExpr`. The answer says whether it may stand as a statement.
 /// Unless `generic` allows it, a generic type without type arguments
 /// is an error.
+#[inline]
 pub fn raw_expr(check: &mut Checker<'_>, x: &mut Operand, e: ExprId, generic: bool) -> ExprKind {
     let mut what = ExprKind::Statement;
     nested(check, |checker| {

@@ -12,8 +12,9 @@
 //! Go has it.
 
 use gosyntax::ast::{ExprId, FieldList, Id, InterfaceType, Pos};
-use gotypes::{Found, IfaceRef, ObjId, Type, identical, under};
+use gotypes::{Found, IfaceRef, ObjId, Type};
 
+use crate::ask::{identical, under};
 use crate::checker::{Checker, Env};
 use crate::code::Code;
 use crate::decl::type_of;
@@ -48,6 +49,9 @@ pub struct Written {
 /// written, counted among its embedded elements.
 fn element_pos(check: &Checker<'_>, interface: IfaceRef, element: u32) -> Pos {
     let faces = &check.faces;
+    // An interface made by putting type arguments into one of the
+    // source has the places of that one.
+    let interface = check.store.types.written(interface);
     let found = faces.binary_search_by_key(&interface, |face| face.interface);
     let face = found.ok().and_then(|at| faces.get(at));
     let pos = face.and_then(|face| {
@@ -111,7 +115,8 @@ fn early(check: &mut Checker<'_>, interface: IfaceRef, element: u32, constraint:
     let Some(&typ) = typ else {
         return;
     };
-    let union = under(store, typ).filter(|&below| matches!(store.types.get(below), Type::Union(_)));
+    let union = under(check.store, typ)
+        .filter(|&below| matches!(check.store.types.get(below), Type::Union(_)));
     let what = if constraint {
         format!("embedding constraint interface {}", type_text(check, typ))
     } else {

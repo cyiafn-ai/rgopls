@@ -69,6 +69,6 @@ fn one_package_in_full() {
     let version = std::env::var("GOCHECK_VERSION").unwrap_or_default();
     let groups = groups(source.split(' ')).unwrap();
     let parts =
-        answer(&version, &groups).unwrap_or_else(|unbuilt| [(); 8].map(|()| unbuilt.clone()));
+        answer(&version, &groups).unwrap_or_else(|unbuilt| [(); 9].map(|()| unbuilt.clone()));
     std::fs::write(out, parts.join("\n--\n")).unwrap();
 }

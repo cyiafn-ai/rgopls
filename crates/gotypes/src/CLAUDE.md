@@ -67,6 +67,8 @@
 - `watch.rs` is `Watch` and `Found`: what a checker that reads source
   tells the computation of a type set (its package and the Go
   version) and hears from it (what Go's checker reports there).
+  It also knows which type sets were kept inside a computation that
+  has not ended whole (`leave`, `take_held`).
 - `identical.rs` is `identical` and `identical_ignore_tags`: Go's
   `comparer`. Both answer two equal ids and two basic types at once
   (`at_once`), before they make a `Compare`. The unifier shares `Pair`, the two interfaces a
@@ -115,7 +117,13 @@
   `Need`, what a question needed that was not made yet, of an
   instance or of the constraint of a checker's type parameter
   (`Need::Bound`), and the stray: a need that no `settled` fulfilled
-  (`begin`, `take_stray`).
+  (`begin`, `take_stray`). The first need of a question is the one
+  that is kept, so things are made in Go's order. It also keeps the
+  method that an instance waits for (`wait_for`, `take_awaited`)
+  and which expansions run inside each other (`enter`, `runs`,
+  `each_made_the_next`). `Checking` is what it knows of the
+  checker that is at work: its context, where the instances that
+  are made now are asked for, and what needs its cleanup.
 - `typehash.rs` is the hash of an instance, by which a context finds
   it: Go's `instanceHash` and the hashing mode of its type writer.
 - `subst.rs` is `Subst`, which puts types in place of type parameters
@@ -161,9 +169,11 @@
   arguments.
 - `uninferred.rs` is `Uninferred`, why nothing was inferred, with
   `Known` and `Wording` and the text of Go's error for each.
-- `expand.rs` is `expand`, which gives an instance its underlying
-  type, and `settled` and `fulfil`, which ask a question again after
-  making what it needed: Go's `Named.Underlying` for an instance.
+- `expand.rs` is `unpack`, which gives an instance its right-hand
+  side, `expand`, which finds its underlying type from there, and
+  `settled` and `fulfil`, which ask a question again after making
+  what it needed: Go's `Named.unpack`, `expandRHS` and
+  `resolveUnderlying`.
 - `methods.rs` is the methods of a defined type: `num_methods` and
   `expand_method`, which makes a method of an instance, and for the
   crate `listed` and `search`, which read them for a question. Go's
@@ -227,7 +237,8 @@ the questions must be able to keep an answer through `&Store`. `Types`
 has `Late` cells (each an `AtomicU32`) beside the tables, one for
 each defined type and each alias up to the last one that
 `declare_named` or `declare_alias` made: `under` and `actual` of
-`late.rs` read the field first and then the cell, and
+`late.rs` read the field first and then the cell (`under` answers
+from the cell before it walks), and
 `settle_declared` moves the cell into the field when the checker is
 done. A type of a constructor never touches a cell, and a store in
 which nothing is declared late has none, which a check of a package
@@ -363,7 +374,7 @@ starts, nothing is noted and no place of a method is kept.
 `settle_type_set` computes a set that nobody asked for yet, which
 Go's checker does for every interface type once the declarations are
 checked. Go asks for the Go version only where the interface has
-places for its elements: `Interface::placed` marks the interfaces a
+places for its elements: `Interface::places` marks the interfaces a
 checker read from source, and one that `settle_bound` makes around a
 constraint has none, so its element is never left out. An embedded
 constraint of another package than the one the watch reads, a
@@ -506,12 +517,85 @@ An answer that is read without `settled` is Go's when
 `store.instances.pending()` is none afterwards. A type set that is
 computed while an instance is wanted is not kept.
 
+`settled` costs a question that needs nothing two loads and a store:
+`Instances::begin` clears the need and says whether a stale one was
+there, the question runs once, and `fulfil`, which is cold and out
+of line, is only reached when `wants` says that something is
+needed. A checker asks most questions about basic types and about
+defined types that were asked about before, so `identical_at_once`,
+the kept answer in `late::under` and the kept set in `type_set`
+answer before any `Compare` is made. Measured on the checker's
+older benchmark cases, the questions through `settled` cost between
+1.8% fewer and 1.3% more instructions than the plain questions
+before instances.
+
 `expand` substitutes the type arguments in the underlying type of the
 generic type, gives the methods of an interface that have the generic
 type for a receiver the instance instead, and follows aliases and
 defined types to a type that is neither. An instance that Go panics
 for is marked `failed`, is not tried again, and makes every question
 that reads it fail, which `Compare::broken` says.
+
+A checker makes its instances while the generic types are still
+being declared, so Go's two steps are two here: `unpack` substitutes
+the type arguments in the right-hand side of the generic type (the
+`rhs` of a late-declared one, the underlying type of any other) and
+gives the instance that right-hand side, and the underlying type is
+found from the right-hand sides when it is asked (`resolved`), with
+every instance on the way unpacked and every defined type on the way
+keeping the answer. An expansion deeper than `DEEPEST` stops and is
+noted (`take_deep`): this crate follows no deeper. Where every
+instance on the way was made by the expansion around it
+(`each_made_the_next`), each with larger type arguments, Go goes on
+for longer than anyone waits before its stack overflows, and the
+types are stuck; expansions that go into type arguments, which were
+made before, end. Three more ways never come back in Go and stick:
+an instance that is unpacked while it is being unpacked, where Go
+waits for its own lock (`runs`); a way of right-hand sides that
+meets a second instance of one generic type with the same
+right-hand side, which goes on to ever new instances (`source` in
+`resolved`); and a method that a checker's instance cannot make,
+where Go panics.
+
+A method of an instance is made from the method of its generic
+type, and a checker may not have read the declaration of that one
+yet. Go's `expandMethod` reads it right there. `expand_method`
+leaves the place of the method open and notes the method
+(`wait_for`), `fulfil` ends the asking, and the checker takes the
+method (`take_awaited`), reads its declaration and asks again. A
+method that is awaited and never taken is a stray. Without a live
+checker a method that has no type fails, as Go panics.
+
+`Instances::check` notes that a checker is at work and `checked`
+that it is done (`Checking`). What is made meanwhile is made for the
+checker, as Go's types have a `check`: an instance is `live`, an
+interface that a substitution makes is `live` too and its type set
+tells the checker what it finds, and both are noted for the cleanup
+in the order they are made (`needs_cleanup`, `cleaner`: Go's
+`cleaners`). An instance remembers where it was asked for
+(`Instance::pos`, said with `Instances::at`), which is where a
+cycle through it is reported. Once the checker has let an instance
+go (`live` false), expanding it makes what it makes without the
+checker (`Instances::work`): no cleanup, no report, and an interface
+that is made then has places only if it was copied from one that
+has (`place_as`, `written`).
+
+A type set that is computed inside another is kept in its cell at
+once, and the `Watch` notes the interface as held (`leave`). When the
+outermost computation ends whole, the held sets stay. When it needed
+an instance that was not expanded, what was found since it began is
+forgotten, and `settled` empties the cells of the held sets before
+it asks again (`Types::forget_held`), so the computation runs again
+after the expansion and finds the same things once. Nothing is
+cloned on the way: a set inside another is borrowed from its cell.
+
+`verify` is Go's `Checker.verify` for the type arguments of an
+instance: each constraint with the arguments in place, then
+`implements::check` with `Rule::constraint(early)`. `early` is a
+checker in a file before go1.20, where a type that is comparable
+only by the newer rule does not satisfy `comparable`
+(`Unmet::Later`, `T to satisfy comparable requires go1.20 or
+later`).
 
 `Subst` is Go's `subster`. It returns the id it was given when nothing
 in a type changed, as Go returns the same pointer, and `changed` is
@@ -574,7 +658,8 @@ until nothing is. A lookup wants the one method it finds
 whose methods are never selected makes none. A method set wants all
 methods of an instance (`Need::Methods`), as Go's asks for each, so
 it is asked once more for each instance in it, the first time only.
-The last need of a question is the one that is kept.
+The first need of a question is the one that is kept, so that
+things are made in the order Go makes them.
 
 A defined type that is no instance takes the short way in both: its
 list is read as it is, after one test of `inst`. `as_defined` reads

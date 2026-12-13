@@ -6,8 +6,9 @@ use goconstant::{
 };
 use gosyntax::ast::{ExprId, Pos, Tree};
 use gosyntax::token::Token;
-use gotypes::{Basic, Info, Type, TypeId, is_basic, is_typed, under};
+use gotypes::{Basic, Info, Type, TypeId, is_typed};
 
+use crate::ask::{is_basic, under};
 use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
@@ -150,9 +151,9 @@ fn unrounded(x: &Value, typ: Basic) -> Option<Value> {
 /// The value of the constant `x` in the basic type `typ`, or the
 /// code of the error for a value the type cannot hold: Go's
 /// `representation`.
-pub fn representation(check: &Checker<'_>, x: &Operand, typ: Basic) -> Result<Value, Code> {
+pub fn representation(check: &mut Checker<'_>, x: &Operand, typ: Basic) -> Result<Value, Code> {
     representable_const(check, &x.val, typ).map_err(|_whole| {
-        let from = |info| is_basic(check.store, x.typ, info);
+        let mut from = |info| is_basic(check.store, x.typ, info);
         if !from(Info::NUMERIC) || !typ.info().any(Info::NUMERIC) {
             Code::InvalidConstVal
         } else if !from(Info::INTEGER) && typ.info().any(Info::INTEGER) {

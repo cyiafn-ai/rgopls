@@ -364,10 +364,14 @@ fn interface_of(store: &mut Store, bound: TypeId) -> Option<TypeId> {
 /// The implicit interface of the one type `bound`.
 fn implicit_interface(store: &mut Store, bound: TypeId) -> Option<TypeId> {
     let wrapped = new_interface(store, &[], &[bound])?;
+    // Go computes its type set with the checker of the type
+    // parameter, which hears what is found.
+    let live = store.instances.checker().is_some();
     if let Type::Interface(at) = store.types.get(wrapped)
         && let Some(interface) = store.types.interface_mut(at)
     {
         interface.implicit = true;
+        interface.live = live;
     }
     Some(wrapped)
 }

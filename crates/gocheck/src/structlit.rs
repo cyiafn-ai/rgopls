@@ -7,12 +7,12 @@ use std::ops::Bound;
 
 use gosyntax::ast::{CompositeLit, ExprId, Id, Ident, KeyValueExpr};
 use gosyntax::token::is_exported;
-use gotypes::{
-    Lookup, ObjId, ObjKind, Object, Path, Struct, TypeId, deref, lookup_field_or_method, under,
-};
+use gotypes::{Lookup, ObjId, ObjKind, Object, Path, Struct, TypeId, deref};
 
+use crate::ask::{lookup_field_or_method, under};
 use crate::assign::assignment;
 use crate::built::{Built, kind};
+use crate::builtins::under_of_plain;
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::expr::generic_expr;
@@ -176,7 +176,7 @@ fn keyed(
 fn key_field(check: &mut Checker<'_>, key: Id<Ident>, target: Target) -> Option<(ObjId, Path)> {
     let name = ident_text(check, key);
     let wanted = (Some(check.pkg), name);
-    let found = lookup_field_or_method(check.store, target.under, false, wanted);
+    let found = lookup_field_or_method(check, target.under, false, wanted);
     let Lookup::Found {
         obj,
         index,
@@ -219,12 +219,12 @@ fn key_field(check: &mut Checker<'_>, key: Id<Ident>, target: Target) -> Option<
 
 /// The names of the fields on the way `index` from the struct type
 /// `typ`, joined with dots: Go's `fieldPath`.
-fn field_path(check: &Checker<'_>, mut typ: TypeId, index: &[u32]) -> String {
-    let store = &*check.store;
+fn field_path(check: &mut Checker<'_>, mut typ: TypeId, index: &[u32]) -> String {
     let mut names = Vec::with_capacity(index.len());
     for &at in index {
-        let (pointee, _) = deref(store, typ);
-        let under = under(store, pointee).map(|under| store.types.get(under));
+        let (pointee, _) = deref(check.store, typ);
+        let under = under_of_plain(check, pointee);
+        let store = &*check.store;
         let Some(gotypes::Type::Struct(fields)) = under else {
             break;
         };
@@ -233,9 +233,13 @@ fn field_path(check: &Checker<'_>, mut typ: TypeId, index: &[u32]) -> String {
         let Some(field) = field.and_then(|&field| store.objects.get(field)) else {
             break;
         };
-        names.push(store.names.get(field.name));
+        names.push(field.name);
         typ = field.typ.unwrap_or(typ);
     }
+    let names: Vec<&str> = names
+        .iter()
+        .map(|&name| check.store.names.get(name))
+        .collect();
     names.join(".")
 }
 

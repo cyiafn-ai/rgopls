@@ -7,7 +7,10 @@
 - `generics.rs` makes the file of the case of generic types: 1,000
   declarations of generic struct, map, slice, function and interface
   types and aliases with their constraints, none of which is given
-  type arguments.
+  type arguments, and the file of the case of instances: 1,000
+  declarations of generic struct, map and slice types, variables and
+  literals of their instances, struct types that embed and hold
+  instances, and values that select through them.
 - `imports.rs` makes the two files of the case of imports, a package
   of 125 groups of declarations and one of 1,000 declarations that
   use them, and the file of the case of package `unsafe`, 1,000

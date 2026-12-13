@@ -423,6 +423,11 @@ type U[P any] struct{ f [len(struct{ a, b int }{}.a)]P }`,
 	// The character U+FDD0, which is no error in a text, in the
 	// messages of errors, also beside a subscript.
 	"var x int = \"\xef\xb7\x90\"\nvar y int = \"\xef\xb7\x90\xe2\x82\x81\"\nvar z\xef\xb7\x90 int = \"\"",
+	// A constraint with comparable beside a struct whose field has
+	// the type of the constrained type parameter, or of one whose
+	// constraint leads back: the type set asks for itself.
+	`type V[P interface{ comparable; struct{ x P } | int }] struct{}
+type W[P interface{ comparable; struct{ x Q } }, Q interface{ comparable; struct{ y P } }] struct{}`,
 }
 
 // genericPackages are packages with generic types and constraints

@@ -5,10 +5,10 @@
 use gosyntax::ast::{ExprId, Tree};
 use gosyntax::token::Token;
 use gotypes::{
-    Basic, List, Qualifier, Term, Type, TypeId, append, identical, is_type_param, is_valid,
-    overlapping_term, type_set, type_string, under,
+    Basic, List, Qualifier, Term, Type, TypeId, append, is_type_param, is_valid, type_string,
 };
 
+use crate::ask::{identical, overlapping_term, type_set, under};
 use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
@@ -140,14 +140,13 @@ fn term_text(check: &Checker<'_>, term: Term) -> String {
 /// underlying type, or an interface that a union cannot have. Nothing
 /// for a term that is in order, and for an interface in any case, so
 /// `Err` is what Go goes on from to the next term.
-fn term_error(check: &Checker<'_>, term: Term, below: TypeId) -> Result<(), Option<String>> {
-    let store = &*check.store;
+fn term_error(check: &mut Checker<'_>, term: Term, below: TypeId) -> Result<(), Option<String>> {
     let typ = type_text(check, term.typ);
-    let interface = matches!(store.types.get(below), Type::Interface(_));
+    let interface = matches!(check.store.types.get(below), Type::Interface(_));
     if term.tilde && interface {
         return Err(Some(format!("invalid use of ~ ({typ} is an interface)")));
     }
-    if term.tilde && !identical(store, below, term.typ) {
+    if term.tilde && !identical(check.store, below, term.typ) {
         let below = type_text(check, below);
         return Err(Some(format!(
             "invalid use of ~ (underlying type of {typ} is {below})"
@@ -156,16 +155,18 @@ fn term_error(check: &Checker<'_>, term: Term, below: TypeId) -> Result<(), Opti
     if !interface {
         return Ok(());
     }
-    let set = type_set(store, below);
+    let set = type_set(check.store, below);
+    let set = set.map(|set| (!set.methods.is_empty(), set.comparable));
     let text = term_text(check, term);
+    let store = &*check.store;
     let comparable = store.objects.get(store.universe.comparable);
-    Err(if set.is_some_and(|set| !set.methods.is_empty()) {
+    Err(if set.is_some_and(|(methods, _)| methods) {
         Some(format!(
             "cannot use {text} in union ({text} contains methods)"
         ))
     } else if comparable.is_some_and(|comparable| comparable.typ == Some(term.typ)) {
         Some("cannot use comparable in union".to_owned())
-    } else if set.is_some_and(|set| set.comparable) {
+    } else if set.is_some_and(|(_, comparable)| comparable) {
         Some(format!(
             "cannot use {text} in union ({text} embeds comparable)"
         ))

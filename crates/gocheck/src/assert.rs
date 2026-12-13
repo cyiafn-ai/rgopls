@@ -2,8 +2,9 @@
 //! `TypeAssertExpr` and its `typeAssertion`.
 
 use gosyntax::ast::{ExprId, Id, TypeAssertExpr};
-use gotypes::{TypeId, assertion_lacks, is_interface, is_valid, missing_cause};
+use gotypes::{TypeId, is_valid, missing_cause, settled};
 
+use crate::ask::{assertion_lacks, is_interface};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::cycles::is_complete;
@@ -68,11 +69,14 @@ pub fn type_assertion(
     (e, kind): (ExprId, Assertion),
 ) {
     declare_wanted(check, (typ, x.typ), Asker::Assertion);
-    let store = &*check.store;
-    let Some(lacking) = assertion_lacks(store, x.typ, typ) else {
+    let Some(lacking) = assertion_lacks(check.store, x.typ, typ) else {
         return;
     };
-    let cause = missing_cause(store, typ, &lacking, check.qualifier()).unwrap_or_default();
+    let qualifier = check.qualifier();
+    let cause = settled(check.store, |store| {
+        missing_cause(store, typ, &lacking, qualifier)
+    });
+    let cause = cause.unwrap_or_default();
     let asserted = expr_text(check, Some(e));
     let typ = type_text(check, typ);
     let msg = match kind {

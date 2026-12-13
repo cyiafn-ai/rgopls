@@ -425,6 +425,42 @@ func (c *checked) typesOf() string {
 	return strings.Join(out, "\n")
 }
 
+// instances lists the instances of generic types that the source
+// writes: where the name of the generic type is, the type arguments,
+// the instance and the type under it, which go/types finds when it
+// is asked. "panics" stands for the type under an instance that
+// go/types cannot expand.
+func (c *checked) instances() string {
+	var out []string
+	c.walk(func(n ast.Node) {
+		id, ok := n.(*ast.Ident)
+		if !ok {
+			return
+		}
+		inst, ok := c.info.Instances[id]
+		if !ok {
+			return
+		}
+		var targs []string
+		for i := range inst.TypeArgs.Len() {
+			targs = append(targs, types.TypeString(inst.TypeArgs.At(i), nil))
+		}
+		out = append(out, fmt.Sprintf("%s [%s] %s under %s", c.at(id.Pos()), strings.Join(targs, ", "),
+			types.TypeString(inst.Type, nil), under(inst.Type)))
+	})
+	return strings.Join(out, "\n")
+}
+
+// under is the text of the type under a type, or "panics".
+func under(typ types.Type) (text string) {
+	defer func() {
+		if recover() != nil {
+			text = "panics"
+		}
+	}()
+	return types.TypeString(typ.Underlying(), nil)
+}
+
 // idents lists the objects that a map of the result holds for the
 // identifiers.
 func (c *checked) idents(of map[*ast.Ident]types.Object) string {
@@ -477,8 +513,8 @@ func (c *checked) scopes() string {
 // the errors, the expressions, the identifiers that declare, the
 // identifiers that use, the scopes, the objects without a name with
 // the scopes of the function types, the type sets of the interface
-// types, and the selections, each shortened by itself so that a
-// difference names its part.
+// types, the selections, and the instances of generic types, each
+// shortened by itself so that a difference names its part.
 func observeCheck(_ string, program []string) (answer string) {
 	version := strings.TrimPrefix(program[0], "v=")
 	var sources []string
@@ -515,7 +551,7 @@ func observeCheck(_ string, program []string) (answer string) {
 	if c == nil {
 		return unbuilt
 	}
-	parts := []string{c.errors(), c.typesOf(), c.idents(c.info.Defs), c.idents(c.info.Uses), c.scopes(), c.implicits(), c.sets(), c.selections()}
+	parts := []string{c.errors(), c.typesOf(), c.idents(c.info.Defs), c.idents(c.info.Uses), c.scopes(), c.implicits(), c.sets(), c.selections(), c.instances()}
 	if full {
 		return strings.Join(parts, "\n--\n")
 	}

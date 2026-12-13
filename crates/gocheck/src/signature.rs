@@ -4,13 +4,16 @@
 use gosyntax::ast::{
     Ellipsis, ExprId, Field, FieldList, FuncType, Id, Ident, Pos, StarExpr, unparen,
 };
-use gotypes::{List, Name, ObjId, Object, Signature, Type, TypeId, VarKind, new_scope};
+use gotypes::{
+    Basic, List, Name, ObjId, Object, Signature, Type, TypeId, VarKind, new_scope, type_params,
+    unpack,
+};
 
 use crate::built::{Built, Unchecked, kind};
 use crate::checker::Checker;
 use crate::code::Code;
 use crate::delayed::{Delayed, later};
-use crate::operand::Mode;
+use crate::operand::{Mode, type_text};
 use crate::report::{error, soft_error, span};
 use crate::resolve::ident_text;
 use crate::scope::declare;
@@ -89,7 +92,9 @@ fn collect_recv(check: &mut Checker<'_>, recv: Id<FieldList>) -> Option<Param> {
     }
     let field = *fields.first()?;
     let id = written.id(0);
+    let base = receiver_base(tree, field.ty).0;
     let typ = var_type(check, field.ty);
+    let typ = not_instantiated(check, typ, base);
     let names = tree.list(field.names);
     if let (true, Some(&extra)) = (names.len() > 1, names.last()) {
         let msg = "method has multiple receivers".to_owned();
@@ -112,7 +117,6 @@ fn collect_recv(check: &mut Checker<'_>, recv: Id<FieldList>) -> Option<Param> {
         (None, var)
     };
     let file = check.env.file;
-    let base = receiver_base(tree, field.ty).0;
     later(
         check,
         Delayed::ValidRecv {
@@ -122,6 +126,42 @@ fn collect_recv(check: &mut Checker<'_>, recv: Id<FieldList>) -> Option<Param> {
         },
     );
     Some((name, var))
+}
+
+/// What the pointer type `typ` points to in the end, however many
+/// pointers lead there, and any other type itself: Go's `unpointer`,
+/// which looks through no name.
+fn unpointer(check: &Checker<'_>, mut typ: TypeId) -> TypeId {
+    while let Type::Pointer(base) = check.store.types.get(typ) {
+        typ = base;
+    }
+    typ
+}
+
+/// The receiver type `typ`, or the invalid type with an error at
+/// `base` if an alias on the way to its base type stands for an
+/// instance: no method is declared for one.
+fn not_instantiated(check: &mut Checker<'_>, typ: TypeId, base: ExprId) -> TypeId {
+    let mut at = unpointer(check, typ);
+    while let Type::Alias(alias) = check.store.types.get(at) {
+        let rhs = check.store.types.alias(alias).and_then(|alias| alias.rhs);
+        let Some(rhs) = rhs else {
+            break;
+        };
+        at = unpointer(check, rhs);
+        // Go asks for the type parameters, which unpacks an instance.
+        unpack(check.store, at);
+        let named = matches!(check.store.types.get(at), Type::Named(_) | Type::Alias(_));
+        if named && !type_params(check.store, at).is_empty() {
+            let msg = format!(
+                "cannot define new methods on instantiated type {}",
+                type_text(check, at)
+            );
+            error(check, span(check, base), Code::InvalidRecv, msg);
+            return Basic::Invalid.id();
+        }
+    }
+    typ
 }
 
 /// The base type of the receiver type `written` without parentheses,

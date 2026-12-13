@@ -3,9 +3,10 @@
 //! what is no function.
 
 use gosyntax::ast::{CallExpr, ExprId};
-use gotypes::{Basic, Builtin, Signature, Type, TypeId, type_set, under};
+use gotypes::{Basic, Builtin, Signature, Type, TypeId};
 
 use crate::arguments::{Params, arguments, generic_expr_list};
+use crate::ask::{type_set, under};
 use crate::assign::new_target;
 use crate::builtins::builtin;
 use crate::checker::Checker;
@@ -80,7 +81,7 @@ fn called(check: &mut Checker<'_>, x: &mut Operand, call: CallExpr, e: ExprId) -
         | Mode::CommaErr
         | Mode::CgoFunc => {
             // Go asks for the core type, which is the type under
-            // the operand's as long as no type parameter is built.
+            // the operand's: no operand has a type parameter as its type.
             let under = under(check.store, x.typ).map(|under| check.store.types.get(under));
             if let Some(Type::Signature(sig)) = under {
                 let sig = check.store.types.signature(sig);
@@ -201,7 +202,9 @@ fn convert(
 
 /// Whether `typ` is an interface that is more than a set of
 /// methods, which only a constraint can be.
-fn only_constrains(check: &Checker<'_>, typ: TypeId) -> bool {
-    let set = under(check.store, typ).and_then(|under| type_set(check.store, under));
-    set.is_some_and(|set| !set.is_method_set())
+fn only_constrains(check: &mut Checker<'_>, typ: TypeId) -> bool {
+    let Some(under) = under(check.store, typ) else {
+        return false;
+    };
+    type_set(check.store, under).is_some_and(|set| !set.is_method_set())
 }

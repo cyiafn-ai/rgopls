@@ -55,15 +55,23 @@ takes the `Checker`, because a type has one `impl` block here.
   is declared twice: Go's `declare`.
 - `decl.rs` checks a declaration, also from the middle of another:
   Go's `packageObjects`, `objDecl`, `constDecl`, `varDecl`,
-  `typeDecl`, `isImportedConstraint` and `cleanup`.
+  `typeDecl` and `isImportedConstraint`.
+- `cleanup.rs` is what the checker does with the types it made once
+  every declaration is checked: Go's `cleanup` and the `cleanup` of
+  each kind of type.
 - `tparams.rs` is a type parameter list: Go's `collectTypeParams`,
   `bound` and `declareTypeParam`, and the scope of the list.
 - `delayed.rs` is `Delayed`, a check that waits until every
   declaration is checked, Go's `later` and `processDelayed`, and
   `validVarType`.
 - `cycles.rs` is the declarations that lead back to themselves: Go's
-  `directCycles`, `validCycle`, `cycleError`, `isComplete` and
-  `validType`, and `on_the_path`, the cycle that a size asks for.
+  `directCycles`, `validCycle`, `cycleError` and `isComplete`,
+  `Member`, a declaration or an instance on the way of a cycle, and
+  `on_the_path`, the cycle that a size asks for.
+- `validtype.rs` is the types that would hold a value of themselves:
+  Go's `validtype.go`, with the instances on the way.
+- `mono.rs` is `Mono` and the instances that would need instances of
+  themselves without end: Go's `mono.go`.
 - `initorder.rs` is `InitOrder`, the order in which the variables get
   their values, and reports values that refer to themselves: Go's
   `initOrder`, `findPath` and `reportCycle`.
@@ -98,6 +106,18 @@ takes the `Checker`, because a type has one `impl` block here.
   `embeddedFieldIdent`, `declareInSet` and `tag`.
 - `signature.rs` is a function type as written: Go's `funcType`,
   `collectRecv`, `collectParams` and `declareParams`.
+- `instances.rs` is an instance of a generic type that the source
+  writes: what Go's `instantiatedType` does once the type arguments
+  are read (`instantiated`) and what it puts off (`check_instance`:
+  `recordInstance`, `validateTArgLen`, `verify`,
+  `mono.recordInstance`).
+- `ask.rs` is the questions about types that can meet an instance
+  that is not expanded yet (`under`, `identical`, `is_basic`, the
+  lookups and more), each asked through `gotypes::settled`. The
+  lookups take the checker: they read the declaration of a method
+  that an instance waits for and ask again (`with_methods`).
+  A question about a basic type meets no instance and is answered
+  before `settled` (`basic`, `gotypes::identical_at_once`).
 - `interfaces.rs` is an interface type as written: Go's
   `interfaceType`, and the interface with one element that a
   constraint such as `~int` stands for.
@@ -184,10 +204,9 @@ type parameters, and functions and methods without type parameters,
 with every statement and every expression. A generic type whose
 type parameter is named in the length of an array, other than as the
 whole length, is declined by `built`: only there could a value have
-the type of a type parameter. A package in which Go sets out to
-make an instance of a generic type is declined while it is checked
-(`instantiated_type`), and so is a struct type with a tag that is no
-UTF-8. An interface type with more than 12 methods, two of
+the type of a type parameter. A package that gives a generic alias
+its type arguments is declined while it is checked (`instantiated`),
+and so is a struct type with a tag that is no UTF-8. An interface type with more than 12 methods, two of
 them of one name, is declined too ("Differences from Go"). Anything
 else (an import of `C`, a function with type parameters) is
 `Unchecked`, so no answer is ever half right. The
@@ -305,8 +324,8 @@ files of the module cache) and compare who asks first.
 
 ### Where Go does not come back
 
-`go/types` of Go 1.27 does not answer seven kinds of package in this
-slice:
+`go/types` of Go 1.27 does not answer seven kinds of package without
+instances:
 
 - It never ends on a used type whose ring of names goes through
   parentheses (`type A (B); type B A; var x A`). The recorder does
@@ -342,6 +361,24 @@ slice:
   an interface with a method). The lookup goes into a defined type
   once and has no memory of the others. Without `T` Go reports the
   cycle and the embedded fields are invalid.
+
+Instances add five, all `stuck` through `gotypes` ("Instances"):
+
+- It never ends on what is under a generic type that stands for an
+  instance of a generic type that stands for an instance of the
+  first again with other type arguments (`type B[Q, P any] C[B[Q,
+  Q], P]; type C[Q, P any] B[Q, *P]; var a B[int, int]`).
+- It waits for its own lock where an instance that the checker has
+  let go is unpacked and the type set of a new interface asks for
+  what is under that instance (`type U[P, Q any] func(interface{
+  ~func() | U[Q, int]; m(P) }); type B U[string, bool]`).
+- It goes on for longer than anyone waits, and then its stack would
+  overflow, where an instance that the checker has let go makes a
+  larger instance of the same generic type inside its expansion
+  (`type B[T any] interface{ m(interface{ ~B[struct{ T }] }) }`).
+- It dereferences nil in `expandMethod` for a method that an
+  instance is asked for while the signature of the method is read
+  (`func (U) n(x [unsafe.Sizeof(d.n)]int)` with `var d U[int]`).
 
 The checker here goes on and answers, and says `stuck` in `Checked`
 where Go panics or never ends: `gotypes` notes a question that Go's
@@ -597,7 +634,7 @@ version must allow go1.18, and a valid type that is not generic
 is `invalid operation: T[int] (T is not a generic type)` and the
 invalid type, whose type arguments are not read. An alias of the
 invalid type stays the alias, as Go's `isValid` reads through it.
-What a generic type gets is under "Type parameters".
+What a generic type gets is under "Instances".
 Any other expression where a type is read (a literal, an operator,
 a call, a composite literal, a slice expression) is `is not a type`,
 and the expression is checked to note what it refers to.
@@ -1073,9 +1110,10 @@ objects of that package have no place, so a clash with one names no
 
 ## Type parameters
 
-Generic types can be declared and nothing can be instantiated yet
-("What is checked so far"). What follows is how a declaration with
-type parameters is checked.
+Generic types can be declared, and a generic defined type can be
+given its type arguments where a type is written ("Instances"). No
+function has type parameters yet ("What is checked so far"). What
+follows is how a declaration with type parameters is checked.
 
 - `type_decl` puts off `valid_type_decl` first, reports the version
   the spec needs (`spec_version`: `generic type alias` at go1.23
@@ -1099,8 +1137,8 @@ type parameters is checked.
   no interface is put into an interface when the type under the type
   parameter is first asked for or at `cleanup`, whichever is first
   (`gotypes::settle_bound`, Go's `TypeParam.iface`). That interface
-  has no place: `Interface::placed` says which is which, and the
-  type sets ask for the Go version only of a placed one. So
+  has no place: `Interface::places` says which is which, and the
+  type sets ask for the Go version only of one with places. So
   `[P int]` in a file before go1.18 reports the type parameter
   alone, and `[P ~int]` also `embedding interface element ~int`.
   An `interface{}` that is written as a constraint is a type of its
@@ -1118,9 +1156,14 @@ type parameters is checked.
   asked plainly leaves a stray (`Instances::take_stray`), and
   `finish` declines such a package: a wrong answer would otherwise go
   unseen.
-- `cleanup` settles the constraint of every type parameter and
-  reports what its type set found, in the order of declaration with
-  the other types (`Checker::declared`).
+- `cleanup` (`cleanup.rs`) walks what was made for the checker in
+  the order it was made (`Instances::needs_cleanup`, Go's
+  `cleaners`; the list grows while it is walked): a type parameter
+  gets the interface of its constraint, a declared type what it
+  stands for, an interface its type set, after which it has no
+  places, and an instance is let go, so that what expands it later
+  expands it without the checker. What a type set found is reported
+  after each.
 - A generic type without type arguments is an error wherever one is
   read: as a type by the end of `type_expr` (`declared`, Go's
   `declaredType`, which names the type with its type parameters) and
@@ -1133,26 +1176,7 @@ type parameters is checked.
   operand keeps the type as its expression and gets the invalid
   type: `f(1, T(2))` reports the extra argument at `T`, and its
   types are `unknown type`.
-- `T[int]` with a generic `T` declines the package exactly where Go
-  sets out to make an instance (`check.instance`).
-  `instantiated_type` follows Go up to there: a generic alias of the
-  invalid type is the type itself, every type argument is read
-  (`typeList`) and an invalid one makes the type invalid. The
-  recorder knows that Go came that far by one of three signs: an
-  entry in `Info.Instances`, an error about the number of type
-  arguments of a generic alias (`not enough type arguments for type
-  A: have 1, want 2`), or a panic, which the record allows to be
-  declined (`mayDecline`): Go panics on an alias that is given type
-  arguments before its right-hand side is read. The count of an
-  alias declines because Go has by then written the alias and the
-  type arguments for the hash of the instance, and writing an
-  interface for a hash computes its type set: its errors come
-  earlier than they would, and a defined type that the interface
-  embeds has its underlying type from then on, also when Go finds
-  later that a value of it holds itself
-  (`type A struct{ z A }; type V[P, Q any] = interface{ A }; var _
-  V[int]` leaves `A` a struct). The slice that makes instances must
-  do what the hash does.
+- `T[int]` is read by `instantiated_type` ("Instances").
 - A type parameter cannot be an embedded field (`check_embedded`,
   with Go's other error code), a term of a union or what `~` is put
   before (`term_type`), the key of a map without `comparable` in its
@@ -1179,6 +1203,127 @@ type parameters is checked.
   byte has: `expr_text` and `source_text` write `NOT_UTF8` for them
   and note it in `Checker::not_utf8`, and `handle` turns them into
   U+FFFD.
+
+## Instances
+
+`T[int]` where a type is read makes the instance of the generic
+defined type `T`, as Go's `instantiatedType`: the version is asked
+(`type instantiation` needs go1.18), a generic alias of the invalid
+type is the type itself, a type that is not generic is an error,
+every type argument is read (`typeList`) and an invalid one makes
+the type invalid. `instantiated` then makes the instance in the
+context of the checker (`gotypes::instance`), which finds one that
+was made of the same type with identical arguments again, and puts
+`Delayed::Instance` off.
+
+- The instance is not expanded where it is made: the generic type
+  may be half declared, and `type T[P any] struct{ f *T[*P] }` would
+  never end. It gets its right-hand side when it is unpacked and
+  what is under it when that is asked (`gotypes::unpack`,
+  `gotypes::expand`), as in Go. A plain question of `gotypes` about
+  a type that leads to an instance without an underlying type
+  answers without it and notes the need; `gotypes::settled` expands
+  and asks again. So every question of the checker that can meet an
+  instance is asked through `settled`: the functions of `ask.rs`
+  take `&mut Store` and do, a function with several questions of
+  `gotypes` wraps them in one `settled` (`converts`, `unmet_cause`,
+  `incomparable_field`, `may_convert`, the sizes), and a function that asks takes
+  `&mut Checker`. A question that was asked plainly and needed an
+  instance leaves a stray, and `finish` declines the package
+  (`take_stray`); an expansion that goes too deep declines it as
+  `Deep` (`take_deep`), unless the types are stuck: expansions that
+  each make the next never end in Go (see `gotypes`). `decline`
+  drops a `Deep` altogether once the types are stuck, because Go
+  hung or panicked before it got as deep.
+- A lookup can find a method of an instance before the checker has
+  read the declaration of the method of the generic type, from
+  which the instance makes its own. Go's `expandMethod` checks that
+  declaration inside the lookup. `gotypes` ends the question and
+  notes the method; the lookups of `ask.rs` check its declaration
+  (`obj_decl`) and ask again, so errors and cycles come in Go's
+  order, also for two embedded instances that both have the method.
+  `declare_wanted` looks each method up that way before
+  `implements` or an assertion asks. A method that is asked for
+  while its own signature is read has no receiver yet: Go panics
+  there, and the types are stuck. In this slice only a method with
+  a plain receiver, `func (T) m()` for a generic `T`, is joined to
+  a generic type; its receiver is the invalid type, and the method
+  of an instance has the instance for a receiver all the same.
+- `check_instance` runs with the checks that wait, in the file of
+  the index expression: it records the instance for the name of the
+  generic type (`FileInfo::instance`, Go's `Info.Instances`; a
+  generic type in parentheses never gets here, it is `cannot use
+  generic type T without instantiation` where it is read),
+  unpacks the instance, as Go's `TypeParams` does, reports type
+  arguments that are too few or too many at the expression, and
+  else asks `gotypes::verify` whether each satisfies its constraint.
+  The first that does not is a soft error at that argument with the
+  cause of `unmet_cause`. A file before go1.20 asks with `early`,
+  where a type that is comparable only by the newer rule is `T to
+  satisfy comparable requires go1.20 or later`. An instance with
+  the wrong number of arguments is an instance all the same, with
+  the invalid type under it.
+- `index_expr` makes an instance a type operand again when `e` reads
+  as a valid type, so `T[int](x)` is a conversion, and `new_target`
+  asks what is under the type of a value that is assigned, which
+  expands it there.
+- A method is declared for no instance: `collect_recv` follows the
+  aliases from the receiver type through any number of pointers
+  (`unpointer`), and an alias that stands for an instance is `cannot
+  define new methods on instantiated type T[int]` with the invalid
+  type for the receiver (`not_instantiated`). `T[int]` written as
+  the receiver itself is Go's receiver with type parameters, which
+  is not built.
+- `valid_type` (`validtype.rs`) keeps Go's two lists: `nest`, the
+  types whose values hold the type that is looked at, and `path`,
+  every defined type on the way. A type that is identical to one in
+  `nest` holds itself: the generic type of the first on the cycle
+  gets the invalid type for its right-hand side, and the cycle is
+  reported from `path`. A type parameter stands for the type
+  argument of the innermost instance of `nest`, which is looked at
+  with the nest as it was outside that instance. An instance is
+  unpacked on the way. The two lists live in the checker
+  (`Checker::walk`, a `Walk`), so that a declaration allocates
+  nothing for them, and a type whose right-hand side holds no
+  values of another type (`holds_values`) gets no place in them. The
+  walk starts at what the declared name stands for with aliases
+  followed, so `type V = G[int]` walks the instance once more: Go
+  reports there a type that holds itself behind a ring of another
+  type, which the walk from the ring itself never reaches.
+- A cycle can go through instances, which have no declaration:
+  `Member` of `cycles.rs` is a declaration or an instance, and a
+  report names an instance with its type arguments at the place
+  where it was asked for (`Instance::pos`). `is_complete` never
+  meets an instance on the path of the declarations, because each
+  has a type name of its own in Go. `has_var_size` puts the
+  instance itself on its path and walks the right-hand side with
+  the arguments in place (`walked`): `type S struct{ a
+  [unsafe.Sizeof(G[S]{})]int }` is `invalid recursive type S`, `S
+  refers to G[S]`, `G[S] refers to S`.
+- `mono.rs` is Go's check that the instances of a package end: each
+  type argument that names a type parameter of the package is an
+  edge to the type parameter it is given to, of weight 1 when the
+  argument wraps the parameter in a type (`assign`, noted by
+  `check_instance` after `verify` passed). A ring with weight is
+  `instantiation cycle`, reported at the type parameter with one
+  line for each edge, and only in a package without any error
+  (`monomorph`, after the unused imports). Go's vertices for
+  defined types are for types declared in generic functions, which
+  are not built.
+- An instance of a generic alias declines the package
+  (`instantiated`). The recorder knows it by an index expression
+  whose operand is a generic alias and that has an entry in
+  `Info.Instances` or a count error (`aliasGiven` in `built.go`), or
+  by a panic, which a record allows to be declined (`mayDecline`):
+  Go panics on an alias that is given type arguments before its
+  right-hand side is read. Go writes the alias and the type
+  arguments for the hash of the instance, and writing an interface
+  for a hash computes its type set: its errors come earlier than
+  they would, and a defined type that the interface embeds has its
+  underlying type from then on, also when Go finds later that a
+  value of it holds itself (`type A struct{ z A }; type V[P, Q any]
+  = interface{ A }; var _ V[int]` leaves `A` a struct). The slice
+  that makes instances of aliases must do what the hash does.
 
 ## Positions
 

@@ -5,24 +5,29 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 use goconstant::Value;
-use gosyntax::ast::{ExprId, FieldList, Id, Ident, Node, Pos, Tree};
-use gotypes::{BuildMix, ObjId, PkgId, Qualifier, ScopeId, Sizes, Store, TypeId, new_package};
+use gosyntax::ast::{ExprId, FieldList, Id, Ident, Pos, Tree};
+use gotypes::{
+    BuildMix, Checking, ObjId, PkgId, Qualifier, ScopeId, Sizes, Store, TypeId, new_package,
+};
 
 use crate::built::{Unchecked, built};
+use crate::cleanup::cleanup;
 use crate::code::Code;
 use crate::cycles::direct_cycles;
-use crate::decl::{cleanup, package_objects};
+use crate::decl::package_objects;
 use crate::declinfo::{Decl, Declares, Group};
 use crate::delayed::{Delayed, process_delayed};
 use crate::funcs::Pending;
 use crate::imports::{Importer, Imports, unused_imports};
 use crate::info::FileInfo;
 use crate::initorder::{InitOrder, init_order};
+use crate::mono::{Mono, monomorph};
 use crate::report::{Error, at, error, span};
 use crate::resolve::collect_objects;
 use crate::source::{Files, Source};
 use crate::typesets::{Written, watch};
-use crate::version::{CURRENT, Lang, asked, is_version, of_file, too_new};
+use crate::validtype::Walk;
+use crate::version::{Lang, init_versions};
 
 /// How a package is checked: Go's `types.Config`, as far as it is
 /// built.
@@ -147,9 +152,11 @@ pub struct Checker<'a> {
     /// The declarations that are being checked, the outermost first:
     /// Go's `objPath`.
     pub path: Vec<u32>,
-    /// The defined types and aliases that the declarations made, which
-    /// `cleanup` settles: Go's `cleaners`.
-    pub declared: Vec<TypeId>,
+    /// What the store knew of the checker around this one, the
+    /// caller of an importer, which gets it back at the end.
+    pub outer: Checking,
+    /// Which type parameters the instances give to which.
+    pub mono: Mono,
     /// The groups of variables that share a value.
     pub groups: Vec<Group>,
     /// The methods whose receivers name a type, until every type of
@@ -166,6 +173,8 @@ pub struct Checker<'a> {
     /// The methods of each defined type of the package, until the type
     /// is checked: Go's `methods`.
     pub methods: HashMap<ObjId, Vec<ObjId>>,
+    /// The lists of `valid_type`, kept between its walks.
+    pub walk: Walk,
     /// Whether the package declares a method that a lookup can find.
     pub any_method: bool,
     /// The order of the values of the variables.
@@ -208,6 +217,7 @@ impl<'a> Checker<'a> {
             .map_or(store.universe.scope, |pkg| pkg.scope);
         let files = Files::new(sources, store.next_pos);
         store.next_pos = files.end();
+        let outer = store.instances.check();
         Self {
             store,
             conf,
@@ -224,11 +234,13 @@ impl<'a> Checker<'a> {
             decls: Vec::new(),
             type_decls: Vec::new(),
             path: Vec::new(),
-            declared: Vec::new(),
+            outer,
+            mono: Mono::default(),
             groups: Vec::new(),
             pending: Vec::new(),
             imports: Imports::default(),
             methods: HashMap::new(),
+            walk: Walk::default(),
             used: HashSet::default(),
             panics: HashSet::default(),
             any_method: false,
@@ -313,8 +325,13 @@ impl<'a> Checker<'a> {
 
     /// Gives up the check for the reason `why`. The checker goes on,
     /// and its answer is dropped at the end.
+    ///
+    /// A depth that lies behind the place where Go panicked or
+    /// stopped answering is none that Go comes to.
     pub fn decline(&mut self, why: Unchecked) {
-        self.unchecked.get_or_insert(why);
+        if !(matches!(why, Unchecked::Deep) && self.store.types.stuck()) {
+            self.unchecked.get_or_insert(why);
+        }
     }
 
     /// The name of the object `obj`.
@@ -359,7 +376,7 @@ impl<'a> Checker<'a> {
                 );
             }
         }
-        self.init_versions();
+        init_versions(self);
     }
 
     /// Names the package `written`, as the file in hand does at
@@ -376,53 +393,24 @@ impl<'a> Checker<'a> {
         error(self, at, Code::BlankPkgName, msg);
     }
 
-    /// Reports a Go version that is newer than the checker and gives
-    /// each file its version: the second half of Go's `initFiles`.
-    fn init_versions(&mut self) {
-        let package = self.conf.go_version;
-        if is_version(package) && too_new(package) {
-            self.enter(0);
-            let lang = gover::version::lang(package);
-            let msg = format!(
-                "package requires newer Go version {lang} (application built with {CURRENT})"
-            );
-            error(self, span(self, Node::File), Code::TooNew, msg);
-        }
-        for file in self.members.clone() {
-            self.enter(file);
-            let asked = asked(self.tree(), self.src());
-            if is_version(&asked)
-                && too_new(&asked)
-                && let Some(name) = self.tree().file().name
-            {
-                let lang = gover::version::lang(&asked);
-                let msg = format!(
-                    "file requires newer Go version {lang} (application built with {CURRENT})"
-                );
-                error(self, span(self, name), Code::TooNew, msg);
-            }
-            let version = of_file(package, &asked);
-            if let Some(lang) = self.langs.get_mut(file) {
-                *lang = Lang::of(&version);
-            }
-            if let Some(info) = self.info.get_mut(file) {
-                info.set_version(version);
-            }
-        }
-        // The types were told of files that had no version yet.
-        self.told = usize::MAX;
-    }
-
     /// Ends the check: what is left pending becomes final and the
     /// package is complete, as at the end of Go's `checkFiles`.
     fn finish(mut self) -> Result<Checked, Unchecked> {
         self.info.iter_mut().for_each(FileInfo::seal);
         self.store.types.watch().read(None);
         seal(self.store, self.pkg, self.conf.go_version)?;
-        // A question about a type parameter that was asked plainly
-        // where it needed its constraint settled first.
+        self.store.instances.checked(self.outer);
+        // A question about a type parameter or an instance that was
+        // asked plainly where it needed something made first.
         if self.store.instances.take_stray() {
-            self.decline(Unchecked::Syntax);
+            self.store.types.forget_held();
+            self.unchecked = self.unchecked.or(Some(Unchecked::Syntax));
+        }
+        // Instances that expand inside each other deeper than this
+        // crate follows them. Where each made the next, Go goes on
+        // without end and the types are stuck.
+        if self.store.instances.take_deep() && !self.store.types.stuck() {
+            self.unchecked = Some(Unchecked::Deep);
         }
         self.unchecked.map_or(
             Ok(Checked {
@@ -495,5 +483,6 @@ pub fn check(
     cleanup(&mut checker);
     init_order(&mut checker);
     unused_imports(&mut checker);
+    monomorph(&mut checker);
     checker.finish()
 }

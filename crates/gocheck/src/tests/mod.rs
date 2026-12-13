@@ -4,6 +4,7 @@ mod deep;
 mod faces;
 mod imports;
 mod loading;
+mod made;
 mod order;
 mod recorded;
 mod render;

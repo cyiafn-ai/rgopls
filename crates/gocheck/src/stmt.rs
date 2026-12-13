@@ -9,10 +9,10 @@ use gosyntax::ast::{
 };
 use gosyntax::token::Token;
 use gotypes::{
-    Basic, Info, Name, ObjId, ObjKind, ScopeId, Type, TypeId, VarKind, all_basic, new_scope,
-    object_string,
+    Basic, Info, Name, ObjId, ObjKind, ScopeId, Type, TypeId, VarKind, new_scope, object_string,
 };
 
+use crate::ask::all_basic;
 use crate::assign::assignment;
 use crate::assignments::{assign_var, assign_vars, init_vars, short_var_decl};
 use crate::binary::{Operation, operate};

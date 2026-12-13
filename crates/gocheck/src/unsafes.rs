@@ -4,17 +4,18 @@
 use goconstant::make_int64;
 use gosyntax::ast::{ExprId, unparen};
 use gotypes::{
-    Basic, Builtin, Lookup, ObjId, ObjKind, Object, SelectionKind, Type, TypeId, is_empty_array,
-    is_endless, lookup_field_or_method, unalias, under,
+    Basic, Builtin, Lookup, ObjId, ObjKind, Object, SelectionKind, Store, Type, TypeId,
+    is_empty_array, is_endless, settled, unalias, unpack,
 };
 
+use crate::ask::{lookup_field_or_method, under};
 use crate::assign::assignment;
 use crate::built::{Built, Unchecked, kind};
 use crate::builtins::{INVALID_ARG, Site, record_builtin, under_of_plain};
 use crate::checker::Checker;
 use crate::code::Code;
-use crate::cycles::on_the_path;
-use crate::decl::{decl_of, on_path};
+use crate::cycles::{Member, on_the_path};
+use crate::decl::decl_of;
 use crate::expr::expr;
 use crate::ident::use_expr;
 use crate::index::{IndexRule, is_valid_index};
@@ -98,7 +99,7 @@ pub fn size(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
 /// Go measures until its stack overflows: the check is given up.
 fn measured(check: &mut Checker<'_>, typ: TypeId, aligns: bool) -> Option<i64> {
     if check.store.recursive {
-        if !aligns && is_empty_array(check.store, typ) {
+        if !aligns && settled(check.store, |store| is_empty_array(store, typ)) {
             return Some(0);
         }
         if never_measured(check, typ) {
@@ -106,18 +107,21 @@ fn measured(check: &mut Checker<'_>, typ: TypeId, aligns: bool) -> Option<i64> {
         }
     }
     let sizes = check.conf.sizes;
-    Some(if aligns {
-        sizes.alignof(check.store, typ).unwrap_or(1)
-    } else {
-        sizes.sizeof(check.store, typ).unwrap_or(0)
-    })
+    let measure = |store: &Store| {
+        if aligns {
+            sizes.alignof(store, typ).unwrap_or(1)
+        } else {
+            sizes.sizeof(store, typ).unwrap_or(0)
+        }
+    };
+    Some(settled(check.store, measure))
 }
 
 /// Whether a value of the type `typ` holds a value of a type that
 /// holds itself: Go asks for the size of each without end, and the
 /// check is given up as where Go's stack overflows.
 fn never_measured(check: &mut Checker<'_>, typ: TypeId) -> bool {
-    let endless = is_endless(check.store, typ);
+    let endless = settled(check.store, |store| is_endless(store, typ));
     if endless {
         check.decline(Unchecked::Deep);
     }
@@ -160,7 +164,7 @@ pub fn offsetof(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bo
         obj,
         index,
         indirect,
-    } = lookup_field_or_method(check.store, base, false, wanted)
+    } = lookup_field_or_method(check, base, false, wanted)
     else {
         let typ = type_text(check, base);
         let msg = format!("{INVALID_ARG}{typ} has no single field {sel}");
@@ -227,7 +231,7 @@ fn offset_found(
 
 /// What a pointer to a struct points to, and any other type itself:
 /// Go's `derefStructPtr`.
-fn deref_struct_ptr(check: &Checker<'_>, typ: TypeId) -> TypeId {
+fn deref_struct_ptr(check: &mut Checker<'_>, typ: TypeId) -> TypeId {
     if let Some(Type::Pointer(base)) = under_of_plain(check, typ)
         && let Some(Type::Struct(_)) = under_of_plain(check, base)
     {
@@ -248,10 +252,13 @@ fn offset_of(check: &mut Checker<'_>, mut typ: TypeId, index: &[u32]) -> Option<
         if check.store.recursive && never_measured(check, typ) {
             return None;
         }
+        let sizes = check.conf.sizes;
+        let offsets = settled(check.store, |store| {
+            sizes.offsetsof(store, strukt.fields.of(&store.types.pools().objs))
+        })?;
         let store = &*check.store;
         let fields = strukt.fields.of(&store.types.pools().objs);
         let at = usize::try_from(at).ok()?;
-        let offsets = check.conf.sizes.offsetsof(store, fields)?;
         let step = offsets.get(at).copied().filter(|&step| step >= 0)?;
         offset = offset.checked_add(step)?;
         let field = fields.get(at).and_then(|&field| store.objects.get(field));
@@ -263,8 +270,8 @@ fn offset_of(check: &mut Checker<'_>, mut typ: TypeId, index: &[u32]) -> Option<
 /// `unsafe.Slice(ptr, len)`.
 pub fn slice(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
     check.verify_version(span(check, call.call.fun), Since::Go1_17, "unsafe.Slice");
+    let pointer = under(check.store, x.typ);
     let store = &*check.store;
-    let pointer = under(store, x.typ);
     let base = pointer.and_then(|under| {
         if let Type::Pointer(base) = store.types.get(under) {
             Some(base)
@@ -290,8 +297,8 @@ pub fn slice(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool 
 pub fn slice_data(check: &mut Checker<'_>, x: &mut Operand, call: &Site<'_>) -> bool {
     let fun = span(check, call.call.fun);
     check.verify_version(fun, Since::Go1_20, "unsafe.SliceData");
+    let slice = under(check.store, x.typ);
     let store = &*check.store;
-    let slice = under(store, x.typ);
     let elem = slice.and_then(|under| {
         if let Type::Slice(elem) = store.types.get(under) {
             Some(elem)
@@ -353,47 +360,52 @@ fn has_var_size(check: &mut Checker<'_>, typ: TypeId) -> bool {
     walked(check, typ, &mut Vec::new())
 }
 
-/// [`has_var_size`] with the defined types of other packages that are
-/// being looked into, `foreign`: Go puts them on the path of the
-/// declarations, where this package has only its own. A package that
-/// is checked has no type that leads back to itself by value, so none
-/// is met twice; the list is there for the walk to end as Go's would.
-fn walked(check: &mut Checker<'_>, typ: TypeId, foreign: &mut Vec<ObjId>) -> bool {
+/// [`has_var_size`] with the defined types that are being looked
+/// into, `steps`: Go puts them on the path of the declarations. An
+/// instance is there under a name of its own, so the declaration of
+/// its generic type does not count for it, and it is unpacked before
+/// its right-hand side is read.
+fn walked(check: &mut Checker<'_>, typ: TypeId, steps: &mut Vec<Member>) -> bool {
     let typ = unalias(check.store, typ);
     match check.store.types.get(typ) {
         Type::Named(at) => {
             if let Some(&known) = check.store.var_sizes.get(&typ) {
                 return known;
             }
-            let Some(named) = check.store.types.named(at) else {
+            let (Some(named), Some(member)) = (check.store.types.named(at), Member::of(check, typ))
+            else {
                 return false;
             };
-            let (obj, rhs) = (named.obj, named.rhs);
-            let decl = decl_of(check, obj);
-            if on_the_path(check, (obj, decl), foreign) {
+            let obj = named.obj;
+            let decl = match member {
+                Member::Decl(obj) => decl_of(check, obj),
+                Member::Instance(_) => None,
+            };
+            if on_the_path(check, (member, decl), steps) {
                 return true;
             }
-            match decl {
-                Some(decl) => on_path(check, decl, true),
-                None => foreign.push(obj),
-            }
-            let varies = rhs.is_some_and(|rhs| walked(check, rhs, foreign)) || is_simd(check, obj);
-            match decl {
-                Some(decl) => on_path(check, decl, false),
-                None => {
-                    foreign.pop();
+            let mark = |check: &mut Checker<'_>, on: bool| {
+                if let Some(decl) = decl.and_then(|decl| check.decls.get_mut(decl)) {
+                    decl.on_path = on;
                 }
-            }
+            };
+            mark(check, true);
+            steps.push(member);
+            unpack(check.store, typ);
+            let rhs = check.store.types.named(at).and_then(|named| named.rhs);
+            let varies = rhs.is_some_and(|rhs| walked(check, rhs, steps)) || is_simd(check, obj);
+            steps.pop();
+            mark(check, false);
             check.store.var_sizes.entry(typ).or_insert(varies);
             varies
         }
-        Type::Array(array) => walked(check, array.elem, foreign),
+        Type::Array(array) => walked(check, array.elem, steps),
         Type::Struct(strukt) => {
             let fields = strukt.fields.of(&check.store.types.pools().objs).to_vec();
             let typ = |check: &Checker<'_>, field| check.store.objects.get(field)?.typ;
             fields
                 .into_iter()
-                .any(|field| typ(check, field).is_some_and(|typ| walked(check, typ, foreign)))
+                .any(|field| typ(check, field).is_some_and(|typ| walked(check, typ, steps)))
         }
         Type::TypeParam(_) => true,
         Type::Basic(_)

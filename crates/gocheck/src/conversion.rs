@@ -3,10 +3,11 @@
 
 use goconstant::{make_string, uint64_val};
 use gotypes::{
-    Basic, Info, Store, Type, TypeId, all_basic, default_type, identical, identical_ignore_tags,
-    is_basic, is_typed, unalias, under,
+    Basic, Info, Store, Type, TypeId, default_type, identical_ignore_tags, is_typed, settled,
+    unalias,
 };
 
+use crate::ask::{all_basic, identical, is_basic, under};
 use crate::assign::assignable_to;
 use crate::binary::is_plain_interface;
 use crate::checker::Checker;
@@ -25,9 +26,9 @@ const MAX_RUNE: u64 = 0x10_FFFF;
 /// An integer becomes the string of its code point. A number
 /// outside the range of an integer type stays behind as a whole
 /// number, which the error shows.
-fn const_converted(check: &Checker<'_>, x: &mut Operand, target: TypeId) -> bool {
-    let store = &*check.store;
-    let Some(Type::Basic(basic)) = under(store, target).map(|under| store.types.get(under)) else {
+fn const_converted(check: &mut Checker<'_>, x: &mut Operand, target: TypeId) -> bool {
+    let under = under(check.store, target);
+    let Some(Type::Basic(basic)) = under.map(|under| check.store.types.get(under)) else {
         return false;
     };
     match representable_const(check, &x.val, basic) {
@@ -38,7 +39,7 @@ fn const_converted(check: &Checker<'_>, x: &mut Operand, target: TypeId) -> bool
         Err(Some(whole)) => x.val = whole,
         Err(None) => {}
     }
-    if !is_basic(store, x.typ, Info::INTEGER) || !basic.info().any(Info::STRING) {
+    if !is_basic(check.store, x.typ, Info::INTEGER) || !basic.info().any(Info::STRING) {
         return false;
     }
     let point = uint64_val(&x.val).ok();
@@ -57,7 +58,7 @@ fn is_bytes_or_runes(store: &Store, typ: TypeId) -> bool {
     let Type::Slice(elem) = store.types.get(typ) else {
         return false;
     };
-    let elem = under(store, elem).map(|elem| store.types.get(elem));
+    let elem = gotypes::under(store, elem).map(|elem| store.types.get(elem));
     matches!(elem, Some(Type::Basic(basic)) if matches!(basic.kind(), Basic::Uint8 | Basic::Int32))
 }
 
@@ -65,19 +66,19 @@ fn is_bytes_or_runes(store: &Store, typ: TypeId) -> bool {
 /// array of that or a pointer to one, and the cause if the Go version
 /// of the file does not have the conversion yet. None for another
 /// type.
-fn slice_to_array(check: &Checker<'_>, elem: TypeId, tu: TypeId) -> Option<Result<(), String>> {
-    let store = &*check.store;
-    let node = store.types.get(tu);
+fn slice_to_array(check: &mut Checker<'_>, elem: TypeId, tu: TypeId) -> Option<Result<(), String>> {
+    let node = check.store.types.get(tu);
     let (array, since, what) = if let Type::Array(array) = node {
         (array, Since::Go1_20, "array")
     } else if let Type::Pointer(base) = node
-        && let Some(Type::Array(array)) = under(store, base).map(|base| store.types.get(base))
+        && let Some(Type::Array(array)) =
+            under(check.store, base).map(|base| check.store.types.get(base))
     {
         (array, Since::Go1_17, "array pointer")
     } else {
         return None;
     };
-    if !identical(store, elem, array.elem) {
+    if !identical(check.store, elem, array.elem) {
         return None;
     }
     Some(if check.env.lang.allows(since) {
@@ -98,45 +99,51 @@ fn convertible_to(check: &mut Checker<'_>, x: &Operand, target: TypeId) -> Resul
         Ok(()) => return Ok(()),
         Err(refusal) => refusal.cause,
     };
-    let store = &*check.store;
-    let (v, t) = (unalias(store, x.typ), unalias(store, target));
-    let (Some(vu), Some(tu)) = (under(store, v), under(store, t)) else {
+    let (v, t) = (unalias(check.store, x.typ), unalias(check.store, target));
+    let (Some(vu), Some(tu)) = (under(check.store, v), under(check.store, t)) else {
         return Err(cause);
     };
-    let same_under = |v, t| match (under(store, v), under(store, t)) {
+    if settled(check.store, |store| converts(store, (v, t), (vu, tu))) {
+        return Ok(());
+    }
+    if let Type::Slice(elem) = check.store.types.get(vu)
+        && let Some(answer) = slice_to_array(check, elem, tu)
+    {
+        return answer;
+    }
+    Err(cause)
+}
+
+/// Whether a value of the type `v` converts to the type `t` by a
+/// rule of Go's `convertibleTo` that asks only about the types and
+/// those under them, `vu` and `tu`.
+fn converts(store: &Store, (v, t): (TypeId, TypeId), (vu, tu): (TypeId, TypeId)) -> bool {
+    let same_under = |v, t| match (gotypes::under(store, v), gotypes::under(store, t)) {
         (Some(vu), Some(tu)) => identical_ignore_tags(store, vu, tu),
         _ => false,
     };
     if identical_ignore_tags(store, vu, tu) {
-        return Ok(());
+        return true;
     }
     if let (Type::Pointer(from), Type::Pointer(to)) = (store.types.get(v), store.types.get(t))
         && same_under(from, to)
     {
-        return Ok(());
+        return true;
     }
-    let both = |info| is_basic(store, vu, info) && is_basic(store, tu, info);
-    let string = |typ| is_basic(store, typ, Info::STRING);
-    let to_string =
-        (is_basic(store, vu, Info::INTEGER) || is_bytes_or_runes(store, vu)) && string(tu);
+    let is_basic = |typ, info| gotypes::is_basic(store, typ, info);
+    let both = |info| is_basic(vu, info) && is_basic(tu, info);
+    let string = |typ| is_basic(typ, Info::STRING);
+    let to_string = (is_basic(vu, Info::INTEGER) || is_bytes_or_runes(store, vu)) && string(tu);
     let from_string = string(vu) && is_bytes_or_runes(store, tu);
     if both(Info::INTEGER.or(Info::FLOAT)) || both(Info::COMPLEX) || to_string || from_string {
-        return Ok(());
+        return true;
     }
     // Package `unsafe`: a pointer or a `uintptr` becomes an
     // `unsafe.Pointer`, and the other way round.
     let is = |typ, basic| store.types.get(typ) == Type::Basic(basic);
     let reaches = |typ| matches!(store.types.get(typ), Type::Pointer(_)) || is(typ, Basic::Uintptr);
     let unsafe_pointer = |typ| is(typ, Basic::UnsafePointer);
-    if (reaches(vu) && unsafe_pointer(tu)) || (unsafe_pointer(vu) && reaches(tu)) {
-        return Ok(());
-    }
-    if let Type::Slice(elem) = store.types.get(vu)
-        && let Some(answer) = slice_to_array(check, elem, tu)
-    {
-        return answer;
-    }
-    Err(cause)
+    (reaches(vu) && unsafe_pointer(tu)) || (unsafe_pointer(vu) && reaches(tu))
 }
 
 /// Converts the operand `x` to the type `target`: Go's

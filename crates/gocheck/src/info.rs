@@ -8,7 +8,7 @@ use gosyntax::ast::{
     ExprId, Field, FuncType, Id, Ident, ImportSpec, SelectorExpr, Slots, StmtId, Stored, Tree,
     TypeSpec,
 };
-use gotypes::{BuildMix, ObjId, ScopeId, Selection, TypeId};
+use gotypes::{BuildMix, List, ObjId, ScopeId, Selection, TypeId};
 
 use crate::operand::Mode;
 
@@ -85,6 +85,17 @@ impl Declared {
     }
 }
 
+/// An instance of a generic type that the source writes: an entry of
+/// Go's `Info.Instances`, which has it for the name of the generic
+/// type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Instantiation {
+    /// The type arguments as they are written.
+    pub targs: List<TypeId>,
+    /// The instance.
+    pub typ: TypeId,
+}
+
 /// What the checker found in one file.
 #[derive(Debug)]
 pub struct FileInfo {
@@ -127,6 +138,9 @@ pub struct FileInfo {
     /// The package name that each import spec declares. Empty until
     /// the first one is noted.
     imports: Vec<Option<ObjId>>,
+    /// The instance that each name of a generic type is given type
+    /// arguments for.
+    instances: HashMap<Id<Ident>, Instantiation, BuildMix>,
 }
 
 impl FileInfo {
@@ -150,6 +164,7 @@ impl FileInfo {
             clause_vars: HashMap::default(),
             selections: Vec::new(),
             imports: Vec::new(),
+            instances: HashMap::default(),
         }
     }
 
@@ -257,6 +272,19 @@ impl FileInfo {
     /// name.
     pub(crate) fn record_import(&mut self, tree: &Tree, spec: Id<ImportSpec>, obj: ObjId) {
         note(&mut self.imports, tree, spec, obj);
+    }
+
+    /// The instance of the generic type that `name` names, where the
+    /// source gives it type arguments: Go's `Info.Instances`.
+    #[must_use]
+    pub fn instance(&self, name: Id<Ident>) -> Option<Instantiation> {
+        self.instances.get(&name).copied()
+    }
+
+    /// Notes the instance `made` of the generic type that `name`
+    /// names.
+    pub(crate) fn record_instance(&mut self, name: Id<Ident>, made: Instantiation) {
+        self.instances.insert(name, made);
     }
 
     /// What the selector expression `x` selects: an entry of Go's

@@ -24,7 +24,7 @@ use crate::signature::receiver_base;
 pub enum Unchecked {
     /// A file imports `C`, or has a function with type parameters, a
     /// receiver with type arguments, type arguments for a generic
-    /// type, a type parameter named in the length of an array, or an
+    /// alias, a type parameter named in the length of an array, or an
     /// interface type whose methods Go sorts in an order of its own.
     Syntax,
     /// The store has no room for another object, type or scope.

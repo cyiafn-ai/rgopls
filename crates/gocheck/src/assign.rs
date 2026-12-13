@@ -2,10 +2,11 @@
 //! and `assignment`, `initConst` and `initVar` of `assignments.go`.
 
 use gotypes::{
-    Basic, ChanDir, ObjId, Store, Type, TypeId, default_type, has_name, identical, is_interface,
-    is_typed, is_valid, resolve_under, unalias, under, unmet, unmet_cause,
+    Basic, ChanDir, ObjId, Store, Type, TypeId, default_type, has_name, is_typed, is_valid,
+    resolve_under, settled, unalias, unmet_cause,
 };
 
+use crate::ask::{identical, is_interface, under, unmet};
 use crate::binary::is_plain_interface;
 use crate::checker::Checker;
 use crate::code::Code;
@@ -17,7 +18,7 @@ use crate::untyped::{implicit, take};
 
 /// Whether the underlying type `under` is a pointer to an
 /// interface: Go's `isInterfacePtr`.
-fn is_interface_ptr(check: &Checker<'_>, under: TypeId) -> bool {
+fn is_interface_ptr(check: &mut Checker<'_>, under: TypeId) -> bool {
     let Type::Pointer(base) = check.store.types.get(under) else {
         return false;
     };
@@ -54,7 +55,7 @@ pub fn assignable_to(
     target: TypeId,
     explain: bool,
 ) -> Result<(), Unassignable> {
-    let store = &*check.store;
+    let store = &mut *check.store;
     let (v, t) = (unalias(store, x.typ), unalias(store, target));
     if !is_valid(store, t) || identical(store, v, t) {
         return Ok(());
@@ -73,32 +74,35 @@ pub fn assignable_to(
         return Ok(());
     }
     let interface = |store: &Store, typ| matches!(store.types.get(typ), Type::Interface(_));
-    if interface(store, tu) || is_interface_ptr(check, tu) {
+    if interface(check.store, tu) || is_interface_ptr(check, tu) {
         declare_wanted(check, (v, t), Asker::Implements { cause: explain });
-        let store = &*check.store;
-        let Some(lacking) = unmet(store, v, t, false) else {
+        let Some(lacking) = unmet(check.store, v, t, false) else {
             return Ok(());
         };
-        let cause = explain
-            .then(|| unmet_cause(store, (v, t), &lacking, false, check.qualifier()))
-            .flatten();
+        let qualifier = check.qualifier();
+        let cause = explain.then(|| {
+            settled(check.store, |store| {
+                unmet_cause(store, (v, t), &lacking, false, qualifier)
+            })
+        });
+        let cause = cause.flatten();
         return Err(Unassignable {
             code: Code::InvalidIfaceAssign,
             cause: cause.unwrap_or_default(),
         });
     }
-    if interface(store, vu) {
+    if interface(check.store, vu) {
         declare_wanted(check, (t, v), Asker::Implements { cause: false });
         if unmet(check.store, t, v, false).is_none() {
             return Err(Unassignable::because("need type assertion".to_owned()));
         }
     }
-    let store = &*check.store;
     // A channel that sends and receives can become one that does
     // less, unless both types have names.
-    if let (Type::Chan(from), Type::Chan(to)) = (store.types.get(vu), store.types.get(tu))
+    if let (Type::Chan(from), Type::Chan(to)) =
+        (check.store.types.get(vu), check.store.types.get(tu))
         && from.dir == ChanDir::SendRecv
-        && identical(store, from.elem, to.elem)
+        && identical(check.store, from.elem, to.elem)
     {
         return if unnamed {
             Ok(())
@@ -119,8 +123,8 @@ pub fn assignable_to(
 /// a declared type keeps from it what it stands for: a type that is
 /// later found to be inside itself is invalid only if nothing asked
 /// before.
-pub fn new_target(check: &Checker<'_>, typ: TypeId) {
-    resolve_under(check.store, typ);
+pub fn new_target(check: &mut Checker<'_>, typ: TypeId) {
+    settled(check.store, |store| resolve_under(store, typ));
 }
 
 /// Checks that the operand `x` can be assigned to a variable of the

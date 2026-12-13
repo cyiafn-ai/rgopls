@@ -168,20 +168,12 @@ func utf8Tag(lit *ast.BasicLit) bool {
 // function declarations have no type parameters and no receiver with
 // type arguments, no length of an array inside a generic type names
 // a type parameter of it, their statements, expressions and types
-// are of the kinds of plain, go/types made no instance of a generic
-// type and counted no type arguments for one, and no struct type that it reached has a tag that is no
-// UTF-8. The syntax is asked before go/types is
+// are of the kinds of plain, go/types set out to make no instance of
+// a generic alias (aliasGiven), and no struct type that it reached
+// has a tag that is no UTF-8. The syntax is asked before go/types is
 // (plainFiles).
 func built(c *checked) bool {
-	// An instance of a generic type: the Rust checker makes none yet
-	// and declines the package where go/types makes one or sets out
-	// to, which for a generic alias ends in an error about the number
-	// of its type arguments: by then go/types has written the alias
-	// for the hash of the instance and so computed type sets.
-	ok := len(c.info.Instances) == 0 && !slices.ContainsFunc(c.errs, func(e types.Error) bool {
-		return strings.HasPrefix(e.Msg, "not enough type arguments for type ") ||
-			strings.HasPrefix(e.Msg, "too many type arguments for type ")
-	})
+	ok := !c.aliasGiven()
 	c.walk(func(n ast.Node) {
 		if written, _ := n.(*ast.StructType); written != nil && written.Fields != nil {
 			if _, reached := c.info.Types[written]; reached {
@@ -192,6 +184,54 @@ func built(c *checked) bool {
 		}
 	})
 	return ok
+}
+
+// indexed is the operand of an index expression, of either kind, or
+// nil for another node.
+func indexed(n ast.Node) ast.Expr {
+	switch n := n.(type) {
+	case *ast.IndexExpr:
+		return n.X
+	case *ast.IndexListExpr:
+		return n.X
+	}
+	return nil
+}
+
+// aliasGiven reports whether go/types set out to make an instance of
+// a generic alias, which the Rust checker does not make yet: it
+// declines the package where go/types calls its instance for an
+// alias. go/types then either made the instance, which is in
+// Info.Instances, or counted the type arguments and found too many
+// or too few, which is an error at the index expression. By then it
+// has written the alias for the hash of the instance and so computed
+// type sets.
+func (c *checked) aliasGiven() bool {
+	counted := map[token.Pos]bool{}
+	for _, e := range c.errs {
+		if strings.HasPrefix(e.Msg, "not enough type arguments for type ") ||
+			strings.HasPrefix(e.Msg, "too many type arguments for type ") {
+			counted[e.Pos] = true
+		}
+	}
+	given := false
+	c.walk(func(n ast.Node) {
+		x := indexed(n)
+		if x == nil {
+			return
+		}
+		alias, _ := c.info.Types[x].Type.(*types.Alias)
+		if alias == nil || alias.TypeParams().Len() == 0 || alias.TypeArgs().Len() != 0 {
+			return
+		}
+		name, _ := x.(*ast.Ident)
+		if sel, _ := x.(*ast.SelectorExpr); sel != nil {
+			name = sel.Sel
+		}
+		_, made := c.info.Instances[name]
+		given = given || made || counted[n.Pos()]
+	})
+	return given
 }
 
 // endless is the answer for a package on which go/types may never

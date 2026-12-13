@@ -9,20 +9,25 @@
   the package of `GOCHECK_ONE` and `GOCHECK_VERSION` to the file of
   `GOCHECK_OUT`, to be put beside Go's `-run` answer.
 - `render.rs` writes the answer of the checker as the recorder writes
-  Go's: its `Writer` writes each of the eight parts of a record.
+  Go's: its `Writer` writes each of the nine parts of a record.
 - `loading.rs` is the packages of a record: `groups` reads them from
   the words, and `answer` checks them into one store, the last
   first, with an importer that knows the ones checked and package
-  `unsafe`, and gives the eight parts for the first, or one of the
+  `unsafe`, and gives the nine parts for the first, or one of the
   words below.
 - `sets.rs` writes the seventh part, the type sets of the interface
   types as written: `type_sets`.
+- `made.rs` writes the ninth part, the instances of generic types
+  that the source writes: `written` finds them, `unders` asks for
+  the type under each, which expands it as the recorder's question
+  does, and `instances` writes them.
 - `ring.rs` is `names_ring`, the recorder's rule for the packages on
   which Go may never end.
 - `recorded.tsv`, `recorded2.tsv` and `recorded3.tsv` are what the
   recorder wrote with `-gate hand`, the first 1,200 records, the next
-  800 and the rest: Go's answers for the 1,288 packages written by
-  hand, each at two Go versions. `random.tsv`, `random2.tsv` and
+  800 and the rest: Go's answers for the 1,421 packages written by
+  hand, each at two Go versions, and for 3 at a version of their
+  own. `random.tsv`, `random2.tsv` and
   `random3.tsv` are what it wrote with `-gate random`, 400 each of
   1,200 random packages. They are six files because one may not pass
   a million bytes.
@@ -75,7 +80,7 @@ can import it, the packages are checked from the last to the first,
 and the answer is the one for the first. A place in the file `b` of
 the second package is written `1b` and the offset. Each package must
 be answered: the word for the first that is not is the word of the
-record. The answer is one word or eight parts. The words are
+record. The answer is one word or nine parts. The words are
 `unbuilt` for a package outside the slice, `endless` for one on which
 Go may never end (`names_ring` here says the same without checking),
 `overflow` for one on which Go's stack overflows, which is what
@@ -89,7 +94,7 @@ checker declines when it reaches it (a call of something named like
 a built-in function or of what may be a value of a function type, a
 tag that is no UTF-8) is recorded with `unbuilt` as a second answer,
 because nobody knows whether Go would have reached that place. The
-eight parts have ` | ` between them: the errors (position, reach, code,
+nine parts have ` | ` between them: the errors (position, reach, code,
 soft or not, message), each expression that has a record (reach,
 mode, type, value), the identifiers that declare, the identifiers
 that use, the scopes with their objects, each followed by the scopes
@@ -100,9 +105,12 @@ fields that declare a variable without a name and the function types
 with their scopes, then the type set of every interface
 type that is written with an element (where it is written, its
 methods in order with their places, its terms or `all`, and whether
-it is comparable), and at the end what every selector expression
+it is comparable), then what every selector expression
 selects (its reach, Go's text of the selection, the object, the way
-to it and whether a pointer was followed). A variable is written with the number of its kind
+to it and whether a pointer was followed), and at the end the
+instances of generic types (where the name of the generic type
+stands, the type arguments, the instance, and the type under it or
+`panics` where Go panics for it). A variable is written with the number of its kind
 (`kind=4` is a parameter, 5 a result, 6 a field) and `embedded`. A
 part over 64 bytes is its hash and its length, so a difference is
 found with `one_package_in_full`.

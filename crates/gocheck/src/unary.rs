@@ -3,8 +3,9 @@
 use goconstant::{Kind, make_unknown, unary_op};
 use gosyntax::ast::{ExprId, UnaryExpr, unparen};
 use gosyntax::token::Token;
-use gotypes::{ChanDir, Info, Type, TypeId, all_basic, is_basic, under};
+use gotypes::{ChanDir, Info, Type, TypeId, settled};
 
+use crate::ask::{all_basic, is_basic, under};
 use crate::built::{Built, kind};
 use crate::checker::Checker;
 use crate::code::Code;
@@ -95,7 +96,8 @@ pub fn unary(check: &mut Checker<'_>, x: &mut Operand, unary: UnaryExpr, e: Expr
     }
     // The complement of an unsigned value stays in its type.
     let unsigned = is_basic(check.store, x.typ, Info::UNSIGNED);
-    let bits = unsigned.then(|| check.conf.sizes.sizeof(check.store, x.typ));
+    let sizes = check.conf.sizes;
+    let bits = unsigned.then(|| settled(check.store, |store| sizes.sizeof(store, x.typ)));
     let bits = bits.flatten().map_or(0, |bytes| bytes.saturating_mul(8));
     let prec = usize::try_from(bits).unwrap_or(0);
     x.val = unary_op(op, &x.val, prec).unwrap_or_else(|_| make_unknown());
@@ -136,8 +138,8 @@ fn receive(check: &mut Checker<'_>, x: &mut Operand) {
 /// from, with `recv`, or sent to: Go's `chanElem`. Anything else is
 /// reported at `at`.
 pub fn chan_elem(check: &mut Checker<'_>, at: Span, x: &Operand, recv: bool) -> Option<TypeId> {
-    let store = &*check.store;
-    let chan = under(store, x.typ).map(|under| store.types.get(under));
+    let chan = under(check.store, x.typ);
+    let chan = chan.map(|under| check.store.types.get(under));
     let refused = if recv {
         ChanDir::SendOnly
     } else {

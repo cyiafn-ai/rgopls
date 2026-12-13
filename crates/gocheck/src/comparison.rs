@@ -2,11 +2,9 @@
 
 use goconstant::{compare as compare_values, make_bool};
 use gosyntax::token::Token;
-use gotypes::{
-    Basic, Info, Type, TypeId, all_basic, comparable, default_type, has_nil, incomparable_field,
-    is_valid, under,
-};
+use gotypes::{Basic, Info, Type, TypeId, default_type, incomparable_field, is_valid, settled};
 
+use crate::ask::{all_basic, comparable, has_nil, under};
 use crate::assign::assignable_to;
 use crate::checker::Checker;
 use crate::code::Code;
@@ -39,19 +37,22 @@ impl Refusal {
 
 /// Why values of the type `typ` cannot be compared, or nothing for
 /// Go's words about the operator: Go's `incomparableCause`.
-fn incomparable_cause(check: &Checker<'_>, typ: TypeId) -> String {
-    let store = &*check.store;
-    match under(store, typ).map(|under| store.types.get(under)) {
+fn incomparable_cause(check: &mut Checker<'_>, typ: TypeId) -> String {
+    let under = under(check.store, typ);
+    match under.map(|under| check.store.types.get(under)) {
         Some(Type::Slice(_) | Type::Signature(_) | Type::Map(_)) => {
             format!("{} can only be compared to nil", kind_of(check, typ))
         }
         Some(Type::Array(_)) => format!("{} cannot be compared", type_text(check, typ)),
-        Some(Type::Struct(_)) => incomparable_field(store, typ).map_or_else(String::new, |field| {
-            format!(
-                "struct containing {} cannot be compared",
-                type_text(check, field)
-            )
-        }),
+        Some(Type::Struct(_)) => {
+            let field = settled(check.store, |store| incomparable_field(store, typ));
+            field.map_or_else(String::new, |field| {
+                format!(
+                    "struct containing {} cannot be compared",
+                    type_text(check, field)
+                )
+            })
+        }
         Some(_) | None => String::new(),
     }
 }
@@ -73,9 +74,8 @@ fn comparable_operands(
             cause: format!("mismatched types {x} and {y}"),
         });
     }
-    let store = &*check.store;
     if !matches!(op, Token::Eql | Token::Neq) {
-        let ordered = |typ| all_basic(store, typ, Info::ORDERED);
+        let mut ordered = |typ| all_basic(check.store, typ, Info::ORDERED);
         return match (ordered(x.typ), ordered(y.typ)) {
             (true, true) => Ok(()),
             (first, _) => Err(Refusal::undefined(first)),
@@ -83,14 +83,14 @@ fn comparable_operands(
     }
     if x.is_nil() || y.is_nil() {
         let other = if x.is_nil() { y.typ } else { x.typ };
-        return if has_nil(store, other) {
+        return if has_nil(check.store, other) {
             Ok(())
         } else {
             Err(Refusal::undefined(true))
         };
     }
     for (at_second, typ) in [(false, x.typ), (true, y.typ)] {
-        if !comparable(store, typ) {
+        if !comparable(check.store, typ) {
             return Err(Refusal {
                 at_second,
                 code: Code::UndefinedOp,

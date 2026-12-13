@@ -104,7 +104,7 @@ fn declare_param(check: &mut Checker<'_>, name: Id<Ident>, scope_pos: Pos) -> Ty
     let object = Object::new(ObjKind::TypeName, pos, Some(check.pkg), text);
     let obj = check.store.objects.push(object);
     let param = declare_type_param(check.store, obj);
-    check.declared.push(param);
+    check.store.instances.needs_cleanup(param);
     declare(check, check.env.scope, Some(name), obj, scope_pos);
     param
 }
