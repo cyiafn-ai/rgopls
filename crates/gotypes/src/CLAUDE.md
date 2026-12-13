@@ -44,8 +44,11 @@
   always about a basic type, and the short way took 17 in 100 of its
   instructions away.
 - `typestring.rs` is the text of a type: Go's `typestring.go`, with
-  the two ways its error messages write a function type, and
-  `Qualifier`, how the package of a name is written.
+  the two ways its error messages write a function type,
+  `Qualifier`, how the package of a name is written, and
+  `file_type_string`, the text a file would write, with the names
+  its imports give to packages (x/tools' `FileQualifier`, for the
+  server's hover).
 - `typesteps.rs` is `Step`, a piece of the work of that writer, and
   what each kind of type plans.
 - `tparams.rs` is `type_params`, the type parameters of a type, and

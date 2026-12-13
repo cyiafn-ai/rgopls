@@ -113,7 +113,9 @@ pub use types::{
     TypeParam,
 };
 pub use typeset::{Method, TypeSet, settle_type_set, type_set};
-pub use typestring::{Qualifier, type_string, write_signature, write_type, write_type_params};
+pub use typestring::{
+    Qualifier, file_type_string, type_string, write_signature, write_type, write_type_params,
+};
 pub use under::{as_named, unalias, under};
 pub use unify::{Mode, Unifier};
 pub use uninferred::{Known, Uninferred, Wording};

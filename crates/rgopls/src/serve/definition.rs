@@ -11,7 +11,7 @@ use gotypes::{ObjId, ObjKind, Object};
 use jsonrpc::{Reply, ResponseError};
 use lsptypes::Value;
 
-use super::checking::{self, Held};
+use super::checking;
 use super::location::{self, Location, failed, written};
 use super::lookup::{self, Asked, Read, UNPLACED};
 use super::overlay::Overlay;
@@ -279,19 +279,14 @@ impl<W: Write + Send> Seek<'_, W> {
 /// the package of the file is checked.
 fn in_go<W: Write + Send>(server: &mut Server<W>, asked: Asked<'_>) -> Found {
     let Asked { selection, uri, .. } = asked;
-    let held: Held = match checking::package_of(server, asked.view, uri)? {
-        Ok(held) => held,
-        Err(error) => return failed(error),
-    };
+    let (target, held) = lookup::in_checked(server, &asked, |file, info, view, _| {
+        definition::of(file, info, view.typed.store(), selection)
+    })?;
     let server = &*server;
-    let Some((view, info)) = server.views.get(asked.view).zip(held.info()) else {
+    let Some(view) = server.views.get(asked.view) else {
         return failed(checking::UNCHECKED);
     };
-    let target = |file: &File| {
-        let target = definition::of(file, info, view.typed.store(), selection);
-        (!file.stuck()).then_some(target)
-    };
-    let target = match lookup::parse_go(server, uri, target) {
+    let target = match target {
         Read::Go(Some(Ok(target))) => target,
         Read::Go(Some(Err(error))) => return failed(error.to_string()),
         Read::Go(None) => return failed(STUCK),

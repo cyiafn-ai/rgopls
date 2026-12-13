@@ -291,6 +291,7 @@ name = "rgopls"
 version = "0.1.0"
 dependencies = [
  "buildconstraint",
+ "doccomment",
  "gobuild",
  "gocheck",
  "goconstant",

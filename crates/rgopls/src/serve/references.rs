@@ -304,26 +304,15 @@ impl<'a, W> Scan<'a, W> {
 /// The references to the object that the selection `asked` names in
 /// its Go file: gopls's `ordinaryReferences`.
 fn of_object<W: Write + Send>(server: &mut Server<W>, asked: Asked<'_>) -> Found {
-    let Asked { selection, uri, .. } = asked;
-    let held = match checking::package_of(server, asked.view, uri)? {
-        Ok(held) => held,
-        Err(error) => return failed(error),
-    };
-    let subject = {
-        let found = server.views.get(asked.view).zip(held.info());
-        let Some((view, info)) = found else {
-            return failed(UNCHECKED);
-        };
-        let subject = |file: &File| {
-            let subject = references::subject(file, info, view.typed.store(), selection);
-            (!file.stuck()).then_some(subject)
-        };
-        match lookup::parse_go(server, uri, subject) {
-            Read::Go(Some(subject)) => subject.map_err(lost)?,
-            Read::Go(None) => return failed(STUCK),
-            Read::Other(_) => return failed(UNCHECKED),
-            Read::Unread(error) => return failed(error),
-        }
+    let selection = asked.selection;
+    let (subject, _) = lookup::in_checked(server, &asked, |file, info, view, _| {
+        references::subject(file, info, view.typed.store(), selection)
+    })?;
+    let subject = match subject {
+        Read::Go(Some(subject)) => subject.map_err(lost)?,
+        Read::Go(None) => return failed(STUCK),
+        Read::Other(_) => return failed(UNCHECKED),
+        Read::Unread(error) => return failed(error),
     };
     let target = match subject {
         Subject::Builtin(name) => {

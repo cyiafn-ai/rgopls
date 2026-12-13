@@ -6,16 +6,14 @@ use jsonrpc::{Reply, ResponseError};
 use lsptypes::Value;
 use protocol::Range;
 
-use super::checking;
 use super::diagnostics::write_range;
 use super::location::failed;
 use super::lookup::{self, Asked, Read, UNPLACED};
 use super::server::Server;
-use crate::golang::File;
 use crate::golang::definition::Unbuilt as Beside;
-use crate::golang::hover::{self, Detail, Hover, Told, Unbuilt};
+use crate::golang::hover::{self, Detail, Form, Hover, Told, Types, Unbuilt};
 use crate::kind::Kind;
-use crate::settings::Choice;
+use crate::settings::{Choice, Text};
 
 /// What rgopls answers for the files that gopls reads with readers
 /// of its own: assembly, templates, and `go.mod` and `go.work` files,
@@ -62,7 +60,6 @@ const fn refusal(unbuilt: Unbuilt) -> &'static str {
         }
         Unbuilt::Import => "rgopls: hovers of imports are not built yet",
         Unbuilt::TypeCase => "rgopls: hovers of the cases of a type switch are not built yet",
-        Unbuilt::Expression => "rgopls: hovers of expressions are not built yet",
         Unbuilt::Constant => "rgopls: hovers of constants are not built yet",
         Unbuilt::Object => "rgopls: hovers of names are not built yet",
         Unbuilt::Beside(Beside::Unplaced) | Unbuilt::Unplaced => UNPLACED,
@@ -105,18 +102,14 @@ fn in_go<W: Write + Send>(
     if builtin(server) == Some(true) {
         return failed(BUILTIN);
     }
-    let held = match checking::package_of(server, asked.view, uri)? {
-        Ok(held) => held,
-        Err(error) => return failed(error),
-    };
-    let Some(info) = held.info() else {
-        return failed(checking::UNCHECKED);
-    };
-    let found = |file: &File| {
-        let found = hover::of(file, info, selection);
-        (!file.stuck()).then_some(found)
-    };
-    match lookup::parse_go(server, uri, found) {
+    let (found, _) = lookup::in_checked(server, &asked, |file, info, view, held| {
+        let types = Types {
+            store: view.typed.store(),
+            pkg: held.pkg(),
+        };
+        hover::of(file, info, types, selection)
+    })?;
+    match found {
         Read::Go(Some(Ok(Hover::Told(range, told)))) => Ok(Some((range, told))),
         Read::Go(Some(Ok(Hover::Nothing))) | Read::Other(_) => Ok(None),
         Read::Go(Some(Ok(Hover::Failed(error)))) => failed(error),
@@ -149,8 +142,14 @@ pub fn shown<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_, '
         return Ok(String::new());
     };
     let kind = server.options.markup();
-    let folder = server.views.get(asked.view).map(|view| &view.folder);
-    let word = folder.map_or("", |folder| folder.settings.choice(Choice::HOVER_KIND));
-    let text = told.text(Detail::named(word), kind == "markdown");
-    Ok(written(kind, &text, range))
+    let settings = server
+        .views
+        .get(asked.view)
+        .map(|view| &view.folder.settings);
+    let form = Form {
+        detail: Detail::named(settings.map_or("", |settings| settings.choice(Choice::HOVER_KIND))),
+        markdown: kind == "markdown",
+        link_target: settings.map_or("", |settings| settings.text(Text::LINK_TARGET)),
+    };
+    Ok(written(kind, &told.text(form), range))
 }

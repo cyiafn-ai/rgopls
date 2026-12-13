@@ -104,16 +104,26 @@ fn hovers_of_clauses_and_comments_are_refused() {
     refused(recorded, &cases);
 }
 
-/// gopls shows the type of an expression, the value of a constant,
-/// the character that a literal stands for and the declaration of
-/// what a name means. None of that is built.
+/// Every seed in which an editor asks for the hover of an expression
+/// that is no name and no constant: at each such expression of a
+/// file with every kind of them, in every format and with every
+/// detail, and in files that import a library by two names, by a
+/// dot, by a name before a blank import and by no name.
 #[test]
-fn hovers_of_expressions_and_names_are_refused() {
+fn the_seeds_with_hovers_of_expressions_get_the_answers_of_gopls() {
+    let recorded = include_bytes!("hoveredexpr.tsv");
+    assert_eq!(recorded::compare_on(8, recorded, answer), Ok(21));
+}
+
+/// gopls shows the value of a constant, the character that a literal
+/// stands for and the declaration of what a name means. None of that
+/// is built.
+#[test]
+fn hovers_of_constants_and_names_are_refused() {
     let recorded = include_bytes!("hovered.tsv");
     let last = r#"\\t\\t\\\"b\\\"\\n"#;
     let constant = "hovers of constants";
-    let cases: [Case<'_>; 6] = [
-        (2, last, r"\\t\\t(b)\\n", "hovers of expressions"),
+    let cases: [Case<'_>; 5] = [
         (2, last, r"\\t\\t0x10\\n", constant),
         (2, last, r"\\t\\t'b'\\n", constant),
         (2, last, r"\\t\\t(1)\\n", constant),

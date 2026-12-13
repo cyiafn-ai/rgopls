@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use gocheck::{Checked, FileInfo};
 use gomodfile::File;
+use gotypes::PkgId;
 use jsonrpc::ResponseError;
 
 use super::client::Level;
@@ -173,6 +174,11 @@ impl Held {
         &self.package
     }
 
+    /// The package among the types of the view.
+    pub fn pkg(&self) -> PkgId {
+        self.checked.pkg
+    }
+
     /// What the checker found in the file.
     pub fn info(&self) -> Option<&FileInfo> {
         self.checked.files.get(self.at)
@@ -209,6 +215,21 @@ pub fn package_of<W: Write + Send>(
         at,
         package: package.ok_or_else(unchecked)?,
     }))
+}
+
+/// The checked package of [`package_of`], with gopls's error for a
+/// file that has no package as the answer of the request.
+///
+/// # Errors
+///
+/// That error, and [`UNCHECKED`] for a package that is not checked
+/// here.
+pub fn held<W: Write + Send>(
+    server: &mut Server<W>,
+    place: usize,
+    uri: &str,
+) -> Result<Held, ResponseError<'static>> {
+    package_of(server, place, uri)?.map_err(|error| ResponseError::new(0, error))
 }
 
 /// What the checker found in the package `id` of the view at
