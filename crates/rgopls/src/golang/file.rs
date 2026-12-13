@@ -160,6 +160,18 @@ impl File {
         Mapper::with_lines(self.src(), &self.lines)
     }
 
+    /// Where the selection `selection` starts and ends in the text, as
+    /// gopls's `RangePos` gives it.
+    ///
+    /// # Errors
+    ///
+    /// gopls's, when the selection is not in the file.
+    pub fn positions(&self, selection: Range) -> Result<(Pos, Pos), MapError> {
+        let (start, end) = self.mapper().range_offsets(selection)?;
+        let pos = |offset: usize| Pos::at(u32::try_from(offset).unwrap_or(u32::MAX));
+        Ok((pos(start), pos(end)))
+    }
+
     /// The range from `start` up to `end` as an editor names it, or
     /// nothing where gopls's `PosRange` fails: a position that is not
     /// in the file, or an end before the start.

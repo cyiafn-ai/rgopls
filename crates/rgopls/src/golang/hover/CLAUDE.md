@@ -9,6 +9,13 @@ the rules as the request sees them.
   name, directives and doc links, imports, then the innermost node),
   the hover of a `return`, the literals that say what they are, and
   `Unbuilt`, what gopls shows that is not built.
+- `builtin.rs` is the hover of a built-in, gopls's `hoverBuiltin`:
+  the declaration of its name in the file that stands for
+  `builtin.go` or `unsafe.go`, printed without its doc comment with
+  the made-up types written as common ones, that doc comment, and a
+  link to `builtin`; the method of `error` as Go's `Object.String`
+  alone. `in_file` is a name of the file of the built-ins itself,
+  which gopls looks up in the universe by its text.
 - `decl.rs` is the doc comment of a declaration: gopls's
   `findDeclInfo` and `chooseDocComment`, the comment of the
   specification, of its declaration, or the one ending on the line
@@ -29,7 +36,8 @@ the rules as the request sees them.
   finds in the declaring type, the receiver of a method or the
   enclosing selector) and the variable of a type-switch case. `Sources` is what it asks of the server: the
   file that declares an object, whether it is a test variant, its
-  module, and whether `GOPRIVATE` matches a path.
+  module, whether `GOPRIVATE` matches a path, and the file of a
+  built-in.
 - `signature.rs` is gopls's `objectString`: a function with the name
   of its receiver and a space after it, a constant with its value and,
   where it differs, the expression that declares it, printed with the
@@ -50,8 +58,7 @@ sections of `formatHover` with a rule between them in Markdown.
 
 Refused by name in `name.rs`: types and package names (gopls prints
 their declarations with `format.Node` and lists methods and promoted
-fields), built-ins (gopls reads the file of the built-ins),
-doc comments that may hold a doc link (gopls appends link
+fields), doc comments that may hold a doc link (gopls appends link
 definitions), and exported package-level names, fields and methods of
 the standard library (gopls adds the "Added in" footer). gopls knows the standard library
 by a list of its package paths; rgopls takes a package outside every

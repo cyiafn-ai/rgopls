@@ -3,7 +3,8 @@
 What an editor shows when the pointer rests on a place is
 `textDocument/hover`. rgopls answers it as gopls v0.24.0 does on a
 `return`, on an expression that is no name and no constant, on a
-variable, a field, a function, a method, a constant or a label, and
+variable, a field, a function, a method, a constant, a label or a
+built-in, and
 where gopls shows nothing, for a Go file whose package it checks. Everything else gopls shows there is refused by name.
 
 ## Sub-features
@@ -31,6 +32,15 @@ where gopls shows nothing, for a Go file whose package it checks. Everything els
   name`. Links as for a variable, a method's naming its receiver type.
   At a use of a generic function: the signature of the instance, then
   ` // ` and the generic type, after a line feed past 60 bytes.
+- On a built-in: its declaration in the file of the package
+  `builtin` that the view loaded (or `unsafe.go`), with the comments
+  of its specs but not its doc comment, `IntegerType`, `FloatType`
+  and `ComplexType` written `int`, `float64` and `complex128`; its doc
+  comment; a link to `https://pkg.go.dev/builtin#name`. The method of
+  `error` is `func (error).Error() string` alone. A name of the file
+  of the built-ins itself gets the same hover where the universe has
+  that name, and `null` elsewhere. A built-in that the file does not
+  declare answers code 0, `internal error: no object for <name>`.
 - On a variable: `var name T`, written as the file names packages,
   as the signature, the text of its doc comment, and for an exported
   package-level variable a link `[`pkg.Name` on pkg.go.dev](https://pkg.go.dev/path#Name)`
@@ -54,7 +64,7 @@ where gopls shows nothing, for a Go file whose package it checks. Everything els
   a file of a kind without hovers `null`.
 - A session without a view answers code 0, `no views`, and after
   `shutdown` it is `session is shut down`.
-- On a type, a package name, a built-in, an import, the package name, a constant that gopls
+- On a type, a package name, an import, the package name, a constant that gopls
   shows, a case of a type switch, a directive
   and a doc link, and in assembly, template, `go.mod` and `go.work`
   files: code 0, `rgopls: hovers ... are not built yet`. A file of a
@@ -90,6 +100,8 @@ $C capture "$RUN" hover-var -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answer
 $C capture "$RUN" hover-same-var -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-var.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" hover-func -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-func.jsonl target/release/rgopls"
 $C capture "$RUN" hover-same-func -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-func.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" hover-builtin -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-builtin.jsonl target/release/rgopls"
+$C capture "$RUN" hover-same-builtin -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-builtin.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" hover-clear -- sh -c ': > target/verify-answers/listing'
 ```
 
@@ -146,6 +158,16 @@ Expect, in `hover-func`: id 2, on `total`, "```go\nfunc total(ts []T)
 asm() int\n```", no link since it is not exported.
 `hover-same-func` prints `same: 10 lines, the last is "exit code 0"`.
 
+Expect, in `hover-builtin`, where the file of the built-ins is the
+one `definitions-module` writes: id 2, on `len`, "```go\nfunc len(v
+int) int\n```", a rule and
+"[`len` on pkg.go.dev](https://pkg.go.dev/builtin#len)" with the
+range 12:19 to 12:22; id 3, on `int` in `(sum int)`, "```go\ntype
+int int\n```" with the link to `builtin#int`; id 4, on `len` in
+`builtin.go` itself, the answer of id 2 with the range 4:5 to 4:8.
+`hover-same-builtin` prints `same: 11 lines, the last is "exit code
+0"`.
+
 Expect, in `hover-name`: id 2, on `T` in its declaration, `rgopls:
 hovers of names of types and packages are not built yet`; id 3, on
 `lib`, the same; id 4, on the import path,
@@ -163,6 +185,7 @@ so there is no `same` drive.
   answers the refusal.
 - The recorded proof is the seed sessions of
   `crates/rgopls/src/serve/tests/hovered.tsv`, `hoveredexpr.tsv`,
-  `hoveredvar.tsv`, `hoveredfield.tsv` and `hoveredfunc.tsv`
+  `hoveredvar.tsv`, `hoveredfield.tsv`, `hoveredfunc.tsv` and
+  `hoveredbuiltin.tsv`
   and the random ones of
   `record.sh hovered`. This drive shows the binary.

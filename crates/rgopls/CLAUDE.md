@@ -123,7 +123,7 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   `dump/hoveredexpr.go` has the seeds for expressions,
   `dump/hoveredvar.go` those for variables, `dump/hoveredfield.go`
   those for fields, `dump/hoveredfunc.go` those for functions,
-  constants and labels).
+  constants and labels, `dump/hoveredbuiltin.go` those for built-ins).
   `record.sh highlight > FILE` records what gopls highlights for the
   selections of 3,000 such files, each a package of its own
   (`dump/highlight.go`, with the seeds in `dump/highlightseeds.go`),

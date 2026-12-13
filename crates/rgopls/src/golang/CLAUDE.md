@@ -49,7 +49,7 @@ can do, and asks here. An answer that needs types is handed what
   `golang.Hover` as far as it is built, which is the order gopls
   looks at a selection in, the hover of a `return`, of an
   expression that is no name and no constant and of a variable, a
-  field, a function, a constant or a label, the selections without
+  field, a function, a constant, a label or a built-in, the selections without
   one, and `Told::text`, gopls's `formatHover`. Everything else
   gopls shows is an `Unbuilt`.
 - `objectpath/` is the name of an object within its package, by
@@ -298,6 +298,24 @@ break, and a check that the function has type parameters, which every
 recorded instance has, is gone. gopls's analyzer that calls explicit
 type arguments needless publishes late and races the hovers, so the
 seeds write none it could infer.
+
+Hovers of built-ins, 2026-12-13: the same 5,000 random sessions show
+12,118 of gopls's 13,437 hovers, every built-in among them; what is
+left is refused by name (549 types and package names, 521 package
+clauses, 223 imports, 52 type-switch cases, 40 constant expressions),
+and one record differs in diagnostics, as before. The six seed
+sessions of `hoveredbuiltin.tsv` are answered as gopls answers. Of 21
+deliberate breaks of `hover/builtin.rs`, the lookup of the file and
+the request the gate catches all, after two seeds: a group whose
+names line up with tabs, which shows the tab width, and the hover of
+a name the file does not declare was made to give no error kind, so
+no break can change one. The printer's root is equal to Go on 609
+seed, 5,129 random and 8,078 standard library records (`gofmt`).
+Keystroke plus hover of `len` takes 0.31 ms against 2.24 for gopls in
+a file of 100 functions, 3.92 against 22.55 for 2,000 and 4.43
+against 15.43 in a package of 20 files of 100, with Go's own
+`builtin.go`, every answer equal to gopls's; peak 7, 24 and 22 MB
+against 128, 284 and 165.
 
 Folding:
 
