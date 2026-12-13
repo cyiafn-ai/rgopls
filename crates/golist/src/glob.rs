@@ -173,6 +173,11 @@ fn match_after_star<'n>(chunk: &[u8], name: &'n [u8], is_last: bool) -> Checked<
 
 /// Go's `path.Match`: whether the whole of `name` matches the shell
 /// pattern `pattern`.
+///
+/// # Errors
+///
+/// [`BadPattern`] where `pattern` is not well formed, as far as Go
+/// reads it before it knows the answer.
 pub fn matches(mut pattern: &[u8], mut name: &[u8]) -> Checked<bool> {
     while !pattern.is_empty() {
         let chunk = scan_chunk(pattern);

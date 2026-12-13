@@ -1,11 +1,10 @@
 //! The hover of an expression that is no name and no constant: what
 //! kind of expression it is, and its type.
 
-use gosyntax::ast::{Expr, ExprId, ImportSpec, Node, Tree};
-use gosyntax::literal::unquote_bytes;
-use gotypes::{TypeId, file_type_string};
+use gosyntax::ast::{Expr, ExprId, Node, Tree};
+use gotypes::{Spelling, TypeId, type_string};
 
-use super::{File, Hover, Told, Types, Unbuilt};
+use super::{File, Hover, Told, Types, Unbuilt, renamed};
 
 /// What kind of expression `x` is, in the words of x/tools'
 /// `astutil.NodeDescription`.
@@ -51,24 +50,6 @@ fn description(tree: &Tree, x: ExprId) -> String {
     words.to_owned()
 }
 
-/// The imports of `file` that have a name other than `_`: the import
-/// path and the name, as x/tools' `FileQualifier` gathers them.
-fn renamed(file: &File) -> Vec<(String, String)> {
-    let (tree, src) = (file.tree(), file.src());
-    let named = |spec: &ImportSpec| {
-        let name = tree.get(spec.name?).name(src);
-        let path = tree.get(spec.path).value(src);
-        // A path that is no string literal is the empty path there,
-        // which no package has.
-        let path = unquote_bytes(&path).ok()?;
-        (name != b"_").then(|| {
-            let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
-            (text(&path), text(name))
-        })
-    };
-    tree.all::<ImportSpec>().iter().filter_map(named).collect()
-}
-
 /// The hover of the expression `x` of `file`, which has the type
 /// `typ` and no value: its kind as the first sentence and its type,
 /// as the file would write it, as the documentation.
@@ -79,14 +60,10 @@ pub fn typed(file: &File, types: Types<'_>, x: ExprId, typ: TypeId) -> Hover {
         return Hover::Unbuilt(Unbuilt::Unplaced);
     };
     let renamed = renamed(file);
-    let renamed: Vec<(&str, &str)> = renamed
-        .iter()
-        .map(|(path, name)| (path.as_str(), name.as_str()))
-        .collect();
     let told = Told {
         synopsis: description(tree, x),
-        documentation: file_type_string(types.store, Some(typ), types.pkg, &renamed),
+        documentation: type_string(types.store, Some(typ), Spelling::file(types.pkg, &renamed)),
         ..Told::default()
     };
-    Hover::Told(range, told)
+    Hover::Told(range, Box::new(told))
 }

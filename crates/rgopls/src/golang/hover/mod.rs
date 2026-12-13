@@ -7,18 +7,22 @@
 //! selections that have none. What gopls shows for anything else is
 //! named by [`Unbuilt`].
 
+mod decl;
 mod expr;
+mod name;
 mod told;
 
 use gocheck::FileInfo;
 use goconstant::Kind;
 use gofmt::{Config, Mode, Source, print_bare};
-use gosyntax::ast::{BasicLit, Expr, Node, Pos, Stmt, StmtId, Tree};
+use gosyntax::ast::{BasicLit, Expr, ImportSpec, Node, Pos, Stmt, StmtId, Tree};
+use gosyntax::literal::unquote_bytes;
 use gosyntax::token::Token;
 use gotypes::{PkgId, Store};
 use protocol::{MapError, Range};
 
-pub use told::{Detail, Form, Told};
+pub use name::{Declaring, Sources};
+pub use told::{Detail, Form, Format, Told};
 
 use super::File;
 use super::definition::{self, beside_syntax};
@@ -32,6 +36,8 @@ pub struct Types<'a> {
     pub store: &'a Store,
     /// The package of the file.
     pub pkg: PkgId,
+    /// Where the objects are declared.
+    pub sources: &'a dyn Sources,
 }
 
 /// What gopls shows that is not built.
@@ -48,8 +54,19 @@ pub enum Unbuilt {
     /// An expression that is no name and has a value: gopls shows
     /// the value, or the character that a literal stands for.
     Constant,
-    /// A name that means an object.
+    /// A name that means an object other than a variable.
     Object,
+    /// A name that means a field.
+    Field,
+    /// A name inside a selection that goes through embedded fields,
+    /// which gopls looks through for the type to link to.
+    Embedded,
+    /// A name whose doc comment may hold a doc link, which gopls
+    /// resolves to a place.
+    DocLinks,
+    /// An exported name of the standard library, which gopls tells the
+    /// Go version of.
+    Std,
     /// A node of a mended tree that has no place in the file.
     Unplaced,
     /// A type that nests deeper than a thread has room to print.
@@ -64,7 +81,7 @@ pub enum Hover {
     /// gopls's error.
     Failed(&'static str),
     /// What gopls tells, and the part of the file it is about.
-    Told(Range, Told),
+    Told(Range, Box<Told>),
     /// What is not built.
     Unbuilt(Unbuilt),
 }
@@ -110,7 +127,7 @@ fn returned(file: &File, path: &[Node], stmt: StmtId) -> Hover {
         signature,
         ..Told::default()
     };
-    Hover::Told(range, told)
+    Hover::Told(range, Box::new(told))
 }
 
 /// Whether the statement that `path` ends with is a clause of a type
@@ -168,16 +185,37 @@ fn at_node(file: &File, info: &FileInfo, types: Types<'_>, path: &[Node]) -> Hov
         }
         _ => {}
     }
-    match objects::at(tree, info, path) {
-        Ok((_, Node::Expr(_))) => Hover::Unbuilt(Unbuilt::Object),
-        Ok(_) | Err(_) => Hover::Nothing,
+    if let Ok((found, Node::Expr(x))) = objects::at(tree, info, path)
+        && let Expr::Ident(id) = x.kind()
+    {
+        name::named(file, info, types, (id, &found), path)
+    } else {
+        Hover::Nothing
     }
+}
+
+/// The imports of `file` that have a name other than `_`: the import
+/// path and the name, as x/tools' `FileQualifier` gathers them.
+fn renamed(file: &File) -> Vec<(String, String)> {
+    let (tree, src) = (file.tree(), file.src());
+    let named = |spec: &ImportSpec| {
+        let name = tree.get(spec.name?).name(src);
+        let path = tree.get(spec.path).value(src);
+        // A path that is no string literal is the empty path there,
+        // which no package has.
+        let path = unquote_bytes(&path).ok()?;
+        (name != b"_").then(|| {
+            let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+            (text(&path), text(name))
+        })
+    };
+    tree.all::<ImportSpec>().iter().filter_map(named).collect()
 }
 
 /// Whether an import of `tree` holds the text from `start` up to
 /// `end`: its name, if it has one, and its path.
 fn in_import(tree: &Tree, start: Pos, end: Pos) -> bool {
-    tree.all::<gosyntax::ast::ImportSpec>().iter().any(|spec| {
+    tree.all::<ImportSpec>().iter().any(|spec| {
         let path = tree.get(spec.path);
         let from = spec.name.map_or(path.pos, |name| tree.get(name).pos);
         from <= start && end <= path.end

@@ -251,7 +251,8 @@ The steps:
 
 Ports of small Go packages that the steps use:
 
-- `glob.rs` is `path.Match` and `filepath.Glob`.
+- `glob.rs` is `path.Match` and `filepath.Glob`. The server uses
+  `path.Match` too, as `match_path`, for gopls's GOPRIVATE check.
 - `modpath.rs` is `CheckImportPath`, `CheckFilePath` and `CheckPath`
   of `golang.org/x/mod`, and the `go` command's checks of a name it
   would hand to a tool.

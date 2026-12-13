@@ -192,6 +192,36 @@ where
 /// the file.
 pub type Checked<T> = (Read<Option<T>>, Held);
 
+/// What a request that reads types has besides the file: the server,
+/// the view of the file, what the checker found in the file, and its
+/// checked package.
+pub struct At<'a, W> {
+    /// The server.
+    pub server: &'a Server<W>,
+    /// The view of the file.
+    pub view: &'a View,
+    /// What the checker found in the file.
+    pub info: &'a FileInfo,
+    /// The checked package of the file.
+    pub held: &'a Held,
+}
+
+impl<W> Clone for At<'_, W> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<W> Copy for At<'_, W> {}
+
+impl<W> std::fmt::Debug for At<'_, W> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("At")
+            .field("view", &self.view.id)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What `answer` makes of the Go file that `asked` names, its checked
 /// types and its view, with the checked package of the file: the
 /// start of every request that reads types. The answer is `None`
@@ -208,14 +238,21 @@ pub fn in_checked<W, T, F>(
 ) -> Result<Checked<T>, ResponseError<'static>>
 where
     W: Write + Send,
-    F: FnOnce(&File, &FileInfo, &View, &Held) -> T,
+    F: FnOnce(&File, At<'_, W>) -> T,
 {
     let held = checking::held(server, asked.view, asked.uri)?;
+    let server = &*server;
     let found = server.views.get(asked.view).zip(held.info());
     let Some((view, info)) = found else {
         return Err(ResponseError::new(0, checking::UNCHECKED.to_owned()));
     };
-    let answer = |file: &File| (!file.stuck()).then(|| answer(file, info, view, &held));
+    let at = At {
+        server,
+        view,
+        info,
+        held: &held,
+    };
+    let answer = |file: &File| (!file.stuck()).then(|| answer(file, at));
     let read = parse_go(server, asked.uri, answer);
     Ok((read, held))
 }

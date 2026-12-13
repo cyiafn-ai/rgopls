@@ -2,8 +2,8 @@
 
 What an editor shows when the pointer rests on a place is
 `textDocument/hover`. rgopls answers it as gopls v0.24.0 does on a
-`return`, on an expression that is no name and no constant, and
-where gopls shows nothing, for a Go file whose package it checks. Everything else gopls shows there is refused by name.
+`return`, on an expression that is no name and no constant, on a
+variable, and where gopls shows nothing, for a Go file whose package it checks. Everything else gopls shows there is refused by name.
 
 ## Sub-features
 
@@ -19,6 +19,12 @@ where gopls shows nothing, for a Go file whose package it checks. Everything els
   With `hoverKind` `SynopsisDocumentation` the text is the kind of
   expression, such as `binary + operation`; with `SingleLine` and
   `NoDocumentation` it is empty.
+- On a variable: `var name T`, written as the file names packages,
+  as the signature, the text of its doc comment, and for an exported
+  package-level variable a link `[`pkg.Name` on pkg.go.dev](https://pkg.go.dev/path#Name)`
+  after a rule. `linksInHover` false drops the link, `linkTarget`
+  changes the site. The variable of a type-switch case shows its type
+  in that clause.
 - The answer is `{"contents":{"kind":K,"value":V},"range":R}`. `K`
   is the first format the editor named in
   `textDocument.hover.contentFormat` at `initialize`, or `markdown`.
@@ -36,7 +42,7 @@ where gopls shows nothing, for a Go file whose package it checks. Everything els
   a file of a kind without hovers `null`.
 - A session without a view answers code 0, `no views`, and after
   `shutdown` it is `session is shut down`.
-- On a name, an import, the package name, a constant that gopls
+- On a name that is not a variable, a field, an import, the package name, a constant that gopls
   shows, a case of a type switch, a directive
   and a doc link, and in assembly, template, `go.mod` and `go.work`
   files: code 0, `rgopls: hovers ... are not built yet`. A file of a
@@ -68,6 +74,8 @@ $C capture "$RUN" hover-same-plain -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify
 $C capture "$RUN" hover-expr -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-expr.jsonl target/release/rgopls"
 $C capture "$RUN" hover-same-expr -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-expr.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" hover-name -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-name.jsonl target/release/rgopls"
+$C capture "$RUN" hover-var -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-var.jsonl target/release/rgopls"
+$C capture "$RUN" hover-same-var -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-var.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" hover-clear -- sh -c ': > target/verify-answers/listing'
 ```
 
@@ -107,8 +115,16 @@ len(lib.Name)`, the value `int\n` with the range 12:9 to 12:32; id
 the range 7:14 to 7:17. `hover-same-expr` prints `same: 10 lines,
 the last is "exit code 0"`.
 
-Expect, in `hover-name`: id 2, on `sum`, `rgopls: hovers of names are
-not built yet`; id 3, on `lib`, the same; id 4, on the import path,
+Expect, in `hover-var`: id 2, on `sum` in `return sum`, the value
+"```go\nvar sum int\n```" with the range 14:8 to 14:11; id 3, on
+`Name` in `lib.Name`, the signature `var lib.Name string`, a rule,
+`Name is a name.`, a rule and
+"[`lib.Name` on pkg.go.dev](https://pkg.go.dev/example.com/typed/lib#Name)";
+id 4, on `t`, `var t T`; id 5, on `ts`, `var ts []T`.
+`hover-same-var` prints `same: 12 lines, the last is "exit code 0"`.
+
+Expect, in `hover-name`: id 2, on `total`, `rgopls: hovers of names
+other than variables are not built yet`; id 3, on `lib`, the same; id 4, on the import path,
 `rgopls: hovers of imports are not built yet`. gopls answers there,
 so there is no `same` drive.
 
@@ -122,6 +138,7 @@ so there is no `same` drive.
   functions, so a package that imports it is not checked yet and
   answers the refusal.
 - The recorded proof is the seed sessions of
-  `crates/rgopls/src/serve/tests/hovered.tsv` and `hoveredexpr.tsv`
+  `crates/rgopls/src/serve/tests/hovered.tsv`, `hoveredexpr.tsv` and
+  `hoveredvar.tsv`
   and the random ones of
   `record.sh hovered`. This drive shows the binary.

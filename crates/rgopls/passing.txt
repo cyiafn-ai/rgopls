@@ -24,6 +24,7 @@ highlight/highlight_kind.txt
 highlight/issue68918.txt
 highlight/issue79335.txt
 highlight/switchbreak.txt
+hover/issue74361.txt
 hover/return.txt
 modfile/godebug_bad.txt
 references/crosspackage.txt

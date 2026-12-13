@@ -63,6 +63,7 @@ mod tests;
 
 pub use disk::Disk;
 pub use files::{Entry, Files, Folder, Kind};
+pub use glob::{BadPattern, matches as match_path};
 pub use gomod::{Module, Root};
 pub use ignore::Ignores;
 pub use list::{Listing, list};

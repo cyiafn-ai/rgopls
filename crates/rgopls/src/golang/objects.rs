@@ -3,7 +3,7 @@
 
 use gocheck::{Declared, FileInfo};
 use gosyntax::ast::{Expr, ExprId, Id, Ident, ImportSpec, Node, Spec, Stmt, StmtId, Tree};
-use gotypes::ObjId;
+use gotypes::{ObjId, Store, TypeId};
 
 /// Something with the identifier that names it.
 type Named<T> = (T, Id<Ident>);
@@ -19,6 +19,21 @@ pub fn object_of(info: &FileInfo, id: Id<Ident>) -> Option<ObjId> {
 /// The name `v` of the type switch `stmt` when it is written
 /// `switch v := x.(type)`, and the body of the switch.
 fn switched_name(tree: &Tree, stmt: StmtId) -> Option<Named<StmtId>> {
+    switched(tree, stmt).map(|switch| (switch.body, switch.name))
+}
+
+/// A type switch written `switch v := x.(type)`.
+struct Switched {
+    /// Its body.
+    body: StmtId,
+    /// The name `v`.
+    name: Id<Ident>,
+    /// The operand `x`.
+    x: ExprId,
+}
+
+/// The type switch `stmt` when it is written `switch v := x.(type)`.
+fn switched(tree: &Tree, stmt: StmtId) -> Option<Switched> {
     let Stmt::TypeSwitch(switch) = stmt.kind() else {
         return None;
     };
@@ -30,23 +45,62 @@ fn switched_name(tree: &Tree, stmt: StmtId) -> Option<Named<StmtId>> {
     let (&[lhs], &[rhs]) = (tree.list(assign.lhs), tree.list(assign.rhs)) else {
         return None;
     };
-    let (Expr::Ident(name), Expr::TypeAssert(_)) = (lhs.kind(), rhs.kind()) else {
+    let (Expr::Ident(name), Expr::TypeAssert(assert)) = (lhs.kind(), rhs.kind()) else {
         return None;
     };
-    Some((switch.body.into(), name))
+    Some(Switched {
+        body: switch.body.into(),
+        name,
+        x: tree.get(assert).x,
+    })
+}
+
+/// The innermost type switch among `around`.
+fn innermost_switch(around: &[Node]) -> Option<StmtId> {
+    around.iter().rev().find_map(|&node| {
+        let Node::Stmt(stmt) = node else {
+            return None;
+        };
+        matches!(stmt.kind(), Stmt::TypeSwitch(_)).then_some(stmt)
+    })
+}
+
+/// The type gopls's `typeSwitchVars` gives the name `id` in the
+/// innermost type switch among `around`, if it knows one.
+///
+/// For a switch written `switch v := x.(type)` that is the type of `x`
+/// for `v` itself, and the type of the variable of a clause for a use
+/// of it.
+#[must_use]
+pub fn switch_type(
+    (tree, store): (&Tree, &Store),
+    info: &FileInfo,
+    around: &[Node],
+    id: Id<Ident>,
+) -> Option<TypeId> {
+    let Switched { body, name, x } = switched(tree, innermost_switch(around)?)?;
+    let mut found = (name == id)
+        .then(|| info.type_of(x).map(|typed| typed.typ))
+        .flatten();
+    let Stmt::Block(body) = body.kind() else {
+        return found;
+    };
+    let used = info.use_of(id);
+    for &clause in tree.list(tree.get(body).list) {
+        if let Some(var) = info.clause_var(clause)
+            && used == Some(var)
+        {
+            found = store.objects.get(var).and_then(|object| object.typ);
+        }
+    }
+    found
 }
 
 /// The name `v` of the innermost type switch among `around` when it
 /// is written `switch v := x.(type)`, and the variables its clauses
 /// declare for `v`, in the order of the clauses.
 fn switch_vars(tree: &Tree, info: &FileInfo, around: &[Node]) -> Option<Named<Vec<ObjId>>> {
-    let innermost = around.iter().rev().find_map(|&node| {
-        let Node::Stmt(stmt) = node else {
-            return None;
-        };
-        matches!(stmt.kind(), Stmt::TypeSwitch(_)).then_some(stmt)
-    });
-    let (body, name) = switched_name(tree, innermost?)?;
+    let (body, name) = switched_name(tree, innermost_switch(around)?)?;
     let Stmt::Block(body) = body.kind() else {
         return None;
     };

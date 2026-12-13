@@ -236,6 +236,28 @@ takes 0.22 ms against 1.67 for gopls in a file of 100 functions,
 3.45 against 18.84 for 2,000 and 3.10 against 12.21 in a package of
 20 files of 100; peak 6, 21 and 20 MB against 129, 268 and 160.
 
+Hovers of variables, 2026-12-13: the same 5,000 random sessions show
+10,135 of gopls's 13,437 hovers; of the rest 2,193 are names other
+than variables and 370 fields, refused by name. The 17 seed sessions
+of `hoveredvar.tsv` are answered as gopls answers. Of 81 deliberate
+breaks of `hover/name.rs`, `hover/decl.rs`, `hover/told.rs`, the
+type-switch lookup in `objects.rs`, `object_string_as` and the request
+the gate catches 56. Ten more were caught after four seed sessions
+were added for them (`GOPRIVATE`, a module with a version replaced by
+another, gopls's documentation viewer, comments above assignments,
+local and unexported receivers); one of those seeds showed that a
+defined pointer type is its own receiver for a link. Of the 15 that
+pass, 11 are branches of `findDeclInfo` and `chooseDocComment` that
+only names other than variables reach (functions, imports, embedded
+and struct fields, type specs), and the rest change no answer: the
+order of the walk up the path, the anchor of a link that always has
+one, the order in which `findFileInDeps` walks dependencies (it
+matters only where two of them hold the file), and a package scope
+that every checked object has. Keystroke plus hover of a parameter
+takes 0.23 ms against 1.63 for gopls in a file of 100 functions,
+2.67 against 17.70 for 2,000 and 2.09 against 9.80 in a package of
+20 files of 100; peak 6, 21 and 19 MB against 128, 184 and 162.
+
 Folding:
 
 On 2026-12-09 all 30,386 records of `record.sh folding` agreed. In

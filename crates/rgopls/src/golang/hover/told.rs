@@ -13,6 +13,13 @@ pub struct Told {
     pub synopsis: String,
     /// The documentation, as a doc comment.
     pub documentation: String,
+    /// The name a link to the documentation shows.
+    pub symbol_name: String,
+    /// The path of the documentation on the site of the setting
+    /// `linkTarget`, and nothing where there is no link.
+    pub link_path: String,
+    /// The part of that page the link goes to.
+    pub link_anchor: String,
 }
 
 /// How much of what is told an editor asks for: gopls's `HoverKind`.
@@ -44,16 +51,41 @@ impl Detail {
     }
 }
 
+/// The format of the text: the first that the editor named.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    /// `markdown`.
+    Markdown,
+    /// `plaintext`.
+    PlainText,
+    /// A name gopls knows no format by.
+    Other,
+}
+
+impl Format {
+    /// The format the editor names `kind`.
+    #[must_use]
+    pub fn named(kind: &str) -> Self {
+        match kind {
+            "markdown" => Self::Markdown,
+            "plaintext" => Self::PlainText,
+            _ => Self::Other,
+        }
+    }
+}
+
 /// How the text of a hover is written.
 #[derive(Clone, Copy, Debug)]
 pub struct Form<'a> {
     /// How much is shown.
     pub detail: Detail,
-    /// Whether the editor reads Markdown.
-    pub markdown: bool,
-    /// The setting `linkTarget`: the site that a doc link in the
-    /// documentation leads to.
+    /// The format.
+    pub format: Format,
+    /// The setting `linkTarget`: the site that links lead to.
     pub link_target: &'a str,
+    /// Whether the setting `linksInHover` lets a hover end with a link
+    /// to the documentation.
+    pub linked: bool,
 }
 
 impl Told {
@@ -64,9 +96,9 @@ impl Told {
             (",\"fullDocumentation\":", &self.documentation),
             (",\"signature\":", &self.signature),
             (",\"singleLine\":", &self.single_line),
-            (",\"symbolName\":", ""),
-            (",\"linkPath\":", ""),
-            (",\"linkAnchor\":", ""),
+            (",\"symbolName\":", &self.symbol_name),
+            (",\"linkPath\":", &self.link_path),
+            (",\"linkAnchor\":", &self.link_anchor),
         ];
         let mut out = String::new();
         for (name, value) in members {
@@ -77,43 +109,68 @@ impl Told {
         out
     }
 
+    /// The link to the documentation, as gopls's `formatLink` writes
+    /// it for a site.
+    fn link(&self, form: Form<'_>) -> String {
+        if !form.linked || self.link_path.is_empty() || form.link_target.is_empty() {
+            return String::new();
+        }
+        let mut url = format!("https://{}/{}", form.link_target, self.link_path);
+        if !self.link_anchor.is_empty() {
+            url.push('#');
+            url.push_str(&self.link_anchor);
+        }
+        match form.format {
+            Format::Markdown => {
+                let (name, target) = (&self.symbol_name, form.link_target);
+                format!("[`{name}` on {target}]({url})")
+            }
+            Format::PlainText => String::new(),
+            Format::Other => url,
+        }
+    }
+
     /// The text an editor shows, written in `form`: gopls's
     /// `formatHover`.
     #[must_use]
     pub fn text(&self, form: Form<'_>) -> String {
+        let markdown = form.format == Format::Markdown;
         // gopls leaves an empty signature bare and takes the line
         // feeds off the ends of any other.
-        let signature = self.signature.trim_matches('\n');
-        let mut out = if form.markdown && !self.signature.is_empty() {
-            format!("```go\n{signature}\n```")
+        let signature = if markdown && !self.signature.is_empty() {
+            let trimmed = self.signature.trim_matches('\n');
+            format!("```go\n{trimmed}\n```")
         } else {
             self.signature.clone()
         };
         let doc = match form.detail {
             Detail::SingleLine => return self.single_line.clone(),
             Detail::Structured => return self.structured(),
-            Detail::NoDocumentation => return out,
+            Detail::NoDocumentation => return signature,
             Detail::Synopsis => &self.synopsis,
             Detail::Full => &self.documentation,
         };
-        let doc = if form.markdown {
+        let doc = if markdown {
             let target = form.link_target.as_bytes();
-            let markdown = doccomment::parse(doc.as_bytes()).markdown(target);
-            String::from_utf8_lossy(&markdown).into_owned()
+            let written = doccomment::parse(doc.as_bytes()).markdown(target);
+            String::from_utf8_lossy(&written).into_owned()
         } else {
             doc.clone()
         };
-        if doc.is_empty() {
-            return out;
+        // The sections of gopls's `formatHover` that a hover of a variable
+        // fills, each with one part; a rule sets a section off in Markdown.
+        let between = if markdown { "\n\n---\n\n" } else { "\n" };
+        let link = self.link(form);
+        let mut out = String::new();
+        for part in [&signature, &doc, &link] {
+            if part.is_empty() {
+                continue;
+            }
+            if !out.is_empty() {
+                out.push_str(between);
+            }
+            out.push_str(part);
         }
-        // A rule sets the documentation off from what is above it.
-        let between = match (form.markdown, out.is_empty()) {
-            (_, true) => "",
-            (true, false) => "\n\n---\n\n",
-            (false, false) => "\n",
-        };
-        out.push_str(between);
-        out.push_str(&doc);
         out
     }
 }

@@ -67,7 +67,8 @@ highlights of a file.
   step, and `with_text`, the text of a file as the session has it
   with the line table of an open one; `in_checked`, the start of a
   request that reads types: the checked package of the file, then the
-  answer made of the parsed file, its types and its view; `place`, which a request about a place starts with, and
+  answer made of the parsed file and `At`: the server, the view, the
+  types of the file and the held packages; `place`, which a request about a place starts with, and
   `Asked`, what it finds: the range or position, the file, its view
   and its kind; `UNPLACED`, the refusal for a node of a mended tree that
   has no place.
@@ -90,7 +91,12 @@ highlights of a file.
   `crate::golang::hover` what the selection gets in the checked
   package of the file and writes it in the format the editor named
   and with the detail of the setting `hoverKind`, with the site of
-  `linkTarget` for the doc links of documentation.
+  `linkTarget` for the doc links of documentation and the links of
+  names. Its `Around` gives the hover what it asks of the session
+  (`hover::Sources`): the parse of the file that declares an object,
+  whether that package is a test variant, the module of the package,
+  found as gopls's `findFileInDeps` walks the held packages, and
+  `globs_match_path`, Go's `GOPRIVATE` test.
 - `references.rs` holds `textDocument/references`: the answer, and
   the references to an object, for which it works out the packages
   to search, checks them and asks `crate::golang::references` about
@@ -917,6 +923,18 @@ of the file holds for every question gopls answers with `FileOf`.
   sentence (x/tools' `NodeDescription`, such as `binary + operation`
   or `function call (or conversion)`), with no signature; the range
   is the expression.
+  A variable gets its `types.ObjectString` with the file qualifier as
+  the signature and the one line, the text of its doc comment
+  (gopls's `chooseDocComment`) as documentation, its first sentence
+  (Go's `doc.Synopsis`) and a link: `[`pkg.name` on T](https://T/path#name)`
+  in Markdown, nothing in plain text and the bare address in any other
+  format, for an exported package-level variable, or for a field of
+  an exported named receiver that the innermost enclosing selector
+  reaches, as `(pkg.Recv).name`. No link when `linksInHover` is off,
+  `linkTarget` is empty, `GOPRIVATE` matches the path or the package is
+  a test variant; a module with a version names `path@version`. The
+  variable of a type-switch case gets `var v T`, its type in that
+  clause, with no package.
   A function without results, a node that is no name and no
   expression, an expression the checker gave no type, and a literal
   that says what it is (a decimal number, a float, a string without
@@ -1106,7 +1124,11 @@ it is `diagnoseChangedViews` (`round.rs`).
   the cases of a type switch`, `of constants` (an expression with a
   value that gopls shows: any
   but a literal, a character, a number to another base than ten, a
-  string with a backslash) and `of names` (a name with an object);
+  string with a backslash), `of names other than variables`, `of
+  fields`, `of names in selections through embedded fields`, `of names
+  whose doc comment may hold a doc link` (any `[` in the comment), `of
+  exported names of the standard library`, and the links of the
+  documentation viewer of gopls (`linksInHover` set to `gopls`);
   `rgopls: hovers in a file that gopls changes ten times are not
   built yet`; the message for a node without a place; and `rgopls:
   hovers of types that nest too deep to print are not built yet`,
