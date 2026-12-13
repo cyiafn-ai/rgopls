@@ -3,10 +3,8 @@ package main
 import (
 	"go/ast"
 	"go/token"
-	"go/types"
 	"slices"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 )
 
@@ -129,28 +127,22 @@ func plainFiles(files []*ast.File) bool {
 const panicked = "panic"
 
 // mayDecline reports whether the files have what the Rust checker
-// declines once it reaches it: a struct tag that is no UTF-8, or a
-// generic type and an index expression, which may give it type
-// arguments. If go/types panics on such a package, overflows its
-// stack or stays silent, nobody knows whether it would have reached
-// that place, so the Rust checker may also decline the package: the
-// record has both answers.
+// declines once it reaches it: a struct tag that is no UTF-8. If
+// go/types panics on such a package, overflows its stack or stays
+// silent, nobody knows whether it would have reached that place, so
+// the Rust checker may also decline the package: the record has both
+// answers.
 func mayDecline(files []*ast.File) bool {
-	found, generic, indexed := false, false, false
+	found := false
 	for _, file := range files {
 		ast.Inspect(file, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.Field:
-				found = found || n.Tag != nil && !utf8Tag(n.Tag)
-			case *ast.TypeSpec:
-				generic = generic || n.TypeParams != nil
-			case *ast.IndexExpr, *ast.IndexListExpr:
-				indexed = true
+			if field, _ := n.(*ast.Field); field != nil {
+				found = found || field.Tag != nil && !utf8Tag(field.Tag)
 			}
 			return !found
 		})
 	}
-	return found || generic && indexed
+	return found
 }
 
 // utf8Tag reports whether the tag of a field is UTF-8 once it is
@@ -168,12 +160,11 @@ func utf8Tag(lit *ast.BasicLit) bool {
 // function declarations have no type parameters and no receiver with
 // type arguments, no length of an array inside a generic type names
 // a type parameter of it, their statements, expressions and types
-// are of the kinds of plain, go/types set out to make no instance of
-// a generic alias (aliasGiven), and no struct type that it reached
+// are of the kinds of plain, and no struct type that it reached
 // has a tag that is no UTF-8. The syntax is asked before go/types is
 // (plainFiles).
 func built(c *checked) bool {
-	ok := !c.aliasGiven()
+	ok := true
 	c.walk(func(n ast.Node) {
 		if written, _ := n.(*ast.StructType); written != nil && written.Fields != nil {
 			if _, reached := c.info.Types[written]; reached {
@@ -184,54 +175,6 @@ func built(c *checked) bool {
 		}
 	})
 	return ok
-}
-
-// indexed is the operand of an index expression, of either kind, or
-// nil for another node.
-func indexed(n ast.Node) ast.Expr {
-	switch n := n.(type) {
-	case *ast.IndexExpr:
-		return n.X
-	case *ast.IndexListExpr:
-		return n.X
-	}
-	return nil
-}
-
-// aliasGiven reports whether go/types set out to make an instance of
-// a generic alias, which the Rust checker does not make yet: it
-// declines the package where go/types calls its instance for an
-// alias. go/types then either made the instance, which is in
-// Info.Instances, or counted the type arguments and found too many
-// or too few, which is an error at the index expression. By then it
-// has written the alias for the hash of the instance and so computed
-// type sets.
-func (c *checked) aliasGiven() bool {
-	counted := map[token.Pos]bool{}
-	for _, e := range c.errs {
-		if strings.HasPrefix(e.Msg, "not enough type arguments for type ") ||
-			strings.HasPrefix(e.Msg, "too many type arguments for type ") {
-			counted[e.Pos] = true
-		}
-	}
-	given := false
-	c.walk(func(n ast.Node) {
-		x := indexed(n)
-		if x == nil {
-			return
-		}
-		alias, _ := c.info.Types[x].Type.(*types.Alias)
-		if alias == nil || alias.TypeParams().Len() == 0 || alias.TypeArgs().Len() != 0 {
-			return
-		}
-		name, _ := x.(*ast.Ident)
-		if sel, _ := x.(*ast.SelectorExpr); sel != nil {
-			name = sel.Sel
-		}
-		_, made := c.info.Instances[name]
-		given = given || made || counted[n.Pos()]
-	})
-	return given
 }
 
 // endless is the answer for a package on which go/types may never

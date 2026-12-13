@@ -35,12 +35,31 @@ pub fn generic(at: usize) -> String {
 /// instance and has a field of another, and a variable whose value
 /// selects through the embedded instance.
 pub fn instance(at: usize) -> String {
+    table(at, false)
+}
+
+/// The declaration `at` of a table of instances of generic aliases:
+/// the table of [`instance`] with generic aliases of the struct, map
+/// and slice types, where the struct holds no pointer to itself.
+pub fn aliased(at: usize) -> String {
+    table(at, true)
+}
+
+/// The declaration `at` of the table of instances of generic defined
+/// types, or of generic aliases if `alias`.
+fn table(at: usize, alias: bool) -> String {
     let before = |back: usize| at - back;
+    let is = if alias { "= " } else { "" };
+    let (next, through) = if alias {
+        (String::new(), "")
+    } else {
+        (format!("next *L{at}[T]; "), ".next")
+    };
     match at % 8 {
         0 => format!("type C{at} interface{{ ~int | ~string }}\n"),
-        1 => format!("type L{at}[T any] struct{{ items []T; next *L{at}[T]; n int }}\n"),
-        2 => format!("type M{at}[K comparable, V any] map[K]V\n"),
-        3 => format!("type N{at}[T C{}] []T\n", before(3)),
+        1 => format!("type L{at}[T any] {is}struct{{ items []T; {next}n int }}\n"),
+        2 => format!("type M{at}[K comparable, V any] {is}map[K]V\n"),
+        3 => format!("type N{at}[T C{}] {is}[]T\n", before(3)),
         4 => format!("var a{at} L{}[int]\n", before(3)),
         5 => format!(
             "var m{at} = M{}[string, L{}[int]]{{\"a\": a{}}}\n",
@@ -55,7 +74,7 @@ pub fn instance(at: usize) -> String {
             before(4)
         ),
         _ => format!(
-            "var v{at} = len(S{}{{}}.items) + S{}{{}}.next.n + a{}.n\n",
+            "var v{at} = len(S{}{{}}.items) + S{}{{}}{through}.n + a{}.n\n",
             before(1),
             before(1),
             before(3)

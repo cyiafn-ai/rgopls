@@ -200,6 +200,21 @@ pub fn instance_of(store: &Store, typ: TypeId) -> Option<Instance> {
     store.instances.get(store.types.defined(typ)?.inst?)
 }
 
+/// The hash of the instance of `orig` with `targs`, with the instances
+/// that writing it needs made.
+fn hash_of(store: &mut Store, orig: TypeId, targs: &[TypeId]) -> Option<u64> {
+    settled(store, |store| {
+        instance_hash(&mut Compare::new(store), orig, targs)
+    })
+}
+
+/// Whether Go writes the hash of the instance of `orig` with `targs`
+/// without a panic: the first thing its `instance` does, before it
+/// counts the type arguments of an alias.
+pub fn hashes(store: &mut Store, orig: TypeId, targs: &[TypeId]) -> bool {
+    hash_of(store, orig, targs).is_some()
+}
+
 /// Go's `Checker.instance`: an instance of `orig` that the context of
 /// `expanding` or `ctxt` knows, or a new one, which both then know.
 pub fn instance(
@@ -210,9 +225,7 @@ pub fn instance(
 ) -> Option<TypeId> {
     let lineage = expanding.and_then(|expanding| instance_of(store, expanding)?.ctxt);
     let ctxts = [lineage, Some(ctxt)];
-    let hash = settled(store, |store| {
-        instance_hash(&mut Compare::new(store), orig, targs)
-    })?;
+    let hash = hash_of(store, orig, targs)?;
     let mut known = ctxts.iter().flatten();
     let found = known.find_map(|&ctxt| lookup(store, ctxt, hash, (orig, targs)));
     let (made, list) = match found {

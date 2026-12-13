@@ -24,11 +24,11 @@ has after every change.
   types.
 - After a change the package of the changed file is told first, and
   then every package of the folder again.
-- A package that declares generic types and gives them type
-  arguments is checked like any other: a type argument that does not
+- A package that declares generic types and generic aliases and
+  gives them type arguments is checked like any other: a type argument that does not
   satisfy its constraint is an error.
-- A package that imports `C`, gives a generic alias its type
-  arguments or has a function with type parameters, one that
+- A package that imports `C` or has a function with type
+  parameters, one that
   imports such a package, and one whose file cannot be read are not
   checked: rgopls logs a message of type 1 `rgopls: checking the
   types of packages is not built yet` once a diagnosis and says
@@ -67,6 +67,9 @@ $C capture "$RUN" type-errors-same-generic -- sh -c "LSP_SERVER_PATH=\$PWD/targe
 $C capture "$RUN" type-errors-instance -- sh -c 'printf "package typed\n\ntype L[T comparable] struct{ items []T }\n\nvar A L[int]\n\nvar B L[[]int]\n" > /tmp/verify-rgopls/typed/a.go'
 $C capture "$RUN" type-errors-instance-checked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
 $C capture "$RUN" type-errors-same-instance -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typed-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" type-errors-alias -- sh -c 'printf "package typed\n\ntype M[K comparable, V any] = map[K]V\n\nvar A M[string, int] = map[string]int{}\n\nvar B M[[]int, int]\n\nvar C M[int]\n" > /tmp/verify-rgopls/typed/a.go'
+$C capture "$RUN" type-errors-alias-checked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
+$C capture "$RUN" type-errors-same-alias -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typed-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" type-errors-generic -- sh -c 'printf "package typed\n\nfunc G[T any](t T) T { return t }\n" > /tmp/verify-rgopls/typed/a.go'
 $C capture "$RUN" type-errors-unchecked -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typed-disk.jsonl target/release/rgopls"
 $C capture "$RUN" type-errors-clear -- sh -c ': > target/verify-answers/listing'
@@ -113,6 +116,16 @@ comparable`, and no log message of type 1: `L[int]` is checked and
 `L[[]int]` is refused. `type-errors-same-instance` prints `same: 9
 lines, the last is "exit code 0"` and exits 0.
 
+Expect, in `type-errors-alias-checked`, exit code 0 and one
+`textDocument/publishDiagnostics` for
+`file:///tmp/verify-rgopls/typed/a.go` with two diagnostics and no
+log message of type 1: at `6:8`-`6:8` `"code":"InvalidTypeArg"`,
+`[]int does not satisfy comparable`, and at `8:6`-`8:7`
+`"code":"WrongTypeArgCount"`, `not enough type arguments for type
+M: have 1, want 2`. `M[string, int]` is the map type it stands for.
+`type-errors-same-alias` prints `same: 9 lines, the last is "exit
+code 0"` and exits 0.
+
 Expect, in `type-errors-unchecked`, exit code 0 and 8 lines: after the
 log message `go/packages.Load #1` comes the log message of type 1
 `rgopls: checking the types of packages is not built yet`, and no
@@ -139,7 +152,8 @@ there is no `same` drive.
 - On a busy machine gopls can read the opened text before it has
   told the file on disk, and then leaves the diagnostics without a
   version out: `type-errors-same` printed `different` once in five
-  runs on 2026-12-13, right after a build. Run it again.
+  runs on 2026-12-13, right after a build, and again the first
+  time while a recording ran. Run it again.
 - The recorded proof is the seed sessions of
   `crates/rgopls/src/serve/tests/typed.tsv` and the random ones of
   `record.sh typed`. This drive shows the binary.

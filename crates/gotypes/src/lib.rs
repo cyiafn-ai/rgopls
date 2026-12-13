@@ -82,7 +82,7 @@ pub use implements::{Rule, Unmet, assertable_to, assertion_lacks, implements, sa
 pub use infer::{Argument, ArgumentKind, Call, Inferred, infer};
 pub use instance::{Checking, Instance, Instances, Need};
 pub use instantiate::{
-    Refused, instance, instance_of, instantiate, instantiate_checked, new_context, verify,
+    Refused, hashes, instance, instance_of, instantiate, instantiate_checked, new_context, verify,
 };
 pub use late::{
     declare_alias, declare_named, declare_type_param, resolve_alias, resolve_under, set_bound,

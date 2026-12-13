@@ -635,4 +635,5 @@ func main() {
 	timed("check/unsafes", sized(count))
 	timed("check/generics", generic(count))
 	timed("check/instances", instances(count))
+	timed("check/aliases", aliases(count))
 }
