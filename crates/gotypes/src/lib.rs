@@ -78,7 +78,9 @@ pub use id::{
 };
 pub use identical::{at_once as identical_at_once, identical, identical_ignore_tags};
 pub use ids::{Ids, same_id, same_pkg};
-pub use implements::{Rule, Unmet, assertable_to, assertion_lacks, implements, satisfies, unmet};
+pub use implements::{
+    Rule, Unmet, assertable_to, assertion_lacks, implements, pointer_implements, satisfies, unmet,
+};
 pub use infer::{Argument, ArgumentKind, Call, Inferred, infer};
 pub use instance::{Checking, Instance, Instances, Need};
 pub use instantiate::{

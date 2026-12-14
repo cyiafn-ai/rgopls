@@ -15,6 +15,13 @@
 - `punct.rs` is `is_punct`, `unicode.IsPunct`: a `match` for ASCII and the
   packed table of category `P` for the rest, because its one user, the doc
   comment parser, asks only about the character beside a bracket.
+- `names.rs` is `name`, the name of a character as x/text's
+  `runenames.Name` gives it (gopls's hover of a rune), read once from
+  `names.bin`.
+- `names.bin` is those names, front-coded: 416 KiB for 297,334
+  characters, where Go's table is 1 MB. Its test checks every name
+  against the count and hash `tools/gennames -census` prints. The
+  surrogates are left out: no Go text holds one.
 - `table.rs` is `table`, which finds a general category or a script by
   name, and reads its ranges out of `tables.bin`.
 - `tables.bin` is every general category and script of Go's `unicode`

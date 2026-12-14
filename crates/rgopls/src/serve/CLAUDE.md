@@ -987,10 +987,33 @@ of the file holds for every question gopls answers with `FileOf`.
   `[`name` on T](https://T/path)`, dropped as for other links, or
   code 0 and `no package data for <uri of the file>`. None of the
   three has a one line.
+  A `case` or `default` of a type switch over a defined interface
+  (or an alias of one) of a package gets the types that reach it and
+  no clause before it: nil and the defined types of the package of
+  the interface that the hovered package can name and that implement
+  it, by value or else by pointer, in the order of their names,
+  written without packages. The signature, the one line and the
+  first sentence are `matches at least T1, T2, T3 + N more`
+  (`at least` gone when the interface has an unexported method, and
+  `matches no types from path` when none reach it) and the
+  documentation lists each type on a line of its own. A clause of
+  concrete types that some type reaches answers `null`, and so does
+  a switch over an interface that is no named type of a package
+  (`error`, `any`). The range is the keyword to the colon.
+  An expression that is no name and has a value gets Go's short text
+  of the value as the first sentence and the documentation, with the
+  range of the expression; a literal shows only the character it
+  stands for (`'a', U+0061, LATIN SMALL LETTER A`: the character
+  where Go prints it, the code point, and the name x/text gives it,
+  without its angle brackets), a whole number written to another
+  base its decimal value and, in hexadecimal, the character of that
+  code point, and a string the character of the escape sequence at
+  the selection, with the range of the sequence. A rune literal that
+  is no character of UTF-8 answers code 0, `rune error`.
   A function without results, a node that is no name and no
   expression, an expression the checker gave no type, and a literal
   that says what it is (a decimal number, a float, a string without
-  a backslash) answer `null`. The answer is
+  an escape sequence at the selection) answer `null`. The answer is
   `{"contents":{"kind":K,"value":V},"range":R}`: `K` is the first
   format of the editor's `textDocument.hover.contentFormat`, whatever
   it says, or `markdown` without one; `V` is, by the setting
@@ -1150,8 +1173,7 @@ it is `diagnoseChangedViews` (`round.rs`).
   does not is answered with code 0 and `rgopls: the method "<Function>"
   is not built yet`. Of the questions about Go code only folding
   ranges, selection ranges, document symbols, formatting,
-  highlights, definitions, references and the hover of a `return`
-  are answered.
+  highlights, definitions, references and hovers are answered.
 - Highlights answer code 0 where they are not built: `rgopls:
   highlights in assembly files are not built yet` and `rgopls:
   highlights in template files are not built yet` for files gopls
@@ -1172,10 +1194,9 @@ it is `diagnoseChangedViews` (`round.rs`).
   for a package that is not checked; `rgopls: hovers of linkname directives`,
   `of embed directives` and `of doc links in comments`, for the same
   selections as with definitions; `rgopls: hovers of
-  the cases of a type switch`, `of constants` (an expression with a
-  value that gopls shows: any
-  but a literal, a character, a number to another base than ten, a
-  string with a backslash), `of built-ins without the
+  type-switch cases with a type parameter or no type` (gopls fails
+  on a case without a type and asks a type parameter for its
+  terms), `of built-ins without the
   package builtin` (a view that did not load it, where gopls says
   `no builtin package for view` with the folder), `of names
   whose doc comment may hold a doc link` (any `[` in the comment), `of

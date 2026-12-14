@@ -1,0 +1,9 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":"file:///tmp/verify-rgopls/typed","name":"typed"}],"initializationOptions":{"diagnosticsDelay":"1h"},"capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go","languageId":"go","version":1,"text":"package typed\n\nimport \"example.com/typed/lib\"\n\n// T has a count.\ntype T struct{ Count int }\n\nfunc total(ts []T) (sum int) {\n\tfor _, t := range ts {\n\t\tif t.Count < 0 {\n\t\t\tcontinue\n\t\t}\n\t\tsum += t.Count + len(lib.Name)\n\t}\n\treturn sum\n}\n\nfunc asm() int\n\nconst r, h = 'a', 0x41\n\ntype I interface{ M() }\n\nfunc (T) M() {}\n\nfunc kind(i I) {\n\tswitch i.(type) {\n\tcase T:\n\tdefault:\n\t}\n}\n"}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":19,"character":13}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":19,"character":18}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":28,"character":2}}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":27,"character":2}}}
+{"jsonrpc":"2.0","id":7,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit","params":{}}

@@ -36,6 +36,8 @@ pub enum Qualifier {
     /// x/tools' `FileQualifier` writes for a file that gives no
     /// import a name of its own. See [`Spelling::file`].
     Called(PkgId),
+    /// Not at all: Go's qualifier that answers the empty string.
+    Bare,
 }
 
 /// How packages are written: by a qualifier and, before it, by the
@@ -94,6 +96,7 @@ impl Qualifier {
     pub fn prefix(self, store: &Store, pkg: PkgId) -> Cow<'_, str> {
         Cow::Borrowed(match self {
             Self::RelativeTo(this) | Self::Name(this) | Self::Called(this) if this == pkg => "",
+            Self::Bare => "",
             Self::RelativeTo(_) | Self::Path => path(store, pkg),
             Self::Name(this) => {
                 let name = store.packages.get(pkg).map_or(Name::EMPTY, |pkg| pkg.name);

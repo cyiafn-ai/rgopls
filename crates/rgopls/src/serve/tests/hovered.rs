@@ -44,13 +44,13 @@ fn hovers_in_files_that_are_not_built_are_refused() {
     refused(recorded, &cases);
 }
 
-/// gopls shows what a directive or a doc link names, and the types
-/// that reach a case of a type switch. None of that is built.
+/// gopls shows what a directive or a doc link names, and fails on a
+/// type switch with a case that has no type. None of that is built.
 #[test]
 fn hovers_of_directives_and_cases_are_refused() {
     let recorded = include_bytes!("hovered.tsv");
     let first = r"\\treturn 1\\n";
-    let cases: [Case<'_>; 4] = [
+    let cases: [Case<'_>; 3] = [
         (
             2,
             first,
@@ -69,14 +69,15 @@ fn hovers_of_directives_and_cases_are_refused() {
             r"// See [one].\\n",
             "hovers of doc links in comments",
         ),
-        (
-            4,
-            r#"\\tif a \\u003e b {\\n\\t\\treturn a, \\\"a\\\" // the first\\n\\t}"#,
-            r"\\tswitch any(a).(type) {\\n\\tcase int: one();          one()\\n\\t}",
-            "hovers of the cases of a type switch",
-        ),
     ];
     refused(recorded, &cases);
+    let untyped = (
+        0,
+        "case Sized: // c",
+        "case Unknown: // c",
+        "hovers of type-switch cases",
+    );
+    refused(include_bytes!("hoveredcase.tsv"), &[untyped]);
 }
 
 /// Every seed in which an editor asks for the hover of an expression
@@ -158,20 +159,21 @@ fn the_seeds_with_hovers_of_built_ins_get_the_answers_of_gopls() {
     assert_eq!(sessions, Ok(6));
 }
 
-/// gopls shows the value of a constant expression and the character
-/// that a literal stands for. None of that is built.
+/// The seed sessions of `hoveredcase.tsv` get gopls's hovers of the
+/// clauses of type switches: over interfaces of the package and of a
+/// library, sealed or not, with types that implement them by value and
+/// by pointer, generic and unexported ones, over aliases, `error` and
+/// `any`, with clauses that are concrete, eclipsed, interfaces, `nil`
+/// and `default`. Those of `hoveredconst.tsv` get its hovers of
+/// constant expressions at every byte: rune literals, numbers to other
+/// bases, the escape sequences of strings, raw strings, and values of
+/// every kind.
 #[test]
-fn hovers_of_constants_and_names_are_refused() {
-    let recorded = include_bytes!("hovered.tsv");
-    let last = r#"\\t\\t\\\"b\\\"\\n"#;
-    let constant = "hovers of constants";
-    let cases: [Case<'_>; 4] = [
-        (2, last, r"\\t\\t0x10\\n", constant),
-        (2, last, r"\\t\\t'b'\\n", constant),
-        (2, last, r"\\t\\t(1)\\n", constant),
-        (2, last, r#"\\t\\t\\\"\\\\\\\\n\\\"\\n"#, constant),
-    ];
-    refused(recorded, &cases);
+fn the_seeds_with_hovers_of_cases_and_constants_get_the_answers_of_gopls() {
+    let cases = recorded::compare_on(8, include_bytes!("hoveredcase.tsv"), answer);
+    assert_eq!(cases, Ok(4));
+    let constants = recorded::compare_on(8, include_bytes!("hoveredconst.tsv"), answer);
+    assert_eq!(constants, Ok(12));
 }
 
 /// gopls shows fields with their tags, sizes and offsets, links a

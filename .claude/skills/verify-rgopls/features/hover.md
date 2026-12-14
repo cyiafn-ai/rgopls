@@ -2,9 +2,10 @@
 
 What an editor shows when the pointer rests on a place is
 `textDocument/hover`. rgopls answers it as gopls v0.24.0 does on a
-`return`, on an expression that is no name and no constant, on a
+`return`, on an expression that is no name, with a value or not, on a
 variable, a field, a function, a method, a constant, a label, a
-type, a built-in, a package clause, an import or a package name, and
+type, a built-in, a package clause, an import, a package name or a
+clause of a type switch, and
 where gopls shows nothing, for a Go file whose package it checks. Everything else gopls shows there is refused by name.
 
 ## Sub-features
@@ -21,6 +22,16 @@ where gopls shows nothing, for a Go file whose package it checks. Everything els
   With `hoverKind` `SynopsisDocumentation` the text is the kind of
   expression, such as `binary + operation`; with `SingleLine` and
   `NoDocumentation` it is empty.
+- On a constant expression: Go's short text of its value, such as
+  `3` for `(1 + 2)`. On a rune literal: `'a', U+0061, LATIN SMALL
+  LETTER A`; on a hexadecimal number its decimal value and that
+  character, `65, 'A', U+0041, ...`; on an escape sequence of a
+  string, the character of that sequence with its range. `'\xff'`
+  answers code 0, `rune error`.
+- On `case` or `default` of a type switch over an interface of a
+  package: `matches at least nil, T1, T2 + N more`, and the list of
+  those types as documentation. A clause of concrete types that
+  some type reaches answers `null`.
 - On a field: `field name T`, with ` // through T1` after it where a
   selection goes through embedded fields, its tag, and at its
   declaration ` // size=S, offset=O`; its link names the struct type,
@@ -82,10 +93,9 @@ where gopls shows nothing, for a Go file whose package it checks. Everything els
   a file of a kind without hovers `null`.
 - A session without a view answers code 0, `no views`, and after
   `shutdown` it is `session is shut down`.
-- On a type, a package name, an import, the package name, a constant that gopls
-  shows, a case of a type switch, a directive
-  and a doc link, and in assembly, template, `go.mod` and `go.work`
-  files: code 0, `rgopls: hovers ... are not built yet`. A file of a
+- On a case of a type switch with no type or a type parameter, a
+  directive and a doc link, and in assembly, template, `go.mod` and
+  `go.work` files: code 0, `rgopls: hovers ... are not built yet`. A file of a
   package that rgopls does not check yet answers `rgopls: checking
   the types of packages is not built yet`.
 
@@ -123,6 +133,8 @@ $C capture "$RUN" hover-builtin -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-an
 $C capture "$RUN" hover-same-builtin -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-builtin.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" hover-type -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-type.jsonl target/release/rgopls"
 $C capture "$RUN" hover-same-type -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-type.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" hover-const -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-const.jsonl target/release/rgopls"
+$C capture "$RUN" hover-same-const -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-const.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" hover-clear -- sh -c ': > target/verify-answers/listing'
 ```
 
@@ -206,6 +218,17 @@ lib\n```", a rule, "Package lib is a library." and the link
 id 4, on the import path, the same without the link and with the
 range of the path. `hover-same-package` prints `same: 11 lines, the
 last is "exit code 0"`.
+
+Expect, in `hover-const`, whose editor opens `d.go` with a constant
+declaration and a type switch over an interface `I` that `T`
+implements added at its end: id 2, on `'a'`, "'a', U+0061, LATIN
+SMALL LETTER A\n" with the range 19:13 to 19:16; id 3, on `0x41`,
+"65, 'A', U+0041, LATIN CAPITAL LETTER A\n"; id 4, on `default`,
+"```go\nmatches at least nil\n```", a rule and "Matches at least
+these 1 types from package example.com/typed:" with "  - nil" below,
+the range 28:1 to 28:9; id 5, on `case T`, `null`.
+`hover-same-const` prints `same: 13 lines, the last is "exit code
+0"`.
 
 ## Gotchas
 
