@@ -4,7 +4,7 @@ What an editor shows when the pointer rests on a place is
 `textDocument/hover`. rgopls answers it as gopls v0.24.0 does on a
 `return`, on an expression that is no name and no constant, on a
 variable, a field, a function, a method, a constant, a label, a
-type or a built-in, and
+type, a built-in, a package clause, an import or a package name, and
 where gopls shows nothing, for a Go file whose package it checks. Everything else gopls shows there is refused by name.
 
 ## Sub-features
@@ -51,6 +51,14 @@ where gopls shows nothing, for a Go file whose package it checks. Everything els
   adds that type's declaration after a blank line. A type parameter
   is `type parameter P C`. `Structured` and `NoDocumentation` show the
   declaration and the methods without the table.
+- On the package clause, an import or a name that stands for a
+  package: `package name` and the doc comment of the first file of
+  that package that has one. The clause adds ` - Package path`,
+  ` - Module` and ` - Language version` lines (`(current file)` where
+  a build constraint changes it); an import has the range of its path
+  and no link; a name links to the package. An import of a package
+  the go command did not list answers code 0, `no package data for
+  import "path"`.
 - On a variable: `var name T`, written as the file names packages,
   as the signature, the text of its doc comment, and for an exported
   package-level variable a link `[`pkg.Name` on pkg.go.dev](https://pkg.go.dev/path#Name)`
@@ -105,7 +113,8 @@ $C capture "$RUN" hover-plain -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answ
 $C capture "$RUN" hover-same-plain -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-plain.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" hover-expr -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-expr.jsonl target/release/rgopls"
 $C capture "$RUN" hover-same-expr -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-expr.jsonl target/release/rgopls $HOME/ref/bin/gopls"
-$C capture "$RUN" hover-name -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-name.jsonl target/release/rgopls"
+$C capture "$RUN" hover-package -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-package.jsonl target/release/rgopls"
+$C capture "$RUN" hover-same-package -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-package.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" hover-var -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-var.jsonl target/release/rgopls"
 $C capture "$RUN" hover-same-var -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/hover-var.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" hover-func -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/hover-func.jsonl target/release/rgopls"
@@ -188,10 +197,15 @@ with the range 5:5 to 5:6; id 3, on `T` in `[]T`, the same without
 ` // size=8`. `hover-same-type` prints `same: 10 lines, the last is
 "exit code 0"`.
 
-Expect, in `hover-name`: id 3, on `lib`, `rgopls: hovers of names
-of packages are not built yet`; id 4, on the import path,
-`rgopls: hovers of imports are not built yet`. gopls answers there,
-so there is no `same` drive.
+Expect, in `hover-package`: id 2, on `typed` in the package clause,
+"```go\npackage typed\n```", a rule and " - Package path:
+example.com/typed\n - Module: example.com/typed\n - Language version:
+go1.27" (no file of the package has a doc comment); id 3, on `lib` in `lib.Name`, "```go\npackage
+lib\n```", a rule, "Package lib is a library." and the link
+"[`lib` on pkg.go.dev](https://pkg.go.dev/example.com/typed/lib)";
+id 4, on the import path, the same without the link and with the
+range of the path. `hover-same-package` prints `same: 11 lines, the
+last is "exit code 0"`.
 
 ## Gotchas
 
@@ -205,6 +219,6 @@ so there is no `same` drive.
 - The recorded proof is the seed sessions of
   `crates/rgopls/src/serve/tests/hovered.tsv`, `hoveredexpr.tsv`,
   `hoveredvar.tsv`, `hoveredfield.tsv`, `hoveredfunc.tsv` and
-  `hoveredbuiltin.tsv`, `hoveredtype.tsv`
+  `hoveredbuiltin.tsv`, `hoveredtype.tsv`, `hoveredpkg.tsv`
   and the random ones of
   `record.sh hovered`. This drive shows the binary.

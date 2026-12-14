@@ -44,32 +44,13 @@ fn hovers_in_files_that_are_not_built_are_refused() {
     refused(recorded, &cases);
 }
 
-/// gopls shows the documentation of a package at its name, from its
-/// first byte to after its last, of an import anywhere in it, and of
-/// what a directive or a doc link names, and the types that reach a
-/// case of a type switch. None of that is built.
+/// gopls shows what a directive or a doc link names, and the types
+/// that reach a case of a type switch. None of that is built.
 #[test]
-fn hovers_of_clauses_and_comments_are_refused() {
+fn hovers_of_directives_and_cases_are_refused() {
     let recorded = include_bytes!("hovered.tsv");
     let first = r"\\treturn 1\\n";
-    let top = r#"{\"line\":0,\"character\":0}"#;
-    let import = r#"{\"line\":2,\"character\":0}"#;
-    let package = "hovers of package names";
-    let cases: [Case<'_>; 8] = [
-        (4, top, r#"{\"line\":0,\"character\":9}"#, package),
-        (4, top, r#"{\"line\":0,\"character\":11}"#, package),
-        (
-            4,
-            import,
-            r#"{\"line\":2,\"character\":29}"#,
-            "hovers of imports",
-        ),
-        (
-            4,
-            r#"var inE = lib.New(\\\"e\\\").Name + lib.Other"#,
-            r#"import x \\\"example.com/defs/lib\\\"; var inE = 1"#,
-            "hovers of imports",
-        ),
+    let cases: [Case<'_>; 4] = [
         (
             2,
             first,
@@ -130,6 +111,20 @@ fn the_seeds_with_hovers_of_fields_get_the_answers_of_gopls() {
     assert_eq!(sessions, Ok(6));
 }
 
+/// The seed sessions of `hoveredpkg.tsv` get gopls's hovers of
+/// packages: a package clause with a doc comment in a file that asks
+/// for an older Go and in one that does not, a package without one,
+/// imports under the package's own name, another name, `_` and `.`, of
+/// `unsafe` and of a package the go command does not list, uses of
+/// those names, in five formats and details, the clause of a package
+/// whose path is not its module's, and the link of a name with
+/// `GOPRIVATE` and with a module of a version replaced by another.
+#[test]
+fn the_seeds_with_hovers_of_packages_get_the_answers_of_gopls() {
+    let sessions = recorded::compare_on(8, include_bytes!("hoveredpkg.tsv"), answer);
+    assert_eq!(sessions, Ok(8));
+}
+
 /// The seed sessions of `hoveredtype.tsv` get gopls's hovers of types:
 /// their declarations with comments, tags and sizes, waste, promoted
 /// fields, methods of values and pointers, interfaces with embedded
@@ -163,25 +158,18 @@ fn the_seeds_with_hovers_of_built_ins_get_the_answers_of_gopls() {
     assert_eq!(sessions, Ok(6));
 }
 
-/// gopls shows the value of a constant expression, the character that
-/// a literal stands for and the documentation of an imported package.
-/// None of that is built.
+/// gopls shows the value of a constant expression and the character
+/// that a literal stands for. None of that is built.
 #[test]
 fn hovers_of_constants_and_names_are_refused() {
     let recorded = include_bytes!("hovered.tsv");
     let last = r#"\\t\\t\\\"b\\\"\\n"#;
     let constant = "hovers of constants";
-    let cases: [Case<'_>; 5] = [
+    let cases: [Case<'_>; 4] = [
         (2, last, r"\\t\\t0x10\\n", constant),
         (2, last, r"\\t\\t'b'\\n", constant),
         (2, last, r"\\t\\t(1)\\n", constant),
         (2, last, r#"\\t\\t\\\"\\\\\\\\n\\\"\\n"#, constant),
-        (
-            2,
-            last,
-            r"\\t\\tlib.Other\\n",
-            "hovers of names of packages",
-        ),
     ];
     refused(recorded, &cases);
 }
@@ -191,9 +179,16 @@ fn hovers_of_constants_and_names_are_refused() {
 /// promoted from, resolves the doc links of a doc comment to places,
 /// and links to the documentation it serves itself. None of that is
 /// built. The seeds have none of them; changed to one, each is
-/// refused.
+/// refused, the doc comment of a package too.
 #[test]
 fn hovers_with_resolved_links_are_refused() {
+    let package = (
+        0,
+        "It has a second paragraph.",
+        "It has a [link].",
+        "hovers of names whose doc comment",
+    );
+    refused(include_bytes!("hoveredpkg.tsv"), &[package]);
     let recorded = include_bytes!("hoveredvar.tsv");
     let off = r#"\"linksInHover\":false"#;
     let cases: [Case<'_>; 2] = [

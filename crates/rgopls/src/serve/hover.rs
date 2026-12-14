@@ -1,26 +1,19 @@
 //! `textDocument/hover`: gopls's `internal/server/hover.go`.
 
-use std::collections::HashSet;
 use std::io::Write;
 
-use gosyntax::ast::Pos;
-use gotypes::{ObjId, Sizes};
 use jsonrpc::{Reply, ResponseError};
 use lsptypes::Value;
 use protocol::{MapError, Range};
 
-use super::definition::{Lacking, standing_for};
+use super::around::Around;
 use super::diagnostics::write_range;
 use super::location::failed;
-use super::lookup::{self, Asked, At, Read, UNPLACED};
+use super::lookup::{self, Asked, Read, UNPLACED};
 use super::server::Server;
 use crate::golang::definition::Unbuilt as Beside;
-use crate::golang::hover::{
-    self, Belongs, Declaring, Detail, Form, Format, Hover, Sources, Standing, Told, Types, Unbuilt,
-};
+use crate::golang::hover::{self, Detail, Form, Format, Hover, Told, Types, Unbuilt};
 use crate::kind::Kind;
-use crate::load::Module;
-use crate::metadata::{Graph, Package};
 use crate::settings::{Choice, Links, Settings, Text};
 
 /// What rgopls answers for the files that gopls reads with readers
@@ -54,7 +47,6 @@ const STUCK: &str = "rgopls: hovers in a file that gopls changes ten times are n
 /// the types of a type switch, the value of a constant.
 const fn refusal(unbuilt: Unbuilt) -> &'static str {
     match unbuilt {
-        Unbuilt::Package => "rgopls: hovers of package names are not built yet",
         Unbuilt::Beside(Beside::Linkname) => {
             "rgopls: hovers of linkname directives are not built yet"
         }
@@ -62,10 +54,8 @@ const fn refusal(unbuilt: Unbuilt) -> &'static str {
         Unbuilt::Beside(Beside::DocLink) => {
             "rgopls: hovers of doc links in comments are not built yet"
         }
-        Unbuilt::Import => "rgopls: hovers of imports are not built yet",
         Unbuilt::TypeCase => "rgopls: hovers of the cases of a type switch are not built yet",
         Unbuilt::Constant => "rgopls: hovers of constants are not built yet",
-        Unbuilt::PkgName => "rgopls: hovers of names of packages are not built yet",
         Unbuilt::Builtin => {
             "rgopls: hovers of built-ins without the package builtin are not built yet"
         }
@@ -100,111 +90,6 @@ type Shown = Option<(Range, Told)>;
 /// What rgopls answers where gopls links to the documentation it
 /// serves itself.
 const DOC_VIEWER: &str = "rgopls: links to the documentation gopls serves are not built yet";
-
-/// Whether one of the comma-separated `globs` matches the leading
-/// elements of the import path `target`: gopls's `globsMatchPath`.
-fn globs_match_path(globs: &str, target: &str) -> bool {
-    globs
-        .split(',')
-        .filter(|glob| !glob.is_empty())
-        .any(|glob| {
-            // A glob of n elements is matched against the first n of the
-            // path. A path of fewer cannot match: every slash of a glob
-            // matches only a slash.
-            let wanted = glob.matches('/').count();
-            let prefix = target
-                .match_indices('/')
-                .nth(wanted)
-                .and_then(|(at, _)| target.get(..at))
-                .unwrap_or(target);
-            golist::match_path(glob.as_bytes(), prefix.as_bytes()).unwrap_or(false)
-        })
-}
-
-/// The package among `start` and the packages it depends on, first
-/// found in the order of their paths, whose compiled files hold
-/// `uri`: gopls's `findFileInDeps`.
-fn in_deps<'a>(graph: &'a Graph, start: &'a Package, uri: &str) -> Option<&'a Package> {
-    let mut seen = HashSet::new();
-    let mut todo = vec![start];
-    while let Some(package) = todo.pop() {
-        if !seen.insert(package.id.as_str()) {
-            continue;
-        }
-        if package
-            .compiled_go_files
-            .iter()
-            .any(|file| file.as_str() == uri)
-        {
-            return Some(package);
-        }
-        let deps = package.deps_by_pkg_path.iter().rev();
-        todo.extend(deps.filter_map(|(_, id)| graph.package(id.as_str()).map(AsRef::as_ref)));
-    }
-    None
-}
-
-/// What a link writes for the module `module`: gopls's
-/// `ResolvedString`, the path and version of what stands in for it.
-fn resolved(module: &Module) -> String {
-    let used = module.replace.as_deref().unwrap_or(module);
-    format!("{}@{}", used.path, used.version)
-}
-
-/// What the server knows of the packages around a hovered file, and
-/// the URI of that file.
-struct Around<'a, W>(At<'a, W>, &'a str);
-
-impl<W> std::fmt::Debug for Around<'_, W> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl<W: Write + Send> Sources for Around<'_, W> {
-    fn declaring(&self, obj: ObjId) -> Option<Declaring> {
-        let At {
-            server, view, held, ..
-        } = self.0;
-        let object = view.typed.store().objects.get(obj)?;
-        let placed = view.typed.place(object.pos)?;
-        let uri = placed.uri.as_str();
-        let file = server.session.go_file(uri).ok()?;
-        let package = in_deps(&view.packages.graph, held.package(), uri)?;
-        let module = match package.module.as_deref() {
-            None => Belongs::Nothing,
-            Some(module) if module.version.is_empty() => Belongs::Module,
-            Some(module) => Belongs::Versioned(module.path.clone(), resolved(module)),
-        };
-        Some(Declaring {
-            file,
-            pos: Pos::at(u32::try_from(placed.offset).ok()?),
-            here: uri == self.1,
-            for_test: !package.for_test.as_str().is_empty(),
-            module,
-        })
-    }
-
-    fn private(&self, path: &str) -> bool {
-        globs_match_path(&self.0.view.folder.env.goprivate, path)
-    }
-
-    fn sizes(&self) -> Sizes {
-        self.0.held.package().sizes
-    }
-
-    fn built_in(&self, obj: ObjId) -> Standing {
-        let At { server, view, .. } = self.0;
-        let object = view.typed.store().objects.get(obj).ok_or(Hover::Nothing)?;
-        let uri = match standing_for(view, object) {
-            Ok(uri) => uri,
-            Err(Lacking::Said(error)) => return Err(Hover::Failed(error.into())),
-            Err(Lacking::Builtin) => return Err(Hover::Unbuilt(Unbuilt::Builtin)),
-        };
-        let file = server.session.go_file(uri);
-        file.map_err(|error| Hover::Failed(error.into()))
-    }
-}
 
 /// What the selection in a Go file that `asked` names gets, after
 /// the package of the file is checked: the part of the file and what
@@ -290,188 +175,4 @@ pub fn shown<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_, '
         return failed(DOC_VIEWER);
     }
     Ok(written(kind, &told.text(form), range))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::globs_match_path;
-
-    /// Go's answers for a copy of gopls's `globsMatchPath`: a list of
-    /// globs, an import path, and whether one glob matches it.
-    /// Globs, a path, and whether gopls finds that they match.
-    type Case = (&'static str, &'static str, bool);
-
-    const MATCHED: [Case; 160] = [
-        ("", "", false),
-        ("", "example.com", false),
-        ("", "example.com/defs", false),
-        ("", "example.com/defs/lib", false),
-        ("", "example.org/defs", false),
-        ("", "a", false),
-        ("", "a/b", false),
-        ("", "/", false),
-        ("", "example.com/", false),
-        ("", "x/example.com", false),
-        (",", "", false),
-        (",", "example.com", false),
-        (",", "example.com/defs", false),
-        (",", "example.com/defs/lib", false),
-        (",", "example.org/defs", false),
-        (",", "a", false),
-        (",", "a/b", false),
-        (",", "/", false),
-        (",", "example.com/", false),
-        (",", "x/example.com", false),
-        ("example.com", "", false),
-        ("example.com", "example.com", true),
-        ("example.com", "example.com/defs", true),
-        ("example.com", "example.com/defs/lib", true),
-        ("example.com", "example.org/defs", false),
-        ("example.com", "a", false),
-        ("example.com", "a/b", false),
-        ("example.com", "/", false),
-        ("example.com", "example.com/", true),
-        ("example.com", "x/example.com", false),
-        ("example.com/defs", "", false),
-        ("example.com/defs", "example.com", false),
-        ("example.com/defs", "example.com/defs", true),
-        ("example.com/defs", "example.com/defs/lib", true),
-        ("example.com/defs", "example.org/defs", false),
-        ("example.com/defs", "a", false),
-        ("example.com/defs", "a/b", false),
-        ("example.com/defs", "/", false),
-        ("example.com/defs", "example.com/", false),
-        ("example.com/defs", "x/example.com", false),
-        ("*.com", "", false),
-        ("*.com", "example.com", true),
-        ("*.com", "example.com/defs", true),
-        ("*.com", "example.com/defs/lib", true),
-        ("*.com", "example.org/defs", false),
-        ("*.com", "a", false),
-        ("*.com", "a/b", false),
-        ("*.com", "/", false),
-        ("*.com", "example.com/", true),
-        ("*.com", "x/example.com", false),
-        ("example.com/*", "", false),
-        ("example.com/*", "example.com", false),
-        ("example.com/*", "example.com/defs", true),
-        ("example.com/*", "example.com/defs/lib", true),
-        ("example.com/*", "example.org/defs", false),
-        ("example.com/*", "a", false),
-        ("example.com/*", "a/b", false),
-        ("example.com/*", "/", false),
-        ("example.com/*", "example.com/", true),
-        ("example.com/*", "x/example.com", false),
-        ("example.com/defs/lib/x", "", false),
-        ("example.com/defs/lib/x", "example.com", false),
-        ("example.com/defs/lib/x", "example.com/defs", false),
-        ("example.com/defs/lib/x", "example.com/defs/lib", false),
-        ("example.com/defs/lib/x", "example.org/defs", false),
-        ("example.com/defs/lib/x", "a", false),
-        ("example.com/defs/lib/x", "a/b", false),
-        ("example.com/defs/lib/x", "/", false),
-        ("example.com/defs/lib/x", "example.com/", false),
-        ("example.com/defs/lib/x", "x/example.com", false),
-        ("a,example.com", "", false),
-        ("a,example.com", "example.com", true),
-        ("a,example.com", "example.com/defs", true),
-        ("a,example.com", "example.com/defs/lib", true),
-        ("a,example.com", "example.org/defs", false),
-        ("a,example.com", "a", true),
-        ("a,example.com", "a/b", true),
-        ("a,example.com", "/", false),
-        ("a,example.com", "example.com/", true),
-        ("a,example.com", "x/example.com", false),
-        (",,example.com,", "", false),
-        (",,example.com,", "example.com", true),
-        (",,example.com,", "example.com/defs", true),
-        (",,example.com,", "example.com/defs/lib", true),
-        (",,example.com,", "example.org/defs", false),
-        (",,example.com,", "a", false),
-        (",,example.com,", "a/b", false),
-        (",,example.com,", "/", false),
-        (",,example.com,", "example.com/", true),
-        (",,example.com,", "x/example.com", false),
-        ("[", "", false),
-        ("[", "example.com", false),
-        ("[", "example.com/defs", false),
-        ("[", "example.com/defs/lib", false),
-        ("[", "example.org/defs", false),
-        ("[", "a", false),
-        ("[", "a/b", false),
-        ("[", "/", false),
-        ("[", "example.com/", false),
-        ("[", "x/example.com", false),
-        ("example.com/[", "", false),
-        ("example.com/[", "example.com", false),
-        ("example.com/[", "example.com/defs", false),
-        ("example.com/[", "example.com/defs/lib", false),
-        ("example.com/[", "example.org/defs", false),
-        ("example.com/[", "a", false),
-        ("example.com/[", "a/b", false),
-        ("example.com/[", "/", false),
-        ("example.com/[", "example.com/", false),
-        ("example.com/[", "x/example.com", false),
-        ("*", "", true),
-        ("*", "example.com", true),
-        ("*", "example.com/defs", true),
-        ("*", "example.com/defs/lib", true),
-        ("*", "example.org/defs", true),
-        ("*", "a", true),
-        ("*", "a/b", true),
-        ("*", "/", true),
-        ("*", "example.com/", true),
-        ("*", "x/example.com", true),
-        ("*/*", "", false),
-        ("*/*", "example.com", false),
-        ("*/*", "example.com/defs", true),
-        ("*/*", "example.com/defs/lib", true),
-        ("*/*", "example.org/defs", true),
-        ("*/*", "a", false),
-        ("*/*", "a/b", true),
-        ("*/*", "/", true),
-        ("*/*", "example.com/", true),
-        ("*/*", "x/example.com", true),
-        ("example.co?", "", false),
-        ("example.co?", "example.com", true),
-        ("example.co?", "example.com/defs", true),
-        ("example.co?", "example.com/defs/lib", true),
-        ("example.co?", "example.org/defs", false),
-        ("example.co?", "a", false),
-        ("example.co?", "a/b", false),
-        ("example.co?", "/", false),
-        ("example.co?", "example.com/", true),
-        ("example.co?", "x/example.com", false),
-        ("example.com/", "", false),
-        ("example.com/", "example.com", false),
-        ("example.com/", "example.com/defs", false),
-        ("example.com/", "example.com/defs/lib", false),
-        ("example.com/", "example.org/defs", false),
-        ("example.com/", "a", false),
-        ("example.com/", "a/b", false),
-        ("example.com/", "/", false),
-        ("example.com/", "example.com/", true),
-        ("example.com/", "x/example.com", false),
-        ("/", "", false),
-        ("/", "example.com", false),
-        ("/", "example.com/defs", false),
-        ("/", "example.com/defs/lib", false),
-        ("/", "example.org/defs", false),
-        ("/", "a", false),
-        ("/", "a/b", false),
-        ("/", "/", true),
-        ("/", "example.com/", false),
-        ("/", "x/example.com", false),
-    ];
-
-    #[test]
-    fn private_paths_are_those_gopls_finds() {
-        for (globs, target, matched) in MATCHED {
-            assert_eq!(
-                globs_match_path(globs, target),
-                matched,
-                "{globs:?} {target:?}"
-            );
-        }
-    }
 }

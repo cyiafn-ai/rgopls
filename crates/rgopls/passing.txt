@@ -4,7 +4,9 @@
 definition/branch.txt
 definition/branch_issue73797.txt
 definition/embed.txt
+definition/import.txt
 definition/issue78553.txt
+definition/misc.txt
 definition/nearby.txt
 definition/return.txt
 definition/standalone.txt
@@ -39,6 +41,7 @@ hover/embeddedmethods.txt
 hover/genericmethods.txt
 hover/godef.txt
 hover/goprivate.txt
+hover/hover.txt
 hover/hover_alias.txt
 hover/issue74361.txt
 hover/issue75975.txt
