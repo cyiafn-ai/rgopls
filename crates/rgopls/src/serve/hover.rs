@@ -54,8 +54,9 @@ const fn refusal(unbuilt: Unbuilt) -> &'static str {
         Unbuilt::Beside(Beside::DocLink) => {
             "rgopls: hovers of doc links in comments are not built yet"
         }
-        Unbuilt::TypeCase => "rgopls: hovers of the cases of a type switch are not built yet",
-        Unbuilt::Constant => "rgopls: hovers of constants are not built yet",
+        Unbuilt::TypeCase => {
+            "rgopls: hovers of type-switch cases with a type parameter or no type are not built yet"
+        }
         Unbuilt::Builtin => {
             "rgopls: hovers of built-ins without the package builtin are not built yet"
         }

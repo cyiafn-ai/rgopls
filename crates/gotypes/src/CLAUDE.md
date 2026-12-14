@@ -45,7 +45,8 @@
   instructions away.
 - `typestring.rs` is the text of a type: Go's `typestring.go`, with
   the two ways its error messages write a function type,
-  `Qualifier`, how the package of a name is written, and
+  `Qualifier`, how the package of a name is written (`Bare` writes
+  none, for gopls's type-switch hover), and
   `Spelling`, a qualifier or the way a file would write a package,
   with the names its imports give to packages (x/tools'
   `FileQualifier`, for the server's hover). Every writer of types
@@ -152,7 +153,10 @@
   what the checker asks with a cause, `unmet` with `Unmet` and
   `assertion_lacks`: Go's `Implements`, `Satisfies`, `AssertableTo`,
   `Checker.implements` and `Checker.assertableTo`. `lacking` is Go's
-  `hasAllMethods` for any `Judge`.
+  `hasAllMethods` for any `Judge`. `pointer_implements` is Go's
+  `AssignableTo` of a pointer to a type to an interface, without the
+  pointer type in a shared store: the methods of an addressable
+  value (`missing::pointer_has`).
 - `causes.rs` is `unmet_cause` and `missing_cause`, the texts of Go's
   errors for an `Unmet` and for a method that is missing.
 - `commonunder.rs` is `common_under`, `common_under_if` and

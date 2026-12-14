@@ -12,7 +12,7 @@ static PACKED: &[u8] = include_bytes!("tables.bin");
 
 /// Takes a varint off the front of `bytes`: seven bits to a byte, lowest
 /// first, with the high bit set on every byte but the last.
-fn varint(bytes: &mut &[u8]) -> Option<u32> {
+pub fn varint(bytes: &mut &[u8]) -> Option<u32> {
     let mut value = 0;
     for shift in (0..32).step_by(7) {
         let (&byte, rest) = bytes.split_first()?;
@@ -26,7 +26,7 @@ fn varint(bytes: &mut &[u8]) -> Option<u32> {
 }
 
 /// Takes `len` bytes off the front of `bytes`.
-fn take<'b>(bytes: &mut &'b [u8], len: usize) -> Option<&'b [u8]> {
+pub fn take<'b>(bytes: &mut &'b [u8], len: usize) -> Option<&'b [u8]> {
     let (front, rest) = bytes.split_at_checked(len)?;
     *bytes = rest;
     Some(front)

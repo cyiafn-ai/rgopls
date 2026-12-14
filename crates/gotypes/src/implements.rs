@@ -7,7 +7,7 @@ use crate::basic::Basic;
 use crate::compare::{Compare, In};
 use crate::id::TypeId;
 use crate::identical::same;
-use crate::missing::{Judge, Missing, missing};
+use crate::missing::{Judge, Missing, missing, pointer_has};
 use crate::nesting::Nesting;
 use crate::predicates::{comparable_type, set_comparable};
 use crate::store::Store;
@@ -303,4 +303,32 @@ pub fn assertable_to(store: &Store, v: TypeId, t: TypeId) -> bool {
 #[must_use]
 pub fn assertion_lacks(store: &Store, v: TypeId, t: TypeId) -> Option<Missing> {
     unassertable(&mut Compare::new(store), v, t)
+}
+
+/// Whether a pointer to the type `base`, which is neither an interface
+/// nor a type parameter, can be assigned to the interface `t`, as Go's
+/// `AssignableTo(NewPointer(base), t)`.
+///
+/// It makes no pointer type in a store that is shared. No pointer is
+/// among the types of an interface with type terms, which is no type
+/// of a value.
+#[must_use]
+pub fn pointer_implements(store: &Store, base: TypeId, t: TypeId) -> bool {
+    let mut cx = Compare::new(store);
+    let under_base = cx.under(In::plain(base));
+    if invalid(under_base) || invalid(cx.under(In::plain(t))) {
+        return true;
+    }
+    let Some((at, env)) = cx.interface(In::plain(t)) else {
+        return false;
+    };
+    let set = cx.interface_set(at, env);
+    if set.is_empty() || !set.terms.is_all() {
+        return false;
+    }
+    // Go looks for invalid embedded fields behind the pointer only.
+    let is_struct = under_base.map(|under| store.types.get(under.typ));
+    pointer_has(&mut cx, base, &set.methods)
+        || matches!(is_struct, Some(Type::Struct(_)))
+            && embeds_invalid(&cx, base, &mut Nesting::default())
 }

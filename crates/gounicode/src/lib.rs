@@ -10,6 +10,7 @@
 mod digit;
 mod fold;
 mod letter;
+mod names;
 mod print;
 mod punct;
 mod space;
@@ -19,6 +20,7 @@ mod upper;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 
+pub use names::name;
 pub use punct::is_punct;
 pub use space::{
     Fields, decode_last, fields, is_space, trim_space, trim_space_end, trim_space_start,

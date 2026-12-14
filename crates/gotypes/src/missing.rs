@@ -87,7 +87,13 @@ fn differs<'s, J: Judge<'s>>(judge: &mut J, have: Method, method: Method) -> Opt
 }
 
 /// What the type `v`, which is no interface, has in place of `method`.
-fn lacks<'s, J: Judge<'s>>(judge: &mut J, v: TypeId, method: Method) -> Option<Why> {
+/// With `pointer` the question is asked of a pointer to `v`, whose
+/// methods are those of an addressable `v`.
+fn lacks<'s, J: Judge<'s>>(
+    judge: &mut J,
+    (v, pointer): (TypeId, bool),
+    method: Method,
+) -> Option<Why> {
     let cx = judge.cx();
     let store = cx.store();
     let wanted = store.objects.get(method.obj)?;
@@ -95,7 +101,7 @@ fn lacks<'s, J: Judge<'s>>(judge: &mut J, v: TypeId, method: Method) -> Option<W
         let object = store.objects.get(obj);
         object.filter(|object| matches!(object.kind, ObjKind::Func { .. }))
     };
-    match find(cx, v, false, &Wanted::of(store, wanted, false)) {
+    match find(cx, v, pointer, &Wanted::of(store, wanted, false)) {
         Lookup::Found { obj, .. } => {
             if is_func(obj).is_none() {
                 return Some(Why::Field);
@@ -111,7 +117,7 @@ fn lacks<'s, J: Judge<'s>>(judge: &mut J, v: TypeId, method: Method) -> Option<W
         Lookup::Missing => {
             // A method whose name differs in case only, or that another
             // package does not export.
-            let folded = find(cx, v, false, &Wanted::of(store, wanted, true));
+            let folded = find(cx, v, pointer, &Wanted::of(store, wanted, true));
             let Lookup::Found { obj, .. } = folded else {
                 return Some(Why::NotFound);
             };
@@ -154,7 +160,7 @@ pub fn missing<'s, J: Judge<'s>>(
                 None => fixed.then_some(Why::NotFound),
             }
         } else {
-            lacks(judge, v, method)
+            lacks(judge, (v, false), method)
         };
         if let Some(why) = why {
             return Some(Missing {
@@ -175,4 +181,14 @@ pub fn missing<'s, J: Judge<'s>>(
 #[must_use]
 pub fn missing_method(store: &Store, v: TypeId, iface: TypeId, fixed: bool) -> Option<Missing> {
     missing(&mut Compare::new(store), v, iface, fixed)
+}
+
+/// Whether a pointer to the type `base`, which is no interface, has
+/// every method of `methods` with its type, as Go's `missingMethod`
+/// finds for `NewPointer(base)`, without a pointer type in a store
+/// that is shared.
+pub fn pointer_has(cx: &mut Compare<'_>, base: TypeId, methods: &[Method]) -> bool {
+    methods
+        .iter()
+        .all(|&method| lacks(cx, (base, true), method).is_none())
 }

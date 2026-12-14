@@ -2,12 +2,12 @@
 //! `golang.Hover`.
 //!
 //! This is `internal/golang/hover.go` as far as it is built: the
-//! order in which gopls looks at a selection, the hover of a `return`
-//! and of an expression that is no name and no constant, and the
-//! selections that have none. What gopls shows for anything else is
+//! order in which gopls looks at a selection, the hover of a `return`,
+//! and the selections that have none. What gopls shows for anything else is
 //! named by [`Unbuilt`].
 
 mod builtin;
+mod constant;
 mod decl;
 mod expr;
 mod field;
@@ -16,16 +16,15 @@ mod package;
 mod signature;
 mod size;
 mod told;
+mod typecase;
 mod typename;
 
 use std::borrow::Cow;
 
 use gocheck::FileInfo;
-use goconstant::Kind;
 use gofmt::{Config, Mode, Source, print_bare};
-use gosyntax::ast::{BasicLit, Expr, ImportSpec, Node, Pos, Stmt, StmtId, Tree};
+use gosyntax::ast::{Expr, ImportSpec, Node, Pos, Stmt, StmtId, Tree};
 use gosyntax::literal::unquote_bytes;
-use gosyntax::token::Token;
 use gotypes::{PkgId, Store};
 use protocol::{MapError, Range};
 
@@ -55,11 +54,9 @@ pub struct Types<'a> {
 pub enum Unbuilt {
     /// A directive or a doc link: see [`definition::Unbuilt`].
     Beside(definition::Unbuilt),
-    /// A `case` or `default` of a type switch.
+    /// A `case` or `default` of a type switch with a case that is a
+    /// type parameter or has no type, where gopls fails.
     TypeCase,
-    /// An expression that is no name and has a value: gopls shows
-    /// the value, or the character that a literal stands for.
-    Constant,
     /// A built-in of a view that did not load the package
     /// `builtin`, whose folder gopls names as the editor does.
     Builtin,
@@ -132,58 +129,38 @@ fn returned(file: &File, path: &[Node], stmt: StmtId) -> Hover {
     Hover::Told(range, Box::new(told))
 }
 
-/// Whether the statement that `path` ends with is a clause of a type
-/// switch.
-const fn in_type_switch(path: &[Node]) -> bool {
-    let [.., Node::Stmt(switch), _, Node::Stmt(clause)] = path else {
-        return false;
+/// The type switch and its clause that `path` ends with, if it does.
+const fn in_type_switch(path: &[Node]) -> Option<(StmtId, StmtId)> {
+    let [.., Node::Stmt(switch), _, Node::Stmt(clause)] = *path else {
+        return None;
     };
-    matches!(clause.kind(), Stmt::Case(_)) && matches!(switch.kind(), Stmt::TypeSwitch(_))
-}
-
-/// Whether gopls tells anything of the literal `lit` of `file`, whose
-/// value is of the kind `kind`: of a character, of a whole number
-/// that is written to another base than ten, which it tells in
-/// decimal, and of a string with a backslash, where the selection
-/// may be at an escape sequence. Other literals say what they are.
-fn told_of(file: &File, lit: BasicLit, kind: Kind) -> bool {
-    let text = lit.value(file.src());
-    match (kind, lit.kind) {
-        (Kind::Int, Token::Char) => true,
-        (Kind::Int, Token::Int) => {
-            let based = [b"0x", b"0X", b"0o", b"0O", b"0b", b"0B"];
-            text.len() >= 3 && based.iter().any(|base| text.starts_with(*base))
-        }
-        (Kind::String, _) => text.contains(&b'\\'),
-        _ => false,
+    if matches!(clause.kind(), Stmt::Case(_)) && matches!(switch.kind(), Stmt::TypeSwitch(_)) {
+        Some((switch, clause))
+    } else {
+        None
     }
 }
 
 /// The hover of the innermost node `path` ends with, after the
-/// package clause, the directives, the doc links and the imports.
-fn at_node(file: &File, info: &FileInfo, types: Types<'_>, path: &[Node]) -> Hover {
+/// package clause, the directives, the doc links and the imports, for
+/// a selection that starts at `start`.
+fn at_node(file: &File, info: &FileInfo, types: Types<'_>, (path, start): (&[Node], Pos)) -> Hover {
     let tree = file.tree();
     match path.last() {
         Some(&Node::Stmt(stmt)) if matches!(stmt.kind(), Stmt::Return(_)) => {
             return returned(file, path, stmt);
         }
-        Some(Node::Stmt(_)) if in_type_switch(path) => {
-            return Hover::Unbuilt(Unbuilt::TypeCase);
+        Some(Node::Stmt(_)) if let Some(clause) = in_type_switch(path) => {
+            return typecase::told(file, info, types, clause);
         }
         Some(&Node::Expr(x)) if !matches!(x.kind(), Expr::Ident(_)) => {
             let Some(found) = info.type_of(x) else {
                 return Hover::Nothing;
             };
-            let shown = match (found.value, x.kind()) {
-                (None, _) => return expr::typed(file, types, x, found.typ),
-                (Some(value), Expr::BasicLit(lit)) => told_of(file, tree.get(lit), value.kind()),
-                (Some(_), _) => true,
-            };
-            return if shown {
-                Hover::Unbuilt(Unbuilt::Constant)
-            } else {
-                Hover::Nothing
-            };
+            return found.value.map_or_else(
+                || expr::typed(file, types, x, found.typ),
+                |value| constant::told(file, x, value, start),
+            );
         }
         _ => {}
     }
@@ -256,5 +233,5 @@ pub fn of(
     if let Some(spec) = in_import(tree, start, end) {
         return Ok(package::import(file, types, spec));
     }
-    Ok(at_node(file, info, types, &path))
+    Ok(at_node(file, info, types, (&path, start)))
 }

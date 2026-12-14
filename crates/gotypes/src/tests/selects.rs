@@ -6,10 +6,10 @@
 use gosyntax::ast::Pos;
 
 use crate::{
-    Basic, List, Lookup, ObjKind, Object, PkgId, Qualifier, Selection, SelectionKind, Signature,
-    Store, Type, TypeId, VarKind, add_method, lookup_any_case, lookup_field_or_method,
-    lookup_selection, method_set, missing_method, new_named, new_package, pointer_method_set,
-    selection_string,
+    Basic, List, Lookup, ObjId, ObjKind, Object, PkgId, Qualifier, Selection, SelectionKind,
+    Signature, Store, Type, TypeId, VarKind, add_method, implements, lookup_any_case,
+    lookup_field_or_method, lookup_selection, method_set, missing_method, new_interface, new_named,
+    new_package, pointer_implements, pointer_method_set, selection_string, type_string,
 };
 
 /// A store with the defined type `T` over `int`, which has a method `m`
@@ -85,29 +85,24 @@ fn what_is_no_interface_lacks_no_method() {
     assert_eq!(missing_method(&store, typ, typ, false), None);
 }
 
-/// The text of the method expression `T.m` in a store with the
-/// defined type `T` over `int`, whose method `m` has a receiver named
-/// `recv` and the parameters named `params`, each an `int`.
-fn method_expr_text(recv: &str, params: &[&str]) -> Option<String> {
-    let mut store = Store::new();
-    let pkg = new_package(&mut store, "example.com/p", "p");
-    let obj = Object::type_name(Pos::NONE, Some(pkg), store.names.intern("T"));
-    let obj = store.objects.push(obj);
-    let typ = new_named(&mut store, obj, Some(Basic::Int.id()), &[])?;
-    let var = |store: &mut Store, kind: VarKind, name: &str, typ: TypeId| {
-        let var = Object::var(kind, Pos::NONE, Some(pkg), store.names.intern(name));
-        store.objects.push(Object {
-            typ: Some(typ),
-            ..var
-        })
-    };
-    let recv = var(&mut store, VarKind::Recv, recv, typ);
+/// A variable of `pkg` named `name` of the type `typ`.
+fn var(store: &mut Store, pkg: PkgId, (kind, name): (VarKind, &str), typ: TypeId) -> ObjId {
+    let var = Object::var(kind, Pos::NONE, Some(pkg), store.names.intern(name));
+    store.objects.push(Object {
+        typ: Some(typ),
+        ..var
+    })
+}
+
+/// The function `m` of `pkg` with the receiver `recv`, if any, and the
+/// parameters named `params`, each an `int`.
+fn func_m(store: &mut Store, pkg: PkgId, recv: Option<ObjId>, params: &[&str]) -> ObjId {
     let params: Vec<_> = params
         .iter()
-        .map(|name| var(&mut store, VarKind::Param, name, Basic::Int.id()))
+        .map(|name| var(store, pkg, (VarKind::Param, name), Basic::Int.id()))
         .collect();
     let signature = Signature {
-        recv: Some(recv),
+        recv,
         params: store.types.tuple(&params),
         results: None,
         tparams: List::EMPTY,
@@ -119,14 +114,68 @@ fn method_expr_text(recv: &str, params: &[&str]) -> Option<String> {
         typ: Some(store.types.push_signature(signature)),
         ..Object::func(Pos::NONE, Some(pkg), store.names.intern("m"))
     };
-    let method = store.objects.push(func);
-    assert!(add_method(&mut store, typ, method));
+    store.objects.push(func)
+}
+
+/// A store with the defined type `T` over `int`, whose method `m` has
+/// a receiver named `recv`, which is a pointer with `by_pointer`, and
+/// the parameters named `params`, each an `int`.
+fn with_method(recv: &str, by_pointer: bool, params: &[&str]) -> Option<(Store, PkgId, TypeId)> {
+    let mut store = Store::new();
+    let pkg = new_package(&mut store, "example.com/p", "p");
+    let obj = Object::type_name(Pos::NONE, Some(pkg), store.names.intern("T"));
+    let obj = store.objects.push(obj);
+    let typ = new_named(&mut store, obj, Some(Basic::Int.id()), &[])?;
+    let recv_type = if by_pointer {
+        store.types.push(Type::Pointer(typ))
+    } else {
+        typ
+    };
+    let recv = var(&mut store, pkg, (VarKind::Recv, recv), recv_type);
+    let method = func_m(&mut store, pkg, Some(recv), params);
+    add_method(&mut store, typ, method).then_some((store, pkg, typ))
+}
+
+/// The text of the method expression `T.m` in a store with the
+/// defined type `T` over `int`, whose method `m` has a receiver named
+/// `recv` and the parameters named `params`, each an `int`.
+fn method_expr_text(recv: &str, params: &[&str]) -> Option<String> {
+    let (store, pkg, typ) = with_method(recv, false, params)?;
     let value = lookup_selection(&store, typ, false, (Some(pkg), "m"))?;
     let expr = Selection {
         kind: SelectionKind::MethodExpr,
         ..value
     };
     selection_string(&store, &expr, Qualifier::RelativeTo(pkg))
+}
+
+#[test]
+fn a_pointer_implements_what_its_methods_ask_for() {
+    let pointer_and_value = |by_pointer: bool, params: &[&str]| {
+        let (mut store, pkg, typ) = with_method("t", by_pointer, &["x"]).unwrap();
+        let m = func_m(&mut store, pkg, None, params);
+        let iface = new_interface(&mut store, &[m], &[]).unwrap();
+        (
+            pointer_implements(&store, typ, iface),
+            implements(&store, typ, iface),
+        )
+    };
+    assert_eq!(pointer_and_value(true, &["y"]), (true, false));
+    assert_eq!(pointer_and_value(false, &["y"]), (true, true));
+    assert_eq!(pointer_and_value(true, &[]), (false, false));
+    let (store, _, typ) = with_method("t", true, &[]).unwrap();
+    assert!(pointer_implements(
+        &store,
+        typ,
+        store.universe.empty_interface
+    ));
+    assert!(!pointer_implements(&store, typ, store.universe.error));
+    assert!(!pointer_implements(&store, typ, Basic::Int.id()));
+    // Go answers yes where either type is invalid.
+    let invalid = Basic::Invalid.id();
+    assert!(pointer_implements(&store, invalid, store.universe.error));
+    assert!(pointer_implements(&store, typ, invalid));
+    assert_eq!(type_string(&store, Some(typ), Qualifier::Bare), "T");
 }
 
 #[test]

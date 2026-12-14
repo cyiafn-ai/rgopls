@@ -59,6 +59,18 @@ the rules as the request sees them.
   the path, module and Go version of the hovered file below it for
   the package clause, the range of the path for an import, and a
   link to the imported package for a name that stands for one.
+- `typecase.rs` is the hover of a `case` or `default` of a type
+  switch, gopls's `hoverTypeCase`: the defined types of the package of
+  the switched interface (or pointers to them) and nil that reach the
+  clause and no clause before it, as gopls lists them without
+  packages; a pointer is told apart without a pointer type in the
+  store (`gotypes::pointer_implements`).
+- `constant.rs` is the hover of an expression that is no name and has
+  a value, gopls's `hoverConstantExpr`: Go's short text of the value,
+  or for a literal the character it stands for, its decimal value
+  when written to another base, or the escape sequence of a string at
+  the selection, with the code point and the name of the character
+  (`gounicode::name`).
 - `told.rs` is `Told`, gopls's `hoverResult`, and `Told::text`,
   gopls's `formatHover`: the text for each `hoverKind`, with the
   documentation as Markdown where the editor reads it.
@@ -77,6 +89,10 @@ unexported fields are.
 A package has no one line: gopls leaves `SingleLine` empty for it.
 gopls finds the package of a name by its package path among the
 imports by path, which differ only for a vendored package.
+
+A case of a type switch that has no type, an invalid one or a type
+parameter is refused (`Unbuilt::TypeCase`): gopls fails on the first
+two and asks a type parameter for its terms, which is not built.
 
 Refused by name in `name.rs` and `package.rs`: doc comments that may hold a doc link (gopls appends link
 definitions), and exported package-level names, fields and methods of

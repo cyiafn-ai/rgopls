@@ -32,7 +32,8 @@
   holds the name asked about.
 - `hovered.rs` does the same with `hovered.tsv`,
   `hoveredexpr.tsv`, `hoveredvar.tsv`, `hoveredfield.tsv`,
-  `hoveredfunc.tsv`, `hoveredbuiltin.tsv`, `hoveredtype.tsv` and `hoveredpkg.tsv`, the seeds in which an editor asks for hovers,
+  `hoveredfunc.tsv`, `hoveredbuiltin.tsv`, `hoveredtype.tsv`,
+  `hoveredpkg.tsv`, `hoveredcase.tsv` and `hoveredconst.tsv`, the seeds in which an editor asks for hovers,
   and tests each answer that says a hover is not built by changing a
   seed.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
@@ -256,6 +257,22 @@
   and uses of those names, in five formats and details, the clause
   of the library, and the link of a name with `GOPRIVATE` and with a
   module of a version replaced by another.
+  `hoveredcase.tsv` is for the hover of the clauses of type switches
+  at the keyword, inside it and at the colon: over an interface of
+  the package with types that implement it by value and by pointer,
+  a generic one, an alias and one with a method of another interface,
+  over interfaces of the library (sealed, with unexported and aliased
+  types), an alias of an interface, interfaces nothing implements,
+  `error` and `any`, with concrete, eclipsed, interface, `nil` and
+  `default` clauses, in four formats and details.
+  `hoveredconst.tsv` is for the hover of constant expressions at
+  every byte of 21 lines: rune literals with escapes, bytes that are
+  no UTF-8 and characters without a name or with a shared one,
+  numbers to other bases (code points, surrogates, past Unicode, past
+  64 bits), strings with escape sequences, raw strings with a
+  backslash and a carriage return, and values of every kind, four
+  lines to a session because gopls logs a refresh of its imports
+  with a duration in a long one, in Markdown and as the one line.
   `referenced.tsv` is for `textDocument/references`,
   in the folder `refs`: without a view, files on disk, names in
   their package, in the packages that import it and in those

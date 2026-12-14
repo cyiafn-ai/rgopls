@@ -102,7 +102,8 @@ files beside the code.
   or without, the errors, the methods rgopls does not answer yet,
   and the same sessions played to gopls.
 - [Hover](./hover.md): `textDocument/hover` on `return`, on an
-  expression that is no name and on a variable, a field, a function,
+  expression that is no name, a constant expression, a type-switch
+  clause and on a variable, a field, a function,
   a method, a constant, a label, a type, a built-in or a package,
   with a
   position or a range, in each format and with each detail an editor
@@ -123,10 +124,8 @@ files beside the code.
 
 - What a language server answers about Go code beyond folding ranges,
   selection ranges, document symbols, formatting, highlights,
-  definitions, references, the hover of a `return`, of an
-  expression and of a name and the errors
-  of types: the hover of a constant expression or a type-switch case,
-  completion, what
+  definitions, references, hovers and the errors
+  of types: completion, what
   gopls's analyzers find and the rest.
   rgopls refuses those methods for now, and the language server
   feature shows the refusal.

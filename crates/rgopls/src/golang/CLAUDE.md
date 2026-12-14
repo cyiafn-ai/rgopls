@@ -49,8 +49,9 @@ can do, and asks here. An answer that needs types is handed what
   `golang.Hover` as far as it is built, which is the order gopls
   looks at a selection in, the hover of a `return`, of an
   expression that is no name and no constant and of a variable, a
-  field, a function, a constant, a label, a type, a built-in or a
-  package, the selections without
+  field, a function, a constant, a label, a type, a built-in, a
+  package, a case of a type switch or a constant expression, the
+  selections without
   one, and `Told::text`, gopls's `formatHover`. Everything else
   gopls shows is an `Unbuilt`.
 - `objectpath/` is the name of an object within its package, by
@@ -358,6 +359,23 @@ clause takes 0.32 ms against 1.84 for gopls in a file of 100
 functions, 3.83 against 19.18 for 2,000 and 3.44 against 14.74 in a
 package of 20 files of 100, every answer equal to gopls's; peak 7, 24
 and 21 MB against 128, 181 and 171. Three more marker tests pass.
+
+Hovers of type-switch cases and constant expressions, 2026-12-14:
+the same 5,000 random sessions show all 13,437 of gopls's hovers
+the same, and record 731 differs in diagnostics, as before. The
+random sessions hold no type-switch case that gopls shows something
+for, so four seed sessions of `hoveredcase.tsv` ask at 32 places of
+27 clauses in four formats and details (156 hovers), and twelve of
+`hoveredconst.tsv` ask at every byte of 21 lines of constants (484
+hovers): all equal on the first try. The names of characters are
+equal to x/text's for all 297,334 characters that have one.
+Of 62 deliberate breaks 43 were caught at first; 7 survivors were dead
+code and are gone, new seeds and a gotypes test catch 9 more, 2 change
+nothing a client sees (`exact_string` against `to_string` for a whole
+number, the token of an int literal), 1 did not compile. A hover of a
+constant expression takes 0.40 ms against gopls's 2.54 ms with 100
+functions and 4.78 against 24.74 ms with 2,000; the character names
+decode once, in under 60 ms.
 
 Folding:
 
