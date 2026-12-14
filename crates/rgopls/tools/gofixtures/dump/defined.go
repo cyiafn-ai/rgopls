@@ -295,17 +295,16 @@ func tokenAsks(id int, text string, comments bool, ask func(id int, at string) s
 	return steps
 }
 
-// definedAsks are requests for the definition at n places of the
-// file name with the text text that an editor may ask about,
-// numbered from id.
-func definedAsks(rng *rand.Rand, id int, name, text string, n int) []step {
+// definedAsks are requests of method at n places of the file name
+// with the text text that an editor may ask about, numbered from id.
+func definedAsks(rng *rand.Rand, method string, id int, name, text string, n int) []step {
 	var steps []step
 	for i, at := range highlightSelections(rng, text, n) {
 		start := fmt.Sprintf("%d:%d", at.Start.Line, at.Start.Character)
 		if at.Start == at.End {
-			steps = append(steps, definitionAt(id+i, name, start))
+			steps = append(steps, placeAsk(method, id+i, name, start, ""))
 		} else {
-			steps = append(steps, definitionAt(id+i, name, start, spanned(at)))
+			steps = append(steps, placeAsk(method, id+i, name, start, "", spanned(at)))
 		}
 	}
 	return steps
@@ -469,8 +468,9 @@ func definedSeeds() [][]step {
 
 // definedSession is a session built at random in the folder defs: an
 // editor opens, changes and closes the files of packages that the go
-// command lists, and asks for definitions between.
-func definedSession(rng *rand.Rand) []step {
+// command lists, and asks method between: definitions or type
+// definitions.
+func definedSession(rng *rand.Rand, method string) []step {
 	packages := defsAll
 	if rng.Intn(4) == 0 {
 		packages = defsTested()
@@ -497,7 +497,7 @@ func definedSession(rng *rand.Rand) []step {
 			if !open {
 				has = onDisk[name]
 			}
-			steps = append(steps, definedAsks(rng, id, name, has, 1+rng.Intn(3))...)
+			steps = append(steps, definedAsks(rng, method, id, name, has, 1+rng.Intn(3))...)
 		case version[name] == 0 || roll < 6:
 			version[name], now[name] = 1, typedMutated(rng, pick(rng, texts[name]), rng.Intn(3))
 			steps = append(steps, opened(id, name, "go", 1, now[name]))

@@ -1001,6 +1001,7 @@ func seedGroups() map[string][][][]step {
 		"hoveredpkg":     {hoveredPackageSeeds()},
 		"hoveredcase":    {hoveredCaseSeeds()},
 		"hoveredconst":   {hoveredConstSeeds()},
+		"typedefed":      {typedefedSeeds()},
 		"swept":          {referencedTokenSeeds(false)},
 		"sweptlib":       {referencedTokenSeeds(true)},
 	}
@@ -1010,7 +1011,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined", "referenced", "swept", "sweptlib", "hovered", "hoveredexpr", "hoveredvar", "hoveredfield", "hoveredfunc", "hoveredbuiltin", "hoveredtype", "hoveredpkg", "hoveredcase", "hoveredconst"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined", "referenced", "swept", "sweptlib", "hovered", "hoveredexpr", "hoveredvar", "hoveredfield", "hoveredfunc", "hoveredbuiltin", "hoveredtype", "hoveredpkg", "hoveredcase", "hoveredconst", "typedefed"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)
@@ -1054,6 +1055,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 	referenced := rand.New(rand.NewSource(13))
 	// With the group hovered named, all ask for hovers.
 	hovered := rand.New(rand.NewSource(14))
+	// With the group typedefed named, all ask for type definitions.
+	typedefed := rand.New(rand.NewSource(15))
 	for n := 0; n < count; n++ {
 		script := randomSession(rng)
 		kind := n % 8
@@ -1087,6 +1090,9 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 		if about == "hovered" {
 			kind = 16
 		}
+		if about == "typedefed" {
+			kind = 17
+		}
 		switch kind {
 		case 1:
 			script = movedSession(moves)
@@ -1111,7 +1117,9 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 		case 13:
 			script = highlitSession(highlit)
 		case 14:
-			script = definedSession(defined)
+			script = definedSession(defined, "textDocument/definition")
+		case 17:
+			script = definedSession(typedefed, "textDocument/typeDefinition")
 		case 15:
 			script = referencedSession(referenced)
 		case 16:

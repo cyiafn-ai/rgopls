@@ -23,17 +23,19 @@ fn switched_name(tree: &Tree, stmt: StmtId) -> Option<Named<StmtId>> {
 }
 
 /// A type switch written `switch v := x.(type)`.
-struct Switched {
+#[derive(Clone, Copy, Debug)]
+pub struct Switched {
     /// Its body.
-    body: StmtId,
+    pub body: StmtId,
     /// The name `v`.
-    name: Id<Ident>,
+    pub name: Id<Ident>,
     /// The operand `x`.
-    x: ExprId,
+    pub x: ExprId,
 }
 
 /// The type switch `stmt` when it is written `switch v := x.(type)`.
-fn switched(tree: &Tree, stmt: StmtId) -> Option<Switched> {
+#[must_use]
+pub fn switched(tree: &Tree, stmt: StmtId) -> Option<Switched> {
     let Stmt::TypeSwitch(switch) = stmt.kind() else {
         return None;
     };

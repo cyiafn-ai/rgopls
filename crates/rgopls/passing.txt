@@ -67,4 +67,7 @@ references/typeswitch.txt
 selectionrange/selectionrange.txt
 symbol/basic.txt
 symbol/generic.txt
+typedef/expression.txt
+typedef/issue60544.txt
+typedef/typedef.txt
 workfile/godebug_bad.txt

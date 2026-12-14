@@ -12,6 +12,7 @@ use gotypes::{
 };
 
 use super::super::objects;
+use super::super::typedef::type_names;
 use super::decl::Declared;
 use super::package::{self, Listed, Own};
 use super::{
@@ -208,28 +209,6 @@ fn linked(
     Ok((symbol_name, link_path, link_anchor))
 }
 
-/// The type name gopls's `typeToObjects` finds for the type of a
-/// receiver: the defined type or alias it is, or its element, or none.
-fn type_to_object(store: &Store, typ: TypeId) -> Option<ObjId> {
-    match store.types.get(typ) {
-        Type::Alias(at) => store.types.alias(at).map(|alias| alias.obj),
-        Type::Named(at) => store.types.named(at).map(|named| named.obj),
-        Type::Pointer(elem) | Type::Slice(elem) => type_to_object(store, elem),
-        Type::Array(array) => type_to_object(store, array.elem),
-        Type::Chan(chan) => type_to_object(store, chan.elem),
-        // No receiver has a basic type, nor any other, in a package
-        // without errors: gopls finds none or several there.
-        Type::Basic(_)
-        | Type::Map(_)
-        | Type::Tuple(_)
-        | Type::Struct(_)
-        | Type::Union(_)
-        | Type::TypeParam(_)
-        | Type::Signature(_)
-        | Type::Interface(_) => None,
-    }
-}
-
 /// The type that the link of `obj` names it a member of before gopls
 /// looks at the selector around it: the declaring type of a field,
 /// the type of the receiver of a method.
@@ -249,7 +228,10 @@ fn member_of(
                 return None;
             };
             let recv = store.types.signature(at).recv?;
-            type_to_object(store, store.objects.get(recv)?.typ?)
+            // A receiver names one type at most.
+            type_names(store, store.objects.get(recv)?.typ?)
+                .first()
+                .copied()
         }
         ObjKind::Var { .. }
         | ObjKind::PkgName { .. }

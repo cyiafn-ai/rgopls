@@ -86,7 +86,10 @@ highlights of a file.
   `crate::golang::definition` where the selection leads and reads
   what that names: the files of an imported package, the package
   clauses of the package, the file that declares an object
-  (`Typed::place`), the files of the built-ins and the assembly.
+  (`Typed::place`), the files of the built-ins and the assembly. It
+  holds `textDocument/typeDefinition` too, which asks
+  `crate::golang::typedef` for the names of the type at the selection
+  and finds each as a definition finds an object.
 - `hover.rs` holds `textDocument/hover`: it asks
   `crate::golang::hover` what the selection gets in the checked
   package of the file and writes it in the format the editor named
@@ -906,6 +909,21 @@ of the file holds for every question gopls answers with `FileOf`.
   first assembly file of the package that has one, or `can't find
   non-Go definition of <name>`.
 
+- Type definitions (`definition.rs`): a file of any kind but Go is
+  code 0, `can't find type definitions for file type <kind>`,
+  assembly and templates too. For a Go file the package is found and
+  checked as for definitions. The type is that of the innermost
+  expression around the selection that has one, the type of the
+  object for a name (the operand for the name of `switch v :=
+  x.(type)`); none is `no enclosing expression has a type`. Its names
+  are gopls's `typeToObjects`: the defined type or alias, through
+  pointers, slices, arrays and channels, the results of a function,
+  each part of a tuple, and the universe's name of a basic type. A
+  type without names is `cannot find type name(s) from type <type>`,
+  with the type written with full package paths. Each name leads
+  where a definition of the object leads, a built-in to the file of
+  the package `builtin`.
+
 - Hovers (`hover.rs`): a file of a kind without hovers answers
   `null`. For a Go file the package is found and checked as for
   highlights; a file without one is code 0, `no package metadata for
@@ -1173,7 +1191,8 @@ it is `diagnoseChangedViews` (`round.rs`).
   does not is answered with code 0 and `rgopls: the method "<Function>"
   is not built yet`. Of the questions about Go code only folding
   ranges, selection ranges, document symbols, formatting,
-  highlights, definitions, references and hovers are answered.
+  highlights, definitions, type definitions, references and hovers
+  are answered.
 - Highlights answer code 0 where they are not built: `rgopls:
   highlights in assembly files are not built yet` and `rgopls:
   highlights in template files are not built yet` for files gopls

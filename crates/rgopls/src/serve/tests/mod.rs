@@ -14,6 +14,7 @@ mod sessions;
 mod slow;
 #[cfg(unix)]
 mod stale;
+mod typedefs;
 #[cfg(unix)]
 mod unbuilt;
 mod unrecorded;
