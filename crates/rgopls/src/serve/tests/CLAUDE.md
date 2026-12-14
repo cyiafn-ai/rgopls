@@ -32,7 +32,7 @@
   holds the name asked about.
 - `hovered.rs` does the same with `hovered.tsv`,
   `hoveredexpr.tsv`, `hoveredvar.tsv`, `hoveredfield.tsv`,
-  `hoveredfunc.tsv`, `hoveredbuiltin.tsv` and `hoveredtype.tsv`, the seeds in which an editor asks for hovers,
+  `hoveredfunc.tsv`, `hoveredbuiltin.tsv`, `hoveredtype.tsv` and `hoveredpkg.tsv`, the seeds in which an editor asks for hovers,
   and tests each answer that says a hover is not built by changing a
   seed.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
@@ -248,6 +248,14 @@
   types, a type parameter, a defined pointer type, sizes with and
   without a class and a local type, at declarations and uses, in
   five formats and details.
+  `hoveredpkg.tsv` is for the hover of a package: a package clause
+  with a doc comment in a file whose build constraint asks for an
+  older Go and in one that does not, a package without a doc
+  comment, imports under the package's name, another name, `_` and
+  `.`, of `unsafe` and of a package the go command does not list,
+  and uses of those names, in five formats and details, the clause
+  of the library, and the link of a name with `GOPRIVATE` and with a
+  module of a version replaced by another.
   `referenced.tsv` is for `textDocument/references`,
   in the folder `refs`: without a view, files on disk, names in
   their package, in the packages that import it and in those

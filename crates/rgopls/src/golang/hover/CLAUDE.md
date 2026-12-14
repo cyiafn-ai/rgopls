@@ -36,8 +36,8 @@ the rules as the request sees them.
   finds in the declaring type, the receiver of a method or the
   enclosing selector) and the variable of a type-switch case. `Sources` is what it asks of the server: the
   file that declares an object, whether it is a test variant, its
-  module, whether `GOPRIVATE` matches a path, and the file of a
-  built-in.
+  module, whether `GOPRIVATE` matches a path, the file of a
+  built-in, and the packages of the hovered file and of its imports.
 - `signature.rs` is gopls's `objectString`: a function with the name
   of its receiver and a space after it, a constant with its value and,
   where it differs, the expression that declares it, printed with the
@@ -53,6 +53,12 @@ the rules as the request sees them.
   a table of Go's tab writer, the methods of x/tools'
   `IntuitiveMethodSet` that the package sees, and the declaration
   of the defined type an alias names (`findRhsTypeDecl`).
+- `package.rs` is the hover of a package, gopls's
+  `hoverPackageName` and `hoverPackageRef`: `package name` and the
+  doc comment of the first file of the package that has one, with
+  the path, module and Go version of the hovered file below it for
+  the package clause, the range of the path for an import, and a
+  link to the imported package for a name that stands for one.
 - `told.rs` is `Told`, gopls's `hoverResult`, and `Told::text`,
   gopls's `formatHover`: the text for each `hoverKind`, with the
   documentation as Markdown where the editor reads it.
@@ -68,8 +74,11 @@ A type also has its declaration, promoted fields and methods, which
 comment; the JSON of `Structured` leaves them out, as gopls's
 unexported fields are.
 
-Refused by name in `name.rs`: package names (gopls shows the
-documentation of the imported package), doc comments that may hold a doc link (gopls appends link
+A package has no one line: gopls leaves `SingleLine` empty for it.
+gopls finds the package of a name by its package path among the
+imports by path, which differ only for a vendored package.
+
+Refused by name in `name.rs` and `package.rs`: doc comments that may hold a doc link (gopls appends link
 definitions), and exported package-level names, fields and methods of
 the standard library (gopls adds the "Added in" footer). gopls knows the standard library
 by a list of its package paths; rgopls takes a package outside every

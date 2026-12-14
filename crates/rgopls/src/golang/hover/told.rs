@@ -27,6 +27,9 @@ pub struct Told {
     pub methods: String,
     /// The table of the fields that embedded fields of a type promote.
     pub promoted_fields: String,
+    /// What gopls writes above the link: the path, module and Go
+    /// version of the package of a package clause.
+    pub footer: String,
 }
 
 /// How much of what is told an editor asks for: gopls's `HoverKind`.
@@ -175,7 +178,7 @@ impl Told {
         let sections = [
             [fenced(head), String::new(), String::new()],
             [doc, fenced(&self.promoted_fields), fenced(&self.methods)],
-            [String::new(), self.link(form), String::new()],
+            [self.footer.clone(), self.link(form), String::new()],
         ];
         let newline = if markdown { "\n\n" } else { "\n" };
         let mut out = String::new();

@@ -13,6 +13,7 @@ use gotypes::{
 
 use super::super::objects;
 use super::decl::Declared;
+use super::package::{self, Listed, Own};
 use super::{
     File, Hover, Standing, Told, Types, Unbuilt, builtin, decl, field, renamed, signature, size,
     typename,
@@ -63,6 +64,13 @@ pub trait Sources: std::fmt::Debug {
     /// What the hover is where there is no such file: gopls's error,
     /// or what is not built.
     fn built_in(&self, obj: ObjId) -> Standing;
+    /// The URI of the hovered file.
+    fn here(&self) -> &str;
+    /// The package of the hovered file.
+    fn own(&self) -> Own;
+    /// The package the package of the hovered file imports by `path`,
+    /// if the server knows of it.
+    fn imported(&self, path: &str) -> Option<Listed>;
 }
 
 /// Whether `obj` is declared in the scope of its package: x/tools'
@@ -149,7 +157,7 @@ fn link(store: &Store, obj: ObjId, recv: Option<ObjId>) -> Link {
 
 /// The text of the doc comment `group` of `file`, or `Err` where a
 /// comment of it may hold a doc link, which gopls resolves.
-fn doc_text(file: &File, group: Option<Id<CommentGroup>>) -> Result<String, Unbuilt> {
+pub(super) fn doc_text(file: &File, group: Option<Id<CommentGroup>>) -> Result<String, Unbuilt> {
     let Some(group) = group else {
         return Ok(String::new());
     };
@@ -368,6 +376,7 @@ fn described(
         type_decl: shown.decl,
         methods: shown.methods,
         promoted_fields: shown.promoted,
+        footer: String::new(),
     })
 }
 
@@ -413,7 +422,7 @@ pub fn named(
         ObjKind::Builtin(_) | ObjKind::Nil => {
             builtin::told(store, obj, || types.sources.built_in(obj))
         }
-        ObjKind::PkgName { .. } => Err(Hover::Unbuilt(Unbuilt::PkgName)),
+        ObjKind::PkgName { .. } => return package::named(types, range, obj),
         ObjKind::Var { .. }
         | ObjKind::Func { .. }
         | ObjKind::Const(_)

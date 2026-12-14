@@ -7,6 +7,7 @@
 //! gopls's `lsprpc.StreamServer` with `protocol.Handlers` in front,
 //! which `crates/jsonrpc` holds as its `Queue`.
 
+mod around;
 mod capabilities;
 mod changed;
 mod checking;

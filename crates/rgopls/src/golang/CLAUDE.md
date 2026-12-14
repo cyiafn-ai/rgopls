@@ -49,7 +49,8 @@ can do, and asks here. An answer that needs types is handed what
   `golang.Hover` as far as it is built, which is the order gopls
   looks at a selection in, the hover of a `return`, of an
   expression that is no name and no constant and of a variable, a
-  field, a function, a constant, a label, a type or a built-in, the selections without
+  field, a function, a constant, a label, a type, a built-in or a
+  package, the selections without
   one, and `Told::text`, gopls's `formatHover`. Everything else
   gopls shows is an `Unbuilt`.
 - `objectpath/` is the name of an object within its package, by
@@ -338,6 +339,25 @@ its declaration takes 0.43 ms against 2.53 for gopls in a file of 100
 functions, 5.37 against 27.39 for 2,000 and 4.57 against 16.89 in a
 package of 20 files of 100, every answer equal to gopls's; peak 7, 24
 and 22 MB against 128, 187 and 172. Eleven more marker tests pass.
+
+Hovers of packages, 2026-12-14: the same 5,000 random sessions show
+13,397 of gopls's 13,437 hovers, every package clause, import and
+package name among them; what is left is refused by name (52
+type-switch cases, 40 constant expressions). The eight seed sessions
+of `hoveredpkg.tsv` show all of gopls's hovers and errors the same. Of
+23 deliberate breaks of `hover/package.rs`, `hover/told.rs`,
+`hover/mod.rs` and the request the gate catches 18, after seeds for
+the clause of a package whose path is not its module's, `GOPRIVATE`
+and a module with a version replaced by another. The five that pass
+need what no seed has (a package without a Go version, a Go version
+with a patch number, an imported package built for a test) or change
+no answer: the order of the footer and the link, which no hover has
+both of, and the order in which two imports that hold one place are
+looked at, which no file has. Keystroke plus hover of a package
+clause takes 0.32 ms against 1.84 for gopls in a file of 100
+functions, 3.83 against 19.18 for 2,000 and 3.44 against 14.74 in a
+package of 20 files of 100, every answer equal to gopls's; peak 7, 24
+and 21 MB against 128, 181 and 171. Three more marker tests pass.
 
 Folding:
 

@@ -12,6 +12,7 @@ mod decl;
 mod expr;
 mod field;
 mod name;
+mod package;
 mod signature;
 mod size;
 mod told;
@@ -30,6 +31,7 @@ use protocol::{MapError, Range};
 
 pub use builtin::{Standing, in_file as in_builtin_file};
 pub use name::{Belongs, Declaring, Sources};
+pub use package::{Listed, Own};
 pub use told::{Detail, Form, Format, Told};
 
 use super::File;
@@ -51,19 +53,13 @@ pub struct Types<'a> {
 /// What gopls shows that is not built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unbuilt {
-    /// The name of the package in its clause.
-    Package,
     /// A directive or a doc link: see [`definition::Unbuilt`].
     Beside(definition::Unbuilt),
-    /// An import.
-    Import,
     /// A `case` or `default` of a type switch.
     TypeCase,
     /// An expression that is no name and has a value: gopls shows
     /// the value, or the character that a literal stands for.
     Constant,
-    /// A name that means a package.
-    PkgName,
     /// A built-in of a view that did not load the package
     /// `builtin`, whose folder gopls names as the editor does.
     Builtin,
@@ -218,10 +214,10 @@ fn renamed(file: &File) -> Vec<(String, String)> {
     tree.all::<ImportSpec>().iter().filter_map(named).collect()
 }
 
-/// Whether an import of `tree` holds the text from `start` up to
+/// The first import of `tree` that holds the text from `start` up to
 /// `end`: its name, if it has one, and its path.
-fn in_import(tree: &Tree, start: Pos, end: Pos) -> bool {
-    tree.all::<ImportSpec>().iter().any(|spec| {
+fn in_import(tree: &Tree, start: Pos, end: Pos) -> Option<&ImportSpec> {
+    tree.all::<ImportSpec>().iter().find(|spec| {
         let path = tree.get(spec.path);
         let from = spec.name.map_or(path.pos, |name| tree.get(name).pos);
         from <= start && end <= path.end
@@ -244,8 +240,11 @@ pub fn of(
     let (start, end) = file.positions(selection)?;
     let tree = file.tree();
     let named = tree.file().name.map(|name| tree.get(name));
-    if named.is_some_and(|name| name.pos <= start && end <= name.end()) {
-        return Ok(Hover::Unbuilt(Unbuilt::Package));
+    if let Some(name) = named.filter(|name| name.pos <= start && end <= name.end()) {
+        let Some(range) = file.range(name.pos, name.end()) else {
+            return Ok(Hover::Unbuilt(Unbuilt::Unplaced));
+        };
+        return Ok(package::clause(info, types, range));
     }
     if let Some(unbuilt) = beside_syntax(file, selection, start, end) {
         return Ok(Hover::Unbuilt(Unbuilt::Beside(unbuilt)));
@@ -254,8 +253,8 @@ pub fn of(
     if path.is_empty() {
         return Ok(Hover::Failed("hover position not within file".into()));
     }
-    if in_import(tree, start, end) {
-        return Ok(Hover::Unbuilt(Unbuilt::Import));
+    if let Some(spec) = in_import(tree, start, end) {
+        return Ok(package::import(file, types, spec));
     }
     Ok(at_node(file, info, types, &path))
 }

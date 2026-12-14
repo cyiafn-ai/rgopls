@@ -92,11 +92,14 @@ highlights of a file.
   package of the file and writes it in the format the editor named
   and with the detail of the setting `hoverKind`, with the site of
   `linkTarget` for the doc links of documentation and the links of
-  names. Its `Around` gives the hover what it asks of the session
+  names.
+- `around.rs` is `Around`, what the session tells a hover
   (`hover::Sources`): the parse of the file that declares an object,
   whether that package is a test variant, the module of the package,
   found as gopls's `findFileInDeps` walks the held packages, whether
-  that file is the hovered one, the sizes of types of the package, and
+  that file is the hovered one, the sizes of types of the package,
+  the packages of the hovered file and of its imports with the first
+  of their files that has a package doc comment, and
   `globs_match_path`, Go's `GOPRIVATE` test.
 - `references.rs` holds `textDocument/references`: the answer, and
   the references to an object, for which it works out the packages
@@ -970,6 +973,20 @@ of the file holds for every question gopls answers with `FileOf`.
   of that type after a blank line, but not to the signature, which
   is the declaration and the methods (what `Structured` and
   `NoDocumentation` show). A type parameter gets `type parameter P C`.
+  The name of the package clause gets `package name`, the doc comment
+  of the first file of the package for the compiler that has one, and
+  below it ` - Package path: P` (not for files named on a command
+  line), ` - Module: M` and ` - Language version: goV`, `(current
+  file)` after `version` where a build constraint gives the file
+  another Go version than its package; the range is the name. An
+  import, from its name to the end of its path, gets `package name`
+  and the doc comment of the package it imports, with the range of
+  the path, or code 0 and `no package data for import "path"` where
+  the go command did not list it. A name that stands for an imported
+  package gets the same with a link to the package,
+  `[`name` on T](https://T/path)`, dropped as for other links, or
+  code 0 and `no package data for <uri of the file>`. None of the
+  three has a one line.
   A function without results, a node that is no name and no
   expression, an expression the checker gave no type, and a literal
   that says what it is (a decimal number, a float, a string without
@@ -1152,14 +1169,13 @@ it is `diagnoseChangedViews` (`round.rs`).
   everywhere gopls shows something: `rgopls: hovers in assembly
   files are not built yet`, and so for template, `go.mod` and
   `go.work` files; the message
-  for a package that is not checked; `rgopls: hovers of package
-  names are not built yet`; `rgopls: hovers of linkname directives`,
+  for a package that is not checked; `rgopls: hovers of linkname directives`,
   `of embed directives` and `of doc links in comments`, for the same
-  selections as with definitions; `rgopls: hovers of imports`, `of
+  selections as with definitions; `rgopls: hovers of
   the cases of a type switch`, `of constants` (an expression with a
   value that gopls shows: any
   but a literal, a character, a number to another base than ten, a
-  string with a backslash), `of names of packages`, `of built-ins without the
+  string with a backslash), `of built-ins without the
   package builtin` (a view that did not load it, where gopls says
   `no builtin package for view` with the folder), `of names
   whose doc comment may hold a doc link` (any `[` in the comment), `of
