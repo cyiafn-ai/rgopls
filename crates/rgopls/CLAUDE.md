@@ -128,7 +128,9 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   `dump/hoveredtype.go` those for types, `dump/hoveredpkg.go` those
   for package clauses, imports and package names, `dump/hoveredcase.go`
   those for the clauses of type switches, `dump/hoveredconst.go` those
-  for constant expressions).
+  for constant expressions), and `record.sh typedefed > FILE` 5,000 in
+  which it asks for type definitions (the random sessions of
+  definitions, with the seeds in `dump/typedefed.go`).
   `record.sh highlight > FILE` records what gopls highlights for the
   selections of 3,000 such files, each a package of its own
   (`dump/highlight.go`, with the seeds in `dump/highlightseeds.go`),

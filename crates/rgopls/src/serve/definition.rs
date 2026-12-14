@@ -1,4 +1,5 @@
-//! `textDocument/definition`: gopls's `internal/server/definition.go`,
+//! `textDocument/definition` and `textDocument/typeDefinition`:
+//! gopls's `internal/server/definition.go`,
 //! and what its `golang.Definition` reads besides the file asked
 //! about: the files of an imported package, of the package itself,
 //! of the built-ins and of assembly, and the file that declares an
@@ -6,10 +7,12 @@
 
 use std::io::Write;
 
+use gocheck::FileInfo;
 use gosyntax::literal::quote;
-use gotypes::{ObjId, ObjKind, Object};
+use gotypes::{ObjId, ObjKind, Object, Qualifier, Store, type_string};
 use jsonrpc::{Reply, ResponseError};
 use lsptypes::Value;
+use protocol::MapError;
 
 use super::checking;
 use super::location::{self, Location, failed, written};
@@ -21,6 +24,7 @@ use crate::golang::File;
 use crate::golang::definition::builtin::{self, Lost};
 use crate::golang::definition::{self, Target, Unbuilt};
 use crate::golang::header::{self, Header};
+use crate::golang::typedef::{self, Typed};
 use crate::kind::Kind;
 use crate::metadata::Package;
 
@@ -277,6 +281,25 @@ impl<W: Write + Send> Seek<'_, W> {
         failed(format!("can't find non-Go definition of {name}"))
     }
 
+    /// The places that declare the names of types in `typed`.
+    fn types(&self, typed: Typed) -> Found {
+        match typed {
+            Typed::Names(names) => {
+                let mut found = Vec::with_capacity(names.len());
+                for name in names {
+                    found.extend(self.object(name)?);
+                }
+                Ok(found)
+            }
+            Typed::Untyped => failed("no enclosing expression has a type"),
+            Typed::Nameless(typ) => {
+                let store = self.view.typed.store();
+                let text = type_string(store, Some(typ), Qualifier::Path);
+                failed(format!("cannot find type name(s) from type {text}"))
+            }
+        }
+    }
+
     /// The places that `target` stands for.
     fn places(&self, target: Target) -> Found {
         match target {
@@ -298,19 +321,31 @@ impl<W: Write + Send> Seek<'_, W> {
     }
 }
 
-/// Where the selection in a Go file that `asked` names leads, after
-/// the package of the file is checked.
-fn in_go<W: Write + Send>(server: &mut Server<W>, asked: Asked<'_>) -> Found {
-    let Asked { selection, uri, .. } = asked;
-    let (target, held) = lookup::in_checked(server, &asked, |file, at| {
-        definition::of(file, at.info, at.view.typed.store(), selection)
+/// What a request finds at a selection, before the places of it are
+/// looked for.
+enum Sought {
+    /// Where a definition leads.
+    Target(Target),
+    /// What the type of a type definition names.
+    Typed(Typed),
+}
+
+/// What `ask` finds at the selection in a Go file that `asked` names,
+/// after the package of the file is checked, and its places.
+fn in_go<W, A>(server: &mut Server<W>, asked: Asked<'_>, ask: A) -> Found
+where
+    W: Write + Send,
+    A: FnOnce(&File, &FileInfo, &Store) -> Result<Sought, MapError>,
+{
+    let (found, held) = lookup::in_checked(server, &asked, |file, at| {
+        ask(file, at.info, at.view.typed.store())
     })?;
     let server = &*server;
     let Some(view) = server.views.get(asked.view) else {
         return failed(checking::UNCHECKED);
     };
-    let target = match target {
-        Read::Go(Some(Ok(target))) => target,
+    let found = match found {
+        Read::Go(Some(Ok(found))) => found,
         Read::Go(Some(Err(error))) => return failed(error.to_string()),
         Read::Go(None) => return failed(STUCK),
         Read::Other(_) => return Ok(Vec::new()),
@@ -320,9 +355,12 @@ fn in_go<W: Write + Send>(server: &mut Server<W>, asked: Asked<'_>) -> Found {
         server,
         view,
         package: held.package(),
-        uri,
+        uri: asked.uri,
     };
-    seek.places(target)
+    match found {
+        Sought::Target(target) => seek.places(target),
+        Sought::Typed(typed) => seek.types(typed),
+    }
 }
 
 /// The places that the selection `params` name in their file leads
@@ -341,8 +379,40 @@ fn in_go<W: Write + Send>(server: &mut Server<W>, asked: Asked<'_>) -> Found {
 pub fn locations<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_, '_>>) -> Reply {
     let asked = lookup::place_built(server, params, ASSEMBLY, TEMPLATE)?;
     if asked.kind == Some(Kind::Go) {
-        return in_go(server, asked).map(|found| written(&found));
+        let selection = asked.selection;
+        let ask = |file: &File, info: &FileInfo, store: &Store| {
+            definition::of(file, info, store, selection).map(Sought::Target)
+        };
+        return in_go(server, asked, ask).map(|found| written(&found));
     }
     let name = Kind::name(asked.kind);
     failed(format!("can't find definitions for file type {name}"))
+}
+
+/// The places that declare the types of what the selection `params`
+/// name in their file, as JSON: gopls's `golang.TypeDefinition`. The
+/// type is that of the innermost expression around the selection
+/// that has one, and its names are those of the type itself, of its
+/// elements, of the results of a function or of a basic type.
+///
+/// # Errors
+///
+/// gopls's for a session without a view for the file, a file that is
+/// no Go file or has no package, a position outside the file, no
+/// expression with a type and a type without a name, and where the
+/// package's types are not checked here.
+pub fn type_locations<W: Write + Send>(
+    server: &mut Server<W>,
+    params: Option<Value<'_, '_>>,
+) -> Reply {
+    let asked = lookup::place(server, params)?;
+    if asked.kind != Some(Kind::Go) {
+        let name = Kind::name(asked.kind);
+        return failed(format!("can't find type definitions for file type {name}"));
+    }
+    let selection = asked.selection;
+    let ask = |file: &File, info: &FileInfo, store: &Store| {
+        typedef::of(file, info, store, selection).map(Sought::Typed)
+    };
+    in_go(server, asked, ask).map(|found| written(&found))
 }

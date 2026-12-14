@@ -37,7 +37,8 @@ can do, and asks here. An answer that needs types is handed what
   body of a node that is a function.
 - `objects.rs` is `at`, the objects at the innermost node of
   such a path with the node that names them, gopls's `objectsAt`,
-  and `object_of`, Go's `Info.ObjectOf`.
+  `object_of`, Go's `Info.ObjectOf`, and `switched`, the parts of
+  `switch v := x.(type)`.
 - `header.rs` is what gopls reads of a file in its header mode:
   `header`, the package clause, `imports`, the imports with it, and
   `names_package`, whether a selection is in the name of the package
@@ -45,6 +46,9 @@ can do, and asks here. An answer that needs types is handed what
 - `definition/` is where a selection leads: gopls's
   `golang.Definition` as far as the file and its types say, and what
   it reads of the texts of other files.
+- `typedef.rs` is `of`, what the type of a selection names: gopls's
+  `golang.TypeDefinition` as far as the file and its types say, and
+  `type_names`, gopls's `typeToObjects`, which hovers share.
 - `hover/` is what an editor shows for a selection: gopls's
   `golang.Hover` as far as it is built, which is the order gopls
   looks at a selection in, the hover of a `return`, of an
@@ -376,6 +380,22 @@ number, the token of an int literal), 1 did not compile. A hover of a
 constant expression takes 0.40 ms against gopls's 2.54 ms with 100
 functions and 4.78 against 24.74 ms with 2,000; the character names
 decode once, in under 60 ms.
+
+Type definitions, 2026-12-14: the twelve seed sessions of
+`typedefed.tsv` ask at every token of the files of `defs` and of a
+file with each kind of type, and get every answer gopls gives. In
+5,000 random sessions of `record.sh typedefed` 50,847 of 50,909
+answers are gopls's; the other 62 fall in 11 sessions where, after
+an edit that changes imports, rgopls diagnoses later than gopls and
+the replay loses step, which definitions and hovers show at the same
+places. Of 22 deliberate breaks of `typedef.rs`, the request and the
+hover's use of `type_names` the gate catches 20; a seed now catches a
+name of the statement before a type switch's guard, and a branch for
+a receiver with two type names, which none has, is gone. Keystroke
+plus type definition of a parameter takes 0.30 ms against 1.92 for
+gopls in a file of 100 functions, 4.30 against 22.69 for 2,000 and
+3.56 against 13.94 in a package of 20 files of 100; peak 7, 24 and
+21 MB against 128, 188 and 171.
 
 Folding:
 

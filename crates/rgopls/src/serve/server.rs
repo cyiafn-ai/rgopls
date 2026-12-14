@@ -267,6 +267,7 @@ impl<W: Write + Send + 'static> Server<W> {
             "textDocument/documentSymbol" => Some(symbols::symbols_of(self, params)),
             "textDocument/documentHighlight" => Some(highlight::highlights(self, params)),
             "textDocument/definition" => Some(definition::locations(self, params)),
+            "textDocument/typeDefinition" => Some(definition::type_locations(self, params)),
             "textDocument/hover" => Some(hover::shown(self, params)),
             "textDocument/references" => Some(references::locations(self, params)),
             "window/workDoneProgress/cancel" => {

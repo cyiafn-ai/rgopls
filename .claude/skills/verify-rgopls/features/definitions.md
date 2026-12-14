@@ -36,6 +36,17 @@ checks: a list of places, each a file and a range, or `null`.
   and a comment with a `[` answer `rgopls: definitions ... are not
   built yet`.
 
+- Type definitions, `textDocument/typeDefinition`: the declaration
+  of the type of the innermost expression around the place that has
+  one, through pointers, slices, arrays, channels and the results of
+  a function; a basic type leads to the file of the package
+  `builtin`. A place in no typed expression answers code 0, `no
+  enclosing expression has a type`; a type without a name (a map, a
+  struct, `untyped int`, a package name, a built-in function)
+  `cannot find type name(s) from type <type>`; a file that is not Go
+  `can't find type definitions for file type <kind>`, assembly and
+  templates too.
+
 ## How to get to it (user POV)
 
 - "Go to definition" on a name or a keyword in an editor.
@@ -55,6 +66,8 @@ $C capture "$RUN" definitions-module -- sh -c 'mkdir -p /tmp/verify-rgopls/typed
 $C capture "$RUN" definitions-listing -- sh -c "printf '{\"ImportPath\":\"example.com/typed\",\"Name\":\"typed\",\"Dir\":\"/tmp/verify-rgopls/typed\",\"GoFiles\":[\"d.go\"],\"CompiledGoFiles\":[\"d.go\"],\"SFiles\":[\"a.s\"],\"Imports\":[\"example.com/typed/lib\"],\"Module\":{\"Path\":\"example.com/typed\",\"Main\":true,\"Dir\":\"/tmp/verify-rgopls/typed\",\"GoMod\":\"/tmp/verify-rgopls/typed/go.mod\",\"GoVersion\":\"1.27\"}}\n{\"ImportPath\":\"example.com/typed/lib\",\"Name\":\"lib\",\"Dir\":\"/tmp/verify-rgopls/typed/lib\",\"GoFiles\":[\"l.go\"],\"CompiledGoFiles\":[\"l.go\"],\"Module\":{\"Path\":\"example.com/typed\",\"Main\":true,\"Dir\":\"/tmp/verify-rgopls/typed\",\"GoMod\":\"/tmp/verify-rgopls/typed/go.mod\",\"GoVersion\":\"1.27\"}}\n{\"ImportPath\":\"builtin\",\"Name\":\"builtin\",\"Dir\":\"/tmp/verify-rgopls/typed/builtin\",\"GoFiles\":[\"builtin.go\"],\"CompiledGoFiles\":[\"builtin.go\"],\"Standard\":true}\n' > target/verify-answers/listing"
 $C capture "$RUN" definitions-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/definition.jsonl target/release/rgopls"
 $C capture "$RUN" definitions-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/definition.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" typedefs-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typedef.jsonl target/release/rgopls"
+$C capture "$RUN" typedefs-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typedef.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" definitions-disk -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/definition-disk.jsonl target/release/rgopls"
 $C capture "$RUN" definitions-same-disk -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/definition-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" definitions-generic -- sh -c 'printf "package typed\n\nimport \"example.com/typed/lib\"\n\nfunc Count[T any](n T) int {\n\treturn len(lib.Name)\n}\n" > /tmp/verify-rgopls/typed/d.go'
@@ -93,6 +106,24 @@ field `Count` on line 5, `total` with the result `(sum int)` on line
 `definitions-same` prints `same: 24 lines, the last is "exit code
 0"`.
 
+Expect, in `typedefs-session`, by the ids of `typedef.jsonl` on the
+same `d.go`:
+
+- Id 1, before `initialize`: `{"code":0,"message":"no views"}`.
+- Ids 3 and 4, on `t` and on `ts` of type `[]T`: `d.go`,
+  `5:5`-`5:6`, the name `T`.
+- Ids 5 and 8, on `len` and on `lib`: code 0, `cannot find type
+  name(s) from type invalid type`.
+- Ids 6 and 7, on `total`, whose result is an `int`, and on `Count`:
+  `builtin/builtin.go`, `2:5`-`2:8`.
+- Id 9, in the comment: code 0, `no enclosing expression has a type`.
+- Ids 10 and 11: code 0, `can't find type definitions for file type
+  go.mod` and `... Go assembly`.
+- Id 12, on `Name`, a `string` the stand-in `builtin.go` does not
+  declare: code 0, `internal error: no object for string`.
+
+`typedefs-same` prints `same: 20 lines, the last is "exit code 0"`.
+
 Expect, in `definitions-disk`, for id 2, on `Name` in the file on
 disk: `lib/l.go`, `4:4`-`4:8`. `definitions-same-disk` prints `same:
 9 lines, the last is "exit code 0"`.
@@ -116,4 +147,5 @@ there, so there is no `same` drive.
   after a change.
 - The recorded proof is the seed sessions of
   `crates/rgopls/src/serve/tests/defined.tsv` and the random ones of
-  `record.sh defined`. This drive shows the binary.
+  `record.sh defined`; for type definitions `typedefed.tsv` and
+  `record.sh typedefed`. This drive shows the binary.

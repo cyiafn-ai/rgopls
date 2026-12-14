@@ -16,6 +16,7 @@ pub mod objects;
 pub mod references;
 pub mod selection;
 pub mod symbols;
+pub mod typedef;
 
 pub use file::File;
 

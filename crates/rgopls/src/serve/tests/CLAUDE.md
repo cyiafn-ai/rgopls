@@ -36,6 +36,8 @@
   `hoveredpkg.tsv`, `hoveredcase.tsv` and `hoveredconst.tsv`, the seeds in which an editor asks for hovers,
   and tests each answer that says a hover is not built by changing a
   seed.
+- `typedefs.rs` does the same with `typedefed.tsv`, the seeds in
+  which an editor asks for type definitions.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths. `stand_in` writes the `go`
@@ -273,6 +275,13 @@
   backslash and a carriage return, and values of every kind, four
   lines to a session because gopls logs a refresh of its imports
   with a duration in a long one, in Markdown and as the one line.
+  `typedefed.tsv` is for type definitions at every token of the
+  files of `defs` and of a file with each kind of type, in sessions
+  of at most 100 asks, with ranges, files of other kinds and
+  stand-ins for `builtin.go` and `unsafe.go` that leave basic types
+  out. gopls races its diagnostics against the message that the
+  load finished in the first recording of a cold machine; the
+  recording taken is the one that a second and third run agree on.
   `referenced.tsv` is for `textDocument/references`,
   in the folder `refs`: without a view, files on disk, names in
   their package, in the packages that import it and in those
