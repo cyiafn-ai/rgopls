@@ -90,6 +90,10 @@ highlights of a file.
   holds `textDocument/typeDefinition` too, which asks
   `crate::golang::typedef` for the names of the type at the selection
   and finds each as a definition finds an object.
+- `implementation.rs` holds `textDocument/implementation`: it asks
+  `crate::golang::implementation` what the selection is about,
+  checks the packages of the declaring file and every other package
+  of the view, and places the types, methods and functions found.
 - `hover.rs` holds `textDocument/hover`: it asks
   `crate::golang::hover` what the selection gets in the checked
   package of the file and writes it in the format the editor named
@@ -117,7 +121,8 @@ highlights of a file.
   it imports (`imports_first`).
 - `location.rs` is `Location`, a part of a file as an answer names
   it, in gopls's order of locations, with `written`, a list of them
-  as JSON, and `failed`, an answer of code 0.
+  as JSON, `failed`, an answer of code 0, and `of_name`, the place of
+  a name at a position of the store.
 - `format.rs` holds `textDocument/formatting`: the edits, by
   `godiff`, from the text to what `gofmt` prints for a Go file and
   what `gomodfile` prints for a `go.mod` or `go.work` file.
@@ -923,6 +928,14 @@ of the file holds for every question gopls answers with `FileOf`.
   with the type written with full package paths. Each name leads
   where a definition of the object leads, a built-in to the file of
   the package `builtin`.
+
+- Implementations (`implementation.rs`): a file of any kind but Go
+  answers `null`. For a Go file the package is found and checked as
+  for definitions, and so is every package the search walks; one
+  that is not checked is refused by name. A file that gopls's repair
+  changes ten times, a place gopls cannot name and `error` in a view
+  without the package `builtin` are refused by name too. The answers
+  are sorted and each is given once.
 
 - Hovers (`hover.rs`): a file of a kind without hovers answers
   `null`. For a Go file the package is found and checked as for

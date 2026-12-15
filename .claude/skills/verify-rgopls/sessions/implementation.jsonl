@@ -1,0 +1,17 @@
+{"jsonrpc":"2.0","id":1,"method":"textDocument/implementation","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":3,"character":5}}}
+{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"workspaceFolders":[{"uri":"file:///tmp/verify-rgopls/typed","name":"typed"}],"initializationOptions":{"diagnosticsDelay":"1h"},"capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go","languageId":"go","version":1,"text":"package typed\n\n// Shape has an area.\ntype Shape interface{ Area() int }\n\ntype Square struct{ side int }\n\nfunc (s Square) Area() int { return s.side }\n\ntype Named interface{ Name() string }\n\nfunc use(sh Shape, f func() int) int {\n\treturn sh.Area() + f()\n}\n"}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/implementation","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":3,"character":5}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/implementation","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":5,"character":5}}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/implementation","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":7,"character":16}}}
+{"jsonrpc":"2.0","id":6,"method":"textDocument/implementation","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":3,"character":22}}}
+{"jsonrpc":"2.0","id":7,"method":"textDocument/implementation","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":12,"character":21}}}
+{"jsonrpc":"2.0","id":8,"method":"textDocument/implementation","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":12,"character":15}}}
+{"jsonrpc":"2.0","id":9,"method":"textDocument/implementation","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":11,"character":5}}}
+{"jsonrpc":"2.0","id":10,"method":"textDocument/implementation","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":11,"character":9}}}
+{"jsonrpc":"2.0","id":11,"method":"textDocument/implementation","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":9,"character":5}}}
+{"jsonrpc":"2.0","id":12,"method":"textDocument/implementation","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/go.mod"},"position":{"line":0,"character":0}}}
+{"jsonrpc":"2.0","id":13,"method":"textDocument/implementation","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":2,"character":4}}}
+{"jsonrpc":"2.0","id":14,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit","params":{}}

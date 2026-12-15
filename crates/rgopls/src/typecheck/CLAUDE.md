@@ -18,7 +18,10 @@ diagnostics, and asks for the package of a request about a file.
   texts: the graph, the kind of view, the Go release, and whether the
   editor shows related places.
   `Typed::place` is the file and offset of a position of the store,
-  for the place of an object.
+  for the place of an object. `Typed::pkg_of` checks a package and
+  gives its package in the store, and `Typed::store_mut` lends the
+  store to make methods of instances in, for a search across
+  packages.
 - `rows.rs` is `Rows`, where the files of a checked package lie in
   the store's row of positions: what Go's `FileSet` knows of them.
   Each check keeps its own.

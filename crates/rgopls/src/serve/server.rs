@@ -26,8 +26,8 @@ use super::table;
 use super::view::View;
 use super::watch::Watched;
 use super::{
-    definition, folding, format, handshake, highlight, hover, lifecycle, progress, references,
-    selection, symbols, sync, workspace,
+    definition, folding, format, handshake, highlight, hover, implementation, lifecycle, progress,
+    references, selection, symbols, sync, workspace,
 };
 use crate::gocommand::Surroundings;
 use crate::platform;
@@ -268,6 +268,7 @@ impl<W: Write + Send + 'static> Server<W> {
             "textDocument/documentHighlight" => Some(highlight::highlights(self, params)),
             "textDocument/definition" => Some(definition::locations(self, params)),
             "textDocument/typeDefinition" => Some(definition::type_locations(self, params)),
+            "textDocument/implementation" => Some(implementation::locations(self, params)),
             "textDocument/hover" => Some(hover::shown(self, params)),
             "textDocument/references" => Some(references::locations(self, params)),
             "window/workDoneProgress/cancel" => {

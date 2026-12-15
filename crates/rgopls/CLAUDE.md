@@ -130,7 +130,10 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   those for the clauses of type switches, `dump/hoveredconst.go` those
   for constant expressions), and `record.sh typedefed > FILE` 5,000 in
   which it asks for type definitions (the random sessions of
-  definitions, with the seeds in `dump/typedefed.go`).
+  definitions, with the seeds in `dump/typedefed.go`), and `record.sh
+  implemented > FILE` 5,000 in which it asks for implementations
+  (the same, with a file of interfaces among the texts, and the seeds
+  in `dump/implemented.go`).
   `record.sh highlight > FILE` records what gopls highlights for the
   selections of 3,000 such files, each a package of its own
   (`dump/highlight.go`, with the seeds in `dump/highlightseeds.go`),

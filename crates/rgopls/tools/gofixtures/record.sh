@@ -16,7 +16,7 @@
 #                              highlit.tsv, defined.tsv,
 #                              referenced.tsv, swept.tsv,
 #                              sweptlib.tsv, hovered.tsv,
-#                              hoveredexpr.tsv, hoveredvar.tsv, hoveredfield.tsv, hoveredfunc.tsv, hoveredbuiltin.tsv, hoveredtype.tsv, hoveredpkg.tsv, hoveredcase.tsv, hoveredconst.tsv and typedefed.tsv there,
+#                              hoveredexpr.tsv, hoveredvar.tsv, hoveredfield.tsv, hoveredfunc.tsv, hoveredbuiltin.tsv, hoveredtype.tsv, hoveredpkg.tsv, hoveredcase.tsv, hoveredconst.tsv, typedefed.tsv, implemented.tsv and implacross.tsv there,
 #                              the files of
 #                              src/serve/tests/folders,
 #                              src/settings/tests/seeds.tsv, the seeds
@@ -55,6 +55,8 @@
 #                              for hovers, for RGOPLS_SESSIONS
 #   record.sh typedefed > FILE records 5,000 sessions with requests
 #                              for type definitions, for RGOPLS_SESSIONS
+#   record.sh implemented > FILE records 5,000 sessions with requests
+#                              for implementations, for RGOPLS_SESSIONS
 #   record.sh highlight > FILE records what gopls highlights in 3,000
 #                              files, for RGOPLS_HIGHLIGHT
 #   record.sh objectpath > FILE records the object paths of the
@@ -133,7 +135,7 @@ table)
     ;;
 seeds)
     "$work/dump" -gopls "$work/gopls" -seeds > "$crate/src/cli/tests/lines.tsv"
-    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded selected symbolled formatted typed highlit defined referenced swept sweptlib hovered hoveredexpr hoveredvar hoveredfield hoveredfunc hoveredbuiltin hoveredtype hoveredpkg hoveredcase hoveredconst typedefed; do
+    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded selected symbolled formatted typed highlit defined referenced swept sweptlib hovered hoveredexpr hoveredvar hoveredfield hoveredfunc hoveredbuiltin hoveredtype hoveredpkg hoveredcase hoveredconst typedefed implemented implacross; do
         "$work/dump" -gopls "$work/gopls" -sessions=0 -about="$about" > "$crate/src/serve/tests/$about.tsv"
     done
     "$work/dump" -files "$crate/src/serve/tests/folders"
@@ -167,6 +169,7 @@ defined) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=defined ;;
 referenced) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=referenced ;;
 hovered) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=hovered ;;
 typedefed) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=typedefed ;;
+implemented) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=implemented ;;
 highlight) "$work/dump" -src "$work/src" -highlight=3000 ;;
 objectpath) "$work/dump" -src "$work/src" -objectpath=30000 ;;
 settings) "$work/dump" -src "$work/src" -settings=100000 ;;
@@ -182,7 +185,7 @@ enclosing) "$work/dump" -src "$work/src" -enclosing=30000 ;;
 mended) "$work/dump" -src "$work/src" -mended=30000 ;;
 symbols) "$work/dump" -src "$work/src" -symbols=30000 ;;
 *)
-    echo "usage: record.sh table|seeds|all|sessions|landed|folded|selected|symbolled|formatted|typed|highlit|defined|referenced|hovered|typedefed|settings|changes|views|constraints|listed|graphs|filters|folding|selection|enclosing|mended|symbols|highlight|objectpath|bench" >&2
+    echo "usage: record.sh table|seeds|all|sessions|landed|folded|selected|symbolled|formatted|typed|highlit|defined|referenced|hovered|typedefed|implemented|settings|changes|views|constraints|listed|graphs|filters|folding|selection|enclosing|mended|symbols|highlight|objectpath|bench" >&2
     exit 2
     ;;
 esac

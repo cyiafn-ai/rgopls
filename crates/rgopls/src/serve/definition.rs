@@ -249,22 +249,8 @@ impl<W: Write + Send> Seek<'_, W> {
         };
         let quoted = unwritten.map(|imported| store.names.get(imported.path).len() + 2);
         let len = quoted.unwrap_or_else(|| store.names.get(object.name).len());
-        let Some(placed) = self.view.typed.place(object.pos) else {
-            return failed(ODD);
-        };
-        // gopls takes the position after the end of the file for the
-        // end.
-        let end = placed.offset + len;
-        if end > placed.size + 1 {
-            return failed(ODD);
-        }
-        let uri = placed.uri.as_str();
-        // gopls counts the offset, which is one of the text it
-        // mended, in the text as it was given.
-        match self.server.session.go_file(uri) {
-            Ok(file) => self.part(uri, file.given(), placed.offset, end.min(placed.size)),
-            Err(error) => failed(error),
-        }
+        location::of_name(self.server, self.view, object.pos, len)
+            .map_or_else(|| failed(ODD), |found| found.map(|part| vec![part]))
     }
 
     /// Where the assembly files of the package define the function

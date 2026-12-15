@@ -97,7 +97,8 @@ files beside the code.
   a range, the errors, the packages rgopls does not check yet, and
   the same sessions played to gopls; and
   `textDocument/typeDefinition` on names and expressions of every
-  kind of type, with its errors.
+  kind of type, with its errors; and `textDocument/implementation` on
+  types, methods, `func` tokens and dynamic calls, with its errors.
 - [References](./references.md): `textDocument/references` on names
   of the file, of its package and of an imported package, on the
   name of an import and on the package name, with the declarations

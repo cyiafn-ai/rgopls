@@ -47,6 +47,21 @@ checks: a list of places, each a file and a range, or `null`.
   `can't find type definitions for file type <kind>`, assembly and
   templates too.
 
+- Implementations, `textDocument/implementation`: for an interface
+  the types that have its methods, for a concrete type the
+  interfaces it has, for a method the methods of those types with its
+  name, in the file's package and every other package of the view;
+  at the `func` of a function the dynamic calls and function types of
+  its type, at the `(` of a dynamic call the functions of the
+  callee's type. A file that is not Go answers `null`, and so does a
+  type with no methods. Errors: `no identifier found`, `<name> is a
+  function, not a method (query at 'func' token to find matching
+  signatures)`, `<name> is a <kind>, not a type`, `not a dynamic
+  function call`. Where gopls cannot place an answer (the `func` of
+  a method whose signature an interface's method has) rgopls
+  refuses: `rgopls: implementations that gopls cannot place are not
+  built yet`.
+
 ## How to get to it (user POV)
 
 - "Go to definition" on a name or a keyword in an editor.
@@ -68,6 +83,8 @@ $C capture "$RUN" definitions-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/ver
 $C capture "$RUN" definitions-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/definition.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" typedefs-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/typedef.jsonl target/release/rgopls"
 $C capture "$RUN" typedefs-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typedef.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" implementations-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/implementation.jsonl target/release/rgopls"
+$C capture "$RUN" implementations-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/implementation.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" definitions-disk -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/definition-disk.jsonl target/release/rgopls"
 $C capture "$RUN" definitions-same-disk -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/definition-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" definitions-generic -- sh -c 'printf "package typed\n\nimport \"example.com/typed/lib\"\n\nfunc Count[T any](n T) int {\n\treturn len(lib.Name)\n}\n" > /tmp/verify-rgopls/typed/d.go'
@@ -124,6 +141,35 @@ same `d.go`:
 
 `typedefs-same` prints `same: 20 lines, the last is "exit code 0"`.
 
+Expect, in `implementations-session`, by the ids of
+`implementation.jsonl`, whose open `d.go` declares the interface
+`Shape` with `Area` on line 3, `Square` on line 5 with a value method
+`Area` on line 7, the interface `Named` on line 9 and `use` with a
+`func() int` parameter on line 11 that calls `sh.Area()` and `f()` on
+line 12:
+
+- Id 1, before `initialize`: `{"code":0,"message":"no views"}`.
+- Id 3, on `Shape`: `d.go`, `5:5`-`5:11`, `Square`.
+- Id 4, on `Square`: `d.go`, `3:5`-`3:10`, `Shape`.
+- Id 5, on the method `Area`: `d.go`, `3:22`-`3:26`, the interface's.
+- Id 6, on the interface's `Area`: `d.go`, `7:16`-`7:20`.
+- Id 7, on the `(` of `f()`: `d.go`, `7:0`-`7:4`, the `func` of the
+  method, whose type without its receiver is `func() int`.
+- Id 8, on the `(` of `sh.Area()`: code 0, `not a dynamic function
+  call`.
+- Ids 9 and 10, on `use` and on `sh`: code 0, `use is a function, not
+  a method (query at 'func' token to find matching signatures)` and
+  `sh is a var, not a type`.
+- Ids 11 and 12, on `Named`, which nothing implements, and on the
+  `go.mod`: `null`.
+- Id 13, in the comment: code 0, `no identifier found`.
+
+`implementations-same` prints `same: 22 lines, the last is "exit
+code 0"`, or `different` where gopls also logs `tidy: diagnosing
+.../go.mod: ... the stand-in has no mod`, which the type definitions
+show too on a machine where gopls runs `go mod tidy`; the answers are
+the same.
+
 Expect, in `definitions-disk`, for id 2, on `Name` in the file on
 disk: `lib/l.go`, `4:4`-`4:8`. `definitions-same-disk` prints `same:
 9 lines, the last is "exit code 0"`.
@@ -148,4 +194,5 @@ there, so there is no `same` drive.
 - The recorded proof is the seed sessions of
   `crates/rgopls/src/serve/tests/defined.tsv` and the random ones of
   `record.sh defined`; for type definitions `typedefed.tsv` and
-  `record.sh typedefed`. This drive shows the binary.
+  `record.sh typedefed`; for implementations `implemented.tsv`,
+  `implacross.tsv` and `record.sh implemented`. This drive shows the binary.
