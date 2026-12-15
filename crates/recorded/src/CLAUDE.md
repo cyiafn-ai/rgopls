@@ -18,12 +18,16 @@
   the path goes first, so a link there is replaced, never written
   through: a test that links to a program of the system once lost
   that program to a later test with the same directory.
+- `scratch.rs` is `scratch`, which makes an empty directory for a
+  test that writes files, one that was not there before.
 - `wire.rs` is `Wire`, a writer whose writes a test reads from a
   channel, for a test that is the other end of a connection.
 - `lib.rs` is the rest of the crate: `compare` checks records held in memory,
   which is how a test reads the seed answers committed beside it,
   `compare_on` does the same on several threads, for answers that take
-  seconds when they are wrong, and
+  seconds when they are wrong, `compare_on_by` with a judge of each
+  answer in place of equality, for code that answers some requests
+  of a record otherwise, and
   `compare_file` checks the file an environment variable names, which is
   how a test reads the 100,000 answers a Go program writes outside the
   gate. `compare_among` is for what Go does not answer the same every
@@ -31,9 +35,7 @@
   holds every answer Go was seen to give, with a line `or` between two,
   and any of them is right. `compare_file_among` reads a file of such
   records. `file` reads the file an environment
-  variable names, for a test that compares it so. `scratch` makes an
-  empty directory for a test that writes files, one that was not
-  there before, and `shorten`
+  variable names, for a test that compares it so, and `shorten`
   turns a long answer into its hash and its length, as a recorder does
   that keeps its file small.
 

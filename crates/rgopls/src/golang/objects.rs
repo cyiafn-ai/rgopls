@@ -3,7 +3,10 @@
 
 use gocheck::{Declared, FileInfo};
 use gosyntax::ast::{Expr, ExprId, Id, Ident, ImportSpec, Node, Spec, Stmt, StmtId, Tree};
+use gosyntax::literal::quote;
 use gotypes::{ObjId, Store, TypeId};
+
+use super::File;
 
 /// Something with the identifier that names it.
 type Named<T> = (T, Id<Ident>);
@@ -139,6 +142,27 @@ pub enum Missing {
     Import(Id<ImportSpec>),
 }
 
+impl Missing {
+    /// gopls's words for a place of `file` that names no object.
+    #[must_use]
+    pub fn words(self, file: &File) -> String {
+        let tree = file.tree();
+        match self {
+            Self::Ident => "no identifier found".to_owned(),
+            Self::Object(id) => {
+                let name = String::from_utf8_lossy(tree.get(id).name(file.src()));
+                format!("no object found for {}", quote(&name))
+            }
+            Self::Import(spec) => {
+                let written = tree.get(tree.get(spec).path).value(file.src());
+                let path = gosyntax::literal::unquote_bytes(&written).unwrap_or_default();
+                let path = String::from_utf8_lossy(&path);
+                format!("no object found for import {path}")
+            }
+        }
+    }
+}
+
 /// The import whose path the innermost node `path` ends with is.
 fn import_of(tree: &Tree, path: &[Node]) -> Option<Id<ImportSpec>> {
     let [.., Node::Spec(around), Node::Expr(x)] = path else {
@@ -157,7 +181,8 @@ pub type Found = (Vec<ObjId>, Node);
 /// that names them there: gopls's `objectsAt`.
 ///
 /// The path of an import stands for the package name the import
-/// declares, named there by the whole import. The `*` of `*T` or
+/// declares, named there by the name of the import, or else by the
+/// whole import. The `*` of `*T` or
 /// `*p` stands for its operand. The name
 /// of a type switch `switch v := x.(type)`, and a name that means
 /// the variable of one of its clauses, stand for the variables of
@@ -169,7 +194,11 @@ pub type Found = (Vec<ObjId>, Node);
 pub fn at(tree: &Tree, info: &FileInfo, path: &[Node]) -> Result<Found, Missing> {
     if let Some(spec) = import_of(tree, path) {
         let declared = info.import(spec).ok_or(Missing::Import(spec))?;
-        return Ok((vec![declared], Node::Spec(spec.into())));
+        let node = tree
+            .get(spec)
+            .name
+            .map_or_else(|| Node::Spec(spec.into()), |name| Node::Expr(name.into()));
+        return Ok((vec![declared], node));
     }
     let id = named(tree, path).ok_or(Missing::Ident)?;
     let node = Node::Expr(id.into());

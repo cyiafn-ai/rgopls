@@ -112,6 +112,11 @@ highlights of a file.
   the references to an object, for which it works out the packages
   to search, checks them and asks `crate::golang::references` about
   each of their files that holds the name.
+- `rename.rs` holds `textDocument/prepareRename` and
+  `textDocument/rename`: it finds the package of the file (the
+  narrowest to prepare, the one with most files to rename), asks
+  `crate::golang::rename`, places the conflicts and writes the edits
+  as a `WorkspaceEdit` of document changes.
 - `package_references.rs` is the references to a package by its
   name: the imports in the packages that import it and the package
   clauses of its files.
@@ -937,6 +942,26 @@ of the file holds for every question gopls answers with `FileOf`.
   without the package `builtin` are refused by name too. The answers
   are sorted and each is given once.
 
+- Renamings (`rename.rs`): a file of any kind but Go is code 0,
+  `cannot rename in file of type <kind>`, for both requests.
+  `prepareRename` at the name of the package clause needs an editor
+  that lists `rename` among its `workspace.workspaceEdit
+  .resourceOperations`, and a package that is not `main`, not a test
+  outside its package, has a module and is not its root; it offers
+  the name with the path of the package. Anywhere else it takes the
+  narrowest package of the file, and answers `null` without an error
+  where gopls offers nothing: no package, a selection outside the
+  file, no object, a built-in, `_`, an embedded field away from its
+  declaration. `rename` takes the narrowest package for its first
+  checks (no package, a selection outside the file, `can't find
+  cursor for selection`, `invalid identifier to rename: "<name>"`),
+  then the package of the file with the most files that is not
+  between a test and its package. It answers `old and new names are
+  the same: <name>`, gopls's words for what cannot be renamed, the
+  conflicts of the checks, or `{"documentChanges":[...]}`, each file
+  with the version the editor has of it or 0, its edits sorted and
+  each once; no edit is `{}`. An embedded field at its declaration
+  renames the type it names, found where a definition finds it.
 - Hovers (`hover.rs`): a file of a kind without hovers answers
   `null`. For a Go file the package is found and checked as for
   highlights; a file without one is code 0, `no package metadata for
@@ -1204,8 +1229,19 @@ it is `diagnoseChangedViews` (`round.rs`).
   does not is answered with code 0 and `rgopls: the method "<Function>"
   is not built yet`. Of the questions about Go code only folding
   ranges, selection ranges, document symbols, formatting,
-  highlights, definitions, type definitions, references and hovers
-  are answered.
+  highlights, definitions, type definitions, references, hovers,
+  implementations and renamings are answered.
+- Renamings answer code 0 where they are not built: `rgopls:
+  renaming a package is not built yet` at the name of a package
+  clause, `rgopls: changing a signature by renaming is not built
+  yet` at the `func` of a declaration, `rgopls: renaming objects that
+  other packages can name is not built yet` for an object with an
+  object path, `rgopls: renaming methods is not built yet`, the
+  message for a package that is not checked, `rgopls: renaming in a
+  file that gopls changes ten times is not built yet`, and `rgopls:
+  renamings that gopls cannot place are not built yet`. gopls lists
+  the files of a renaming in the order of a Go map; here they are in
+  the order of their URIs.
 - Highlights answer code 0 where they are not built: `rgopls:
   highlights in assembly files are not built yet` and `rgopls:
   highlights in template files are not built yet` for files gopls

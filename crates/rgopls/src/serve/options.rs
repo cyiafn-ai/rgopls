@@ -24,11 +24,13 @@ pub enum Ability {
     HierarchicalSymbols,
     /// It shows the other places a diagnostic is about.
     RelatedInformation,
+    /// It renames files that an edit of the workspace asks it to.
+    RenameFiles,
 }
 
 impl Ability {
     /// Every ability.
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Configuration,
         Self::DynamicConfiguration,
         Self::DynamicWatchedFiles,
@@ -37,6 +39,7 @@ impl Ability {
         Self::LineFoldingOnly,
         Self::HierarchicalSymbols,
         Self::RelatedInformation,
+        Self::RenameFiles,
     ];
 
     /// Where the parameters of `initialize` announce the ability.
@@ -80,7 +83,24 @@ impl Ability {
                 "publishDiagnostics",
                 "relatedInformation",
             ],
+            Self::RenameFiles => &[
+                "capabilities",
+                "workspace",
+                "workspaceEdit",
+                "resourceOperations",
+            ],
         }
+    }
+
+    /// Whether the parameters `params` of `initialize` announce the
+    /// ability: a bool that is set, or for the operations on files a
+    /// list that holds `rename`.
+    fn announced(self, params: Option<Value<'_, '_>>) -> bool {
+        if self != Self::RenameFiles {
+            return is_set(params, self.path());
+        }
+        let listed = params.and_then(|params| params.at(self.path()));
+        listed.is_some_and(|listed| listed.items().any(|item| item.text() == "rename"))
     }
 
     /// The bit of the ability in [`Options`].
@@ -94,6 +114,7 @@ impl Ability {
             Self::LineFoldingOnly => 32,
             Self::HierarchicalSymbols => 64,
             Self::RelatedInformation => 128,
+            Self::RenameFiles => 256,
         }
     }
 }
@@ -133,7 +154,7 @@ impl Options {
     pub fn of(params: Option<Value<'_, '_>>) -> Self {
         let announced = Ability::ALL
             .into_iter()
-            .filter(|ability| is_set(params, ability.path()));
+            .filter(|ability| ability.announced(params));
         let formats = params.and_then(|params| params.at(&HOVER_FORMATS));
         let first = formats.and_then(|formats| formats.items().next());
         Self {

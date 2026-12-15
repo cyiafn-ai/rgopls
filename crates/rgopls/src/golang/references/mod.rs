@@ -18,14 +18,13 @@ use std::collections::HashMap;
 
 use gocheck::FileInfo;
 use gosyntax::ast::{Expr, Id, Ident, Node, Pos};
-use gosyntax::literal::quote;
 use gotypes::{ObjId, ObjKind, Object, Store, Type};
 use protocol::{MapError, Range};
 
 use super::File;
 use super::find::{innermost, inspect};
 use super::objectpath;
-use super::objects::{self, Missing};
+use super::objects;
 
 /// Why a place has no references.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,24 +72,6 @@ fn pos(offset: usize) -> Pos {
     Pos::at(u32::try_from(offset).unwrap_or(u32::MAX))
 }
 
-/// gopls's words for a place of `file` that names no object.
-fn words(file: &File, missing: Missing) -> String {
-    let tree = file.tree();
-    match missing {
-        Missing::Ident => "no identifier found".to_owned(),
-        Missing::Object(id) => {
-            let name = String::from_utf8_lossy(tree.get(id).name(file.src()));
-            format!("no object found for {}", quote(&name))
-        }
-        Missing::Import(spec) => {
-            let written = tree.get(tree.get(spec).path).value(file.src());
-            let path = gosyntax::literal::unquote_bytes(&written).unwrap_or_default();
-            let path = String::from_utf8_lossy(&path);
-            format!("no object found for import {path}")
-        }
-    }
-}
-
 /// The objects at the part from `start` up to `end` of `file`, with
 /// the node that names them.
 fn objects_at(
@@ -100,7 +81,7 @@ fn objects_at(
 ) -> Result<objects::Found, Lost> {
     let tree = file.tree();
     let path = innermost(tree, file.src().len(), pos(start), pos(end));
-    objects::at(tree, info, &path).map_err(|missing| Lost::Missing(words(file, missing)))
+    objects::at(tree, info, &path).map_err(|missing| Lost::Missing(missing.words(file)))
 }
 
 /// Whether `object` is a method: a function with a receiver.

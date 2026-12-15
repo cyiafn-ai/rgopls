@@ -15,6 +15,7 @@ pub mod mend;
 pub mod objectpath;
 pub mod objects;
 pub mod references;
+pub mod rename;
 pub mod selection;
 pub mod symbols;
 pub mod typedef;

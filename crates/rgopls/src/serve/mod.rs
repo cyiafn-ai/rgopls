@@ -38,6 +38,7 @@ mod packages;
 mod parses;
 mod progress;
 mod references;
+mod rename;
 mod round;
 mod selection;
 mod server;

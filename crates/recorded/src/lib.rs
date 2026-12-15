@@ -5,10 +5,8 @@
 
 use std::env;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write as _};
-use std::path::{Path, PathBuf};
-use std::process;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::io::Write as _;
+use std::path::Path;
 use std::thread::{self, ScopedJoinHandle};
 
 use gosyntax::literal::unquote_bytes;
@@ -16,12 +14,14 @@ use gosyntax::literal::unquote_bytes;
 mod limit;
 mod partial;
 mod program;
+mod scratch;
 mod wire;
 mod words;
 
 pub use limit::{compare_within, within};
 pub use partial::{Partial, compare_file_partial, compare_partial};
 pub use program::program;
+pub use scratch::scratch;
 pub use wire::Wire;
 pub use words::unescape;
 
@@ -183,6 +183,29 @@ pub fn compare_on<F>(threads: usize, recorded: &[u8], answer: F) -> Result<usize
 where
     F: Fn(&[u8]) -> String + Sync,
 {
+    compare_on_by(threads, recorded, answer, |go, got| go == got)
+}
+
+/// The same as [`compare_on`], with `same` as the judge of answers.
+///
+/// `same` says whether Go's answer in a record and the answer given
+/// are the same: for code that may answer some requests of a record
+/// otherwise, as long as `same` judges each such answer.
+///
+/// # Errors
+///
+/// Returns the reports of [`compare`] for the shares that differ, one
+/// after the other.
+pub fn compare_on_by<F, S>(
+    threads: usize,
+    recorded: &[u8],
+    answer: F,
+    same: S,
+) -> Result<usize, String>
+where
+    F: Fn(&[u8]) -> String + Sync,
+    S: Fn(&[u8], &[u8]) -> bool + Sync,
+{
     let mut shares = vec![Vec::new(); threads.max(1)];
     let records = recorded.split(|&byte| byte == b'\n');
     for (record, share) in records.zip((0..shares.len()).cycle()) {
@@ -191,12 +214,12 @@ where
             share.push(b'\n');
         }
     }
-    let answer = &answer;
+    let (answer, same) = (&answer, &same);
     let results: Vec<_> = thread::scope(|scope| {
         // Every thread starts before the first is waited for.
         let mut running = Vec::with_capacity(shares.len());
         for share in &shares {
-            running.push(scope.spawn(move || compare(share, answer)));
+            running.push(scope.spawn(move || judge(share, always(answer), same).result()));
         }
         running.into_iter().map(ScopedJoinHandle::join).collect()
     });
@@ -313,34 +336,6 @@ where
         keep(Path::new(&path), record)?;
     }
     judged.result().map(Some)
-}
-
-/// Makes a new, empty directory for a test under the directory for
-/// temporary files. `label` says in its name which crate made it.
-///
-/// The directory is one that was not there: a test that was stopped
-/// leaves its directory behind, and a later process may get the same
-/// number. A test that found the files of the other in its directory
-/// would write through a link it finds there.
-///
-/// # Errors
-///
-/// When the directory cannot be made.
-pub fn scratch(label: &str) -> io::Result<PathBuf> {
-    static COUNT: AtomicUsize = AtomicUsize::new(0);
-    let temp = env::temp_dir();
-    fs::create_dir_all(&temp)?;
-    loop {
-        let count = COUNT.fetch_add(1, Ordering::Relaxed);
-        let root = temp.join(format!("rgopls-{label}-{}-{count}", process::id()));
-        // Not `create_dir_all`: that one is content with a directory
-        // that is there already.
-        match fs::DirBuilder::new().create(&root) {
-            Ok(()) => return Ok(root),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -466,27 +461,5 @@ mod tests {
     fn a_variable_that_is_not_set_compares_nothing() {
         assert_eq!(compare_file("RECORDED_TEST_NOT_SET", upper), Ok(None));
         assert_eq!(compare_file_among("RECORDED_TEST_NOT_SET", upper), Ok(None));
-    }
-
-    /// A directory that a stopped test left behind is not handed out
-    /// again to a process with the same number.
-    #[test]
-    fn a_scratch_directory_is_new() {
-        let first = scratch("fresh").unwrap();
-        let name = first.file_name().unwrap().to_str().unwrap();
-        let (stem, count) = name.rsplit_once('-').unwrap();
-        let count: usize = count.parse().unwrap();
-        let left: Vec<_> = (1..40)
-            .map(|more| first.with_file_name(format!("{stem}-{}", count + more)))
-            .collect();
-        for dir in &left {
-            fs::create_dir_all(dir).unwrap();
-            fs::write(dir.join("old"), "").unwrap();
-        }
-        let next = scratch("fresh").unwrap();
-        assert_eq!(fs::read_dir(&next).unwrap().count(), 0);
-        for dir in left.iter().chain([&first, &next]) {
-            fs::remove_dir_all(dir).unwrap();
-        }
     }
 }

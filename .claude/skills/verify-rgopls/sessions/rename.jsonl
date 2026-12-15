@@ -1,0 +1,18 @@
+{"jsonrpc":"2.0","id":1,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":7,"character":11}}}
+{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"workspaceFolders":[{"uri":"file:///tmp/verify-rgopls/typed","name":"typed"}],"initializationOptions":{"diagnosticsDelay":"1h"},"capabilities":{"workspace":{"workspaceEdit":{"resourceOperations":["rename"]}},"textDocument":{"rename":{"prepareSupport":true}}}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go","languageId":"go","version":1,"text":"package typed\n\nimport \"example.com/typed/lib\"\n\n// T has a count.\ntype T struct{ Count int }\n\nfunc total(ts []T) (sum int) {\n\tfor _, t := range ts {\n\t\tsum += t.Count + len(lib.Name)\n\t}\n\treturn sum\n}\n\nfunc (t T) twice() int { return t.Count * 2 }\n\nfunc (u T) half() int { return u.Count / 2 }\n"}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":7,"character":11}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":7,"character":0}}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":0,"character":9}}}
+{"jsonrpc":"2.0","id":6,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":9,"character":20}}}
+{"jsonrpc":"2.0","id":7,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":7,"character":21},"newName":"count"}}
+{"jsonrpc":"2.0","id":8,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":8,"character":8},"newName":"ts"}}
+{"jsonrpc":"2.0","id":9,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":14,"character":6},"newName":"r"}}
+{"jsonrpc":"2.0","id":10,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":5,"character":16},"newName":"Total"}}
+{"jsonrpc":"2.0","id":11,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":14,"character":11},"newName":"double"}}
+{"jsonrpc":"2.0","id":12,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":7,"character":11},"newName":"1x"}}
+{"jsonrpc":"2.0","id":13,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/go.mod"},"position":{"line":0,"character":0},"newName":"x"}}
+{"jsonrpc":"2.0","id":14,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":9,"character":20},"newName":"size"}}
+{"jsonrpc":"2.0","id":15,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit","params":{}}

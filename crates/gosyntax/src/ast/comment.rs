@@ -79,10 +79,11 @@ pub fn is_directive(rest: &[u8]) -> bool {
     named.iter().any(|prefix| rest.starts_with(prefix)) || tool_len(rest).is_some()
 }
 
-/// How long the tool of the directive `rest` is, where `rest` is a
-/// comment after its slashes: the length of `go` in `go:embed`. A
-/// directive is lower case letters and digits, a colon, and at least one
-/// more of them.
+/// How long the tool of the directive `rest` is: `go` in `go:embed`.
+///
+/// `rest` is a comment after its slashes. A directive is lower case
+/// letters and digits, a colon, and at least one more of them.
+#[must_use]
 pub fn tool_len(rest: &[u8]) -> Option<usize> {
     let lower_or_digit = |byte: &u8| byte.is_ascii_lowercase() || byte.is_ascii_digit();
     let colon = rest.iter().position(|&byte| byte == b':')?;

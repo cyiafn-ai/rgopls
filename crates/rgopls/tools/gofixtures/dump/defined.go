@@ -301,10 +301,19 @@ func definedAsks(rng *rand.Rand, method string, id int, name, text string, n int
 	var steps []step
 	for i, at := range highlightSelections(rng, text, n) {
 		start := fmt.Sprintf("%d:%d", at.Start.Line, at.Start.Character)
+		asked, more := method, ""
+		if method == "textDocument/rename" {
+			// Half the requests ask whether the editor can rename.
+			if rng.Intn(2) == 0 {
+				asked = "textDocument/prepareRename"
+			} else {
+				more = `,"newName":` + quote(pick(rng, renameNames))
+			}
+		}
 		if at.Start == at.End {
-			steps = append(steps, placeAsk(method, id+i, name, start, ""))
+			steps = append(steps, placeAsk(asked, id+i, name, start, more))
 		} else {
-			steps = append(steps, placeAsk(method, id+i, name, start, "", spanned(at)))
+			steps = append(steps, placeAsk(asked, id+i, name, start, more, spanned(at)))
 		}
 	}
 	return steps
@@ -484,6 +493,10 @@ func definedSession(rng *rand.Rand, method string) []step {
 		"defs/lib/l.go":  {defsLib},
 		"defs/d_test.go": {defsTest},
 		"defs/o.go":      {defsE, defsPlain},
+	}
+	if method == "textDocument/rename" {
+		texts["defs/e.go"] = append(texts["defs/e.go"], renameKinds, renameKinds)
+		texts["defs/o.go"] = append(texts["defs/o.go"], renameKinds)
 	}
 	if method == "textDocument/implementation" {
 		texts["defs/e.go"] = append(texts["defs/e.go"], implKinds, implKinds)
