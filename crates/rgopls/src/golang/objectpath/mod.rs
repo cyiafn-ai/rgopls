@@ -8,6 +8,8 @@
 //! of the struct under the type `T`. An object that can be reached
 //! two ways has the path that Go's walk finds first.
 
+mod decode;
+
 use std::collections::HashSet;
 use std::ops::ControlFlow;
 
@@ -366,6 +368,8 @@ fn at_once(
     }
     Ok(ControlFlow::Continue(()))
 }
+
+pub use self::decode::object;
 
 /// The path of the object `obj` in its package: Go's
 /// `objectpath.For`.

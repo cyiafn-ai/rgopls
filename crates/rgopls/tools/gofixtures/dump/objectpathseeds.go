@@ -173,6 +173,18 @@ type GA[T any] = struct{ X T }
 var Inst G[int]
 var _ = Inst.F
 `},
+	// Receivers with type parameters, without the generic alias that
+	// the checker declines.
+	{"", `package p
+
+type G[T any] struct{ F T }
+
+func (g G[T]) M(X T) (Y T) { return g.F }
+
+type Pair[K comparable, V any] struct{ Key K }
+
+func (p *Pair[K, V]) Get(k K) (v V) { return v }
+`},
 	// An alias inside a type, a method that two parts of one type
 	// lead to, receivers named by aliases, and names that are
 	// exported without a letter of ASCII.

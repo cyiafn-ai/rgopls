@@ -1,6 +1,6 @@
-#[cfg(unix)]
 mod checked;
 mod defs;
+#[cfg(unix)]
 #[cfg(unix)]
 mod hovered;
 mod implementations;

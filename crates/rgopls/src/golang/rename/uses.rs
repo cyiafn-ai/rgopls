@@ -1,9 +1,10 @@
 //! Where a renaming finds the identifiers and scopes of a package:
-//! the uses of an object, where an identifier is in the store, the
+//! the uses of an object, those of them that are no selections,
+//! where an identifier is in the store, the
 //! scope around it.
 
 use gocheck::FileInfo;
-use gosyntax::ast::{Decl, Expr, ExprId, Id, Ident, Node, Pos, Spec, Tree};
+use gosyntax::ast::{Decl, Expr, ExprId, Id, Ident, Node, Pos, SelectorExpr, Spec, Tree};
 use gotypes::{ObjId, ScopeId};
 
 use super::Package;
@@ -25,6 +26,20 @@ pub fn uses(package: &Package<'_>, obj: ObjId) -> Vec<Use> {
         here.sort_by_key(|&id| tree.get(id).pos);
         found.extend(here.into_iter().map(|id| (at, id)));
     }
+    found
+}
+
+/// The uses of `obj` that name it on their own, not after a `.` of
+/// a selector: gopls's `forEachLexicalRef`. In another package that
+/// are only the uses through an import with a dot.
+pub fn lexical(package: &Package<'_>, obj: ObjId) -> Vec<Use> {
+    let mut found = uses(package, obj);
+    found.retain(|&(unit, id)| {
+        package.units.get(unit).is_some_and(|unit| {
+            let tree = unit.file.tree();
+            !tree.ids::<SelectorExpr>().any(|x| tree.get(x).sel == id)
+        })
+    });
     found
 }
 

@@ -1,43 +1,40 @@
 //! `textDocument/prepareRename` and `textDocument/rename`: gopls's
 //! `internal/server/rename.go`, and what its `golang.PrepareRename`
 //! and `golang.Rename` read besides the file asked about: the
-//! package of the file and the files of that package.
+//! package of the file and the files of that package, and for an
+//! object that other packages can name those packages too.
 
-use std::collections::BTreeMap;
+mod global;
+mod written;
+
 use std::io::Write;
 use std::sync::Arc;
 
 use gocheck::Checked;
 use gosyntax::literal::quote;
+use gotypes::Store;
 use jsonrpc::{Reply, ResponseError};
 use lsptypes::Value;
 use protocol::Range;
 
+use self::written::{Changes, Pending, conflicted, written_changes, written_prepared};
 use super::checking::{self, UNCHECKED};
-use super::diagnostics::write_range;
 use super::location::{self, failed};
 use super::lookup::{self, Asked};
 use super::options::Ability;
 use super::orphans;
-use super::overlay::Overlay;
 use super::packages::between;
 use super::server::Server;
 use crate::golang::File;
 use crate::golang::find::innermost;
 use crate::golang::header;
-use crate::golang::rename::{
-    self, Conflict, Edit, Ordinary, Package, Prepared, Refusal, Unbuilt, Unit,
-};
+use crate::golang::rename::{self, Ordinary, Package, Prepared, Refusal, Unbuilt, Unit};
 use crate::kind::Kind;
 use crate::metadata;
 
 /// What rgopls answers for the name of a package clause, whose
 /// renaming moves the files of the package.
 const PACKAGE: &str = "rgopls: renaming a package is not built yet";
-
-/// What rgopls answers for an object that other packages can name,
-/// whose renaming changes them too.
-const EXPORTED: &str = "rgopls: renaming objects that other packages can name is not built yet";
 
 /// What rgopls answers for a method, whose renaming follows the
 /// interfaces it satisfies.
@@ -54,9 +51,6 @@ const ODD: &str = "rgopls: renamings that gopls cannot place are not built yet";
 /// What rgopls answers for a file whose text gopls changes ten times
 /// and then logs.
 const STUCK: &str = "rgopls: renaming in a file that gopls changes ten times is not built yet";
-
-/// The edits of a renaming, by the URI of the file they change.
-type Changes = BTreeMap<String, Vec<(Range, String)>>;
 
 /// That a package is not checked, as the answer of a request.
 fn unchecked() -> ResponseError<'static> {
@@ -79,7 +73,6 @@ fn refused<T>(refusal: Refusal) -> Result<T, ResponseError<'static>> {
     match refusal {
         Refusal::Said(text) => failed(text),
         Refusal::Unbuilt(unbuilt) => failed(match unbuilt {
-            Unbuilt::Exported => EXPORTED,
             Unbuilt::Method => METHOD,
             Unbuilt::Signature => SIGNATURE,
             Unbuilt::Odd => ODD,
@@ -116,6 +109,25 @@ impl Files {
             parsed: files,
             checked,
         })
+    }
+
+    /// The files of `package` as the view at `place` checks them.
+    fn checked<W: Write + Send>(
+        server: &mut Server<W>,
+        place: usize,
+        package: &metadata::Package,
+    ) -> Result<Self, ResponseError<'static>> {
+        let checked = checking::inspected(server, place, &package.id).ok_or_else(unchecked)?;
+        Self::of(server, package, checked)
+    }
+
+    /// The package of a renaming in them, of the `units` they make.
+    fn package<'a>(&'a self, units: &'a [Unit<'a>], store: &'a Store) -> Package<'a> {
+        Package {
+            units,
+            store,
+            pkg: self.checked.pkg,
+        }
     }
 
     /// Where the file `uri` is among them.
@@ -182,16 +194,6 @@ fn package_prepared<W: Write + Send>(server: &mut Server<W>, place: usize, uri: 
     }))
 }
 
-/// `prepared` as the JSON of gopls's `PrepareRenamePlaceholder`.
-fn written_prepared(prepared: &Prepared) -> String {
-    let mut out = String::from("{\"range\":");
-    write_range(&mut out, prepared.range);
-    out.push_str(",\"placeholder\":");
-    json::write_str(&mut out, &prepared.placeholder);
-    out.push('}');
-    out
-}
-
 /// The range and the text that an editor may rename at the selection
 /// that `params` name in their file, as JSON: gopls's
 /// `PrepareRename`. Where gopls offers nothing, without an error for
@@ -226,11 +228,7 @@ pub fn prepared<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_
     };
     let view = server.views.get(place).ok_or_else(unchecked)?;
     let units = files.units();
-    let package = Package {
-        units: &units,
-        store: view.typed.store(),
-        pkg: files.checked.pkg,
-    };
+    let package = files.package(&units, view.typed.store());
     Ok(rename::prepare(&package, unit, part)
         .map_or_else(String::new, |found| written_prepared(&found)))
 }
@@ -296,8 +294,7 @@ fn ordinary<W: Write + Send>(
     let Some(widest) = widest else {
         return failed(format!("no package metadata for file {uri}"));
     };
-    let checked = checking::inspected(server, place, &widest.id).ok_or_else(unchecked)?;
-    let files = Files::of(server, &widest, checked)?;
+    let files = Files::checked(server, place, &widest)?;
     let unit = files.at(uri)?;
     let file = files.parsed.get(unit).ok_or_else(unchecked)?;
     let part = file
@@ -305,13 +302,14 @@ fn ordinary<W: Write + Send>(
         .map_err(|error| ResponseError::new(0, error.to_string()))?;
     let view = server.views.get(place).ok_or_else(unchecked)?;
     let units = files.units();
-    let package = Package {
-        units: &units,
-        store: view.typed.store(),
-        pkg: files.checked.pkg,
-    };
+    let package = files.package(&units, view.typed.store());
     match rename::ordinary(&package, unit, part, new).or_else(refused)? {
-        Ordinary::Edits(edits) => changes(server, &files, edits),
+        Ordinary::Edits(edits) => {
+            let mut pending = Pending::default();
+            pending.add(&files, edits)?;
+            pending.settled(server)
+        }
+        Ordinary::Global(target) => global::renamed(server, place, &target, new),
         Ordinary::Conflicts(conflicts) => failed(conflicted(server, place, &conflicts)),
         Ordinary::Embedded(pos, len) => {
             let found = location::of_name(server, view, pos, len);
@@ -319,103 +317,4 @@ fn ordinary<W: Write + Send>(
             ordinary(server, place, &found.uri, found.range, new)
         }
     }
-}
-
-/// `edits` of the files `files` by the URI of each, sorted and without
-/// one that is there twice: gopls's `SortEdits` and `Compact`. gopls
-/// counts the offsets of an edit in the text it checked, repaired
-/// where it had syntax errors, and names them in the text as given.
-fn changes<W>(
-    server: &Server<W>,
-    files: &Files,
-    mut edits: Vec<Edit>,
-) -> Result<Changes, ResponseError<'static>> {
-    edits.sort_by_key(|edit| (edit.unit, edit.start, edit.end));
-    edits.dedup();
-    let mut changes = Changes::new();
-    for edit in edits {
-        let uri = files.uris.get(edit.unit).ok_or_else(unchecked)?;
-        let file = files.parsed.get(edit.unit).ok_or_else(unchecked)?;
-        let lines = server.session.overlay(uri).map(Overlay::lines);
-        let mapper = location::mapper(file.given(), lines);
-        let range = mapper.offset_range(edit.start.offset(), edit.end.offset());
-        let range = range.map_err(|error| ResponseError::new(0, error.to_string()))?;
-        changes
-            .entry(uri.clone())
-            .or_default()
-            .push((range, edit.new));
-    }
-    Ok(changes)
-}
-
-/// The lines of `conflicts`, each after the place it is about as the
-/// directory and the name of its file, the line and the column:
-/// gopls's `renamer.errorf`.
-fn conflicted<W>(server: &Server<W>, place: usize, conflicts: &[Conflict]) -> String {
-    let view = server.views.get(place);
-    let lines = conflicts.iter().map(|conflict| {
-        let placed = view.and_then(|view| view.typed.place(conflict.pos));
-        let Some(placed) = placed else {
-            return conflict.text.clone();
-        };
-        let path = protocol::path_of(placed.uri.as_str()).unwrap_or_default();
-        let segments: Vec<&str> = path.split('/').collect();
-        let short = segments
-            .get(segments.len().saturating_sub(2)..)
-            .unwrap_or_default()
-            .join("/");
-        let (line, column) = lookup::with_text(server, placed.uri.as_str(), |text, _| {
-            let before = text.get(..placed.offset).unwrap_or_default();
-            let line_start = before
-                .iter()
-                .rposition(|&byte| byte == b'\n')
-                .map_or(0, |at| at + 1);
-            let line = before.split(|&byte| byte == b'\n').count();
-            (line, placed.offset - line_start + 1)
-        })
-        .unwrap_or((0, 0));
-        let gap = if conflict.text.starts_with('\t') {
-            ""
-        } else {
-            " "
-        };
-        format!("{short}:{line}:{column}:{gap}{}", conflict.text)
-    });
-    lines.collect::<Vec<_>>().join("\n")
-}
-
-/// `changes` as the JSON of gopls's `WorkspaceEdit`: a change of
-/// each file with the version the editor has of it, or 0 for a file
-/// it has not opened. gopls lists the files in the order of a Go
-/// map; this lists them by their URIs.
-fn written_changes<W>(server: &Server<W>, changes: &Changes) -> String {
-    if changes.is_empty() {
-        return "{}".to_owned();
-    }
-    let mut out = String::from("{\"documentChanges\":[");
-    for (at, (uri, edits)) in changes.iter().enumerate() {
-        if at > 0 {
-            out.push(',');
-        }
-        let version = server.session.overlay(uri).map_or(0, Overlay::version);
-        out.push_str("{\"textDocument\":{\"version\":");
-        out.push_str(&version.to_string());
-        out.push_str(",\"uri\":");
-        json::write_str(&mut out, uri);
-        out.push_str("},\"edits\":[");
-        for (index, (range, new)) in edits.iter().enumerate() {
-            out.push_str(if index == 0 {
-                "{\"range\":"
-            } else {
-                ",{\"range\":"
-            });
-            write_range(&mut out, *range);
-            out.push_str(",\"newText\":");
-            json::write_str(&mut out, new);
-            out.push('}');
-        }
-        out.push_str("]}");
-    }
-    out.push_str("]}");
-    out
 }

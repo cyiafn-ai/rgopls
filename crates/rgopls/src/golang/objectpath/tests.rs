@@ -1,4 +1,5 @@
-//! The paths of objects against those of x/tools.
+//! The paths of objects against those of x/tools, and the objects
+//! they lead back to.
 
 use gocheck::{Config, Importer, Source, check};
 use gosyntax::ast::{Expr, Node};
@@ -9,7 +10,7 @@ use super::super::File;
 use super::super::find::inspect;
 use super::super::objects::object_of;
 use super::super::tests::question;
-use super::of;
+use super::{object, of};
 
 /// The paths Go gives the objects of every identifier of six seed
 /// files, of the seeds of the highlights, folding ranges and
@@ -71,7 +72,7 @@ fn paths(input: &[u8]) -> Option<String> {
             let path = match object_of(info, id).map(|obj| of(&store, obj)) {
                 None => "?".to_owned(),
                 Some(Ok(None)) => "-".to_owned(),
-                Some(Ok(Some(path))) => path,
+                Some(Ok(Some(path))) => marked(&store, object_of(info, id), path),
                 Some(Err(_)) => {
                     unbuilt = true;
                     String::new()
@@ -84,13 +85,32 @@ fn paths(input: &[u8]) -> Option<String> {
     (!unbuilt).then(|| words.join(" "))
 }
 
-/// The checker declines the seeds with type parameters: fewer as it
-/// grows, never more.
+/// `path`, marked where it does not lead back to its object `obj`,
+/// which no answer of Go is. Go's way back takes what is behind an
+/// alias before its type parameters, so it fails on those, and so
+/// does this.
+fn marked(store: &Store, obj: Option<gotypes::ObjId>, path: String) -> String {
+    let pkg = obj.and_then(|obj| store.objects.get(obj)?.pkg);
+    let back = pkg.and_then(|pkg| object(store, pkg, &path));
+    let name = path.split('.').next().unwrap();
+    let scope = pkg.map(|pkg| store.packages.get(pkg).unwrap().scope);
+    let first = scope.and_then(|scope| store.scopes.lookup(scope, store.names.find(name)?));
+    let typ = first.and_then(|first| store.objects.get(first)?.typ);
+    let alias = typ.is_some_and(|typ| matches!(store.types.get(typ), gotypes::Type::Alias(_)));
+    if back == obj || (alias && back.is_none()) {
+        path
+    } else {
+        format!("{path}!")
+    }
+}
+
+/// Four seeds are not compared: the checker or `of` declines them,
+/// as it does the methods of generic types. Fewer as they grow.
 #[test]
 fn the_seeds_have_the_paths_of_go() {
     let compared = compare_partial(OBJECTPATH, paths).unwrap();
-    assert_eq!(compared.records, 315);
-    assert!(compared.unanswered <= 14, "{compared:?}");
+    assert_eq!(compared.records, 316);
+    assert!(compared.unanswered <= 4, "{compared:?}");
 }
 
 #[test]

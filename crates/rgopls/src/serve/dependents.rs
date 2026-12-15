@@ -12,13 +12,38 @@ use crate::metadata::{Id, Package};
 /// import the package `id`, or with `transitive` among those that
 /// import it through any number of packages: gopls's `addRdeps`.
 pub fn of<'a>(packages: &'a Packages, id: &Id, transitive: bool, scope: &mut BTreeSet<&'a Id>) {
+    walk(packages, id, transitive, scope, |id| packages.works_on(id));
+}
+
+/// Adds to `scope` the packages that import the package `id`, or
+/// with `transitive` those that import it through any number of
+/// packages, the user's own or not: gopls's
+/// `Snapshot.ReverseDependencies`.
+pub fn reverse<'a>(
+    packages: &'a Packages,
+    id: &Id,
+    transitive: bool,
+    scope: &mut BTreeSet<&'a Id>,
+) {
+    walk(packages, id, transitive, scope, |_| true);
+}
+
+/// Adds to `scope` the packages that import the package `id` and
+/// that `kept` keeps.
+fn walk<'a, K: Fn(&Id) -> bool>(
+    packages: &'a Packages,
+    id: &Id,
+    transitive: bool,
+    scope: &mut BTreeSet<&'a Id>,
+    kept: K,
+) {
     let mut seen = HashSet::new();
     let mut ahead: Vec<&Arc<Package>> = packages.graph.imported_by(id.as_str()).collect();
     while let Some(importer) = ahead.pop() {
         if !seen.insert(&importer.id) {
             continue;
         }
-        if packages.works_on(&importer.id) {
+        if kept(&importer.id) {
             scope.insert(&importer.id);
         }
         if transitive {

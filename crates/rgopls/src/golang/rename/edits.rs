@@ -9,8 +9,10 @@ use super::super::objects::switched;
 use super::Unbuilt;
 use super::check::Renamer;
 use super::doc::{
-    at_offset, comment_at, doc_comment, is_directive, link_names, path_to, slice, words,
+    Link, at_offset, comment_at, doc_comment, is_directive, link_names, path_to, slice, words,
 };
+use super::kinds::package_level;
+use gosyntax::literal::unquote_bytes;
 
 /// A change to a file of the package: the bytes from `start` up to
 /// `end` of the file at `unit` become `new`.
@@ -209,28 +211,93 @@ impl Renamer<'_> {
     }
 
     /// The edits of the doc links of the package that name a renamed
-    /// import, `[name.X]`: gopls's `updateCommentDocLinks`. gopls
-    /// also edits the links to a renamed exported object of the
-    /// package scope, which this slice refuses before.
+    /// import, `[name.X]`, or a renamed exported object of a package
+    /// scope, `[T]`, `[*T.F]` or `[pkg.T]` from another package:
+    /// gopls's `updateCommentDocLinks`.
     fn doc_links(&self, edits: &mut Vec<Edit>) -> Result<(), Unbuilt> {
         let store = self.package.store;
         for &obj in &self.objects {
             let object = store.objects.get(obj).ok_or(Unbuilt::Odd)?;
-            let name = store.names.get(object.name);
-            if !matches!(object.kind, ObjKind::PkgName { .. }) || name == "." {
-                continue;
-            }
-            if let Some((unit, _)) = self.package.locate(object.pos) {
-                self.links_in(unit, name.as_bytes(), edits);
+            if matches!(object.kind, ObjKind::PkgName { .. }) {
+                self.import_links(object, edits);
+            } else {
+                self.scope_links(object, edits);
             }
         }
         Ok(())
     }
 
-    /// The edits of the links to the import `name` in the doc
-    /// comments of the file at `unit` that sit at the top: of the
-    /// package and of each declaration.
-    fn links_in(&self, unit: usize, name: &[u8], edits: &mut Vec<Edit>) {
+    /// The edits of the doc links to the import `object` in its file.
+    fn import_links(&self, object: &gotypes::Object, edits: &mut Vec<Edit>) {
+        let name = self.package.store.names.get(object.name).as_bytes();
+        let Some((unit, _)) = self.package.locate(object.pos).filter(|_| name != b".") else {
+            return;
+        };
+        let link = Link {
+            qualifier: b"",
+            name,
+            dotted: true,
+        };
+        self.links_in(unit, link, edits);
+    }
+
+    /// The edits of the doc links to `object` in every file of the
+    /// package, if it is an exported object of the scope of its
+    /// package.
+    fn scope_links(&self, object: &gotypes::Object, edits: &mut Vec<Edit>) {
+        let store = self.package.store;
+        let declared = object
+            .pkg
+            .filter(|_| store.names.is_exported(object.name) && package_level(store, object));
+        let Some(declared) = declared else {
+            return;
+        };
+        for unit in 0..self.package.units.len() {
+            let qualifier = self.qualifier(unit, declared);
+            let link = Link {
+                qualifier: &qualifier,
+                name: store.names.get(object.name).as_bytes(),
+                dotted: object.kind == ObjKind::TypeName,
+            };
+            self.links_in(unit, link, edits);
+        }
+    }
+
+    /// What the doc links of the file at `unit` name the package
+    /// `declared` by, with the dot after it: nothing for the package
+    /// of the renaming, else the name of the first import of it with
+    /// a name that is no `_` or `.`, or else the name of the package.
+    fn qualifier(&self, unit: usize, declared: gotypes::PkgId) -> Vec<u8> {
+        let store = self.package.store;
+        let Some(pkg) = store
+            .packages
+            .get(declared)
+            .filter(|_| declared != self.package.pkg)
+        else {
+            return Vec::new();
+        };
+        let mut qualifier = store.names.get(pkg.name).as_bytes().to_vec();
+        if let Some(file) = self.package.units.get(unit).map(|unit| unit.file) {
+            let (tree, src) = (file.tree(), file.src());
+            let path = store.names.get(pkg.path).as_bytes();
+            let named = tree.all::<ImportSpec>().iter().find_map(|spec| {
+                let name = tree.get(spec.name?).name(src);
+                let quoted = tree.get(spec.path).value(src);
+                let imported = unquote_bytes(&quoted).ok()?;
+                (*imported == *path && name != b"_" && name != b".").then_some(name)
+            });
+            if let Some(name) = named {
+                qualifier = name.to_vec();
+            }
+        }
+        qualifier.push(b'.');
+        qualifier
+    }
+
+    /// The edits of the doc links of `link` in the doc comments of the
+    /// file at `unit` that sit at the top: of the package and of each
+    /// declaration.
+    fn links_in(&self, unit: usize, link: Link<'_>, edits: &mut Vec<Edit>) {
         let Some(file) = self.package.units.get(unit).map(|unit| unit.file) else {
             return;
         };
@@ -248,7 +315,7 @@ impl Renamer<'_> {
                 let comment = comment_at(tree, doc, at);
                 let pos = tree.pos(comment);
                 let text = slice(file.src(), pos, tree.end(comment));
-                let found = link_names(text, name);
+                let found = link_names(text, link);
                 edits.extend(
                     found
                         .into_iter()
