@@ -485,6 +485,10 @@ func definedSession(rng *rand.Rand, method string) []step {
 		"defs/d_test.go": {defsTest},
 		"defs/o.go":      {defsE, defsPlain},
 	}
+	if method == "textDocument/implementation" {
+		texts["defs/e.go"] = append(texts["defs/e.go"], implKinds, implKinds)
+		texts["defs/o.go"] = append(texts["defs/o.go"], implKinds)
+	}
 	version := map[string]int{}
 	now := map[string]string{}
 	id := 10

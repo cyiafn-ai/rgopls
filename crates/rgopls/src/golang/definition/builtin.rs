@@ -107,6 +107,28 @@ pub fn place(file: &File, name: &str, method: bool) -> Result<Range, Lost> {
     file.range(id.pos, id.end()).ok_or(Lost::Unplaced)
 }
 
+/// The name of the first type spec of `file` named `name`: where
+/// gopls's `errorLocation` finds `error` in the file of the built-ins.
+#[must_use]
+pub fn type_spec(file: &File, name: &str) -> Option<Range> {
+    let tree = file.tree();
+    let specs = tree
+        .list(tree.file().decls)
+        .iter()
+        .filter_map(|&decl| match decl.kind() {
+            Decl::Gen(decl) => Some(tree.list(tree.get(decl).specs).iter()),
+            Decl::Func(_) | Decl::Bad(_) => None,
+        });
+    let id = specs.flatten().find_map(|&spec| match spec.kind() {
+        Spec::Type(of_type) => {
+            let id = tree.get(tree.get(of_type).name);
+            (id.name(file.src()) == name.as_bytes()).then_some(id)
+        }
+        Spec::Value(_) | Spec::Import(_) => None,
+    })?;
+    file.range(id.pos, id.end())
+}
+
 /// The declaration of `file`, which stands for `builtin.go` or
 /// `unsafe.go`, that declares `name`: the one gopls prints for the
 /// hover of a built-in, if it declares the name.

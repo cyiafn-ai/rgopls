@@ -176,7 +176,25 @@ fn stamps<'p, T: Texts>(texts: &'p T, package: &'p Package) -> impl Iterator<Ite
     files.map(|uri| texts.stamp(uri.as_str()))
 }
 
-impl<T: Texts> Pass<'_, T> {
+impl<'a, T: Texts> Pass<'a, T> {
+    /// A pass over the packages of `typed` for `request`, about the
+    /// package `asked` if a request asks about one.
+    fn new(
+        typed: &'a mut Typed,
+        request: Request<'a>,
+        texts: &'a T,
+        asked: Option<&'a Id>,
+    ) -> Self {
+        Self {
+            typed,
+            request,
+            texts,
+            settled: HashSet::new(),
+            path: Vec::new(),
+            asked,
+        }
+    }
+
     /// Whether the check `entry` of `package` still stands: it read
     /// what the package and its files and imports are now.
     fn stands(&self, entry: &Entry, package: &Arc<Package>, imports: &[Option<u64>]) -> bool {
@@ -382,14 +400,7 @@ impl Typed {
         if self.stuck || self.dead > self.done.len() + SPARE {
             self.renew();
         }
-        let mut pass = Pass {
-            typed: self,
-            request,
-            texts,
-            settled: HashSet::new(),
-            path: Vec::new(),
-            asked: None,
-        };
+        let mut pass = Pass::new(self, request, texts, None);
         let mut found = Vec::with_capacity(ids.len());
         for id in ids {
             pass.settle_unstuck(id);
@@ -416,14 +427,7 @@ impl Typed {
         if self.stuck {
             self.renew();
         }
-        let mut pass = Pass {
-            typed: self,
-            request,
-            texts,
-            settled: HashSet::new(),
-            path: Vec::new(),
-            asked: Some(id),
-        };
+        let mut pass = Pass::new(self, request, texts, Some(id));
         // A package the checker is stuck in, or one checked after it,
         // has no answer either way: the next walk starts a new store.
         pass.settle(id);
@@ -433,10 +437,30 @@ impl Typed {
         }
     }
 
+    /// The package of the store that a check of the package `id` made,
+    /// checked now if no check stands. Nothing for one not checked or
+    /// a stuck check, whose store the next walk replaces.
+    pub fn pkg_of<T: Texts>(&mut self, request: Request<'_>, texts: &T, id: &Id) -> Option<PkgId> {
+        if self.stuck {
+            return None;
+        }
+        let mut pass = Pass::new(self, request, texts, None);
+        pass.settle(id);
+        match &self.done.get(id).filter(|_| !self.stuck)?.outcome {
+            Outcome::Checked { pkg, .. } => Some(*pkg),
+            Outcome::Declined | Outcome::Passed => None,
+        }
+    }
+
     /// The types and objects of the checked packages.
     #[must_use]
     pub const fn store(&self) -> &Store {
         &self.store
+    }
+
+    /// [`Self::store`], to make methods of instances in, as Go does.
+    pub const fn store_mut(&mut self) -> &mut Store {
+        &mut self.store
     }
 
     /// Where the position `pos` of the store is: Go's `FileSet.File`

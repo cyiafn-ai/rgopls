@@ -1002,6 +1002,8 @@ func seedGroups() map[string][][][]step {
 		"hoveredcase":    {hoveredCaseSeeds()},
 		"hoveredconst":   {hoveredConstSeeds()},
 		"typedefed":      {typedefedSeeds()},
+		"implemented":    {implementedSeeds(false)},
+		"implacross":     {implementedSeeds(true)},
 		"swept":          {referencedTokenSeeds(false)},
 		"sweptlib":       {referencedTokenSeeds(true)},
 	}
@@ -1011,7 +1013,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined", "referenced", "swept", "sweptlib", "hovered", "hoveredexpr", "hoveredvar", "hoveredfield", "hoveredfunc", "hoveredbuiltin", "hoveredtype", "hoveredpkg", "hoveredcase", "hoveredconst", "typedefed"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined", "referenced", "swept", "sweptlib", "hovered", "hoveredexpr", "hoveredvar", "hoveredfield", "hoveredfunc", "hoveredbuiltin", "hoveredtype", "hoveredpkg", "hoveredcase", "hoveredconst", "typedefed", "implemented", "implacross"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)
@@ -1057,6 +1059,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 	hovered := rand.New(rand.NewSource(14))
 	// With the group typedefed named, all ask for type definitions.
 	typedefed := rand.New(rand.NewSource(15))
+	// With the group implemented named, all ask for implementations.
+	implemented := rand.New(rand.NewSource(16))
 	for n := 0; n < count; n++ {
 		script := randomSession(rng)
 		kind := n % 8
@@ -1093,6 +1097,9 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 		if about == "typedefed" {
 			kind = 17
 		}
+		if about == "implemented" {
+			kind = 18
+		}
 		switch kind {
 		case 1:
 			script = movedSession(moves)
@@ -1120,6 +1127,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 			script = definedSession(defined, "textDocument/definition")
 		case 17:
 			script = definedSession(typedefed, "textDocument/typeDefinition")
+		case 18:
+			script = definedSession(implemented, "textDocument/implementation")
 		case 15:
 			script = referencedSession(referenced)
 		case 16:

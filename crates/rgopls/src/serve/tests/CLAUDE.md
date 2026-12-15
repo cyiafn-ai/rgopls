@@ -38,6 +38,9 @@
   seed.
 - `typedefs.rs` does the same with `typedefed.tsv`, the seeds in
   which an editor asks for type definitions.
+- `implementations.rs` does the same with `implemented.tsv` and
+  `implacross.tsv`, the seeds in which an editor asks for
+  implementations, in one package and across two.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths. `stand_in` writes the `go`

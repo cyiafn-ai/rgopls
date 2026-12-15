@@ -49,6 +49,9 @@ can do, and asks here. An answer that needs types is handed what
 - `typedef.rs` is `of`, what the type of a selection names: gopls's
   `golang.TypeDefinition` as far as the file and its types say, and
   `type_names`, gopls's `typeToObjects`, which hovers share.
+- `implementation/` is the implementations of what a selection
+  names: gopls's `golang.Implementation` and its index of method sets,
+  as far as one file and the store say.
 - `hover/` is what an editor shows for a selection: gopls's
   `golang.Hover` as far as it is built, which is the order gopls
   looks at a selection in, the hover of a `return`, of an
@@ -396,6 +399,34 @@ plus type definition of a parameter takes 0.30 ms against 1.92 for
 gopls in a file of 100 functions, 4.30 against 22.69 for 2,000 and
 3.56 against 13.94 in a package of 20 files of 100; peak 7, 24 and
 21 MB against 128, 188 and 171.
+
+Implementations, 2026-12-15: the 13 seed sessions of
+`implemented.tsv` ask at every token of the files of `defs` and of a
+file with each kind of query, and the 12 of `implacross.tsv` at
+every token of a file of types and a library of interfaces that each
+differ from them in one part; every answer is gopls's but where
+gopls cannot place one (the `func` of a method whose signature an
+interface's method has), which rgopls refuses by name. In 5,000
+random sessions of `record.sh implemented` 63,718 answers are
+gopls's and 39 refused so. Three differ: after a Go file that the
+`go` command does not list is opened, rgopls's graph keeps only the
+library and `unsafe`, so the search of other packages misses one.
+1,190 answers in 157 sessions are lost to the replay, which loses
+step where the recording, made on a busy machine, saw diagnostics
+come at other times. Of 42 deliberate breaks of
+`implementation/` and the request the gate catches 33 after the
+seeds across two packages; four were checks that changed nothing
+and are gone (an index of a value in `used_ident`, a pointer that is
+never an interface, generic methods of interfaces, which Go does not
+have, and the method of `error`, which has no place anyway), one
+did not compile, and four pass: two change nothing (the variadic
+mark inverted, a package for exported method ids) and two need
+test variants of another package, which no seed has. Keystroke plus
+implementations of a type takes 0.48 ms against 2.56 for gopls in a
+file of 100 functions, 5.26 against 25.53 for 2,000, 4.56 against
+17.70 in a package of 20 files of 100 and 0.53 against 2.88 with 10
+packages; peak 7, 23, 21 and 8 MB against 113, 176, 163 and 220.
+Thirteen more marker tests pass.
 
 Folding:
 

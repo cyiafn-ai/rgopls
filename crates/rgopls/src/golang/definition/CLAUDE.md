@@ -13,8 +13,9 @@ reads the other files a target names, with the readers here.
   an assembly file: gopls's `nonGoDefinition`.
 - `builtin.rs` is `place`, where a file that stands for Go's
   `builtin.go` or `unsafe.go` declares a name: gopls's `builtinDecl`,
-  and `decl`, the declaration around that name, which the hover of a
-  built-in prints.
+  `decl`, the declaration around that name, which the hover of a
+  built-in prints, and `type_spec`, the range of a type's name there,
+  which implementations of `error` answer with.
 - `tests.rs` tests the readers of `assembly.rs` and `builtin.rs` with
   texts no session has. The rules of `mod.rs` are compared with
   gopls by the sessions of `../../serve/tests/defined.tsv`.

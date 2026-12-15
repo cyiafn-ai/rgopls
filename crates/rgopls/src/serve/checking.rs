@@ -174,6 +174,11 @@ impl Held {
         &self.package
     }
 
+    /// What the checker found in the package.
+    pub const fn checked(&self) -> &Arc<Checked> {
+        &self.checked
+    }
+
     /// The package among the types of the view.
     pub fn pkg(&self) -> PkgId {
         self.checked.pkg
@@ -230,6 +235,17 @@ pub fn held<W: Write + Send>(
     uri: &str,
 ) -> Result<Held, ResponseError<'static>> {
     package_of(server, place, uri)?.map_err(|error| ResponseError::new(0, error))
+}
+
+/// The package of the store that a check of the package `id` of the
+/// view at `place` made, after a check if none stands, without what
+/// the checker found in its files. Nothing for a package that is not
+/// checked here.
+pub fn pkg_of<W: Write>(server: &mut Server<W>, place: usize, id: &Id) -> Option<PkgId> {
+    let related = server.options.can(Ability::RelatedInformation);
+    let view = server.views.get_mut(place)?;
+    let (typed, request) = view.checker(related);
+    typed.pkg_of(request, &server.session, id)
 }
 
 /// What the checker found in the package `id` of the view at

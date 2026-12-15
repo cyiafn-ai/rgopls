@@ -3,6 +3,7 @@ mod checked;
 mod defs;
 #[cfg(unix)]
 mod hovered;
+mod implementations;
 mod places;
 mod progress;
 mod refs;
