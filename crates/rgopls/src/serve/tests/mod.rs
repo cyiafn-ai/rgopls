@@ -7,6 +7,7 @@ mod implementations;
 mod places;
 mod progress;
 mod refs;
+mod renames;
 #[cfg(unix)]
 mod renewed;
 mod seeds;

@@ -41,6 +41,11 @@
 - `implementations.rs` does the same with `implemented.tsv` and
   `implacross.tsv`, the seeds in which an editor asks for
   implementations, in one package and across two.
+- `renames.rs` does the same with `renamed.tsv`, `renamedto.tsv`,
+  `renamedx.tsv` and `renamedd.tsv`, the seeds in which an editor
+  prepares and asks for renamings, where an answer may instead be a
+  refusal by name of what is not built, and asserts how many such
+  refusals there are.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths. `stand_in` writes the `go`

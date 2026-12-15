@@ -133,7 +133,10 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   definitions, with the seeds in `dump/typedefed.go`), and `record.sh
   implemented > FILE` 5,000 in which it asks for implementations
   (the same, with a file of interfaces among the texts, and the seeds
-  in `dump/implemented.go`).
+  in `dump/implemented.go`), and `record.sh renamed > FILE` 5,000 in
+  which it prepares and asks for renamings (the same, with a file of
+  every kind of name among the texts, and the seeds in
+  `dump/renamed.go`).
   `record.sh highlight > FILE` records what gopls highlights for the
   selections of 3,000 such files, each a package of its own
   (`dump/highlight.go`, with the seeds in `dump/highlightseeds.go`),

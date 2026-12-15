@@ -112,7 +112,7 @@ mod stmts;
 mod tests;
 mod tree;
 
-pub use comment::{group_text, is_directive};
+pub use comment::{group_text, is_directive, tool_len};
 pub use decls::{
     BadDecl, Comment, CommentGroup, Field, FieldList, File, FuncDecl, GenDecl, ImportSpec,
     TypeSpec, ValueSpec,

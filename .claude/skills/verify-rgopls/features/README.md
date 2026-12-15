@@ -98,7 +98,9 @@ files beside the code.
   the same sessions played to gopls; and
   `textDocument/typeDefinition` on names and expressions of every
   kind of type, with its errors; and `textDocument/implementation` on
-  types, methods, `func` tokens and dynamic calls, with its errors.
+  types, methods, `func` tokens and dynamic calls, with its errors;
+  and `textDocument/prepareRename` and `textDocument/rename` of names
+  inside a package, with conflicts, package clauses and refusals.
 - [References](./references.md): `textDocument/references` on names
   of the file, of its package and of an imported package, on the
   name of an import and on the package name, with the declarations

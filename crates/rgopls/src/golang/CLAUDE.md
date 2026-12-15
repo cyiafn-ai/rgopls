@@ -66,6 +66,8 @@ can do, and asks here. An answer that needs types is handed what
   x/tools.
 - `references/` is the references to what a selection names:
   gopls's `golang.References` as far as one file and its types say.
+- `rename/` is renaming: gopls's `golang.PrepareRename` and
+  `golang.Rename` as far as one checked package says.
 - `fmtstr.rs` is `parse`, the directives of a format string with the
   arguments they format: `internal/fmtstr` of x/tools, as far as the
   highlights need it.
@@ -427,6 +429,34 @@ file of 100 functions, 5.26 against 25.53 for 2,000, 4.56 against
 17.70 in a package of 20 files of 100 and 0.53 against 2.88 with 10
 packages; peak 7, 23, 21 and 8 MB against 113, 176, 163 and 220.
 Thirteen more marker tests pass.
+
+Renamings, 2026-12-15: the seed sessions of `renamed.tsv` ask whether
+the editor can rename at every token of the files of `defs` and of a
+file with each kind of thing gopls renames in one package, and rename
+47 times into conflicts; `renamedto.tsv` and `renamedx.tsv` rename at
+every token of that file to a new name and to `x`, and `renamedd.tsv`
+at every token of `d.go` and in a second file with what the break
+round asked for. Every answer is gopls's but 147 that rgopls refuses
+by name (exported names, methods, packages, signatures at `func`).
+In 5,000 random sessions of `record.sh renamed` 60,067 answers are
+gopls's, 2,569 refused so and none differ; 974 in 145 sessions are
+lost to the replay, 138 of them after a refusal where gopls's answer
+came with a second message. Of 74 deliberate breaks the gate catches
+58 after new seeds; eight were dead and are gone (the check of an
+embedded field's type, already checked as the type, the sort of
+edits the server sorts, the receiver and dotted forms of doc links to
+exported names, which are refused, a step over a character of
+several bytes after `]`, a doc comment after its name, a receiver
+already named so, a path without the file), and eight pass: four
+change nothing (the sort of uses, the step after a word, the method
+itself among its receivers, `{}` for no edits) and four need what no
+seed has (a dot import, a `//line` comment, a `main` package clause,
+a broken file on disk). Keystroke plus rename of a parameter takes
+0.65 ms against 3.37 for gopls in a file of 100 functions and 7.16
+against 37.26 for 2,000, prepare 5.86 against 29.39, a type used in
+20 files of 100 functions 14.81 against 32.68 and with 10 packages
+1.04 against 3.24; peak 7, 24, 24, 21 and 7 MB against 128, 188, 188,
+173 and 129. Fourteen more marker tests pass.
 
 Folding:
 

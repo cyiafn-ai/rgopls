@@ -36,6 +36,23 @@ checks: a list of places, each a file and a range, or `null`.
   and a comment with a `[` answer `rgopls: definitions ... are not
   built yet`.
 
+- Renamings, `textDocument/prepareRename` and `textDocument/rename`:
+  prepare answers the range of the name at the place and its text as
+  the placeholder, or at the `func` of a function the text of its
+  signature; rename answers `documentChanges`, one edit list per file
+  in the order of the file names, that rename the object, its uses,
+  the words of its doc comments, the receivers of the other methods
+  of its type and an embedded field with its type. A name that is
+  not valid, a conflict with another object (with gopls's lines of
+  `file:line:col:` and the reason), a built-in, `init`, an object
+  of another module or of the import `C` answers code 0 with gopls's
+  words. A failed prepare answers `null`. At a package clause an
+  editor whose `resourceOperations` lists `rename` gets the range of
+  the package name, unless the package is the module's root, `main`
+  or a test package. rgopls refuses what it has not built yet with
+  `rgopls: renaming ... is not built yet`: exported names, methods,
+  packages and signatures at `func`.
+
 - Type definitions, `textDocument/typeDefinition`: the declaration
   of the type of the innermost expression around the place that has
   one, through pointers, slices, arrays, channels and the results of
@@ -85,6 +102,8 @@ $C capture "$RUN" typedefs-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify
 $C capture "$RUN" typedefs-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/typedef.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" implementations-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/implementation.jsonl target/release/rgopls"
 $C capture "$RUN" implementations-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/implementation.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" renames-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/rename.jsonl target/release/rgopls"
+$C capture "$RUN" renames-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/rename.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" definitions-disk -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/definition-disk.jsonl target/release/rgopls"
 $C capture "$RUN" definitions-same-disk -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/definition-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" definitions-generic -- sh -c 'printf "package typed\n\nimport \"example.com/typed/lib\"\n\nfunc Count[T any](n T) int {\n\treturn len(lib.Name)\n}\n" > /tmp/verify-rgopls/typed/d.go'
@@ -170,6 +189,30 @@ code 0"`, or `different` where gopls also logs `tidy: diagnosing
 show too on a machine where gopls runs `go mod tidy`; the answers are
 the same.
 
+Expect, in `renames-session`, by the ids of `rename.jsonl`, whose
+editor lists `rename` in its `resourceOperations` and whose open
+`d.go` declares `total(ts []T) (sum int)` on line 7, a loop with `t`
+on line 8 and the methods `(t T) twice` and `(u T) half` on lines 14
+and 16:
+
+- Id 1, before `initialize`: `{"code":0,"message":"no views"}`.
+- Id 3, prepare on `ts`: `7:11`-`7:13`, placeholder `ts`. Id 4, on
+  `func`: `7:0`-`7:4`, placeholder `func(ts []T) (sum int)`.
+- Id 5, on the package clause: code 0, `can't rename package:
+  package path "example.com/typed" is the same as module path
+  "example.com/typed"`. Id 6, on a blank: `null`.
+- Id 7, `sum` to `count`: three edits on lines 7, 9 and 11. Id 8,
+  `t` to `ts` in the loop: two edits on lines 8 and 9. Id 9, the
+  receiver `t` to `r`: four edits, the receiver of `half` too.
+- Ids 10 and 11, the field `Count` and the method `twice`: the
+  refusals `rgopls: renaming objects that other packages can name is
+  not built yet` and `rgopls: renaming methods is not built yet`.
+- Ids 12 to 14: `invalid identifier to rename: "1x"`, `cannot rename
+  in file of type go.mod`, `len is built in and cannot be renamed`.
+
+`renames-same` prints `different`, and the two answers differ only
+at ids 10 and 11, where gopls renames and rgopls refuses.
+
 Expect, in `definitions-disk`, for id 2, on `Name` in the file on
 disk: `lib/l.go`, `4:4`-`4:8`. `definitions-same-disk` prints `same:
 9 lines, the last is "exit code 0"`.
@@ -195,4 +238,6 @@ there, so there is no `same` drive.
   `crates/rgopls/src/serve/tests/defined.tsv` and the random ones of
   `record.sh defined`; for type definitions `typedefed.tsv` and
   `record.sh typedefed`; for implementations `implemented.tsv`,
-  `implacross.tsv` and `record.sh implemented`. This drive shows the binary.
+  `implacross.tsv` and `record.sh implemented`; for renamings
+  `renamed.tsv`, `renamedto.tsv`, `renamedx.tsv`, `renamedd.tsv` and
+  `record.sh renamed`. This drive shows the binary.

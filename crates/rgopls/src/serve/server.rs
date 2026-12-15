@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use gosyntax::literal::quote;
 use jsonrpc::{Job, Reply, ResponseError};
-use lsptypes::Failure;
+use lsptypes::{Failure, Value};
 
 use super::Setup;
 use super::client::{Level, Link};
@@ -27,7 +27,7 @@ use super::view::View;
 use super::watch::Watched;
 use super::{
     definition, folding, format, handshake, highlight, hover, implementation, lifecycle, progress,
-    references, selection, symbols, sync, workspace,
+    references, rename, selection, symbols, sync, workspace,
 };
 use crate::gocommand::Surroundings;
 use crate::platform;
@@ -248,6 +248,9 @@ impl<W: Write + Send + 'static> Server<W> {
         // gopls starts the work that shows the error of a load when the
         // editor has made the token for it, whatever else goes on.
         status::poll(self);
+        if let Some(reply) = self.answer(method.name, params) {
+            return Some(reply);
+        }
         let function = quote(method.function);
         match method.name {
             "initialize" => Some(lifecycle::initialize(self, params)),
@@ -261,16 +264,6 @@ impl<W: Write + Send + 'static> Server<W> {
             "textDocument/didChange" => sync::did_change(self, job, params),
             "textDocument/didSave" => sync::did_save(self, job, params),
             "textDocument/didClose" => sync::did_close(self, job, params),
-            "textDocument/foldingRange" => Some(folding::ranges(self, params)),
-            "textDocument/formatting" => Some(format::edits(self, params)),
-            "textDocument/selectionRange" => Some(selection::ranges(self, params)),
-            "textDocument/documentSymbol" => Some(symbols::symbols_of(self, params)),
-            "textDocument/documentHighlight" => Some(highlight::highlights(self, params)),
-            "textDocument/definition" => Some(definition::locations(self, params)),
-            "textDocument/typeDefinition" => Some(definition::type_locations(self, params)),
-            "textDocument/implementation" => Some(implementation::locations(self, params)),
-            "textDocument/hover" => Some(hover::shown(self, params)),
-            "textDocument/references" => Some(references::locations(self, params)),
             "window/workDoneProgress/cancel" => {
                 let diagnosing = self.round.as_ref().and_then(Round::token);
                 let live = [self.status.token(), diagnosing];
@@ -288,5 +281,26 @@ impl<W: Write + Send + 'static> Server<W> {
                 )))
             }
         }
+    }
+
+    /// The answer to a request `method` about the files with the
+    /// parameters `params`, if it is one.
+    fn answer(&mut self, method: &str, params: Option<Value<'_, '_>>) -> Option<Reply> {
+        let answer = match method {
+            "textDocument/foldingRange" => folding::ranges(self, params),
+            "textDocument/formatting" => format::edits(self, params),
+            "textDocument/selectionRange" => selection::ranges(self, params),
+            "textDocument/documentSymbol" => symbols::symbols_of(self, params),
+            "textDocument/documentHighlight" => highlight::highlights(self, params),
+            "textDocument/definition" => definition::locations(self, params),
+            "textDocument/typeDefinition" => definition::type_locations(self, params),
+            "textDocument/implementation" => implementation::locations(self, params),
+            "textDocument/hover" => hover::shown(self, params),
+            "textDocument/references" => references::locations(self, params),
+            "textDocument/prepareRename" => rename::prepared(self, params),
+            "textDocument/rename" => rename::renamed(self, params),
+            _ => return None,
+        };
+        Some(answer)
     }
 }
