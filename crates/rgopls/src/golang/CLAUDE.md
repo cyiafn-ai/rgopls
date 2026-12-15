@@ -458,6 +458,33 @@ against 37.26 for 2,000, prepare 5.86 against 29.39, a type used in
 1.04 against 3.24; peak 7, 24, 24, 21 and 7 MB against 128, 188, 188,
 173 and 129. Fourteen more marker tests pass.
 
+Renamings across packages, 2026-12-15: `renamedg.tsv` renames at
+every token of the library of `refs`, opened with doc links, to a new
+exported name with and without its tests listed, `renamedgx.tsv` to
+`x` and to a name the library has, and `renamedgu.tsv` at every token
+of the files that import it; the package between has a name, a local
+and a field named as the new name. Every answer is gopls's but those
+refused by name, with gopls's package in "breaking references from
+packages such as" written `$PKG`, since gopls checks packages that do
+not import each other in the order of a Go map. In 5,000 random
+sessions 62,294 answers are gopls's, 1,115 refused (452 signatures,
+400 packages, 263 methods, against 2,569 before) and none differ; 201
+are lost to the replay. Of 50 deliberate breaks the gate catches 35
+after the new seeds; ten were checks no path that `of` writes or no
+reachable case needs and are gone (the decoder's errors for a path
+that does not parse or leaves its package, its `r` step, an object
+the renaming already holds, a second `origin`, a second refusal of
+methods, the unexported-name guard before `checkExport`), and five
+pass: four change nothing (the scope of a type that is not of the
+package scope, the packages between a test and its package, a
+transitive search for every object, the uses of the new name that
+are selections) and one needs an edit that adds an importer before
+the renaming (the wait for stale packages). A rename of an exported
+variable used by 10 and 40 packages of 100 functions after a
+keystroke takes 1.03 and 1.76 ms against 8.53 and 20.41 for gopls,
+8.74 against 20.08 after an edit of the library; peak 8, 13 and 16
+MB against 148, 192 and 204. Seven more marker tests pass.
+
 Folding:
 
 On 2026-12-09 all 30,386 records of `record.sh folding` agreed. In

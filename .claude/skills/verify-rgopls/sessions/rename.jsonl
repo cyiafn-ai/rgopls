@@ -14,5 +14,7 @@
 {"jsonrpc":"2.0","id":12,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":7,"character":11},"newName":"1x"}}
 {"jsonrpc":"2.0","id":13,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/go.mod"},"position":{"line":0,"character":0},"newName":"x"}}
 {"jsonrpc":"2.0","id":14,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":9,"character":20},"newName":"size"}}
-{"jsonrpc":"2.0","id":15,"method":"shutdown"}
+{"jsonrpc":"2.0","id":15,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":9,"character":27},"newName":"Title"}}
+{"jsonrpc":"2.0","id":16,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/d.go"},"position":{"line":9,"character":27},"newName":"name"}}
+{"jsonrpc":"2.0","id":17,"method":"shutdown"}
 {"jsonrpc":"2.0","method":"exit","params":{}}

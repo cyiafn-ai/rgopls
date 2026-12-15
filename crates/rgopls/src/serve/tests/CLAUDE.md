@@ -43,9 +43,13 @@
   implementations, in one package and across two.
 - `renames.rs` does the same with `renamed.tsv`, `renamedto.tsv`,
   `renamedx.tsv` and `renamedd.tsv`, the seeds in which an editor
-  prepares and asks for renamings, where an answer may instead be a
-  refusal by name of what is not built, and asserts how many such
-  refusals there are.
+  prepares and asks for renamings, and `renamedg.tsv`,
+  `renamedgx.tsv` and `renamedgu.tsv`, those that rename names of
+  the folder `refs` that other packages name, where an answer may
+  instead be a refusal by name of what is not built, and asserts how
+  many such refusals there are. The use and the package that gopls's
+  conflict `would make it unexported` names come from Go maps, so
+  both are left out of the comparison.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths. `stand_in` writes the `go`

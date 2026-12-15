@@ -1,13 +1,16 @@
 //! The renaming of a name that is no package: gopls's
-//! `renameOrdinary` for objects that only their own package names.
+//! `renameOrdinary`: the renaming of objects that only their own
+//! package names, and of the others what other packages name them by.
 
 use gosyntax::ast::{Expr, Id, Ident, Node, Pos};
-use gotypes::{ObjKind, VarKind};
+use gotypes::{ObjId, ObjKind, Store, VarKind};
 
 use super::super::find::innermost;
 use super::super::references::origin;
-use super::kinds::named_outside;
-use super::{Conflict, Edit, Package, Refusal, Renamer, Unbuilt, receivers, renamable, subject};
+use super::kinds::global;
+use super::{
+    Conflict, Edit, Global, Package, Refusal, Renamer, Unbuilt, receivers, renamable, subject,
+};
 
 /// What a renaming in one package comes to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,6 +23,9 @@ pub enum Ordinary {
     /// type it names: the place of that type's name in the store's
     /// row, and the length of the name.
     Embedded(Pos, usize),
+    /// An object that other packages can name, which the renaming
+    /// looks for in each of them.
+    Global(Global),
 }
 
 /// The renaming to `new` of what the part `part` of the file at `unit`
@@ -43,16 +49,7 @@ pub fn ordinary(
     let path = innermost(tree, at.file.src().len(), part.0, part.1);
     let mut found =
         subject(at.file, at.info, &path, part, "types.Object").map_err(Refusal::Said)?;
-    for obj in &mut found.objects {
-        let field = store.objects.get(*obj).map(|object| object.kind);
-        if let Some(ObjKind::Var {
-            kind: VarKind::Field,
-            ..
-        }) = field
-        {
-            *obj = origin(store, *obj);
-        }
-    }
+    fields_by_origin(store, &mut found.objects);
     let first = found.objects.first().copied();
     let object = first.and_then(|obj| Some((obj, store.objects.get(obj)?)));
     let Some((obj, object)) = object else {
@@ -77,8 +74,8 @@ pub fn ordinary(
             store.names.get(named.name).len(),
         ));
     }
-    if named_outside(store, obj).map_err(Refusal::Unbuilt)? {
-        return Err(Refusal::Unbuilt(Unbuilt::Exported));
+    if let Some(global) = global(store, obj).map_err(Refusal::Unbuilt)? {
+        return Ok(Ordinary::Global(global));
     }
     let mut renamer = Renamer::new(*package, name, new);
     if !renamer.check_all(&found.objects) {
@@ -92,6 +89,22 @@ pub fn ordinary(
         edits.extend(receivers(package, unit, id, obj, new));
     }
     Ok(Ordinary::Edits(edits))
+}
+
+/// Puts in place of each field of `objects` the field it was made
+/// from: a field of an instance of a generic type is renamed at its
+/// declaration.
+fn fields_by_origin(store: &Store, objects: &mut [ObjId]) {
+    for obj in objects {
+        let field = store.objects.get(*obj).map(|object| object.kind);
+        if let Some(ObjKind::Var {
+            kind: VarKind::Field,
+            ..
+        }) = field
+        {
+            *obj = origin(store, *obj);
+        }
+    }
 }
 
 /// The identifier that `node` is, if it is one.

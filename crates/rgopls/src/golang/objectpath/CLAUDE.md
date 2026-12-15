@@ -7,8 +7,14 @@ imports, and the same goes for the test copy of a package.
 
 - `mod.rs` is `of`, the path of an object or nothing, and the walk
   that finds it.
+- `decode.rs` is `object`, the object a path names in a package or
+  nothing: `objectpath.Object`, which a renaming finds a name by in
+  each package that can name it. It takes only paths that `of`
+  wrote, so it lacks Go's errors for a path that does not parse or
+  that leads out of its package.
 - `tests.rs` compares `of` with Go on `objectpath.tsv`, and with
-  `RGOPLS_OBJECTPATH=FILE` on what `record.sh objectpath` wrote.
+  `RGOPLS_OBJECTPATH=FILE` on what `record.sh objectpath` wrote, and
+  checks that every path leads back to its object with `object`.
 - `objectpath.tsv` is seven packages written by hand, the seeds of the
   highlights, the folding ranges and the enclosing paths, and 200
   short files of gopls's source after random edits. A record is the
@@ -50,6 +56,11 @@ imports, and the same goes for the test copy of a package.
   receiver of a method is not walked to, so it has no path.
 - A field of a struct that only a local variable, a variable that is
   not exported or a local type holds has no path.
+
+- `object` takes what is behind an alias before each step, so the
+  step behind an alias does nothing and the type parameters of an
+  alias are those of what it stands for: a path to one of them
+  leads nowhere, in Go too.
 
 ## Decisions
 

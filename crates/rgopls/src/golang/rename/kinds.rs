@@ -5,8 +5,7 @@
 use gotypes::{ObjId, ObjKind, Object, Store, Type, VarKind, unalias};
 
 use super::super::objectpath;
-use super::super::references::origin;
-use super::Unbuilt;
+use super::{Global, Target, Unbuilt};
 
 /// gopls's name for the kind of `object`: `objectKind`.
 pub(super) fn kind(store: &Store, object: &Object) -> &'static str {
@@ -41,37 +40,51 @@ pub(super) fn package_level(store: &Store, object: &Object) -> bool {
     scope.is_some_and(|pkg| object.parent == Some(pkg.scope))
 }
 
-/// Whether other packages can name `obj`: gopls's object path of an
-/// exported object, which it leaves out for type parameters and for
-/// parameters and results of functions.
+/// What other packages name `obj` by, if they can: gopls's object
+/// path of an exported object, which it leaves out for type
+/// parameters and for parameters and results of functions, and
+/// whether packages that import its package through others can name
+/// it too: they can a type of the package scope, which they may
+/// embed, a field and a method.
 ///
 /// # Errors
 ///
 /// [`Unbuilt::Odd`] where the object path is not built.
-pub(super) fn named_outside(store: &Store, obj: ObjId) -> Result<bool, Unbuilt> {
+pub(super) fn global(store: &Store, obj: ObjId) -> Result<Option<Global>, Unbuilt> {
     let Some(object) = store.objects.get(obj) else {
-        return Ok(false);
+        return Ok(None);
     };
     if !store.names.is_exported(object.name) {
-        return Ok(false);
+        return Ok(None);
     }
-    let local = match object.kind {
-        ObjKind::TypeName => object
-            .typ
-            .is_some_and(|typ| matches!(store.types.get(unalias(store, typ)), Type::TypeParam(_))),
-        ObjKind::Var { kind, .. } => kind != VarKind::Field && !package_level(store, object),
-        ObjKind::PkgName { .. }
-        | ObjKind::Func { .. }
+    let level = package_level(store, object);
+    let (local, transitive) = match object.kind {
+        ObjKind::TypeName => (
+            object.typ.is_some_and(|typ| {
+                matches!(store.types.get(unalias(store, typ)), Type::TypeParam(_))
+            }),
+            level,
+        ),
+        ObjKind::Var { kind, .. } => (kind != VarKind::Field && !level, kind == VarKind::Field),
+        ObjKind::Func { .. } if is_method(store, object) => return Err(Unbuilt::Method),
+        ObjKind::Func { .. }
+        | ObjKind::PkgName { .. }
         | ObjKind::Const(_)
         | ObjKind::Label { .. }
         | ObjKind::Builtin(_)
-        | ObjKind::Nil => false,
+        | ObjKind::Nil => (false, false),
     };
     if local {
-        return Ok(false);
+        return Ok(None);
     }
-    match objectpath::of(store, origin(store, obj)) {
-        Ok(path) => Ok(path.is_some()),
-        Err(_unbuilt) => Err(Unbuilt::Odd),
-    }
+    let path = objectpath::of(store, obj).map_err(|_unbuilt| Unbuilt::Odd)?;
+    let package = object.pkg.and_then(|pkg| store.packages.get(pkg));
+    Ok(path.zip(package).map(|(path, package)| Global {
+        pos: object.pos,
+        target: Target {
+            package: store.names.get(package.path).to_owned(),
+            path,
+        },
+        transitive,
+    }))
 }

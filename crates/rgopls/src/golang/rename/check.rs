@@ -4,12 +4,13 @@
 
 use gosyntax::ast::{Expr, Node, Pos, Spec};
 use gosyntax::literal::quote;
+use gosyntax::token::is_exported;
 use gotypes::{Lookup, Name, ObjId, ObjKind, Object, ScopeId, Selection, Type, VarKind};
 
 use super::super::enclosing;
 use super::super::references::origin;
 use super::kinds::{is_method, kind, package_level};
-use super::uses::{enclosing_scope, ident_pos, uses};
+use super::uses::{Use, enclosing_scope, ident_pos, lexical, uses};
 use super::{Package, Unbuilt};
 
 /// A line of a conflict: the place it is about in the store, if any,
@@ -161,6 +162,9 @@ impl<'a> Renamer<'a> {
     /// gopls's `checkInPackageBlock`, for an object of the scope of
     /// the package.
     fn in_package_block(&mut self, from: ObjId, object: &'a Object) {
+        if let Some(&used) = uses(&self.package, from).first() {
+            self.export(object, used);
+        }
         if self.to == "init" {
             self.initializer(from, object);
         }
@@ -220,7 +224,7 @@ impl<'a> Renamer<'a> {
                 None => {}
             }
         }
-        let shadowed = uses(&self.package, from)
+        let shadowed = lexical(&self.package, from)
             .into_iter()
             .find_map(|(unit, id)| {
                 let block = enclosing_scope(&self.package, unit, id)?;
@@ -254,12 +258,14 @@ impl<'a> Renamer<'a> {
     /// name stands for in a scope around that of `object`, would see
     /// `from` instead.
     fn super_block(&mut self, from: ObjId, object: &'a Object, to: ObjId) {
-        let shadowed = uses(&self.package, to).into_iter().find_map(|(unit, id)| {
-            let block = enclosing_scope(&self.package, unit, id)?;
-            let pos = ident_pos(&self.package, unit, id);
-            let (_, seen) = self.lookup(block, Some(object.name), pos)?;
-            (seen == from).then_some(pos)
-        });
+        let shadowed = lexical(&self.package, to)
+            .into_iter()
+            .find_map(|(unit, id)| {
+                let block = enclosing_scope(&self.package, unit, id)?;
+                let pos = ident_pos(&self.package, unit, id);
+                let (_, seen) = self.lookup(block, Some(object.name), pos)?;
+                (seen == from).then_some(pos)
+            });
         if let Some(pos) = shadowed {
             self.renaming(object, "");
             self.errorf(pos, "\twould shadow this reference".to_owned());
@@ -357,6 +363,11 @@ impl<'a> Renamer<'a> {
     /// `from` and of a field or method named as the new name selects
     /// what it did.
     fn selections(&mut self, from: ObjId, object: &'a Object) {
+        if let Some(&used) = uses(&self.package, from).first()
+            && !self.export(object, used)
+        {
+            return;
+        }
         let found = self
             .package
             .units
@@ -404,6 +415,34 @@ impl<'a> Renamer<'a> {
         } else {
             (obj == from).then_some((-delta, selection.obj))
         }
+    }
+
+    /// gopls's `checkExport` at the use `used` of `object`: whether
+    /// the new name leaves it named there, which an unexported name
+    /// does not from another package. gopls takes the use from a Go
+    /// map, this the first.
+    fn export(&mut self, object: &'a Object, (unit, id): Use) -> bool {
+        if is_exported(self.to) || object.pkg == Some(self.package.pkg) {
+            return true;
+        }
+        let (name, to) = (quote(self.name(object)), quote(self.to));
+        self.errorf(
+            object.pos,
+            format!("renaming {name} to {to} would make it unexported"),
+        );
+        let store = self.package.store;
+        let path = store
+            .packages
+            .get(self.package.pkg)
+            .map_or("", |pkg| store.names.get(pkg.path));
+        self.errorf(
+            ident_pos(&self.package, unit, id),
+            format!(
+                "\tbreaking references from packages such as {}",
+                quote(path)
+            ),
+        );
+        false
     }
 
     /// gopls's `selectionConflict`.

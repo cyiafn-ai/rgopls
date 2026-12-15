@@ -7,6 +7,7 @@
 mod check;
 mod doc;
 mod edits;
+mod global;
 mod kinds;
 mod ordinary;
 mod receivers;
@@ -24,15 +25,37 @@ use super::objects;
 
 pub use self::check::{Conflict, Renamer};
 pub use self::edits::Edit;
+pub use self::global::{Across, across};
 pub use self::ordinary::{Ordinary, ordinary};
 pub use self::receivers::receivers;
 pub use self::signature::placeholder;
 
+/// What packages name an object of another package by: the path of
+/// that package and the object path in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    /// The path of the package that declares the object.
+    pub package: String,
+    /// The object's path in that package.
+    pub path: String,
+}
+
+/// An object that other packages can name, as a renaming looks for it
+/// in each package that can: gopls's `renameExported`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Global {
+    /// Where it is declared, in the store's row.
+    pub pos: Pos,
+    /// What packages name it by.
+    pub target: Target,
+    /// Whether packages that import its package through others can
+    /// name it too, and not only those that import it directly.
+    pub transitive: bool,
+}
+
 /// What a renaming is not built for yet, which rgopls refuses by name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unbuilt {
-    /// An object that other packages can name.
-    Exported,
     /// A method, whose renaming follows interfaces.
     Method,
     /// The `func` of a declaration, which changes its signature.

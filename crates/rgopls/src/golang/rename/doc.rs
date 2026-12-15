@@ -51,12 +51,26 @@ pub fn words(text: &[u8], name: &[u8]) -> Vec<(usize, usize)> {
     found
 }
 
-/// Where the names of the doc links to the import `name` are in
-/// `text`, from left to right: Go's regular expression
-/// `\[\*?name(?:\.\w+)*\](?:[^:]|$)`, gopls's `docLinkPattern` for
-/// a package. The character after the bracket is part of a match, so
-/// a link right after another is none.
-pub fn link_names(text: &[u8], name: &[u8]) -> Vec<(usize, usize)> {
+/// What a doc link names: gopls's `docLinkPattern` of a qualifier,
+/// such as `pkg.` or nothing, a name, and whether that name is of a
+/// type or a package, whose link may name a part of it after a dot.
+#[derive(Clone, Copy, Debug)]
+pub struct Link<'a> {
+    /// The text before the name.
+    pub qualifier: &'a [u8],
+    /// The name.
+    pub name: &'a [u8],
+    /// Whether `.part` may follow the name.
+    pub dotted: bool,
+}
+
+/// Where the names of the doc links of `link` are in `text`, from
+/// left to right: Go's regular expression
+/// `\[\*?qualifier(name)(?:\.\w+)*\](?:[^:]|$)`, without the part
+/// after the name for a link that is not dotted. The character after
+/// the bracket is part of a match, so a link right after another is
+/// none.
+pub fn link_names(text: &[u8], link: Link<'_>) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     let mut at = 0;
     while let Some(off) = text
@@ -64,9 +78,10 @@ pub fn link_names(text: &[u8], name: &[u8]) -> Vec<(usize, usize)> {
         .and_then(|rest| rest.iter().position(|&b| b == b'['))
     {
         let open = at + off;
-        if let Some(end) = link_end(text, open, name) {
+        if let Some(end) = link_end(text, open, link) {
             let start = open + 1 + usize::from(text.get(open + 1) == Some(&b'*'));
-            found.push((start, start + name.len()));
+            let start = start + link.qualifier.len();
+            found.push((start, start + link.name.len()));
             at = end;
         } else {
             at = open + 1;
@@ -75,18 +90,22 @@ pub fn link_names(text: &[u8], name: &[u8]) -> Vec<(usize, usize)> {
     found
 }
 
-/// The end of the match of the link to `name` whose `[` is at `open`
-/// of `text`.
-fn link_end(text: &[u8], open: usize, name: &[u8]) -> Option<usize> {
+/// The end of the match of `link` whose `[` is at `open` of `text`.
+fn link_end(text: &[u8], open: usize, link: Link<'_>) -> Option<usize> {
     let mut next = open + 1;
     if text.get(next) == Some(&b'*') {
         next += 1;
     }
-    if !text.get(next..)?.starts_with(name) {
-        return None;
+    for part in [link.qualifier, link.name] {
+        if !text.get(next..)?.starts_with(part) {
+            return None;
+        }
+        next += part.len();
     }
-    next += name.len();
-    while text.get(next) == Some(&b'.') && text.get(next + 1).is_some_and(|&byte| is_word(byte)) {
+    while link.dotted
+        && text.get(next) == Some(&b'.')
+        && text.get(next + 1).is_some_and(|&byte| is_word(byte))
+    {
         next += 1;
         while text.get(next).is_some_and(|&byte| is_word(byte)) {
             next += 1;
