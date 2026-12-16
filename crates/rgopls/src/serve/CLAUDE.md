@@ -177,7 +177,9 @@ highlights of a file.
 - `view.rs` is `View` and `create`, gopls's `NewView`: the view of a
   folder with its number, its snapshot, its `Created View` log, and
   the check for a second view of one directory. `renew` is gopls's
-  `UpdateFolders`, new views for all folders at once. `place` is the URI
+  `UpdateFolders`, new views for all folders and the open files at
+  once, and `regroup` the views chosen anew after files open or
+  close. `place` is the URI
   gopls remembers a folder by. `check_go_versions` is what the user
   is told about an old Go. `View::native` is what
   `crate::load::Native::probe` found when the view first loaded.
@@ -1165,8 +1167,18 @@ it is `diagnoseChangedViews` (`round.rs`).
 - gopls chooses its views anew, from the folders and the open files,
   when a file is opened or closed, when a `go.mod` or `go.work` is
   saved, and when a `didChange` gives an open Go or assembly file
-  other build constraints. As long as the choice is the views it has,
-  all that shows is that it forgets the URIs it remembers.
+  other build constraints. It forgets the URIs it remembers, keeps
+  each view whose folder and definition stay, makes one for each new
+  definition and drops the rest (`view::regroup`): a file for another
+  system or processor, a module inside the folder's, a directory
+  below a folder without a module. The folders are those of the
+  views, each once: views share their folder (`Arc<Folder>`) as gopls
+  shares its `Folder`, so after a change of settings that made the
+  views anew, one folder of each view it had, they count apart. A new
+  view asks for its packages at once, as gopls starts that load when
+  it makes the view, and it takes no part in the change that made it:
+  it saw the files as they are now, only its snapshot moves on. A
+  view that goes is left to the diagnosis under way.
 - The view of a changed file is the first of the views that may hold
   it that also builds it, or else the first that may hold it
   (`changed::best`), remembered by the URI as written.

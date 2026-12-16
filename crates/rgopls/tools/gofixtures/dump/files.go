@@ -225,17 +225,47 @@ var (
 	}
 )
 
+// What a session draws from in which files make gopls want views of
+// their own: a file for another system or processor, or for none; a
+// module inside the folder's module, which an open module file makes;
+// a directory below a folder without a module; a module of a
+// workspace whose file the workspace leaves out. A module file inside
+// the folder's is opened with one of innerModules.
+var (
+	regroupViews = []fileWorld{
+		{[]string{"mod"}, []string{"mod/a.go", "mod/a_windows.go", "mod/b.go"}},
+		{[]string{"two"}, []string{"two/t.go", "two/in/i.go", "two/in/j.go", "two/in/go.mod"}},
+		{[]string{"src"}, []string{"src/x.go", "src/g/g.go", "src/g/h.go"}},
+		{[]string{"work"}, []string{"work/m/m.go", "work/m/n.go"}},
+	}
+	regroupTexts = append(append([]string{}, fileTexts...),
+		"//go:build windows\n\npackage mod\n", "//go:build windows\n\npackage mod\n", "//go:build darwin && arm64\n\npackage mod\n",
+		"//go:build !linux\n\npackage mod\n", "//go:build linux && arm64\n\npackage mod\n", "// +build plan9\n\npackage mod\n")
+	innerModules = []string{"module example.com/inner\n\ngo 1.27\n", "module example.com/inner\n", "module example.com/mod\n\ngo 1.27\n", "go 1.27\n", "module example.com/inner\n\nrequire (\n"}
+)
+
 // fileSession is a session in which an editor opens, changes, saves
-// and closes files of folders that have views.
-func fileSession(rng *rand.Rand) []step {
+// and closes files of folders that have views. With regroups, the
+// files and their texts make gopls want other views than those of the
+// folders: it makes a view for a file and drops it again.
+func fileSession(rng *rand.Rand, regroups bool) []step {
 	two := rng.Intn(4) == 0
 	world := oneView[rng.Intn(len(oneView))]
 	delays := fileDelays
 	if two {
 		world, delays = twoViews[rng.Intn(len(twoViews))], fileDelays[2:]
 	}
+	texts := fileTexts
+	if regroups {
+		// One view alone: two views that load at once log in an
+		// order that differs from run to run.
+		two, world, texts = false, regroupViews[rng.Intn(len(regroupViews))], regroupTexts
+	}
 	s := standIn{env: goodEnv, tags: reply{out: pick(rng, loadTags)}, version: goodVersion,
 		sizes: fileSizes[rng.Intn(len(fileSizes))], packages: loadPackages[rng.Intn(len(loadPackages))]}
+	if regroups {
+		s.sizes, s.packages = goodSizes, reply{out: farPackage + builtinPackage}
+	}
 	if rng.Intn(5) == 0 {
 		s.env = gopathEnv
 	}
@@ -272,12 +302,15 @@ func fileSession(rng *rand.Rand) []step {
 		if name == "mod/go.mod" || name == "nomod/go.mod" {
 			return pick(rng, moduleTexts)
 		}
-		text := pick(rng, fileTexts)
+		if strings.HasSuffix(name, "/go.mod") {
+			return pick(rng, innerModules)
+		}
+		text := pick(rng, texts)
 		// A file that no view builds gets a view of its own when its
 		// module is one of a workspace: the view of the folder has no
 		// module file of its own, and the one for the file has.
-		for strings.HasPrefix(name, "work/") && strings.Contains(text, "ignore") {
-			text = pick(rng, fileTexts)
+		for !regroups && strings.HasPrefix(name, "work/") && strings.Contains(text, "ignore") {
+			text = pick(rng, texts)
 		}
 		return text
 	}
@@ -294,7 +327,7 @@ func fileSession(rng *rand.Rand) []step {
 			switch {
 			case name == "b.txt" || rng.Intn(12) == 0:
 				lang = "plaintext"
-			case name == "mod/go.mod" || name == "nomod/go.mod":
+			case strings.HasSuffix(name, "/go.mod"):
 				lang = "go.mod"
 			}
 			return opened(id, name, lang, 1, text(name)), true
@@ -304,7 +337,7 @@ func fileSession(rng *rand.Rand) []step {
 		case roll < 8:
 			// gopls asks the user about the modules a saved module
 			// file requires, which is its own subject.
-			if name == "mod/go.mod" || name == "nomod/go.mod" {
+			if strings.HasSuffix(name, "/go.mod") {
 				return step{}, false
 			}
 			return saved(id, name), true

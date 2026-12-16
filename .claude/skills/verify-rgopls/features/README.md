@@ -59,7 +59,8 @@ files beside the code.
   and where rgopls says that it checks no types, the packages a
   change makes stale asked for again, a file opened,
   changed, saved and closed in such a folder, a folder with a view
-  that goes and comes back, settings that change under a view, and
+  that goes and comes back, settings that change under a view, a
+  view made for an open file its folder's view does not build, and
   the same sessions
   played to a gopls without a `go` command or with one that fails.
 - [Folding ranges](./folding-ranges.md): `textDocument/foldingRange`

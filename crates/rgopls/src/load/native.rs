@@ -141,6 +141,14 @@ fn tool_tags(host: &Surroundings, dir: &str, vars: &[(&str, &str)]) -> Option<Ve
     Some(tags.split_whitespace().map(Box::from).collect())
 }
 
+/// Whether the variables `vars` of a view set GOOS to `windows`, which
+/// `golist` does not list for. Such a variable wins over every other
+/// source of GOOS, so the command need not be asked.
+fn for_windows(vars: &[(&str, &str)]) -> bool {
+    vars.iter()
+        .any(|&(name, value)| name == "GOOS" && value == "windows")
+}
+
 /// The variables `ASKED` as the `go` command tells them, in order.
 fn told(out: &[u8]) -> Option<Vec<String>> {
     let kind = TypeId::named("Go.Env")?;
@@ -228,6 +236,7 @@ impl Native {
     ) -> Option<Self> {
         let named = version_file(&env.goroot)?;
         named.strip_prefix(RELEASE)?.strip_prefix('.')?;
+        (!for_windows(vars)).then_some(())?;
         let mut args = vec!["-json"];
         args.extend(ASKED);
         let values = told(&asked(host, dir, vars, "env", &args)?)?;
@@ -241,7 +250,6 @@ impl Native {
         };
         let (goroot, goversion, goos) = (get("GOROOT"), get("GOVERSION"), get("GOOS"));
         let version = goversion.split_whitespace().next()?.strip_prefix("go")?;
-        let tool_tags = tool_tags(host, dir, vars)?;
         let invocation = Invocation {
             verb: "list",
             args: &[],
@@ -258,6 +266,7 @@ impl Native {
         if !fits {
             return None;
         }
+        let tool_tags = tool_tags(host, dir, vars)?;
         let release = RELEASE.strip_prefix("go1.")?.parse().ok()?;
         let direct = ["GONOPROXY", "GOPRIVATE", "GOINSECURE"]
             .iter()

@@ -38,6 +38,8 @@
   seed.
 - `typedefs.rs` does the same with `typedefed.tsv`, the seeds in
   which an editor asks for type definitions.
+- `regroups.rs` does the same with `regrouped.tsv`, the seeds in
+  which open files make gopls want views of their own.
 - `implementations.rs` does the same with `implemented.tsv` and
   `implacross.tsv`, the seeds in which an editor asks for
   implementations, in one package and across two.
@@ -146,7 +148,10 @@
   is taken, files that a list leaves out. `taken.tsv` is for folders
   with views that the editor takes away, and for views that are made
   while files are open, and `retuned.tsv` for settings that change
-  while folders have views. `landed.tsv` is for a `go` command that
+  while folders have views. `regrouped.tsv` is for open files that
+  make gopls want views of their own in the folder `moves`: a file
+  for another system, a module inside the folder's, settings that
+  change while such a view is there. `landed.tsv` is for a `go` command that
   lists packages: what gopls logs of such a load, what it tells the
   files no package has, loads that end with an error after the list,
   and programs of one file. `reloaded.tsv` is for packages that a

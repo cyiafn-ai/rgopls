@@ -10,6 +10,7 @@ definition/misc.txt
 definition/nearby.txt
 definition/return.txt
 definition/standalone.txt
+diagnostics/excludedfile.txt
 diagnostics/initcycle.txt
 diagnostics/issue59005.txt
 diagnostics/issue60544.txt
@@ -17,9 +18,11 @@ diagnostics/issue60605.txt
 diagnostics/issue69505.txt
 diagnostics/issue71812.txt
 diagnostics/issue81590.txt
+diagnostics/osarch_suffix.txt
 diagnostics/parseerr.txt
 diagnostics/rundespiteerrors.txt
 diagnostics/strangefiles.txt
+fixedbugs/issue59318.txt
 fixedbugs/issue61543.txt
 fixedbugs/issue66876.txt
 foldingrange/a.txt
@@ -67,6 +70,7 @@ implementation/issue68641.txt
 implementation/issue70418.txt
 implementation/issue74305.txt
 implementation/signature.txt
+modfile/godebug.txt
 modfile/godebug_bad.txt
 quickfix/undeclared/diag.txt
 references/crosspackage.txt
@@ -100,10 +104,12 @@ rename/issue67069.txt
 rename/issue70968.txt
 rename/issue80542.txt
 rename/methods.txt
+rename/packagedecl.txt
 rename/pkgpath.txt
 rename/prepare_func.txt
 rename/prepare_move.txt
 rename/random.txt
+rename/recv.txt
 rename/shadow.txt
 rename/testy.txt
 rename/typeswitch.txt
@@ -114,4 +120,8 @@ symbol/generic.txt
 typedef/expression.txt
 typedef/issue60544.txt
 typedef/typedef.txt
+workfile/godebug.txt
 workfile/godebug_bad.txt
+zeroconfig/adhoc.txt
+zeroconfig/dynamicports.txt
+zeroconfig/nonworkspacemodule.txt

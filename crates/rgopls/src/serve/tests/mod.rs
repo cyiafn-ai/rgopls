@@ -1,13 +1,13 @@
 mod checked;
 mod defs;
 #[cfg(unix)]
-#[cfg(unix)]
 mod hovered;
 mod implementations;
 mod moves;
 mod places;
 mod progress;
 mod refs;
+mod regroups;
 mod renames;
 #[cfg(unix)]
 mod renewed;

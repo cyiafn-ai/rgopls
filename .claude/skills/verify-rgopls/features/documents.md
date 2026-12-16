@@ -147,6 +147,13 @@ gopls does when the command then fails to list the packages.
   made anew: `Created View` with the next number, its load, and the
   packages of the open files. The answer `null` does not wait for the
   load. When no folder has other settings, nothing more happens.
+- Opening a file that the view of its folder does not build, such as
+  `w_windows.go` with `//go:build windows` on Linux, makes a view for
+  it: `Created View (#2)` with `env_overlay=[GOARCH=amd64 GOOS=windows]`
+  and its first load at `snapshot=0`. Closing the file, saving a
+  `go.mod` or a `go.work`, and a change to the build constraints of an
+  open file work the views out again: a view that stays is kept, one
+  that is no longer needed goes. gopls does the same.
 - A folder that rgopls was told of before, such as a directory named
   in a `workspace/didChangeWatchedFiles`, is not tried again by a
   `didOpen`: `skip adding the already added folder "<name>" - its view
@@ -225,6 +232,11 @@ $C capture "$RUN" documents-same-files -- env LSP_SERVER_PATH=target/verify-none
 $C capture "$RUN" documents-same-folders -- env LSP_SERVER_PATH=target/verify-none $V/scripts/lsp-same.sh $V/sessions/folders.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
 $C capture "$RUN" documents-moved -- env LSP_SERVER_PATH=target/verify-none $V/scripts/lsp.sh $V/sessions/moved.jsonl target/release/rgopls
 $C capture "$RUN" documents-same-moved -- env LSP_SERVER_PATH=target/verify-none $V/scripts/lsp-same.sh $V/sessions/moved.jsonl target/release/rgopls "$HOME/ref/bin/gopls"
+$C capture "$RUN" documents-regroup-folder -- sh -c 'mkdir -p /tmp/verify-rgopls/typed && printf "module example.com/typed\n\ngo 1.27\n" > /tmp/verify-rgopls/typed/go.mod && printf "package typed\n\nvar A int = \"a\"\n" > /tmp/verify-rgopls/typed/a.go'
+$C capture "$RUN" documents-regroup-listing -- sh -c "printf '{\"ImportPath\":\"example.com/typed\",\"Name\":\"typed\",\"Dir\":\"/tmp/verify-rgopls/typed\",\"GoFiles\":[\"a.go\"],\"CompiledGoFiles\":[\"a.go\"],\"Module\":{\"Path\":\"example.com/typed\",\"Main\":true,\"Dir\":\"/tmp/verify-rgopls/typed\",\"GoMod\":\"/tmp/verify-rgopls/typed/go.mod\",\"GoVersion\":\"1.27\"}}\n' > target/verify-answers/listing"
+$C capture "$RUN" documents-regroup -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/regroup.jsonl target/release/rgopls"
+$C capture "$RUN" documents-same-regroup -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/regroup.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" documents-regroup-clear -- sh -c ': > target/verify-answers/listing'
 ```
 
 - Expected for `build`, `empty`, `go`, `broken-go`, `answering-go` and
@@ -385,6 +397,15 @@ $C capture "$RUN" documents-same-moved -- env LSP_SERVER_PATH=target/verify-none
   `EXTRA=new`: the three commands about the folder, the three of the
   load with an overlay, and four for the open file. The second change
   asks nothing: more lines would be wrong.
+- Expected for `regroup`: exit code 0 and 15 lines. After the first
+  load come `Created View (#2)` with `env_overlay=[GOARCH=amd64
+  GOOS=windows]`, its load `go/packages.Load #2` at `snapshot=0`, a
+  load of `file=/tmp/verify-rgopls/typed/w_windows.go` that finds no
+  package, and the error `no package metadata for file
+  file:///tmp/verify-rgopls/typed/w_windows.go` for id 2. After the
+  close, the hover of id 3 in `a.go` is `var A int`.
+- Expected for `same-regroup`: exit code 0 and one line, `same: 15
+  lines, the last is "exit code 0"`.
 - Expected for `same-retuned`: exit code 0 and one line, `same: 29
   lines, the last is "exit code 0"`.
 - Expected for `listed-junk`: exit code 0 and 9 lines. After `Created

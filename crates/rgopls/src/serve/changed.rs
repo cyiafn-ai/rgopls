@@ -21,7 +21,7 @@ use super::session;
 use super::view::{self, View};
 use crate::metadata::Id;
 use crate::settings::List;
-use crate::views::{self, Definition, Folder, Workspace};
+use crate::views::{self, Definition};
 
 /// The views to diagnose after a change, by their numbers, each with
 /// the URIs of the changed files it is the best view of: the changed
@@ -47,28 +47,6 @@ pub fn best<W>(server: &mut Server<W>, uri: &str) -> Option<usize> {
     let id = found.and_then(|place| server.views.get(place).map(|view| view.id));
     server.session.remember(uri, id);
     found
-}
-
-/// Whether gopls would have other views than it has for the files
-/// that are open now: its `selectViewDefs` gives another list than
-/// the views are of.
-fn regrouped<W>(server: &Server<W>) -> bool {
-    let folders: Vec<&Folder> = server.views.iter().map(|view| &view.folder).collect();
-    let workspace = Workspace {
-        source: &server.session,
-        build: &server.build,
-        folders: &folders,
-    };
-    // The open files are in the order of their URIs, as gopls sorts
-    // them.
-    let open: Vec<&str> = server.session.open().map(|(uri, _)| uri).collect();
-    let mut wanted = workspace.select(&open);
-    // A view here knows its folder by itself, not by a place.
-    for definition in &mut wanted {
-        definition.folder = 0;
-    }
-    let have = server.views.iter().map(|view| &view.definition);
-    wanted.len() != server.views.len() || wanted.iter().zip(have).any(|(new, old)| new != old)
 }
 
 /// A file as the views knew it before a change: its head and the
@@ -382,11 +360,15 @@ pub fn apply<W: Write + Send>(
         }
     }
     let regroup = server.session.modify(changes)?;
+    let mut new = Vec::new();
     if regroup {
-        if !server.views.is_empty() && regrouped(server) {
-            // gopls would make a view for an open file that the views
-            // of the folders do not build, and drop one no file needs.
-            server.link.log(Level::Error, view::FOR_FILES);
+        if !server.views.is_empty() {
+            new = view::regroup(server);
+            // gopls starts the first load of a view as it makes it,
+            // and the diagnosis after the change waits for it.
+            for &place in &new {
+                diagnose::await_initialized(server, place);
+            }
         }
         // With its views anew gopls forgets which it looked for.
         server.session.forget();
@@ -412,9 +394,17 @@ pub fn apply<W: Write + Send>(
     let opens =
         |change: &Modification<'_>| matches!(change.action, Action::Open(..) | Action::Close);
     let opened = changes.iter().any(opens);
-    for view in &mut server.views {
-        let stale = stale(view, changes, &effects);
-        let needs = invalidate(view, changes, &effects);
+    for (place, view) in server.views.iter_mut().enumerate() {
+        // A view made for the change saw the files as they are now.
+        let (stale, needs) = if new.contains(&place) {
+            view.snapshot += 1;
+            (BTreeSet::new(), false)
+        } else {
+            (
+                stale(view, changes, &effects),
+                invalidate(view, changes, &effects),
+            )
+        };
         let lost = view.packages.lose(&stale);
         // gopls also diagnoses a view that lost packages. A change
         // that loses some is one of the other two here.
