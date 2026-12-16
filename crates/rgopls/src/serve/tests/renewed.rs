@@ -95,14 +95,14 @@ fn every_view_is_made_anew_when_one_folder_has_other_settings() {
 }
 
 /// Where gopls would watch the files of its views itself after a
-/// change of settings, and where it would make a view anew for an
-/// open file that the view of its folder does not build, the server
-/// says that it does not.
+/// change of settings, the server says that it does not. An open file
+/// that the view of its folder does not build has a view of its own,
+/// made when it opens and made anew with the others.
 #[test]
-fn what_is_not_built_of_changed_settings_is_said() {
+fn changed_settings_make_the_view_of_an_open_file_anew() {
     const MARKS: [&str; 2] = [
         "rgopls: the setting fileWatcher is not built yet",
-        "rgopls: views made for open files are not built yet",
+        "GOOS=windows]",
     ];
     let (root, path) = answering();
     let mut session = asking(&root, &path);

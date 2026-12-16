@@ -17,7 +17,7 @@
 #                              referenced.tsv, swept.tsv,
 #                              sweptlib.tsv, hovered.tsv,
 #                              hoveredexpr.tsv, hoveredvar.tsv, hoveredfield.tsv, hoveredfunc.tsv, hoveredbuiltin.tsv, hoveredtype.tsv, hoveredpkg.tsv, hoveredcase.tsv, hoveredconst.tsv, typedefed.tsv, implemented.tsv, implacross.tsv, renamed.tsv, renamedto.tsv, renamedx.tsv, renamedd.tsv,
-#                              renamedg.tsv, renamedgx.tsv, renamedgu.tsv, renamedm.tsv, renamedmx.tsv, renamedmb.tsv, renamedmc.tsv, renamedms.tsv, renamedma.tsv and renamedp.tsv there,
+#                              renamedg.tsv, renamedgx.tsv, renamedgu.tsv, renamedm.tsv, renamedmx.tsv, renamedmb.tsv, renamedmc.tsv, renamedms.tsv, renamedma.tsv, renamedp.tsv and regrouped.tsv there,
 #                              the files of
 #                              src/serve/tests/folders,
 #                              src/settings/tests/seeds.tsv, the seeds
@@ -60,6 +60,9 @@
 #                              for implementations, for RGOPLS_SESSIONS
 #   record.sh renamed > FILE records 5,000 sessions with requests
 #                              to rename, for RGOPLS_SESSIONS
+#   record.sh regrouped > FILE records 5,000 sessions whose open files
+#                              make gopls want views of their own, for
+#                              RGOPLS_SESSIONS
 #   record.sh highlight > FILE records what gopls highlights in 3,000
 #                              files, for RGOPLS_HIGHLIGHT
 #   record.sh objectpath > FILE records the object paths of the
@@ -138,7 +141,7 @@ table)
     ;;
 seeds)
     "$work/dump" -gopls "$work/gopls" -seeds > "$crate/src/cli/tests/lines.tsv"
-    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded selected symbolled formatted typed highlit defined referenced swept sweptlib hovered hoveredexpr hoveredvar hoveredfield hoveredfunc hoveredbuiltin hoveredtype hoveredpkg hoveredcase hoveredconst typedefed implemented implacross renamed renamedto renamedx renamedd renamedg renamedgx renamedgu renamedm renamedmx renamedmb renamedmc renamedms renamedma renamedp; do
+    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded selected symbolled formatted typed highlit defined referenced swept sweptlib hovered hoveredexpr hoveredvar hoveredfield hoveredfunc hoveredbuiltin hoveredtype hoveredpkg hoveredcase hoveredconst typedefed implemented implacross renamed renamedto renamedx renamedd renamedg renamedgx renamedgu renamedm renamedmx renamedmb renamedmc renamedms renamedma renamedp regrouped; do
         "$work/dump" -gopls "$work/gopls" -sessions=0 -about="$about" > "$crate/src/serve/tests/$about.tsv"
     done
     "$work/dump" -files "$crate/src/serve/tests/folders"
@@ -173,6 +176,7 @@ referenced) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=referenced ;
 hovered) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=hovered ;;
 typedefed) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=typedefed ;;
 implemented) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=implemented ;;
+regrouped) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=regrouped ;;
 renamed) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=renamed ;;
 highlight) "$work/dump" -src "$work/src" -highlight=3000 ;;
 objectpath) "$work/dump" -src "$work/src" -objectpath=30000 ;;

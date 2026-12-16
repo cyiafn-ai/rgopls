@@ -7,13 +7,15 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write;
-use std::sync::OnceLock;
+use std::mem;
+use std::sync::{Arc, OnceLock};
 
 use gosyntax::literal::quote;
 
 use super::client::Level;
 use super::diagnostics::Report;
 use super::packages::Packages;
+use super::round;
 use super::server::{Server, State};
 use crate::filters;
 use crate::load::Native;
@@ -37,8 +39,9 @@ pub struct View {
     /// Its number among the views the server ever made, from 1. gopls
     /// counts the views of its process.
     pub id: u32,
-    /// The folder it is the view of.
-    pub folder: Folder,
+    /// The folder it is the view of, shared with the other views of
+    /// the folder as gopls shares its `Folder`.
+    pub folder: Arc<Folder>,
     /// What it builds.
     pub definition: Definition,
     /// How many changes to the files the view has seen: the number
@@ -80,7 +83,7 @@ impl View {
     /// The checked packages of the view with what a check of them is
     /// told: the graph, the kind of the view and its Go release, and
     /// whether the editor reads related places (`related`).
-    pub const fn checker(&mut self, related: bool) -> (&mut Typed, Request<'_>) {
+    pub fn checker(&mut self, related: bool) -> (&mut Typed, Request<'_>) {
         let request = Request {
             graph: &self.packages.graph,
             kind: self.definition.kind,
@@ -273,7 +276,7 @@ pub fn create<W: Write>(
     let Some(definition) = workspace.select(&[]).pop() else {
         return Err(Refused::Because("rgopls: the folder has no view".into()));
     };
-    let view = made(server, folder, definition);
+    let view = made(server, Arc::new(folder), definition);
     // gopls takes the folder for one with a view from now on.
     if let Some(place) = place(server, uri) {
         server.session.seek(&place);
@@ -284,7 +287,7 @@ pub fn create<W: Write>(
 
 /// Makes the view of `folder` that `definition` describes, and logs
 /// it: gopls's `createView`. Its packages are not loaded here.
-fn made<W: Write>(server: &mut Server<W>, folder: Folder, mut definition: Definition) -> View {
+fn made<W: Write>(server: &mut Server<W>, folder: Arc<Folder>, mut definition: Definition) -> View {
     // A view here knows its folder by itself, not by a place.
     definition.folder = 0;
     server.made += 1;
@@ -313,37 +316,83 @@ fn made<W: Write>(server: &mut Server<W>, folder: Folder, mut definition: Defini
     view
 }
 
-/// What is logged when gopls would have other views than the folders
-/// have, because of the files that are open.
-pub const FOR_FILES: &str = "rgopls: views made for open files are not built yet";
-
-/// Makes the views of the session anew, one of each folder of
-/// `folders`, in place of those it has: gopls's `UpdateFolders`. The
-/// views get new numbers, and what gopls remembers of the old ones
-/// stays: a file it found a view for is a file of a view that went.
-pub fn renew<W: Write>(server: &mut Server<W>, folders: Vec<Folder>) {
-    let definitions = {
-        let listed: Vec<&Folder> = folders.iter().collect();
-        let workspace = Workspace {
-            source: &server.session,
-            build: &server.build,
-            folders: &listed,
-        };
-        // The open files are in the order of their URIs, as gopls
-        // sorts them.
-        let open: Vec<&str> = server.session.open().map(|(uri, _)| uri).collect();
-        workspace.select(&open)
+/// The views gopls would have of `folders` with the files that are
+/// open: its `selectViewDefs`. The views of the folders come first,
+/// one of each in order, and then a view of each open file that they
+/// do not build.
+fn chosen<W>(server: &Server<W>, folders: &[Arc<Folder>]) -> Vec<Definition> {
+    let listed: Vec<&Folder> = folders.iter().map(|folder| &**folder).collect();
+    let workspace = Workspace {
+        source: &server.session,
+        build: &server.build,
+        folders: &listed,
     };
-    if definitions.len() > folders.len() {
-        // The views of the folders come first, and then gopls would
-        // make a view for an open file that they do not build. Those
-        // are left out below.
-        server.link.log(Level::Error, FOR_FILES);
+    // The open files are in the order of their URIs, as gopls sorts
+    // them after a change. When the folders change gopls takes them
+    // in the order of a Go map, which only matters for two open files
+    // that each want a view of their own.
+    let open: Vec<&str> = server.session.open().map(|(uri, _)| uri).collect();
+    workspace.select(&open)
+}
+
+/// Makes the views of the session anew, for the folders `folders` and
+/// the files that are open, in place of those it has: gopls's
+/// `UpdateFolders`. The views get new numbers, and what gopls
+/// remembers of the old ones stays: a file it found a view for is a
+/// file of a view that went.
+pub fn renew<W: Write>(server: &mut Server<W>, folders: Vec<Folder>) {
+    let folders: Vec<Arc<Folder>> = folders.into_iter().map(Arc::new).collect();
+    let definitions = chosen(server, &folders);
+    let mut views = Vec::with_capacity(definitions.len());
+    for definition in definitions {
+        if let Some(folder) = folders.get(definition.folder) {
+            views.push(made(server, Arc::clone(folder), definition));
+        }
     }
-    let pairs = folders.into_iter().zip(definitions);
-    server.views = pairs
-        .map(|(folder, definition)| made(server, folder, definition))
-        .collect();
+    server.views = views;
+}
+
+/// Works out the views anew after the files that are open changed,
+/// keeping each view whose folder and definition stay, making one for
+/// each that is new and dropping the rest: the part of gopls's
+/// `DidModifyFiles` that `checkViews` guards. The folders are those
+/// of the views, each once, in the order of the views. A view that
+/// goes is left to the diagnosis under way. It returns the places of
+/// the views it made, whose packages gopls asks for at once.
+pub fn regroup<W: Write>(server: &mut Server<W>) -> Vec<usize> {
+    let mut folders: Vec<Arc<Folder>> = Vec::new();
+    for view in &server.views {
+        if !folders
+            .iter()
+            .any(|folder| Arc::ptr_eq(folder, &view.folder))
+        {
+            folders.push(Arc::clone(&view.folder));
+        }
+    }
+    let definitions = chosen(server, &folders);
+    let mut old: Vec<Option<View>> = mem::take(&mut server.views).into_iter().map(Some).collect();
+    let mut views = Vec::with_capacity(definitions.len());
+    let mut new = Vec::new();
+    for mut definition in definitions {
+        let Some(folder) = folders.get(definition.folder) else {
+            continue;
+        };
+        // A view here knows its folder by itself, not by a place.
+        definition.folder = 0;
+        let same = |view: &View| Arc::ptr_eq(&view.folder, folder) && view.definition == definition;
+        let kept = old.iter_mut().find(|view| view.as_ref().is_some_and(same));
+        let view = kept.and_then(Option::take).unwrap_or_else(|| {
+            new.push(views.len());
+            made(server, Arc::clone(folder), definition)
+        });
+        views.push(view);
+    }
+    server.views = views;
+    for view in old.into_iter().flatten() {
+        // gopls diagnoses a view that goes to the end, if it has begun.
+        round::outlive(server, view);
+    }
+    new
 }
 
 /// A release of Go that gopls warns about: its number after `1.`, the

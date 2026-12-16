@@ -361,14 +361,14 @@ fn a_workspace_file_may_use_a_whole_path() {
     fs::remove_dir_all(root).unwrap();
 }
 
-/// Where gopls would make a view for an open file that the view of
-/// its folder does not build, and where it would ask a view for its
-/// packages anew because a saved file may be one the setting
+/// An open file that the view of its folder does not build gets a
+/// view of its own, for its system. Where gopls would ask a view for
+/// its packages anew because a saved file may be one the setting
 /// `workspaceFiles` names, the server says that it does not.
 #[test]
-fn what_is_not_built_of_open_files_is_said() {
+fn an_open_file_for_another_system_gets_a_view_and_what_is_not_built_is_said() {
     const MARKS: [&str; 2] = [
-        "rgopls: views made for open files are not built yet",
+        "GOOS=windows]",
         "rgopls: saved files in a view with workspaceFiles are not built yet",
     ];
     let (root, path) = answering();

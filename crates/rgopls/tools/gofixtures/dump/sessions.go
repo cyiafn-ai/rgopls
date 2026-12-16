@@ -1021,6 +1021,7 @@ func seedGroups() map[string][][][]step {
 		"renamedms":      {renamedSatisfiedSeeds()},
 		"renamedma":      {renamedAcrossSeeds()},
 		"renamedp":       {renamedPackageSeeds()},
+		"regrouped":      {regroupedSeeds()},
 		"swept":          {referencedTokenSeeds(false)},
 		"sweptlib":       {referencedTokenSeeds(true)},
 	}
@@ -1030,7 +1031,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined", "referenced", "swept", "sweptlib", "hovered", "hoveredexpr", "hoveredvar", "hoveredfield", "hoveredfunc", "hoveredbuiltin", "hoveredtype", "hoveredpkg", "hoveredcase", "hoveredconst", "typedefed", "implemented", "implacross", "renamed", "renamedto", "renamedx", "renamedd", "renamedg", "renamedgx", "renamedgu", "renamedm", "renamedmx", "renamedmb", "renamedmc", "renamedms", "renamedma", "renamedp"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined", "referenced", "swept", "sweptlib", "hovered", "hoveredexpr", "hoveredvar", "hoveredfield", "hoveredfunc", "hoveredbuiltin", "hoveredtype", "hoveredpkg", "hoveredcase", "hoveredconst", "typedefed", "implemented", "implacross", "renamed", "renamedto", "renamedx", "renamedd", "renamedg", "renamedgx", "renamedgu", "renamedm", "renamedmx", "renamedmb", "renamedmc", "renamedms", "renamedma", "renamedp", "regrouped"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)
@@ -1081,6 +1082,9 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 	// With the group renamed named, all ask to rename or whether they
 	// can.
 	renamed := rand.New(rand.NewSource(17))
+	// With the group regrouped named, open files make gopls want
+	// views of their own.
+	regrouped := rand.New(rand.NewSource(18))
 	for n := 0; n < count; n++ {
 		script := randomSession(rng)
 		kind := n % 8
@@ -1123,13 +1127,16 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 		if about == "renamed" {
 			kind = 19
 		}
+		if about == "regrouped" {
+			kind = 20
+		}
 		switch kind {
 		case 1:
 			script = movedSession(moves)
 		case 3:
 			script = append(randomStart(tools), script...)
 		case 5:
-			script = fileSession(inViews)
+			script = fileSession(inViews, false)
 		case 6:
 			script = landedSession(landed)
 		case 7:
@@ -1154,6 +1161,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 			script = definedSession(implemented, "textDocument/implementation")
 		case 19:
 			script = definedSession(renamed, "textDocument/rename")
+		case 20:
+			script = fileSession(regrouped, true)
 		case 15:
 			script = referencedSession(referenced)
 		case 16:

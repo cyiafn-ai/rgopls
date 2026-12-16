@@ -53,7 +53,9 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   (`dump/loads.go`) and one with files in such folders
   (`dump/files.go`, with more seeds in `dump/asked.go` and, for
   folders taken away, `dump/taken.go`, and for settings that change
-  under views, `dump/retuned.go`; `dump/moves.go` makes the random
+  under views, `dump/retuned.go`, and for open files that get views
+  of their own, `dump/regrouped.go`, whose 5,000 random sessions
+  `record.sh regrouped > FILE` records alone; `dump/moves.go` makes the random
   sessions in which folders go and come and settings change), and
   one with a command that lists packages (`dump/landedrandom.go`,
   with seeds in `dump/landed.go` and, for packages that are asked
