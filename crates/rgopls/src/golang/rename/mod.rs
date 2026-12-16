@@ -9,8 +9,10 @@ mod doc;
 mod edits;
 mod global;
 mod kinds;
+mod methods;
 mod ordinary;
 mod receivers;
+mod satisfy;
 mod signature;
 mod uses;
 
@@ -56,8 +58,6 @@ pub struct Global {
 /// What a renaming is not built for yet, which rgopls refuses by name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unbuilt {
-    /// A method, whose renaming follows interfaces.
-    Method,
     /// The `func` of a declaration, which changes its signature.
     Signature,
     /// What gopls answers with a place of its own or a crash.
@@ -94,6 +94,9 @@ pub struct Package<'a> {
     pub store: &'a Store,
     /// The package in the store.
     pub pkg: PkgId,
+    /// The base name of the first file with a syntax error, or else
+    /// of the file of the first type error, if the package has one.
+    pub flaw: Option<&'a str>,
 }
 
 impl Package<'_> {

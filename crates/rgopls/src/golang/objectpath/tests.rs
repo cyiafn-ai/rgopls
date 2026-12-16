@@ -104,13 +104,12 @@ fn marked(store: &Store, obj: Option<gotypes::ObjId>, path: String) -> String {
     }
 }
 
-/// Four seeds are not compared: the checker or `of` declines them,
-/// as it does the methods of generic types. Fewer as they grow.
+/// Every seed is compared: neither the checker nor `of` declines one.
 #[test]
 fn the_seeds_have_the_paths_of_go() {
     let compared = compare_partial(OBJECTPATH, paths).unwrap();
     assert_eq!(compared.records, 316);
-    assert!(compared.unanswered <= 4, "{compared:?}");
+    assert_eq!(compared.unanswered, 0, "{compared:?}");
 }
 
 #[test]

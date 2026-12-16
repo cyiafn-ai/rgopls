@@ -44,7 +44,9 @@ checks: a list of places, each a file and a range, or `null`.
   the words of its doc comments, the receivers of the other methods
   of its type and an embedded field with its type. An exported name
   is renamed in every package that can name it, doc links such as
-  `[lib.Name]` too. A name that is
+  `[lib.Name]` too. A method is renamed with every method that
+  must keep its name for a type to satisfy an interface, and doc
+  links such as `[T.M]` follow it. A name that is
   not valid, a conflict with another object (with gopls's lines of
   `file:line:col:` and the reason), a built-in, `init`, an object
   of another module or of the import `C` answers code 0 with gopls's
@@ -52,8 +54,8 @@ checks: a list of places, each a file and a range, or `null`.
   editor whose `resourceOperations` lists `rename` gets the range of
   the package name, unless the package is the module's root, `main`
   or a test package. rgopls refuses what it has not built yet with
-  `rgopls: renaming ... is not built yet`: methods, packages and
-  signatures at `func`.
+  `rgopls: renaming ... is not built yet`: packages and signatures
+  at `func`.
 
 - Type definitions, `textDocument/typeDefinition`: the declaration
   of the type of the innermost expression around the place that has
@@ -207,8 +209,8 @@ and 16:
   `t` to `ts` in the loop: two edits on lines 8 and 9. Id 9, the
   receiver `t` to `r`: four edits, the receiver of `half` too.
 - Id 10, the field `Count` to `Total`: four edits in `d.go`, on
-  lines 5, 9, 14 and 16. Id 11, the method `twice`: the refusal
-  `rgopls: renaming methods is not built yet`.
+  lines 5, 9, 14 and 16. Id 11, the method `twice` to `double`:
+  one edit in `d.go`, on line 14.
 - Ids 12 to 14: `invalid identifier to rename: "1x"`, `cannot rename
   in file of type go.mod`, `len is built in and cannot be renamed`.
 - Id 15, `lib.Name` to `Title`: one edit in `d.go` on line 9, then
@@ -218,8 +220,7 @@ and 16:
   `typed/d.go:10:28:` with `breaking references from packages such
   as "example.com/typed"`.
 
-`renames-same` prints `different`, and the two answers differ only
-at id 11, where gopls renames and rgopls refuses.
+`renames-same` prints `same: 24 lines, the last is "exit code 0"`.
 
 Expect, in `definitions-disk`, for id 2, on `Name` in the file on
 disk: `lib/l.go`, `4:4`-`4:8`. `definitions-same-disk` prints `same:

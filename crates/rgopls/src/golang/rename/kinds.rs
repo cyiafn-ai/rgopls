@@ -5,6 +5,7 @@
 use gotypes::{ObjId, ObjKind, Object, Store, Type, VarKind, unalias};
 
 use super::super::objectpath;
+use super::super::references::origin;
 use super::{Global, Target, Unbuilt};
 
 /// gopls's name for the kind of `object`: `objectKind`.
@@ -66,9 +67,8 @@ pub(super) fn global(store: &Store, obj: ObjId) -> Result<Option<Global>, Unbuil
             level,
         ),
         ObjKind::Var { kind, .. } => (kind != VarKind::Field && !level, kind == VarKind::Field),
-        ObjKind::Func { .. } if is_method(store, object) => return Err(Unbuilt::Method),
-        ObjKind::Func { .. }
-        | ObjKind::PkgName { .. }
+        ObjKind::Func { .. } => (false, is_method(store, object)),
+        ObjKind::PkgName { .. }
         | ObjKind::Const(_)
         | ObjKind::Label { .. }
         | ObjKind::Builtin(_)
@@ -77,6 +77,8 @@ pub(super) fn global(store: &Store, obj: ObjId) -> Result<Option<Global>, Unbuil
     if local {
         return Ok(None);
     }
+    // gopls names a function by the one it was instantiated from.
+    let obj = origin(store, obj);
     let path = objectpath::of(store, obj).map_err(|_unbuilt| Unbuilt::Odd)?;
     let package = object.pkg.and_then(|pkg| store.packages.get(pkg));
     Ok(path.zip(package).map(|(path, package)| Global {

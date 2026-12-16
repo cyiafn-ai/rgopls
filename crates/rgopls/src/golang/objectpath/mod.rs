@@ -299,11 +299,18 @@ fn concrete_method(store: &Store, meth: ObjId, recv: ObjId) -> Result<Option<Str
     let Type::Named(at) = types.get(base) else {
         return Ok(None);
     };
-    let Some(named) = types.named_at(at) else {
+    let Some(mut named) = types.named_at(at) else {
         return Ok(None);
     };
-    if named.inst.is_some() {
-        return Err(Unbuilt);
+    // The receiver of a method of a generic type is an instance, whose
+    // method at the index of `meth` is `meth` itself, which Go finds
+    // among the methods of the generic type.
+    if let Some(inst) = named.inst {
+        let orig = store.instances.get(inst).map(|inst| types.get(inst.orig));
+        let Some(Type::Named(orig)) = orig else {
+            return Err(Unbuilt);
+        };
+        named = types.named_at(orig).ok_or(Unbuilt)?;
     }
     let methods = named.methods.of(&types.pools().objs);
     let index = methods.iter().position(|method| *method == meth);
