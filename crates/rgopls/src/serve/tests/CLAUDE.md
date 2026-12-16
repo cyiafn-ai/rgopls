@@ -45,7 +45,8 @@
   `renamedx.tsv` and `renamedd.tsv`, the seeds in which an editor
   prepares and asks for renamings, and `renamedg.tsv`,
   `renamedgx.tsv` and `renamedgu.tsv`, those that rename names of
-  the folder `refs` that other packages name, where an answer may
+  the folder `refs` that other packages name, `renamedp.tsv`, those
+  that rename the packages of the folder `moves`, where an answer may
   instead be a refusal by name of what is not built, and asserts how
   many such refusals there are. The use and the package that gopls's
   conflict `would make it unexported` names come from Go maps, so
@@ -61,6 +62,8 @@
   directory, in which references are asked for. It includes them
   from `folders/`, which the recorder writes (`dump -files`, part of
   `record.sh seeds`), so their text is kept once.
+- `moves.rs` holds the files of the folder `moves`, in which
+  packages are renamed, included from `folders/` the same way.
 - `folders/` is those files: the module `example.com/refs` with a
   library, its test files inside and outside the package, a package
   between, a package on top that reaches the library only through
@@ -69,7 +72,8 @@
   of the recorded sessions does not list: a test lists it in place
   of another package; a type with a parameter and a package that
   uses two instances of it, listed in one session; and the module
-  `far.example` beside it, which the workspace does not hold.
+  `far.example` beside it, which the workspace does not hold; and
+  the module `example.com/moves`, whose packages the seeds rename.
 - `unrecorded.rs` tests what the recorder cannot record of a session:
   requests that pile up behind one that waits for the editor, one of
   them cancelled before its turn, the parameters gopls dies of, a

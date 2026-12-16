@@ -27,6 +27,10 @@ pub struct Import {
     /// Where the import starts, at its name if it has one, and where
     /// its path ends: Go's `ImportSpec.Pos` and `End`.
     pub span: (usize, usize),
+    /// Where its path starts and ends, quotes included.
+    pub path_span: (usize, usize),
+    /// Whether it has a name of its own.
+    pub named: bool,
     /// The path, which is empty where it is no string Go can read:
     /// gopls's `UnquoteImportPath`.
     pub path: String,
@@ -77,6 +81,8 @@ pub fn imports(src: &[u8]) -> (Option<Header>, Vec<Import>) {
         let written = unquote_bytes(&value).unwrap_or_default();
         Import {
             span: (start.offset(), path.end.offset()),
+            path_span: (path.pos.offset(), path.end.offset()),
+            named: spec.name.is_some(),
             path: String::from_utf8_lossy(&written).into_owned(),
         }
     };
@@ -157,16 +163,18 @@ mod tests {
         let text = "package p\n\nimport (\n\t\"a\"\n\tb \"c/d\"\n\t_ `e`\n)\n\nimport . \"f\"\n";
         let (header, found) = imports(text.as_bytes());
         assert_eq!(header.map(|header| header.end), Some(56));
-        let import = |start, end, path: &str| Import {
+        let import = |start, from, end, path: &str| Import {
             span: (start, end),
+            path_span: (from, end),
+            named: start != from,
             path: path.to_owned(),
         };
         // An import starts at its name, if it has one.
         let wanted = [
-            import(21, 24, "a"),
-            import(26, 33, "c/d"),
-            import(35, 40, "e"),
-            import(51, 56, "f"),
+            import(21, 21, 24, "a"),
+            import(26, 28, 33, "c/d"),
+            import(35, 37, 40, "e"),
+            import(51, 53, 56, "f"),
         ];
         assert_eq!(found, wanted);
         // A path that is no string of Go is empty, and a file

@@ -962,7 +962,14 @@ of the file holds for every question gopls answers with `FileOf`.
   the same: <name>`, gopls's words for what cannot be renamed, the
   conflicts of the checks, or `{"documentChanges":[...]}`, each file
   with the version the editor has of it or 0, its edits sorted and
-  each once; no edit is `{}`. An embedded field at its declaration
+  each once; no edit is `{}`. At the name of a package clause
+  `rename` moves the package: a name to the directory of that name
+  beside its own, a path to that path in its module, with gopls's
+  checks and words; it edits the package clauses, the imports of the
+  package and the names they give it, and the `replace` lines that
+  name its directory, then renames its files, or its directory with
+  `renameMovesSubpackages`, and deletes the old directory where
+  gopls does. An embedded field at its declaration
   renames the type it names, found where a definition finds it. A
   name with an object path is renamed in every package of the file
   that declares it and every package that imports one of those,

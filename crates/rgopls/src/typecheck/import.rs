@@ -56,11 +56,13 @@ fn missing(from: &str, path: &str, kind: ViewType) -> String {
     }
 }
 
-/// Whether the package at the path `from` may import the one at `to`,
-/// which it may not when `to` is internal to another tree: gopls's
+/// Whether the package at the path `from` may import the one at `to`.
+///
+/// It may not when `to` is internal to another tree: gopls's
 /// `IsValidImport`, which asks whether `from` starts with what stands
 /// before the last `/internal/` of `to`.
-fn allowed(from: &str, to: &str, kind: ViewType) -> bool {
+#[must_use]
+pub fn allowed(from: &str, to: &str, kind: ViewType) -> bool {
     if kind == ViewType::GoPackagesDriver {
         return true;
     }

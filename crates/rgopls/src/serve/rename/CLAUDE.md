@@ -10,13 +10,18 @@ do is in `../CLAUDE.md`, under "Questions about a file".
   in (`ordinary`, gopls's `renameOrdinary`), `Files`, the files of a
   checked package as `crate::golang::rename` reads them, and the
   refusals by name.
+- `package/` is the renaming at the name of a package clause, which
+  moves the package (gopls's `checkPackageRename` and
+  `renamePackage`).
 - `global.rs` is `renamed`, the renaming of a name that other
   packages name: the packages it goes through (gopls's
   `typeCheckReverseDependencies`) and the renaming in each, with the
   objects one package takes along for the next (`renameExported`).
 - `written.rs` is what the requests write: the placeholder,
   `Pending`, the edits of the packages gathered by file, sorted and
-  each once, the lines of the conflicts, and the `WorkspaceEdit`.
+  each once, the lines of the conflicts, and the `WorkspaceEdit`
+  with the files and directories a renaming moves or deletes
+  (`Operation`).
 
 ## Decisions
 

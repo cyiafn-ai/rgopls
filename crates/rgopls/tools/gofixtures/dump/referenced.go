@@ -277,8 +277,18 @@ func refsFiles() map[string]string {
 // writeRefsFiles writes the files of refsFiles below dir, for the
 // tests that read them there.
 func writeRefsFiles(dir string) {
-	for name, text := range refsFiles() {
+	files := refsFiles()
+	for name, text := range movesFiles() {
+		files[name] = text
+	}
+	for name, text := range files {
 		path := filepath.Join(dir, filepath.FromSlash(name))
+		if strings.HasSuffix(name, "/") {
+			if err := os.MkdirAll(path, 0o755); err != nil {
+				panic(err)
+			}
+			continue
+		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			panic(err)
 		}
