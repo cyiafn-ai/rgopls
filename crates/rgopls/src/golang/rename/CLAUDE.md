@@ -61,6 +61,12 @@ name it hands each of them here in turn.
 - `receivers.rs` is `receivers`, gopls's `renameReceivers`: at the
   declaration of a receiver, the receivers of the type's other
   methods too.
+- `imports.rs` is `imported`, the renaming of the name an import
+  without one gives a package that is renamed (gopls's
+  `renameImports`): the first free name of the new name, `new1`,
+  `new2` and on, in the file and package scopes, and its edits or
+  conflicts. Where the name stays the new name, the first edit, the
+  import itself, is left out.
 - `signature.rs` is `placeholder`, the signature gopls offers at the
   `func` of a declaration, printed on one line with names for blank
   and unnamed parameters (`nameBlankParams`).
@@ -84,8 +90,8 @@ name it hands each of them here in turn.
 
 ## Differences from gopls
 
-- Renaming a package and a signature at `func` are refused by name
-  (`Unbuilt`); gopls's answers there are the next slices.
+- A signature at `func` is refused by name (`Unbuilt`); gopls's
+  answer there is the next slice.
 - gopls's satisfy constraints are a Go map, so when several
   constraints conflict, the one gopls reports changes run to run.
   Here they are in the order of the source, and the first conflict is

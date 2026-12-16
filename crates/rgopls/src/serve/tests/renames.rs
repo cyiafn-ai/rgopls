@@ -201,14 +201,14 @@ fn compared(recorded: &[u8]) -> Compared {
 #[cfg(unix)]
 #[test]
 fn the_seeds_that_prepare_and_check_renamings_get_the_answers_of_gopls() {
-    assert_eq!(compared(include_bytes!("renamed.tsv")), (Ok(14), 3, 0));
+    assert_eq!(compared(include_bytes!("renamed.tsv")), (Ok(14), 2, 0));
 }
 
 /// Every token of that file renamed to `renamed`.
 #[cfg(unix)]
 #[test]
 fn the_seeds_that_rename_to_a_new_name_get_the_answers_of_gopls() {
-    assert_eq!(compared(include_bytes!("renamedto.tsv")), (Ok(6), 12, 0));
+    assert_eq!(compared(include_bytes!("renamedto.tsv")), (Ok(6), 11, 0));
 }
 
 /// Every token of that file renamed to `x`, which many names there
@@ -216,14 +216,14 @@ fn the_seeds_that_rename_to_a_new_name_get_the_answers_of_gopls() {
 #[cfg(unix)]
 #[test]
 fn the_seeds_that_rename_to_a_name_in_use_get_the_answers_of_gopls() {
-    assert_eq!(compared(include_bytes!("renamedx.tsv")), (Ok(6), 12, 0));
+    assert_eq!(compared(include_bytes!("renamedx.tsv")), (Ok(6), 11, 0));
 }
 
 /// Every token of the files of the folder `defs` renamed.
 #[cfg(unix)]
 #[test]
 fn the_seeds_that_rename_in_the_folder_defs_get_the_answers_of_gopls() {
-    assert_eq!(compared(include_bytes!("renamedd.tsv")), (Ok(8), 7, 0));
+    assert_eq!(compared(include_bytes!("renamedd.tsv")), (Ok(8), 6, 0));
 }
 
 /// Every token of the library of the folder `refs`, open with doc
@@ -232,7 +232,7 @@ fn the_seeds_that_rename_in_the_folder_defs_get_the_answers_of_gopls() {
 #[cfg(unix)]
 #[test]
 fn the_seeds_that_rename_across_packages_get_the_answers_of_gopls() {
-    assert_eq!(compared(include_bytes!("renamedg.tsv")), (Ok(4), 8, 0));
+    assert_eq!(compared(include_bytes!("renamedg.tsv")), (Ok(4), 6, 0));
 }
 
 /// Every token of the library renamed to `x`, which other packages
@@ -240,14 +240,14 @@ fn the_seeds_that_rename_across_packages_get_the_answers_of_gopls() {
 #[cfg(unix)]
 #[test]
 fn the_seeds_that_rename_across_packages_into_conflicts_get_the_answers_of_gopls() {
-    assert_eq!(compared(include_bytes!("renamedgx.tsv")), (Ok(4), 8, 0));
+    assert_eq!(compared(include_bytes!("renamedgx.tsv")), (Ok(4), 6, 0));
 }
 
 /// Every token of the other files of the folder `refs` renamed.
 #[cfg(unix)]
 #[test]
 fn the_seeds_that_rename_from_the_importers_get_the_answers_of_gopls() {
-    assert_eq!(compared(include_bytes!("renamedgu.tsv")), (Ok(8), 12, 0));
+    assert_eq!(compared(include_bytes!("renamedgu.tsv")), (Ok(8), 6, 0));
 }
 
 /// Every token of a file of methods, interfaces and the constraints
@@ -255,7 +255,7 @@ fn the_seeds_that_rename_from_the_importers_get_the_answers_of_gopls() {
 #[cfg(unix)]
 #[test]
 fn the_seeds_that_rename_methods_get_the_answers_of_gopls() {
-    assert_eq!(compared(include_bytes!("renamedm.tsv")), (Ok(8), 16, 4));
+    assert_eq!(compared(include_bytes!("renamedm.tsv")), (Ok(8), 15, 4));
 }
 
 /// Every token of that file renamed to `Size`, a method that some of
@@ -263,7 +263,7 @@ fn the_seeds_that_rename_methods_get_the_answers_of_gopls() {
 #[cfg(unix)]
 #[test]
 fn the_seeds_that_rename_methods_into_conflicts_get_the_answers_of_gopls() {
-    assert_eq!(compared(include_bytes!("renamedmx.tsv")), (Ok(8), 16, 1));
+    assert_eq!(compared(include_bytes!("renamedmx.tsv")), (Ok(8), 15, 1));
 }
 
 /// Every token of that file renamed to `Close`, a method of an
@@ -271,7 +271,7 @@ fn the_seeds_that_rename_methods_into_conflicts_get_the_answers_of_gopls() {
 #[cfg(unix)]
 #[test]
 fn the_seeds_that_rename_methods_to_an_interface_method_get_the_answers_of_gopls() {
-    assert_eq!(compared(include_bytes!("renamedmc.tsv")), (Ok(8), 16, 3));
+    assert_eq!(compared(include_bytes!("renamedmc.tsv")), (Ok(8), 15, 3));
 }
 
 /// Methods renamed in a package with a type error and in one with a
@@ -298,4 +298,15 @@ fn the_seeds_that_rename_methods_in_each_constraint_get_the_answers_of_gopls() {
 #[test]
 fn the_seeds_that_rename_methods_across_packages_get_the_answers_of_gopls() {
     assert_eq!(compared(include_bytes!("renamedma.tsv")), (Ok(4), 0, 0));
+}
+
+/// Packages of the folder `moves` renamed at their package clauses,
+/// with and without a test listing and with and without moving the
+/// packages below: by name and by path, to names taken and free, with
+/// test files, importers, replace lines and directories that are not
+/// empty.
+#[cfg(unix)]
+#[test]
+fn the_seeds_that_rename_packages_get_the_answers_of_gopls() {
+    assert_eq!(compared(include_bytes!("renamedp.tsv")), (Ok(4), 0, 0));
 }

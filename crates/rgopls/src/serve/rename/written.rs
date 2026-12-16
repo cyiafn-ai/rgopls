@@ -122,9 +122,14 @@ pub(super) fn conflicted<W>(server: &Server<W>, place: usize, conflicts: &[Confl
 /// `changes` as the JSON of gopls's `WorkspaceEdit`: a change of
 /// each file with the version the editor has of it, or 0 for a file
 /// it has not opened. gopls lists the files in the order of a Go
-/// map; this lists them by their URIs.
-pub(super) fn written_changes<W>(server: &Server<W>, changes: &Changes) -> String {
-    if changes.is_empty() {
+/// map; this lists them by their URIs. The `operations` come after
+/// them, in their order.
+pub(super) fn written_changes<W>(
+    server: &Server<W>,
+    changes: &Changes,
+    operations: &[Operation],
+) -> String {
+    if changes.is_empty() && operations.is_empty() {
         return "{}".to_owned();
     }
     let mut out = String::from("{\"documentChanges\":[");
@@ -151,6 +156,40 @@ pub(super) fn written_changes<W>(server: &Server<W>, changes: &Changes) -> Strin
         }
         out.push_str("]}");
     }
+    for (at, operation) in operations.iter().enumerate() {
+        if at > 0 || !changes.is_empty() {
+            out.push(',');
+        }
+        written_operation(&mut out, operation);
+    }
     out.push_str("]}");
     out
+}
+
+/// A change to a file or a directory of a `WorkspaceEdit`, after its
+/// edits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Operation {
+    /// The file or directory at the first URI moves to the second.
+    Rename(String, String),
+    /// The directory at the URI goes.
+    Delete(String),
+}
+
+/// Writes `operation` to `out` as the JSON of gopls's `RenameFile` or
+/// `DeleteFile`.
+fn written_operation(out: &mut String, operation: &Operation) {
+    match operation {
+        Operation::Rename(old, new) => {
+            out.push_str("{\"kind\":\"rename\",\"oldUri\":");
+            json::write_str(out, old);
+            out.push_str(",\"newUri\":");
+            json::write_str(out, new);
+        }
+        Operation::Delete(uri) => {
+            out.push_str("{\"kind\":\"delete\",\"uri\":");
+            json::write_str(out, uri);
+        }
+    }
+    out.push('}');
 }

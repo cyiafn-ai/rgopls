@@ -53,9 +53,13 @@ checks: a list of places, each a file and a range, or `null`.
   words. A failed prepare answers `null`. At a package clause an
   editor whose `resourceOperations` lists `rename` gets the range of
   the package name, unless the package is the module's root, `main`
-  or a test package. rgopls refuses what it has not built yet with
-  `rgopls: renaming ... is not built yet`: packages and signatures
-  at `func`.
+  or a test package. Rename there moves the package: a new name to
+  the directory of that name beside its own, a new path to that path
+  in its module. The answer edits its package clauses, the imports of
+  it and the names they give it, and the `replace` lines that name
+  its directory, then renames its files and deletes the old
+  directory. rgopls refuses what it has not built yet with
+  `rgopls: renaming ... is not built yet`: signatures at `func`.
 
 - Type definitions, `textDocument/typeDefinition`: the declaration
   of the type of the innermost expression around the place that has
@@ -220,7 +224,16 @@ and 16:
   `typed/d.go:10:28:` with `breaking references from packages such
   as "example.com/typed"`.
 
-`renames-same` prints `same: 24 lines, the last is "exit code 0"`.
+- Id 17, the package clause of `lib/l.go` to `shelf`: an edit of
+  `typed/d.go` (version 1) on line 2, the import path to
+  `"example.com/typed/shelf"`, and on line 9 `lib` to `shelf`, an
+  edit of `lib/l.go` (version 0) on line 1, then the renaming of
+  `lib/l.go` to `shelf/l.go` and the deletion of `lib`. Id 18, to
+  `example.com/typed/store/books`: the same edits with the path
+  `"example.com/typed/store/books"` and the name `books`, the base of
+  the path, and `lib/l.go` goes to `store/books/l.go`.
+
+`renames-same` prints `same: 26 lines, the last is "exit code 0"`.
 
 Expect, in `definitions-disk`, for id 2, on `Name` in the file on
 disk: `lib/l.go`, `4:4`-`4:8`. `definitions-same-disk` prints `same:
@@ -249,5 +262,6 @@ there, so there is no `same` drive.
   `record.sh typedefed`; for implementations `implemented.tsv`,
   `implacross.tsv` and `record.sh implemented`; for renamings
   `renamed.tsv`, `renamedto.tsv`, `renamedx.tsv`, `renamedd.tsv`,
-  `renamedg.tsv`, `renamedgx.tsv`, `renamedgu.tsv` and `record.sh
+  `renamedg.tsv`, `renamedgx.tsv`, `renamedgu.tsv`, the method and
+  package seeds (`renamedm*.tsv`, `renamedp.tsv`) and `record.sh
   renamed`. This drive shows the binary.

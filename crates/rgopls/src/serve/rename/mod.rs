@@ -5,6 +5,7 @@
 //! object that other packages can name those packages too.
 
 mod global;
+mod package;
 mod written;
 
 use std::io::Write;
@@ -31,10 +32,6 @@ use crate::golang::header;
 use crate::golang::rename::{self, Ordinary, Package, Prepared, Refusal, Unbuilt, Unit};
 use crate::kind::Kind;
 use crate::metadata;
-
-/// What rgopls answers for the name of a package clause, whose
-/// renaming moves the files of the package.
-const PACKAGE: &str = "rgopls: renaming a package is not built yet";
 
 /// What rgopls answers at the `func` of a declaration, where gopls
 /// changes the signature.
@@ -280,13 +277,13 @@ pub fn renamed<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_,
         header::names_package(text, &location::mapper(text, lines), selection)
     });
     if named.or_else(failed)? {
-        return failed(PACKAGE);
+        return package::renamed(server, place, uri, new);
     }
     if !rename::is_valid_identifier(new) {
         return failed(format!("invalid identifier to rename: {}", quote(new)));
     }
     let changes = ordinary(server, place, uri, selection, new)?;
-    Ok(written_changes(server, &changes))
+    Ok(written_changes(server, &changes, &[]))
 }
 
 /// gopls's `renameOrdinary` in the view at `place`: the renaming to

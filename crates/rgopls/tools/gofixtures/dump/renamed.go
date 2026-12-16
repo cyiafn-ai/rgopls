@@ -398,8 +398,11 @@ func sortedChanges(body string) string {
 		texts[i] = string(change)
 		length += len(change) + 1
 	}
+	// gopls puts the renamings and deletions of files and directories
+	// after the edits, in an order of its own, which stays.
 	sort.SliceStable(texts, func(i, j int) bool {
-		return uri(json.RawMessage(texts[i])) < uri(json.RawMessage(texts[j]))
+		a, b := uri(json.RawMessage(texts[i])), uri(json.RawMessage(texts[j]))
+		return a != "" && (b == "" || a < b)
 	})
 	start := at + len(open)
 	end := start + length - 1

@@ -1020,6 +1020,7 @@ func seedGroups() map[string][][][]step {
 		"renamedmc":      {renamedMethodSeeds(3)},
 		"renamedms":      {renamedSatisfiedSeeds()},
 		"renamedma":      {renamedAcrossSeeds()},
+		"renamedp":       {renamedPackageSeeds()},
 		"swept":          {referencedTokenSeeds(false)},
 		"sweptlib":       {referencedTokenSeeds(true)},
 	}
@@ -1029,7 +1030,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined", "referenced", "swept", "sweptlib", "hovered", "hoveredexpr", "hoveredvar", "hoveredfield", "hoveredfunc", "hoveredbuiltin", "hoveredtype", "hoveredpkg", "hoveredcase", "hoveredconst", "typedefed", "implemented", "implacross", "renamed", "renamedto", "renamedx", "renamedd", "renamedg", "renamedgx", "renamedgu", "renamedm", "renamedmx", "renamedmb", "renamedmc", "renamedms", "renamedma"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined", "referenced", "swept", "sweptlib", "hovered", "hoveredexpr", "hoveredvar", "hoveredfield", "hoveredfunc", "hoveredbuiltin", "hoveredtype", "hoveredpkg", "hoveredcase", "hoveredconst", "typedefed", "implemented", "implacross", "renamed", "renamedto", "renamedx", "renamedd", "renamedg", "renamedgx", "renamedgu", "renamedm", "renamedmx", "renamedmb", "renamedmc", "renamedms", "renamedma", "renamedp"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)

@@ -6,7 +6,9 @@
 # of work-done progress is not compared either: a server draws it. Nor is
 # the time a load of packages took. The highlights of an answer are
 # compared in the order of the text: gopls writes them in the order of a
-# Go map, which changes from run to run.
+# Go map, which changes from run to run. So are the files a renaming
+# edits, in the order of their URIs, with the files and directories it
+# renames and deletes after them in the order they came.
 set -eu
 
 [ "$#" -eq 3 ] || {
@@ -49,6 +51,40 @@ in_order() {
     }'
 }
 
+# Puts the files of each answer that has documentChanges in the order of
+# their URIs, and the renamings and deletions after them as they came.
+by_file() {
+    awk '
+    {
+        at = index($0, "\"documentChanges\":[")
+        if (at == 0) { print; next }
+        head = substr($0, 1, at + 18)
+        rest = substr($0, at + 19)
+        last = index(rest, "]},\"id\"")
+        if (last == 0) { print; next }
+        tail = substr(rest, last)
+        body = substr(rest, 1, last - 1)
+        gsub(/\},\{"textDocument":/, "}\001{\"textDocument\":", body)
+        gsub(/\},\{"kind":/, "}\001{\"kind\":", body)
+        count = split(body, item, "\001")
+        files = 0; moves = 0
+        for (i = 1; i <= count; i++) {
+            if (index(item[i], "{\"kind\":") == 1) move[++moves] = item[i]
+            else { file[++files] = item[i]; key[files] = substr(item[i], index(item[i], "\"uri\":")) }
+        }
+        for (i = 2; i <= files; i++) {
+            for (j = i; j > 1 && key[j - 1] > key[j]; j--) {
+                held = key[j]; key[j] = key[j - 1]; key[j - 1] = held
+                held = file[j]; file[j] = file[j - 1]; file[j - 1] = held
+            }
+        }
+        line = head
+        for (i = 1; i <= files; i++) line = line (i > 1 ? "," : "") file[i]
+        for (i = 1; i <= moves; i++) line = line (files + i > 1 ? "," : "") move[i]
+        print line tail
+    }'
+}
+
 play() {
     code=0
     said=$("$here/lsp.sh" "$session" "$1") || code=$?
@@ -57,6 +93,7 @@ play() {
             -e 's|"token":"[0-9]+"|"token":"<drawn>"|' \
             -e 's|duration=[^\\"]*|duration=<taken>|' |
         in_order |
+        by_file |
         sort
     printf 'exit code %s\n' "$code"
 }

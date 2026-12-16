@@ -3,7 +3,7 @@
 //! what it found for as long as nothing the check read has changed.
 
 mod findings;
-mod import;
+pub(crate) mod import;
 mod rows;
 #[cfg(test)]
 mod tests;

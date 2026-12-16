@@ -106,6 +106,10 @@ func furnish(ws string) {
 	for name, text := range refsFiles() {
 		files[name] = text
 	}
+	// The folder to rename packages in.
+	for name, text := range movesFiles() {
+		files[name] = text
+	}
 	for name, text := range files {
 		path := filepath.Join(ws, filepath.FromSlash(name))
 		if strings.HasSuffix(name, "/") {
