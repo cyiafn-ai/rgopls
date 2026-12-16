@@ -36,10 +36,6 @@ use crate::metadata;
 /// renaming moves the files of the package.
 const PACKAGE: &str = "rgopls: renaming a package is not built yet";
 
-/// What rgopls answers for a method, whose renaming follows the
-/// interfaces it satisfies.
-const METHOD: &str = "rgopls: renaming methods is not built yet";
-
 /// What rgopls answers at the `func` of a declaration, where gopls
 /// changes the signature.
 const SIGNATURE: &str = "rgopls: changing a signature by renaming is not built yet";
@@ -73,7 +69,6 @@ fn refused<T>(refusal: Refusal) -> Result<T, ResponseError<'static>> {
     match refusal {
         Refusal::Said(text) => failed(text),
         Refusal::Unbuilt(unbuilt) => failed(match unbuilt {
-            Unbuilt::Method => METHOD,
             Unbuilt::Signature => SIGNATURE,
             Unbuilt::Odd => ODD,
         }),
@@ -127,7 +122,24 @@ impl Files {
             units,
             store,
             pkg: self.checked.pkg,
+            flaw: self.flaw(units),
         }
+    }
+
+    /// The base name of the first file with a syntax error, or else of
+    /// the file of the first type error: what gopls names when it
+    /// cannot rename a method in a package with errors.
+    fn flaw(&self, units: &[Unit<'_>]) -> Option<&str> {
+        let broken = self
+            .parsed
+            .iter()
+            .position(|file| !file.errors().is_empty());
+        let at = broken.or_else(|| {
+            let pos = u32::try_from(self.checked.errors.first()?.pos.offset()).ok()?;
+            units.iter().rposition(|unit| unit.shift <= pos)
+        })?;
+        let uri = self.uris.get(at)?;
+        Some(uri.rsplit('/').next().unwrap_or(uri))
     }
 
     /// Where the file `uri` is among them.

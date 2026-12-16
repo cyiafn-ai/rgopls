@@ -74,6 +74,9 @@ imports, and the same goes for the test copy of a package.
   the walk stops at a defined type, so it comes to the parts of the
   generic type and never to those of an instance. gopls therefore
   finds no reference to such a field from another package.
+- A method declared on a generic type has a receiver that is an
+  instance; like Go's `concreteMethod`, `of` finds its index among
+  the methods of the generic type.
 - `Unbuilt` is left for a walk that comes to the methods of an
   instance through an alias, and to an interface without a type
   set.

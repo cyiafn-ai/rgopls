@@ -2,7 +2,7 @@
 //! `updatePkgName` and `updateCommentDocLinks`.
 
 use gosyntax::ast::{CommentGroup, Decl, Id, Ident, ImportSpec, Node, Pos, TypeSwitchStmt};
-use gotypes::{ObjId, ObjKind};
+use gotypes::{ObjId, ObjKind, Type, is_interface, unalias};
 
 use super::super::File;
 use super::super::objects::switched;
@@ -12,6 +12,7 @@ use super::doc::{
     Link, at_offset, comment_at, doc_comment, is_directive, link_names, path_to, slice, words,
 };
 use super::kinds::package_level;
+use super::methods::{is_abstract, receiver};
 use gosyntax::literal::unquote_bytes;
 
 /// A change to a file of the package: the bytes from `start` up to
@@ -46,6 +47,7 @@ impl Renamer<'_> {
     /// conflict: the checks of gopls's `renameObjects`. Whether no
     /// conflict was found and nothing unbuilt.
     pub fn check_all(&mut self, targets: &[ObjId]) -> bool {
+        self.change_methods = targets.iter().any(|&target| is_abstract(self, target));
         for &target in targets {
             self.check(target);
             if !self.conflicts.is_empty() || self.unbuilt.is_some() {
@@ -242,18 +244,16 @@ impl Renamer<'_> {
     }
 
     /// The edits of the doc links to `object` in every file of the
-    /// package, if it is an exported object of the scope of its
-    /// package.
+    /// package, if a doc link can name it.
     fn scope_links(&self, object: &gotypes::Object, edits: &mut Vec<Edit>) {
         let store = self.package.store;
-        let declared = object
-            .pkg
-            .filter(|_| store.names.is_exported(object.name) && package_level(store, object));
-        let Some(declared) = declared else {
+        let declared = object.pkg.filter(|_| store.names.is_exported(object.name));
+        let Some((declared, receiver)) = declared.zip(self.receiver_link(object)) else {
             return;
         };
         for unit in 0..self.package.units.len() {
-            let qualifier = self.qualifier(unit, declared);
+            let mut qualifier = self.qualifier(unit, declared);
+            qualifier.extend_from_slice(&receiver);
             let link = Link {
                 qualifier: &qualifier,
                 name: store.names.get(object.name).as_bytes(),
@@ -261,6 +261,32 @@ impl Renamer<'_> {
             };
             self.links_in(unit, link, edits);
         }
+    }
+
+    /// What a doc link writes before the name of `object` in its own
+    /// package, if a doc link can name it: nothing for an object of
+    /// the package scope, and the name of the type and a dot for a
+    /// method of an exported defined type of the package scope that is
+    /// no interface.
+    fn receiver_link(&self, object: &gotypes::Object) -> Option<Vec<u8>> {
+        let store = self.package.store;
+        if package_level(store, object) {
+            return Some(Vec::new());
+        }
+        let mut base = unalias(store, receiver(self, object)?);
+        if let Type::Pointer(elem) = store.types.get(base) {
+            base = unalias(store, elem);
+        }
+        let Type::Named(at) = store.types.get(base) else {
+            return None;
+        };
+        let name = store.objects.get(store.types.named_at(at)?.obj)?;
+        let linked = !is_interface(store, base)
+            && store.names.is_exported(name.name)
+            && package_level(store, name);
+        let mut text = store.names.get(name.name).as_bytes().to_vec();
+        text.push(b'.');
+        linked.then_some(text)
     }
 
     /// What the doc links of the file at `unit` name the package

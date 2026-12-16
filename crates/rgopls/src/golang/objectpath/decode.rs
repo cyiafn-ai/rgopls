@@ -17,8 +17,7 @@ enum At {
 ///
 /// Nothing where Go has an error that such a path can meet: a name
 /// the package scope lacks or a step that does not fit the type it is
-/// taken from. Such a path has no `r` step, to a type parameter of a
-/// receiver, because `of` declines the methods of generic types.
+/// taken from.
 #[must_use]
 pub fn object(store: &Store, pkg: PkgId, path: &str) -> Option<ObjId> {
     let (name, mut suffix) = path.find('.').map_or((path, ""), |dot| path.split_at(dot));
@@ -26,7 +25,7 @@ pub fn object(store: &Store, pkg: PkgId, path: &str) -> Option<ObjId> {
     let mut at = At::Object(store.scopes.lookup(scope, store.names.find(name)?)?);
     while let Some(code) = suffix.chars().next() {
         suffix = suffix.get(1..)?;
-        let numbered = matches!(code, 'A' | 'F' | 'M' | 'T');
+        let numbered = matches!(code, 'A' | 'F' | 'M' | 'T' | 'r');
         let digits = suffix.bytes().take_while(u8::is_ascii_digit).count();
         let index = if numbered {
             let (numerals, rest) = suffix.split_at(digits);
@@ -73,6 +72,7 @@ fn from_type(store: &Store, typ: TypeId, code: char, index: usize) -> Option<At>
         ('a', _) => Some(At::Type(typ)),
         ('T', Type::Named(at)) => nth_type(types.named_at(at)?.tparams).map(At::Type),
         ('T', Type::Signature(at)) => nth_type(types.signature(at).tparams).map(At::Type),
+        ('r', Type::Signature(at)) => nth_type(types.signature(at).rparams).map(At::Type),
         ('C', Type::TypeParam(param)) => param.bound.map(At::Type),
         ('A', Type::Tuple(vars)) => nth(vars.of(&pools.objs)),
         ('F', Type::Struct(fields)) => nth(fields.fields.of(&pools.objs)),

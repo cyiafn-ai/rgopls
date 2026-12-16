@@ -137,7 +137,8 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   which it prepares and asks for renamings (the same, with a file of
   every kind of name among the texts, and the seeds in
   `dump/renamed.go`, with those that rename across the packages of
-  the folder `refs` in `dump/renamedg.go`).
+  the folder `refs` in `dump/renamedg.go` and those that rename
+  methods in `dump/renamedm.go`).
   `record.sh highlight > FILE` records what gopls highlights for the
   selections of 3,000 such files, each a package of its own
   (`dump/highlight.go`, with the seeds in `dump/highlightseeds.go`),

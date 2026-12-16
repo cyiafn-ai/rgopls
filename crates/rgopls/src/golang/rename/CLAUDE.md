@@ -20,8 +20,8 @@ name it hands each of them here in turn.
   `objectKind`, whether it is a method or of its package's scope,
   and `global`, what other packages name it by if gopls finds it an
   object path, and whether those that import its package through
-  others can; it refuses a method, which only `check.rs` would
-  otherwise refuse, after every package that names it was checked.
+  others can: those that import it through others name a field, a
+  method and a type of the package scope.
 - `ordinary.rs` is `ordinary`, gopls's `renameOrdinary`: for an
   object that only its own package names the edits or the
   conflicts, the type an embedded field at its declaration renames
@@ -34,10 +34,21 @@ name it hands each of them here in turn.
   file block, the package block, lexical scopes, labels, struct
   fields, selections and names that another package would no longer
   see (`checkExport`), each conflict with gopls's words and place.
+- `methods.rs` is gopls's `checkMethod` on `Renamer`: for a method of
+  an interface, conflicts in its method set and in interfaces with
+  both names, and the concrete methods that its interface
+  constraints take along, or an ambiguity or a change of what an
+  interface calls; for a concrete method, a conflict with a field or
+  method at depth one, and the interface methods it meets through a
+  constraint (or the conflict "would make T no longer assignable"
+  when no interface method is renamed).
+- `satisfy/` is gopls's `refactor/satisfy`: the interface
+  constraints of a package without errors.
 - `edits.rs` is `Renamer::edits`, gopls's `update`: every
   identifier that names a renamed object, the name an import without
   one gets, the words of doc comments and the doc links to a renamed
-  import or exported name of a package scope, qualified in another
+  import, exported name of a package scope or method of an exported
+  defined type that is no interface (`[T.M]`), qualified in another
   package by the name its first named import gives the package.
 - `doc.rs` reads doc comments: whole words, the doc links of a
   `Link` as Go's pattern finds them, directives, the doc comment of a declaration and the
@@ -73,9 +84,12 @@ name it hands each of them here in turn.
 
 ## Differences from gopls
 
-- Renaming a method, a package, and a signature at `func` are
-  refused by name (`Unbuilt`); gopls's answers there are the next
-  slices.
+- Renaming a package and a signature at `func` are refused by name
+  (`Unbuilt`); gopls's answers there are the next slices.
+- gopls's satisfy constraints are a Go map, so when several
+  constraints conflict, the one gopls reports changes run to run.
+  Here they are in the order of the source, and the first conflict is
+  reported.
 - gopls's conflict "would make it unexported" names a use that it
   takes from a Go map; the recorder writes `$USE` there. Here it is
   the first use.

@@ -64,11 +64,71 @@ fn steady(frame: &[u8]) -> Vec<u8> {
     out
 }
 
+/// `frame` with the conflicts of an interface method in named
+/// interfaces that have both names in order: gopls finds those
+/// interfaces in a Go map, and rgopls in the order of the source.
+fn interfaces_sorted(frame: &[u8]) -> Vec<u8> {
+    let key = b"\"message\":\"".as_slice();
+    let Some(at) = frame.windows(key.len()).position(|window| window == key) else {
+        return frame.to_vec();
+    };
+    let (head, message) = frame.split_at(at + key.len());
+    let mut groups: Vec<Vec<&[u8]>> = Vec::new();
+    for piece in split(message, b"\\n") {
+        match groups.last_mut() {
+            Some(group) if !holds(piece, b": renaming this interface method") => group.push(piece),
+            _ => groups.push(vec![piece]),
+        }
+    }
+    let named = |group: &Vec<&[u8]>| {
+        group
+            .iter()
+            .any(|piece| holds(piece, b"\\tin named interface type"))
+    };
+    let mut sorted: Vec<Vec<&[u8]>> = groups
+        .iter()
+        .filter(|group| named(group))
+        .cloned()
+        .collect();
+    sorted.sort();
+    let mut sorted = sorted.into_iter();
+    let mut out = head.to_vec();
+    for (index, group) in groups.iter().enumerate() {
+        let group = if named(group) {
+            sorted.next().unwrap_or_default()
+        } else {
+            group.clone()
+        };
+        if index > 0 {
+            out.extend_from_slice(b"\\n");
+        }
+        out.extend_from_slice(&group.join(b"\\n".as_slice()));
+    }
+    out
+}
+
+/// The parts of `text` between the separators `separator`.
+fn split<'a>(text: &'a [u8], separator: &'a [u8]) -> Vec<&'a [u8]> {
+    let mut parts = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest
+        .windows(separator.len())
+        .position(|window| window == separator)
+    {
+        parts.push(rest.get(..at).unwrap_or_default());
+        rest = rest.get(at + separator.len()..).unwrap_or_default();
+    }
+    parts.push(rest);
+    parts
+}
+
 /// Whether rgopls's answer `got` is gopls's `go`, but for frames in
 /// which rgopls refuses by name what is not built yet in place of
-/// gopls's answer to the same request, which `refused` counts, and
-/// for the use and the package a conflict names at random.
-fn same_or_refused(go: &[u8], got: &[u8], refused: &AtomicUsize) -> bool {
+/// gopls's answer to the same request, which `counts` counts, for
+/// conflicts of interface constraints, and
+/// for the use and the package a conflict names at random and the
+/// order of the named interfaces of a conflict.
+fn same_or_refused(go: &[u8], got: &[u8], counts: &Counts) -> bool {
     if go == got {
         return true;
     }
@@ -76,28 +136,62 @@ fn same_or_refused(go: &[u8], got: &[u8], refused: &AtomicUsize) -> bool {
     if go.len() != got.len() {
         return false;
     }
-    let mut count = 0;
+    let (mut refused, mut loose) = (0, 0);
     for (go, got) in go.iter().zip(&got) {
-        if steady(go) == steady(got) {
+        if steady(go) == steady(got) || interfaces_sorted(go) == interfaces_sorted(got) {
             continue;
         }
-        let refusal = holds(got, b"\"message\":\"rgopls: ") && holds(got, b"not built yet\"");
-        if !refusal || id_of(go).is_none() || id_of(go) != id_of(got) {
+        if id_of(go).is_none() || id_of(go) != id_of(got) {
             return false;
         }
-        count += 1;
+        if holds(got, b"\"message\":\"rgopls: ") && holds(got, b"not built yet\"") {
+            refused += 1;
+        } else if by_constraint(go) && by_constraint(got) {
+            loose += 1;
+        } else {
+            return false;
+        }
     }
-    refused.fetch_add(count, Ordering::Relaxed);
+    counts.refused.fetch_add(refused, Ordering::Relaxed);
+    counts.loose.fetch_add(loose, Ordering::Relaxed);
     true
 }
 
-/// The seeds in `recorded`, with how many sessions there are and how
-/// many answers rgopls refuses.
-fn compared(recorded: &[u8]) -> (Result<usize, String>, usize) {
-    let refused = AtomicUsize::new(0);
-    let same = |go: &[u8], got: &[u8]| same_or_refused(go, got, &refused);
+/// Whether `frame` is a conflict that an interface constraint makes:
+/// gopls keeps the constraints of a package in a Go map, so which of
+/// them it names, and how many conflicts it finds before it stops,
+/// changes run to run.
+fn by_constraint(frame: &[u8]) -> bool {
+    holds(frame, b"\"error\":")
+        && (holds(frame, b"no longer assignable to interface")
+            || holds(frame, b"invoked via interface"))
+}
+
+/// How many answers rgopls refuses, and how many conflicts of
+/// interface constraints are taken for gopls's without a comparison
+/// of their words.
+#[derive(Default)]
+struct Counts {
+    refused: AtomicUsize,
+    loose: AtomicUsize,
+}
+
+/// How many sessions there are in seeds, how many answers rgopls
+/// refuses and how many conflicts are not compared word for word.
+type Compared = (Result<usize, String>, usize, usize);
+
+/// The seeds in `recorded`, with how many sessions there are, how
+/// many answers rgopls refuses and how many conflicts of interface
+/// constraints are not compared word for word.
+fn compared(recorded: &[u8]) -> Compared {
+    let counts = Counts::default();
+    let same = |go: &[u8], got: &[u8]| same_or_refused(go, got, &counts);
     let sessions = recorded::compare_on_by(8, recorded, answer, same);
-    (sessions, refused.into_inner())
+    (
+        sessions,
+        counts.refused.into_inner(),
+        counts.loose.into_inner(),
+    )
 }
 
 /// Every seed that prepares a renaming: at every token of a file with
@@ -107,14 +201,14 @@ fn compared(recorded: &[u8]) -> (Result<usize, String>, usize) {
 #[cfg(unix)]
 #[test]
 fn the_seeds_that_prepare_and_check_renamings_get_the_answers_of_gopls() {
-    assert_eq!(compared(include_bytes!("renamed.tsv")), (Ok(14), 3));
+    assert_eq!(compared(include_bytes!("renamed.tsv")), (Ok(14), 3, 0));
 }
 
 /// Every token of that file renamed to `renamed`.
 #[cfg(unix)]
 #[test]
 fn the_seeds_that_rename_to_a_new_name_get_the_answers_of_gopls() {
-    assert_eq!(compared(include_bytes!("renamedto.tsv")), (Ok(6), 21));
+    assert_eq!(compared(include_bytes!("renamedto.tsv")), (Ok(6), 12, 0));
 }
 
 /// Every token of that file renamed to `x`, which many names there
@@ -122,14 +216,14 @@ fn the_seeds_that_rename_to_a_new_name_get_the_answers_of_gopls() {
 #[cfg(unix)]
 #[test]
 fn the_seeds_that_rename_to_a_name_in_use_get_the_answers_of_gopls() {
-    assert_eq!(compared(include_bytes!("renamedx.tsv")), (Ok(6), 21));
+    assert_eq!(compared(include_bytes!("renamedx.tsv")), (Ok(6), 12, 0));
 }
 
 /// Every token of the files of the folder `defs` renamed.
 #[cfg(unix)]
 #[test]
 fn the_seeds_that_rename_in_the_folder_defs_get_the_answers_of_gopls() {
-    assert_eq!(compared(include_bytes!("renamedd.tsv")), (Ok(8), 16));
+    assert_eq!(compared(include_bytes!("renamedd.tsv")), (Ok(8), 7, 0));
 }
 
 /// Every token of the library of the folder `refs`, open with doc
@@ -138,7 +232,7 @@ fn the_seeds_that_rename_in_the_folder_defs_get_the_answers_of_gopls() {
 #[cfg(unix)]
 #[test]
 fn the_seeds_that_rename_across_packages_get_the_answers_of_gopls() {
-    assert_eq!(compared(include_bytes!("renamedg.tsv")), (Ok(4), 8));
+    assert_eq!(compared(include_bytes!("renamedg.tsv")), (Ok(4), 8, 0));
 }
 
 /// Every token of the library renamed to `x`, which other packages
@@ -146,12 +240,62 @@ fn the_seeds_that_rename_across_packages_get_the_answers_of_gopls() {
 #[cfg(unix)]
 #[test]
 fn the_seeds_that_rename_across_packages_into_conflicts_get_the_answers_of_gopls() {
-    assert_eq!(compared(include_bytes!("renamedgx.tsv")), (Ok(4), 8));
+    assert_eq!(compared(include_bytes!("renamedgx.tsv")), (Ok(4), 8, 0));
 }
 
 /// Every token of the other files of the folder `refs` renamed.
 #[cfg(unix)]
 #[test]
 fn the_seeds_that_rename_from_the_importers_get_the_answers_of_gopls() {
-    assert_eq!(compared(include_bytes!("renamedgu.tsv")), (Ok(8), 12));
+    assert_eq!(compared(include_bytes!("renamedgu.tsv")), (Ok(8), 12, 0));
+}
+
+/// Every token of a file of methods, interfaces and the constraints
+/// between them renamed to a new name.
+#[cfg(unix)]
+#[test]
+fn the_seeds_that_rename_methods_get_the_answers_of_gopls() {
+    assert_eq!(compared(include_bytes!("renamedm.tsv")), (Ok(8), 16, 4));
+}
+
+/// Every token of that file renamed to `Size`, a method that some of
+/// its types have.
+#[cfg(unix)]
+#[test]
+fn the_seeds_that_rename_methods_into_conflicts_get_the_answers_of_gopls() {
+    assert_eq!(compared(include_bytes!("renamedmx.tsv")), (Ok(8), 16, 1));
+}
+
+/// Every token of that file renamed to `Close`, a method of an
+/// interface that others embed.
+#[cfg(unix)]
+#[test]
+fn the_seeds_that_rename_methods_to_an_interface_method_get_the_answers_of_gopls() {
+    assert_eq!(compared(include_bytes!("renamedmc.tsv")), (Ok(8), 16, 3));
+}
+
+/// Methods renamed in a package with a type error and in one with a
+/// syntax error, where gopls checks no interface.
+#[cfg(unix)]
+#[test]
+fn the_seeds_that_rename_methods_in_broken_packages_get_the_answers_of_gopls() {
+    assert_eq!(compared(include_bytes!("renamedmb.tsv")), (Ok(8), 0, 0));
+}
+
+/// The method of each interface and type of a file in which each
+/// way of needing a type to satisfy an interface is the only use of
+/// the two: every conflict is the one gopls finds.
+#[cfg(unix)]
+#[test]
+fn the_seeds_that_rename_methods_in_each_constraint_get_the_answers_of_gopls() {
+    assert_eq!(compared(include_bytes!("renamedms.tsv")), (Ok(1), 0, 0));
+}
+
+/// A method of the library that the package top calls through the
+/// package between, renamed with and without an interface of the
+/// package between that the library's type must satisfy.
+#[cfg(unix)]
+#[test]
+fn the_seeds_that_rename_methods_across_packages_get_the_answers_of_gopls() {
+    assert_eq!(compared(include_bytes!("renamedma.tsv")), (Ok(4), 0, 0));
 }

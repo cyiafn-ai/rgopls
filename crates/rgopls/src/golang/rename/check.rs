@@ -1,6 +1,6 @@
 //! Whether a renaming is safe in one package: gopls's `renamer` and
-//! its checks (`rename_check.go`), for the objects of the package
-//! that are no methods.
+//! its checks (`rename_check.go`); those of methods are in
+//! `methods.rs`.
 
 use gosyntax::ast::{Expr, Node, Pos, Spec};
 use gosyntax::literal::quote;
@@ -10,6 +10,8 @@ use gotypes::{Lookup, Name, ObjId, ObjKind, Object, ScopeId, Selection, Type, Va
 use super::super::enclosing;
 use super::super::references::origin;
 use super::kinds::{is_method, kind, package_level};
+use super::methods::method;
+use super::satisfy::Constraint;
 use super::uses::{Use, enclosing_scope, ident_pos, lexical, uses};
 use super::{Package, Unbuilt};
 
@@ -39,6 +41,11 @@ pub struct Renamer<'a> {
     pub(super) objects: Vec<ObjId>,
     /// What the checks came to that is not built.
     pub(super) unbuilt: Option<Unbuilt>,
+    /// Whether the renaming started at a method of an interface, and
+    /// so renames the methods that must keep satisfying it.
+    pub(super) change_methods: bool,
+    /// The constraints of the package, once asked for.
+    pub(super) satisfied: Option<Vec<Constraint>>,
 }
 
 impl<'a> Renamer<'a> {
@@ -54,26 +61,28 @@ impl<'a> Renamer<'a> {
             conflicts: Vec::new(),
             objects: Vec::new(),
             unbuilt: None,
+            change_methods: false,
+            satisfied: None,
         }
     }
 
     /// The object `obj`.
-    fn object(&self, obj: ObjId) -> Option<&'a Object> {
+    pub(super) fn object(&self, obj: ObjId) -> Option<&'a Object> {
         self.package.store.objects.get(obj)
     }
 
     /// The text of the name of `object`.
-    fn name(&self, object: &Object) -> &'a str {
+    pub(super) fn name(&self, object: &Object) -> &'a str {
         self.package.store.names.get(object.name)
     }
 
     /// Notes a line of a conflict: gopls's `errorf`.
-    fn errorf(&mut self, pos: Pos, text: String) {
+    pub(super) fn errorf(&mut self, pos: Pos, text: String) {
         self.conflicts.push(Conflict { pos, text });
     }
 
     /// The first line of most conflicts.
-    fn renaming(&mut self, object: &Object, suffix: &str) {
+    pub(super) fn renaming(&mut self, object: &Object, suffix: &str) {
         let kind = kind(self.package.store, object);
         let (name, to) = (quote(self.name(object)), quote(self.to));
         self.errorf(
@@ -108,7 +117,7 @@ impl<'a> Renamer<'a> {
         ) {
             self.struct_field(from, object);
         } else if is_method(self.package.store, object) {
-            self.unbuilt = Some(Unbuilt::Method);
+            method(self, from, object);
         } else if self.depth(object) >= 4 {
             self.lexical(from, object);
         } else {
@@ -362,7 +371,7 @@ impl<'a> Renamer<'a> {
     /// gopls's `checkSelections`: that every selection of the field
     /// `from` and of a field or method named as the new name selects
     /// what it did.
-    fn selections(&mut self, from: ObjId, object: &'a Object) {
+    pub(super) fn selections(&mut self, from: ObjId, object: &'a Object) {
         if let Some(&used) = uses(&self.package, from).first()
             && !self.export(object, used)
         {
@@ -462,7 +471,7 @@ impl<'a> Renamer<'a> {
 
     /// Notes a line about the object `obj`, with the words `before`
     /// and `after` its kind, if it has a place.
-    fn about(&mut self, obj: ObjId, before: &str, after: &str) {
+    pub(super) fn about(&mut self, obj: ObjId, before: &str, after: &str) {
         if let Some(obj) = self.object(obj) {
             let kind = kind(self.package.store, obj);
             self.errorf(obj.pos, format!("{before}{kind}{after}"));
