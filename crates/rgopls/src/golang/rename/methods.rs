@@ -9,9 +9,9 @@ use gotypes::{
     lookup_field_or_method, method_set, type_string, unalias,
 };
 
+use super::super::objects::kind;
 use super::Unbuilt;
 use super::check::Renamer;
-use super::kinds::kind;
 use super::satisfy::{Constraint, constraints};
 
 /// gopls's `checkMethod` for the method `from`.

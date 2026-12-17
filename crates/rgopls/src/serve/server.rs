@@ -14,6 +14,7 @@ use lsptypes::{Failure, Value};
 
 use super::Setup;
 use super::client::{Level, Link};
+use super::codeaction;
 use super::diagnostics::Told;
 use super::folders::{self, Folder};
 use super::fresh::Fresh;
@@ -294,6 +295,7 @@ impl<W: Write + Send + 'static> Server<W> {
             "textDocument/documentHighlight" => highlight::highlights(self, params),
             "textDocument/definition" => definition::locations(self, params),
             "textDocument/typeDefinition" => definition::type_locations(self, params),
+            "textDocument/codeAction" => codeaction::actions(self, params),
             "textDocument/implementation" => implementation::locations(self, params),
             "textDocument/hover" => hover::shown(self, params),
             "textDocument/references" => references::locations(self, params),

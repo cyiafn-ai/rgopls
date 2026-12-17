@@ -6,8 +6,8 @@
 use std::borrow::Cow;
 
 use super::{
-    Prefix, UnquoteError, format_float, is_print, parse_bool, quote, quote_bytes, quote_rune,
-    unquote, unquote_bytes, unquote_char, unquote_first, unquote_prefix,
+    Prefix, UnquoteError, can_backquote, format_float, is_print, parse_bool, quote, quote_bytes,
+    quote_rune, unquote, unquote_bytes, unquote_char, unquote_first, unquote_prefix,
 };
 
 /// Bytes and text that belong together: a Go string and its quoted form, or
@@ -426,4 +426,32 @@ fn the_first_character_of_a_literal_is_as_long_as_go_reads_it() {
     assert_eq!(length(br"\U0010ffffb"), Ok(10));
     assert_eq!(length(b"\xffb"), Ok(1));
     assert_eq!(unquote_first(br"\q", b'`'), Err(UnquoteError::Syntax));
+}
+
+/// Upstream's `canbackquotetests`.
+#[test]
+fn raw_literals_hold_what_go_lets_them_hold() {
+    for byte in (0..32).chain([0x7f]) {
+        assert_eq!(can_backquote(&[byte]), byte == b'\t', "{byte}");
+    }
+    let yes: [&[u8]; 5] = [
+        br##"' !"#$%&'()*+,-./:;<=>?@[\]^_{|}~"##,
+        b"0123456789",
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+        b"abcdefghijklmnopqrstuvwxyz",
+        "\u{263a}".as_bytes(),
+    ];
+    for text in yes {
+        assert!(can_backquote(text), "{}", show(text));
+    }
+    let no: [&[u8]; 5] = [
+        b"`",
+        b"\x80",
+        b"a\xe0\xa0z",
+        "\u{feff}abc".as_bytes(),
+        "a\u{feff}z".as_bytes(),
+    ];
+    for text in no {
+        assert!(!can_backquote(text), "{}", show(text));
+    }
 }

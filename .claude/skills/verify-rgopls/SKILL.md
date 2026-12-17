@@ -18,7 +18,7 @@ it runs a session from `initialize` to `exit`, tells the editor the
 errors of types in the packages of a folder, and of the questions about
 Go code it answers these requests: the folding ranges, the selection ranges,
 the document symbols, the formatting and the highlights of a file,
-the definition, the type definition, the implementations and the renamings at a place, the references to what a place names and
+the definition, the type definition, the implementations, the renamings and the code actions at a place, the references to what a place names and
 the hover of a `return`, of an expression that is no name, of a
 constant expression, of a clause of a type switch and of a
 variable, a field, a function, a method, a constant, a label, a type,

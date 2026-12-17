@@ -2,44 +2,13 @@
 //! whether it is a method or of the scope of its package, and whether
 //! other packages can name it.
 
-use gotypes::{ObjId, ObjKind, Object, Store, Type, VarKind, unalias};
+use gotypes::{ObjId, ObjKind, Store, Type, VarKind, unalias};
+
+use super::super::objects::{is_method, package_level};
 
 use super::super::objectpath;
 use super::super::references::origin;
 use super::{Global, Target, Unbuilt};
-
-/// gopls's name for the kind of `object`: `objectKind`.
-pub(super) fn kind(store: &Store, object: &Object) -> &'static str {
-    match object.kind {
-        ObjKind::PkgName { .. } => "imported package name",
-        ObjKind::TypeName => "type",
-        ObjKind::Var {
-            kind: VarKind::Field,
-            ..
-        } => "field",
-        ObjKind::Var { .. } => "var",
-        ObjKind::Func { .. } if is_method(store, object) => "method",
-        ObjKind::Func { .. } => "func",
-        ObjKind::Const(_) => "const",
-        ObjKind::Label { .. } => "label",
-        ObjKind::Builtin(_) => "builtin",
-        ObjKind::Nil => "nil",
-    }
-}
-
-/// Whether `object` is a function with a receiver.
-pub(super) fn is_method(store: &Store, object: &Object) -> bool {
-    let Some(Type::Signature(at)) = object.typ.map(|typ| store.types.get(typ)) else {
-        return false;
-    };
-    matches!(object.kind, ObjKind::Func { .. }) && store.types.signature(at).recv.is_some()
-}
-
-/// Whether `object` is of the scope of its package.
-pub(super) fn package_level(store: &Store, object: &Object) -> bool {
-    let scope = object.pkg.and_then(|pkg| store.packages.get(pkg));
-    scope.is_some_and(|pkg| object.parent == Some(pkg.scope))
-}
 
 /// What other packages name `obj` by, if they can: gopls's object
 /// path of an exported object, which it leaves out for type

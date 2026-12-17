@@ -2,37 +2,10 @@
 //! the answers of gopls: rgopls refuses by name what it does not
 //! build yet, and gives gopls's answer everywhere else.
 
-use std::borrow::Cow;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use gosyntax::literal::unquote_bytes;
-
+use super::refused::{holds, id_of, is_refusal, lines};
 use super::sessions::answer;
-
-/// The lines of an answer, each a frame or another line as the
-/// recorder writes it.
-fn lines(text: &[u8]) -> Vec<Vec<u8>> {
-    let lines = text.split(|&byte| byte == b'\n').map(|line| {
-        if line.first() == Some(&b'"') {
-            unquote_bytes(line).map_or_else(|_| line.to_vec(), Cow::into_owned)
-        } else {
-            line.to_vec()
-        }
-    });
-    lines.collect()
-}
-
-/// Whether `text` holds `part`.
-fn holds(text: &[u8], part: &[u8]) -> bool {
-    text.windows(part.len()).any(|window| window == part)
-}
-
-/// What follows the last id of a frame.
-fn id_of(frame: &[u8]) -> Option<&[u8]> {
-    let key = b"\"id\":";
-    let at = frame.windows(key.len()).rposition(|window| window == key)?;
-    frame.get(at..)
-}
 
 /// `frame` with what gopls's conflict "would make it unexported"
 /// names at random written `$USE` and `$PKG`: the use, which gopls
@@ -144,7 +117,7 @@ fn same_or_refused(go: &[u8], got: &[u8], counts: &Counts) -> bool {
         if id_of(go).is_none() || id_of(go) != id_of(got) {
             return false;
         }
-        if holds(got, b"\"message\":\"rgopls: ") && holds(got, b"not built yet\"") {
+        if is_refusal(got) {
             refused += 1;
         } else if by_constraint(go) && by_constraint(got) {
             loose += 1;

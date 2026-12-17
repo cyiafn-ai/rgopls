@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod actions;
 mod checked;
 mod defs;
 #[cfg(unix)]
@@ -7,6 +9,7 @@ mod moves;
 mod places;
 mod progress;
 mod refs;
+mod refused;
 mod regroups;
 mod renames;
 #[cfg(unix)]

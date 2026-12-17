@@ -18,13 +18,13 @@ use std::collections::HashMap;
 
 use gocheck::FileInfo;
 use gosyntax::ast::{Expr, Id, Ident, Node, Pos};
-use gotypes::{ObjId, ObjKind, Object, Store, Type};
+use gotypes::{ObjId, ObjKind, Store};
 use protocol::{MapError, Range};
 
 use super::File;
 use super::find::{innermost, inspect};
 use super::objectpath;
-use super::objects;
+use super::objects::{self, is_method};
 
 /// Why a place has no references.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,15 +82,6 @@ fn objects_at(
     let tree = file.tree();
     let path = innermost(tree, file.src().len(), pos(start), pos(end));
     objects::at(tree, info, &path).map_err(|missing| Lost::Missing(missing.words(file)))
-}
-
-/// Whether `object` is a method: a function with a receiver.
-fn is_method(store: &Store, object: &Object) -> bool {
-    let signature = object.typ.map(|typ| store.types.get(typ));
-    let Some(Type::Signature(at)) = signature else {
-        return false;
-    };
-    matches!(object.kind, ObjKind::Func { .. }) && store.types.signature(at).recv.is_some()
 }
 
 /// What the selection `selection` in `file` names.

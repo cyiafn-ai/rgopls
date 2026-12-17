@@ -2,7 +2,9 @@
 //! declared at a selection: gopls's `renameReceivers`.
 
 use gosyntax::ast::{Id, Ident};
-use gotypes::{ObjId, ObjKind, Type, VarKind, unalias};
+use gotypes::{ObjId, ObjKind, Type, VarKind};
+
+use super::super::objects::recv_base;
 
 use super::doc::path_to;
 use super::{Edit, Package, Renamer, enclosing_func};
@@ -70,28 +72,7 @@ pub fn receivers(
 /// `method`: gopls's `RecvBase` and the methods of its origin.
 fn methods_beside(package: &Package<'_>, method: ObjId) -> Vec<ObjId> {
     let store = package.store;
-    let recv = store.objects.get(method).and_then(|method| {
-        let Type::Signature(sig) = store.types.get(method.typ?) else {
-            return None;
-        };
-        store.objects.get(store.types.signature(sig).recv?)?.typ
-    });
-    let Some(mut base) = recv.map(|recv| unalias(store, recv)) else {
-        return Vec::new();
-    };
-    if let Type::Pointer(elem) = store.types.get(base) {
-        base = unalias(store, elem);
-    }
-    let Type::Named(at) = store.types.get(base) else {
-        return Vec::new();
-    };
-    let mut named = store.types.named_at(at);
-    let orig = named
-        .and_then(|named| store.instances.get(named.inst?))
-        .map(|instance| instance.orig);
-    if let Some(Type::Named(at)) = orig.map(|orig| store.types.get(orig)) {
-        named = store.types.named_at(at);
-    }
+    let named = recv_base(store, method).and_then(|(_, at)| store.types.named_at(at));
     let Some(named) = named else {
         return Vec::new();
     };

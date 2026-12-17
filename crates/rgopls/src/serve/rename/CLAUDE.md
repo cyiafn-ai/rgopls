@@ -21,7 +21,8 @@ do is in `../CLAUDE.md`, under "Questions about a file".
   `Pending`, the edits of the packages gathered by file, sorted and
   each once, the lines of the conflicts, and the `WorkspaceEdit`
   with the files and directories a renaming moves or deletes
-  (`Operation`).
+  (`Operation`). The changes, their writer and `Operation` are
+  visible to all of `serve`, since code actions write edits too.
 
 ## Decisions
 

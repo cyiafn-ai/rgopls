@@ -26,11 +26,17 @@ pub enum Ability {
     RelatedInformation,
     /// It renames files that an edit of the workspace asks it to.
     RenameFiles,
+    /// It asks for the edits of a code action when it applies one:
+    /// gopls's `CodeActionResolveOptions` holds `edit`.
+    ResolveEdits,
+    /// It asks the user questions for a command: gopls's
+    /// `SupportedInteractiveInputTypes` holds a kind.
+    Dialogs,
 }
 
 impl Ability {
     /// Every ability.
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 11] = [
         Self::Configuration,
         Self::DynamicConfiguration,
         Self::DynamicWatchedFiles,
@@ -40,6 +46,8 @@ impl Ability {
         Self::HierarchicalSymbols,
         Self::RelatedInformation,
         Self::RenameFiles,
+        Self::ResolveEdits,
+        Self::Dialogs,
     ];
 
     /// Where the parameters of `initialize` announce the ability.
@@ -89,18 +97,45 @@ impl Ability {
                 "workspaceEdit",
                 "resourceOperations",
             ],
+            Self::ResolveEdits => &[
+                "capabilities",
+                "textDocument",
+                "codeAction",
+                "resolveSupport",
+                "properties",
+            ],
+            Self::Dialogs => &["capabilities", "experimental"],
         }
     }
 
     /// Whether the parameters `params` of `initialize` announce the
-    /// ability: a bool that is set, or for the operations on files a
-    /// list that holds `rename`.
+    /// ability: a bool that is set, or a list that holds `rename` for
+    /// the operations on files, `edit` for the resolved properties of
+    /// an editor that keeps data, and a string for the kinds of input.
     fn announced(self, params: Option<Value<'_, '_>>) -> bool {
-        if self != Self::RenameFiles {
-            return is_set(params, self.path());
-        }
         let listed = params.and_then(|params| params.at(self.path()));
-        listed.is_some_and(|listed| listed.items().any(|item| item.text() == "rename"))
+        let holds = |word: &str| {
+            listed.is_some_and(|listed| listed.items().any(|item| item.text() == word))
+        };
+        match self {
+            Self::RenameFiles => holds("rename"),
+            Self::ResolveEdits => {
+                holds("edit")
+                    && is_set(
+                        params,
+                        &["capabilities", "textDocument", "codeAction", "dataSupport"],
+                    )
+            }
+            Self::Dialogs => listed.and_then(Value::raw).is_some_and(asks),
+            Self::Configuration
+            | Self::DynamicConfiguration
+            | Self::DynamicWatchedFiles
+            | Self::WorkDoneProgress
+            | Self::RelativePatterns
+            | Self::LineFoldingOnly
+            | Self::HierarchicalSymbols
+            | Self::RelatedInformation => is_set(params, self.path()),
+        }
     }
 
     /// The bit of the ability in [`Options`].
@@ -115,8 +150,27 @@ impl Ability {
             Self::HierarchicalSymbols => 64,
             Self::RelatedInformation => 128,
             Self::RenameFiles => 256,
+            Self::ResolveEdits => 512,
+            Self::Dialogs => 1024,
         }
     }
+}
+
+/// Whether the experimental capabilities `raw` list a kind of input
+/// for `interactiveResolve`, which gopls takes for questions it can ask.
+fn asks(raw: &[u8]) -> bool {
+    let Ok(json::Value::Object(experimental)) = json::parse(raw) else {
+        return false;
+    };
+    let Some(json::Value::Object(interactive)) = experimental.get("interactiveResolve") else {
+        return false;
+    };
+    let Some(json::Value::Array(kinds)) = interactive.get("inputTypes") else {
+        return false;
+    };
+    kinds
+        .iter()
+        .any(|kind| matches!(kind, json::Value::String(_)))
 }
 
 /// What the editor can do. gopls's `ClientOptions`, and what its

@@ -118,6 +118,11 @@ highlights of a file.
   a name that other packages name, the packages that import it, asks
   `crate::golang::rename`, places the conflicts and writes the edits
   as a `WorkspaceEdit` of document changes.
+- `codeaction.rs` holds `textDocument/codeAction`: it reads the
+  kinds the request enables and the editor's abilities, checks the
+  package of the file only when a producer needs types, asks
+  `crate::golang::codeaction`, and writes the actions, or refuses
+  with the first producer that is not built.
 - `package_references.rs` is the references to a package by its
   name: the imports in the packages that import it and the package
   clauses of its files.

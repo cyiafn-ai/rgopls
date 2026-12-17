@@ -23,7 +23,8 @@ can do, and asks here. An answer that needs types is handed what
   `golang.FoldingRange`.
 - `enclosing.rs` is `path`, the nodes that enclose a part of a file,
   innermost first: `astutil.PathEnclosingInterval` of x/tools, which
-  many answers of gopls start from.
+  many answers of gopls start from, and `description`, x/tools'
+  `NodeDescription` of an expression.
 - `selection.rs` is `ranges`, the selection ranges at one position:
   the ranges of the nodes of `path` there, as gopls's
   `server.SelectionRange` makes them.
@@ -31,7 +32,7 @@ can do, and asks here. An answer that needs types is handed what
   `golang.DocumentSymbols`.
 - `find.rs` is `innermost`, the nodes from the file down to the
   innermost one that holds a part of the text: `Cursor.FindByPos` of
-  x/tools, which gopls's newer answers start from. It differs from
+  x/tools, and `select`, x/tools' `astutil.Select`, which gopls's newer answers start from. It differs from
   `enclosing::path` in that tokens are no children and comments are.
   `inspect` there is Go's `ast.Inspect`, and `function` the type and
   body of a node that is a function.
@@ -68,6 +69,8 @@ can do, and asks here. An answer that needs types is handed what
   gopls's `golang.References` as far as one file and its types say.
 - `rename/` is renaming: gopls's `golang.PrepareRename` and
   `golang.Rename` as far as one checked package says.
+- `codeaction/` is the code actions of a part of a file: which of
+  gopls's producers apply and what they offer.
 - `fmtstr.rs` is `parse`, the directives of a format string with the
   arguments they format: `internal/fmtstr` of x/tools, as far as the
   highlights need it.

@@ -28,7 +28,7 @@ pub(super) fn written_prepared(prepared: &Prepared) -> String {
 }
 
 /// The edits of a renaming, by the URI of the file they change.
-pub(super) type Changes = BTreeMap<String, Vec<(Range, String)>>;
+pub(in crate::serve) type Changes = BTreeMap<String, Vec<(Range, String)>>;
 
 /// The edits of a renaming in the files of the packages it went
 /// through, by the URI of each: the file as it was read, and the
@@ -124,7 +124,7 @@ pub(super) fn conflicted<W>(server: &Server<W>, place: usize, conflicts: &[Confl
 /// it has not opened. gopls lists the files in the order of a Go
 /// map; this lists them by their URIs. The `operations` come after
 /// them, in their order.
-pub(super) fn written_changes<W>(
+pub(in crate::serve) fn written_changes<W>(
     server: &Server<W>,
     changes: &Changes,
     operations: &[Operation],
@@ -169,7 +169,7 @@ pub(super) fn written_changes<W>(
 /// A change to a file or a directory of a `WorkspaceEdit`, after its
 /// edits.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Operation {
+pub(in crate::serve) enum Operation {
     /// The file or directory at the first URI moves to the second.
     Rename(String, String),
     /// The directory at the URI goes.

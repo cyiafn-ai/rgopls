@@ -6,7 +6,7 @@
 
 mod global;
 mod package;
-mod written;
+pub(super) mod written;
 
 use std::io::Write;
 use std::sync::Arc;
