@@ -28,6 +28,11 @@ once, so one unbuilt producer refuses every answer there.
   nothing.
 - `extract.rs` is extract function, method, variable, constant,
   every occurrence of them, and to a new file.
+- `variable.rs` is the fix of extract variable and constant, of one
+  expression or every occurrence: where the declaration goes, its
+  names and its text.
+- `insert.rs` is where the declaration of an extracted variable goes
+  in a function body: gopls's `stmtToInsertVarBefore`.
 - `same.rs` is `astutil.Equal` with the test of names that extract
   of every occurrence uses, and `occurrences`.
 - `inline.rs` is inline a call and inline a variable.
@@ -47,3 +52,14 @@ gopls facts:
   range, and needs the call's `(` on the line where the range starts.
 - Remove a parameter needs a package without parse or type errors in
   any compiled file.
+- Extract variable prints its declaration with `format.Node`, whose
+  output depends on the lines of the expression and not on its
+  columns. `variable.rs` writes the declaration with the text of the
+  expression, parses it and prints the new tree, so the lines stay.
+- The positions of scopes and objects in the store are those of the
+  package's row: the file's own positions plus the start of its file
+  scope. `variable.rs` lifts and lowers between the two.
+- gopls panics (index out of range) when it extracts every occurrence
+  of an expression in the signature of a function declaration, and
+  in a function declaration without a body; rgopls refuses both by
+  name.

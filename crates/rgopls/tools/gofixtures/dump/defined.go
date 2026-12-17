@@ -513,8 +513,8 @@ func definedSession(rng *rand.Rand, method string) []step {
 	if method == "codeAction/resolve" {
 		steps = viewed([]string{"defs"}, `"diagnosticsDelay":"1h"`, actionCaps)
 		steps[0] = tool(typedLists(packages))
-		texts["defs/e.go"] = append(texts["defs/e.go"], resolveKinds, resolveKinds)
-		texts["defs/o.go"] = append(texts["defs/o.go"], resolveKinds)
+		texts["defs/e.go"] = append(texts["defs/e.go"], resolveKinds, extractKinds)
+		texts["defs/o.go"] = append(texts["defs/o.go"], resolveKinds, extractKinds)
 	}
 	if method == "textDocument/codeAction" {
 		steps = viewed([]string{"defs"}, `"diagnosticsDelay":"1h"`, pick(rng, []string{actionCaps, actionCaps, `"capabilities":{}`}))

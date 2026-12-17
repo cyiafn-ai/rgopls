@@ -2,6 +2,11 @@
 # `tests/marker.rs` holds rgopls to the list. A name here has to be in
 # `crates/marker/ported.txt`, the tests that gopls itself passes.
 codeaction/change_quote.txt
+codeaction/extract_variable-67905.txt
+codeaction/extract_variable-if.txt
+codeaction/extract_variable-inexact.txt
+codeaction/extract_variable-toplevel.txt
+codeaction/extract_variable_all_resolve.txt
 codeaction/grouplines.txt
 codeaction/inline-lhs-var.txt
 codeaction/inline-var-77543.txt

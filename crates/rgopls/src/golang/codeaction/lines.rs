@@ -196,7 +196,7 @@ pub(super) fn lines(ask: &Ask<'_>, kind: &'static str) -> Vec<Action> {
 }
 
 /// The white space that starts the line of `pos` in `file`.
-fn indent_of(file: &File, pos: Pos) -> String {
+pub(super) fn indent_of(file: &File, pos: Pos) -> String {
     let src = file.src();
     let start = file.line_start(file.line(pos)).map_or(0, Pos::offset);
     let line = src.get(start..).unwrap_or_default();

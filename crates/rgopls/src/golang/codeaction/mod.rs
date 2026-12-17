@@ -11,12 +11,14 @@ mod fill;
 pub mod fixes;
 mod imports;
 mod inline;
+mod insert;
 mod invert;
 mod lines;
 mod params;
 mod rewrite;
 mod same;
 mod source;
+mod variable;
 
 pub use imports::unparsed;
 
@@ -283,13 +285,18 @@ impl Ask<'_> {
 
     /// The nodes from the file down to `node`, a node of the file.
     fn ancestors(&self, node: Node) -> Vec<Node> {
-        let tree = self.file.tree();
-        let (start, end) = (tree.pos(node), tree.end(node));
-        let mut path = super::find::innermost(tree, self.file.src().len(), start, end);
-        let at = path.iter().rposition(|&one| one == node);
-        path.truncate(at.map_or(0, |at| at + 1));
-        path
+        ancestors(self.file, node)
     }
+}
+
+/// The nodes from `file` down to `node`, a node of the file.
+fn ancestors(file: &File, node: Node) -> Vec<Node> {
+    let tree = file.tree();
+    let (start, end) = (tree.pos(node), tree.end(node));
+    let mut path = super::find::innermost(tree, file.src().len(), start, end);
+    let at = path.iter().rposition(|&one| one == node);
+    path.truncate(at.map_or(0, |at| at + 1));
+    path
 }
 
 impl std::fmt::Debug for Ask<'_> {

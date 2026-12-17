@@ -33,12 +33,16 @@ mod trim;
 
 use std::collections::HashMap;
 
-use gosyntax::ast::{Comment, CommentGroup, DeclId, ExprId, Id, Node, Pos, Tree, TypeSpec};
+use gosyntax::ast::{
+    Comment, CommentGroup, DeclId, ExprId, Id, Node, Pos, Stmt, StmtId, Tree, TypeSpec,
+};
 use gosyntax::scanner::line_column;
 use gosyntax::token::Token;
 
 use deep::Stack;
-pub use deep::{TooDeep, print, print_bare, print_decl, print_expr, print_file, print_type_spec};
+pub use deep::{
+    TooDeep, print, print_bare, print_decl, print_expr, print_file, print_stmt, print_type_spec,
+};
 use space::Pending;
 use tabwriter::{Flags, Layout, Sink as _, Writer};
 use trim::Trimmer;
@@ -352,6 +356,9 @@ pub enum Root<'src> {
     /// One type spec without its comments, and without the comments
     /// of the file as [`Root::Expr`] has it.
     TypeSpec(Id<TypeSpec>),
+    /// One statement, without the comments of the file as
+    /// [`Root::Expr`] has it.
+    Stmt(StmtId),
 }
 
 /// Prints `root` within the stack that `stack` allows. `None` when
@@ -364,11 +371,11 @@ fn attempt<'src>(
 ) -> Option<Vec<u8>> {
     let sorted = match root {
         Root::File(sorted) => sorted,
-        Root::Expr(_) | Root::Bare(_) | Root::Decl(_) | Root::TypeSpec(_) => None,
+        Root::Expr(_) | Root::Bare(_) | Root::Decl(_) | Root::TypeSpec(_) | Root::Stmt(_) => None,
     };
     let length = match root {
         Root::File(_) => source.src.len(),
-        Root::Expr(_) | Root::Bare(_) | Root::Decl(_) | Root::TypeSpec(_) => 64,
+        Root::Expr(_) | Root::Bare(_) | Root::Decl(_) | Root::TypeSpec(_) | Root::Stmt(_) => 64,
     };
     let lines = sorted.map_or(source.lines, Sorted::lines);
     let mut p = Printer::new(config, Source { lines, ..source }, length + length / 4);
@@ -393,6 +400,13 @@ fn attempt<'src>(
         Root::Expr(x) | Root::Bare(x) => exprs::expr(&mut p, x),
         Root::Decl(d) => decls::undocumented(&mut p, d),
         Root::TypeSpec(s) => decls::uncommented(&mut p, s),
+        Root::Stmt(s) => {
+            // A labeled statement takes back one level of indentation.
+            if let Stmt::Labeled(_) = s.kind() {
+                p.indent = 1;
+            }
+            stmts::stmt(&mut p, s, false);
+        }
     }
     if p.stack.is_spent() {
         return None;

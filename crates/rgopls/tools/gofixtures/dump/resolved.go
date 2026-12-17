@@ -80,13 +80,167 @@ func conds(a, b int, ok bool, s []int, m map[int]bool) int {
 }
 `
 
+// extractKinds is a text for e.go with expressions to extract in each
+// place gopls tells apart: chains of if and else if, switches and type
+// switches with init statements, for headers, clauses of a select,
+// labels, function literals, local types, calls with two results,
+// constants, names already taken, declarations at the top level and
+// expressions over several lines. No signature has a value in it:
+// gopls panics when it extracts every occurrence of one.
+const extractKinds = `package def
+
+import "example.com/defs/lib"
+
+func exTwo(s string) (int, error) { return len(s), nil }
+
+func exStr(v any) string { return "" }
+
+const exLength = len("hello") + 2
+
+var exSlice = append([]int{}, 1, 2, 3)
+
+type exSHA [32]byte
+
+var newVar1 = 7
+
+var exFunc = func() int { return 1 + 2 }
+
+var exFunc2 = func() int {
+	const k = 3 * 4
+	return k + 3*4
+}
+
+type exPoint struct {
+	X, Y int
+	name string
+}
+
+func exSig(a []int, b int) (int, error) {
+	_ = a[0] + b
+	return exTwo(lib.New("s").Name)
+}
+
+func exIfs(x, y int, s []int) int {
+	if x > 0 {
+		x = y + 1
+	} else if y+1 > 2 {
+		x = y + 1
+	} else if z := x * 2; z > y+1 {
+		return z + 1
+	}
+	if v := y + 1; v > 0 {
+		return v * 2
+	}
+	for i := x + 1; i < len(s); i += y + 1 {
+		x += s[i] * 2
+	}
+	for _, e := range s {
+		x += e * 2
+	}
+	return x * 2
+}
+
+func exSwitch(x int, v any) int {
+	switch y := x + 1; y {
+	case x + 1:
+		return y + 1
+	case 3:
+		return x + 1
+	}
+	switch x + 1 {
+	case 1, 2:
+		x = x * 2
+	default:
+		x = x * 2
+	}
+	switch w := v.(type) {
+	case int:
+		return w + 1
+	case string:
+		return len(w) + 1
+	}
+	switch r := exStr(v); len(r) {
+	case 0:
+		return len(r)
+	}
+	return x
+}
+
+func exScopes(n int) (int, error) {
+	newVar := n * 3
+	{
+		a := n * 3
+		{
+			b := n * 3
+			_ = b
+		}
+		_ = a
+	}
+	v, err := exTwo("12")
+	type local struct{ v int }
+	l := local{v: n * 3}
+	_ = l.v + newVar
+	p := exPoint{X: 1, Y: 2,
+		name: "p"}
+	m := map[string]int{
+		"a":  1,
+		"bb": 2,
+	}
+	q := exPoint{
+		X: 1,
+		Y: 2,
+	}
+	f := func(a, b int) int {
+		return a*b + n*3
+	}
+	t := n*3 +
+		n*4 /* four */ +
+		n*5
+	_, _, _, _ = p, m, q.X, t
+	return f(v, 2) + len(m), err
+}
+
+func exLabels(c chan int, s []int) int {
+	total := 0
+loop:
+	for i := range s {
+		switch s[i] * 2 {
+		case 0:
+			break loop
+		}
+		total += s[i] * 2
+	}
+	select {
+	case v := <-c:
+		total += v * 2
+	default:
+		total += len(s) * 2
+	}
+	go exStr(total * 2)
+	defer exStr(total * 2)
+	*(&total) = total * 2
+	total++
+	return total * 2
+}
+
+func exConst() float64 {
+	const big = 1 << 10
+	x := float64(big) * 0.5
+	y := !false && true
+	_ = y
+	_ = lib.Count*2 + lib.Count*2
+	return x + 1e3 + float64(len("abc"))
+}
+`
+
 // resolveFixes are the fixes of the requests of random sessions that
 // resolve code actions: mostly those that are built, and some that
 // are not or that gopls does not have.
 var resolveFixes = []string{
 	"split_lines", "split_lines", "join_lines", "join_lines",
 	"invert_if_condition", "invert_if_condition",
-	"extract_variable", "unusedparams", "no_such_fix",
+	"extract_variable", "extract_variable", "extract_variable_all",
+	"extract_variable_all", "unusedparams", "no_such_fix",
 }
 
 // resolveAt asks to resolve a code action whose data is the command
@@ -112,9 +266,10 @@ func resolveWith(id any, members string) step {
 }
 
 // resolvedSeeds are sessions in which an editor resolves code
-// actions, in two parts that each fit a file of the gate: the
-// requests that test the rules of the request, and the fixes at
-// every node of resolveKinds.
+// actions, in parts that each fit a file of the gate: the requests
+// that test the rules of the request, the fixes of lines and ifs at
+// every node of resolveKinds, and the extractions at every node of
+// extractKinds.
 func resolvedSeeds(part int) [][]step {
 	stop := call("s", "shutdown")
 	never := `"diagnosticsDelay":"1h"`
@@ -127,14 +282,31 @@ func resolvedSeeds(part int) [][]step {
 		return session
 	}
 	var seeds [][]step
-	if part == 1 {
+	if part > 0 {
 		var steps []step
-		for i, fix := range []string{"split_lines", "join_lines", "invert_if_condition"} {
-			steps = append(steps, nodeAsks(1000*(i+1), resolveKinds, func(id int, span string) step { return resolveAt(id, e, span, fix) })...)
+		fixes, text, opening := []string{"split_lines", "join_lines", "invert_if_condition"}, resolveKinds, kinds
+		if part == 2 {
+			// Extract one expression, also in a signature, where gopls
+			// panics for every occurrence.
+			fixes, text = []string{"extract_variable"}, extractKinds+"\nfunc exArr(a [4]int) {}\n"
+		}
+		if part >= 3 {
+			fixes, text = []string{"extract_variable_all"}, extractKinds
+		}
+		if part >= 2 {
+			opening = opened(1000001, e, "go", 1, text)
+		}
+		for i, fix := range fixes {
+			steps = append(steps, nodeAsks(1000*(i+1), text, func(id int, span string) step { return resolveAt(id, e, span, fix) })...)
+		}
+		// Every occurrence takes two files of the gate.
+		if part >= 3 {
+			half := len(steps) / 2
+			steps = [][]step{steps[:half], steps[half:]}[part-3]
 		}
 		for len(steps) > 0 {
 			n := min(len(steps), 100)
-			seeds = append(seeds, with(append([]step{clean, kinds}, append(steps[:n:n], stop)...)...))
+			seeds = append(seeds, with(append([]step{clean, opening}, append(steps[:n:n], stop)...)...))
 			steps = steps[n:]
 		}
 		return seeds
@@ -162,7 +334,7 @@ func resolvedSeeds(part int) [][]step {
 		resolveAt(15, e, k("fmt.Println(a, b", 0), "join_lines"),
 		resolveAt(16, e, k("if a == b", 0), "split_lines"),
 		resolveWith(17, `"title":"T","kind":"","data":{"title":"D","command":"gopls.apply_fix","arguments":[{"Fix":"split_lines","Location":{"uri":"`+uriOf(e)+`","range":{"start":{"line":99,"character":0},"end":{"line":99,"character":0}}},"ResolveEdits":true}]}`),
-		resolveAt(18, e, k("len(c)", 0)+"-"+k("len(c)", 6), "extract_variable"),
+		resolveAt(18, e, k("len(c)", 0)+"-"+k("len(c)", 6), "extract_function"),
 		resolveAt(19, e, k("a int, b", 0), "unusedparams"),
 		resolveWith(20, `"title":"T","data":{"title":"D","command":"gopls.add_test","arguments":[`+location+`]}`),
 		resolveWith(21, `"title":"T","diagnostics":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"message":"m"}],"data":null`),

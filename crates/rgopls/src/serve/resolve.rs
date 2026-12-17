@@ -13,6 +13,7 @@ use lsptypes::{TypeId, Value};
 use protocol::Range;
 
 use super::checking;
+use super::codeaction;
 use super::location;
 use super::lookup::{self, Read};
 use super::overlay::Overlay;
@@ -20,6 +21,7 @@ use super::rename::written::{Changes, written_changes};
 use super::server::Server;
 use super::sync;
 use crate::golang::File;
+use crate::golang::codeaction::Typed;
 use crate::golang::codeaction::fixes::{self, Fixed, Fixer};
 use crate::kind::Kind;
 
@@ -196,31 +198,49 @@ fn applied<W: Write + Send>(
     }
     // gopls finds the package of the file before it runs any fixer, so
     // an unbuilt one is refused after the loads that takes.
-    if let Err(error) = checking::held(server, place, args.uri) {
-        if error.message.starts_with("rgopls:") {
-            return Err(error);
-        }
-        return Ok(Resolved::Command);
-    }
+    let held = match checking::held(server, place, args.uri) {
+        Ok(held) => held,
+        Err(error) if error.message.starts_with("rgopls:") => return Err(error),
+        Err(_) => return Ok(Resolved::Command),
+    };
     if fixer == Fixer::Unbuilt {
         return Err(refused(&format!("with the fix {}", args.fix)));
     }
+    let server = &*server;
+    let (Some(view), Some(info)) = (server.views.get(place), held.info()) else {
+        return Err(ResponseError::new(0, checking::UNCHECKED.to_owned()));
+    };
+    let typed = Typed {
+        info,
+        store: view.typed.store(),
+        pkg: held.pkg(),
+        package: held.package(),
+        flawed: codeaction::flawed(server, &held),
+    };
     let edits_of = |file: &File| {
         let span = file.positions(args.range).ok()?;
-        let made = fixes::fixed(args.fix, file, span).ok()?;
-        let Fixed::Edits(edits) = made else {
-            return None;
+        let made = match fixes::fixed(args.fix, file, typed, span) {
+            Ok(Fixed::Edits(edits)) => edits,
+            Ok(Fixed::Failed(_)) => return Some(Ok(None)),
+            Err(unbuilt) => return Some(Err(unbuilt)),
         };
         let lines = server.session.overlay(args.uri).map(Overlay::lines);
         let mapper = location::mapper(file.given(), lines);
-        let ranges = edits.into_iter().map(|edit| {
+        let ranges = made.into_iter().map(|edit| {
             let range = mapper.offset_range(edit.start.offset(), edit.end.offset());
             range.ok().map(|range| (range, edit.new))
         });
-        ranges.collect::<Option<Vec<_>>>()
+        Some(Ok(ranges.collect::<Option<Vec<_>>>()))
     };
-    let Read::Go(Some(edits)) = lookup::parse_go(server, args.uri, edits_of) else {
-        return Ok(Resolved::Command);
+    let edits = match lookup::parse_go(server, args.uri, edits_of) {
+        Read::Go(Some(Ok(Some(edits)))) => edits,
+        Read::Go(Some(Err(unbuilt))) => {
+            return Err(refused(&format!(
+                "with the fix {} on {}",
+                args.fix, unbuilt.0
+            )));
+        }
+        Read::Go(_) | Read::Other(_) | Read::Unread(_) => return Ok(Resolved::Command),
     };
     let mut changes = Changes::new();
     if !edits.is_empty() {

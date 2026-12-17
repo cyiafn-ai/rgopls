@@ -1027,6 +1027,9 @@ func seedGroups() map[string][][][]step {
 		"actionedt":      {actionedSeeds(2)},
 		"resolved":       {resolvedSeeds(0)},
 		"resolvedn":      {resolvedSeeds(1)},
+		"resolvedx":      {resolvedSeeds(2)},
+		"resolvedxa":     {resolvedSeeds(3)},
+		"resolvedxb":     {resolvedSeeds(4)},
 		"swept":          {referencedTokenSeeds(false)},
 		"sweptlib":       {referencedTokenSeeds(true)},
 	}
