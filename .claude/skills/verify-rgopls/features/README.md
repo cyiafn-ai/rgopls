@@ -104,7 +104,7 @@ files beside the code.
   inside a package, with conflicts, package clauses and refusals;
   `textDocument/codeAction` with the kinds it offers and those
   it refuses; and `codeAction/resolve` with the edits of split and
-  joined lines and an inverted `if`.
+  joined lines, an inverted `if` and extracted variables.
 - [References](./references.md): `textDocument/references` on names
   of the file, of its package and of an imported package, on the
   name of an import and on the package name, with the declarations

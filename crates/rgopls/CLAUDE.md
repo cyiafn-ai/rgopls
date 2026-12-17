@@ -145,8 +145,9 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   actioned > FILE` 5,000 in which it asks for code actions (the
   same, with the text of `dump/actioned.go` among the texts, and the
   seeds there), and `record.sh resolved > FILE` 5,000 in which it
-  resolves code actions of random fixes (the same, with the text of
-  `dump/resolved.go` among the texts, and the seeds there).
+  resolves code actions of random fixes (the same, with the texts of
+  `dump/resolved.go` among the texts, and the seeds there, which
+  split lines, invert ifs and extract variables at every node).
   `record.sh highlight > FILE` records what gopls highlights for the
   selections of 3,000 such files, each a package of its own
   (`dump/highlight.go`, with the seeds in `dump/highlightseeds.go`),

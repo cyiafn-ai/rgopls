@@ -76,8 +76,9 @@ checks: a list of places, each a file and a range, or `null`.
   where a producer it has not built would answer: filling a struct
   literal or a switch, diagnostics, and organizing imports that
   change. `codeAction/resolve` runs the fix in an action's `data`
-  and answers its edits for split lines, joined lines and an
-  inverted `if`, and answers with the command where gopls's run
+  and answers its edits for split lines, joined lines, an inverted
+  `if` and extract variable or constant, of one expression or of
+  every occurrence, and answers with the command where gopls's run
   fails; other fixes and commands answer `rgopls: resolving code
   actions with <what> is not built yet`. Running a command with
   `workspace/executeCommand` is not built.
@@ -290,10 +291,14 @@ split lines in the parameters of `pick`: three edits of `d.go`
 the line break and its tabs become `, `. Id 4, invert the `if`: the
 condition becomes `a >= b` and the two blocks swap. Id 5, a fix gopls
 does not have: the action with its `command` in place of `data`.
-`codeactions-resolve-same` prints `same: 14 lines, the last is "exit
-code 0"`. In `codeactions-refused`, id 6, a resolve of extract
-variable: code 0, `rgopls: resolving code actions with the fix
-extract_variable is not built yet`.
+Id 6, extract variable on `a < b`: `newVar := a < b` and a line
+break with a tab inserted before the `if`, and `newVar` in place of
+the condition. Id 7, extract every occurrence of `a`: `newVar := a`
+before the `if`, and `newVar` at each use of `a` in the body, `a++`
+among them. `codeactions-resolve-same` prints `same: 16 lines, the
+last is "exit code 0"`. In `codeactions-refused`, id 6, a resolve of
+extract function: code 0, `rgopls: resolving code actions with the
+fix extract_function is not built yet`.
 
 Expect, in `definitions-disk`, for id 2, on `Name` in the file on
 disk: `lib/l.go`, `4:4`-`4:8`. `definitions-same-disk` prints `same:

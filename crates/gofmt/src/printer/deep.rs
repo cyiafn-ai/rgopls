@@ -9,7 +9,7 @@
 use std::error::Error;
 use std::{fmt, mem, ptr, thread};
 
-use gosyntax::ast::{DeclId, ExprId, Id, Node, Tree, TypeSpec, children};
+use gosyntax::ast::{DeclId, ExprId, Id, Node, StmtId, Tree, TypeSpec, children};
 
 use super::{Root, Source, attempt};
 use crate::Config;
@@ -170,6 +170,19 @@ pub fn print_type_spec(
     s: Id<TypeSpec>,
 ) -> Result<Vec<u8>, TooDeep> {
     print(config, source, Root::TypeSpec(s))
+}
+
+/// Go's `Config.Fprint` for an `ast.Stmt`.
+///
+/// That is the statement `s` of the file of `source` alone, as gopls
+/// prints a statement it makes. The comments of the file are left out,
+/// as for [`print_expr`].
+///
+/// # Errors
+///
+/// [`TooDeep`], as [`print_file`].
+pub fn print_stmt(config: Config, source: Source<'_>, s: StmtId) -> Result<Vec<u8>, TooDeep> {
+    print(config, source, Root::Stmt(s))
 }
 
 /// What Go's `Config.Fprint` writes for `root`.

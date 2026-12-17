@@ -194,7 +194,7 @@ fn go<W: Write + Send>(server: &mut Server<W>, place: usize, request: &Request<'
 /// Whether a file of the package of `held` has a syntax error or the
 /// package a type error, as gopls's `ParseErrors` and `TypeErrors`
 /// say. A file that cannot be read counts as one with an error.
-fn flawed<W>(server: &Server<W>, held: &Held) -> bool {
+pub(super) fn flawed<W>(server: &Server<W>, held: &Held) -> bool {
     if !held.checked().errors.is_empty() {
         return true;
     }

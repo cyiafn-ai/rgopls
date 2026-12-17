@@ -104,7 +104,7 @@ fn the_seeds_that_resolve_code_actions_get_the_answers_of_gopls() {
     let refusals = [
         "with more than a title, a kind and data",
         "with the command gopls.add_test",
-        "with the fix extract_variable",
+        "with the fix extract_function",
         "with the fix unusedparams",
     ];
     let refused = refusals.into_iter().map(words).collect();
@@ -118,4 +118,18 @@ fn the_seeds_that_resolve_fixes_at_every_node_get_the_edits_of_gopls() {
         compared(include_bytes!("resolvedn.tsv")),
         (Ok(8), Refused::new())
     );
+}
+
+/// Extract variable and extract constant at every node of a file with
+/// each place gopls tells apart, of one expression and of every
+/// occurrence.
+#[test]
+fn the_seeds_that_extract_at_every_node_get_the_edits_of_gopls() {
+    for (seeds, sessions) in [
+        (&include_bytes!("resolvedx.tsv")[..], 7),
+        (&include_bytes!("resolvedxa.tsv")[..], 4),
+        (&include_bytes!("resolvedxb.tsv")[..], 4),
+    ] {
+        assert_eq!(compared(seeds), (Ok(sessions), Refused::new()));
+    }
 }

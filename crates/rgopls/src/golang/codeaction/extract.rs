@@ -2,12 +2,14 @@
 //! `canExtractFunction`, `canExtractVariable` and
 //! `selectedToplevelDecls`.
 
-use gocheck::Mode;
+use gocheck::{FileInfo, Mode};
 use gosyntax::ast::{CommentGroup, Decl, Expr, ExprId, Node, Pos, Spec, Stmt, Tree};
 use gosyntax::token::Token;
 
+use super::super::File;
 use super::super::enclosing::description;
-use super::{Action, Argument, Ask, Command, How, Typed, fix, func_decl, same};
+use super::super::find::select;
+use super::{Action, Argument, Ask, Command, How, Typed, ancestors, fix, func_decl, same};
 
 /// "Extract function" or "Extract method", for a selection of
 /// statements in a function declaration: gopls's `canExtractFunction`.
@@ -42,11 +44,15 @@ pub(super) fn function(ask: &Ask<'_>, kind: &'static str) -> Vec<Action> {
 
 /// An expression, the nodes from the file down to it, and whether it
 /// is a constant.
-type Extractable = (ExprId, Vec<Node>, bool);
+pub(super) type Extractable = (ExprId, Vec<Node>, bool);
 
 /// Whether `x` is on the left of the assignment or among the names of
-/// the value spec `parent` is.
-fn assigned(tree: &Tree, parent: Option<&Node>, x: ExprId) -> bool {
+/// the value spec that the last but one of `ancestors` is.
+fn assigned(tree: &Tree, ancestors: &[Node], x: ExprId) -> bool {
+    let parent = ancestors
+        .len()
+        .checked_sub(2)
+        .and_then(|at| ancestors.get(at));
     if let Some(&Node::Stmt(stmt)) = parent
         && let Stmt::Assign(assign) = stmt.kind()
     {
@@ -61,48 +67,59 @@ fn assigned(tree: &Tree, parent: Option<&Node>, x: ExprId) -> bool {
     false
 }
 
-/// The expression the selection is, if gopls can extract it:
-/// `canExtractVariable` for the one expression.
-fn extractable(ask: &Ask<'_>, typed: Typed<'_>) -> Option<Extractable> {
-    let (start, end) = ask.span;
+/// The expression the selection `span` of `file` is, if gopls can
+/// extract it: `canExtractVariable` for the one expression.
+pub(super) fn extractable(file: &File, span: (Pos, Pos), info: &FileInfo) -> Option<Extractable> {
+    let (start, end) = span;
     if start == end {
         return None;
     }
-    let (first, last) = ask.select().1?;
+    let (first, last) = select(file.tree(), file.src().len(), start, end).1?;
     let Node::Expr(x) = first else {
         return None;
     };
     if first != last {
         return None;
     }
-    let ancestors = ask.ancestors(first);
+    let ancestors = ancestors(file, first);
     let import =
         |node: &Node| matches!(node, Node::Spec(spec) if matches!(spec.kind(), Spec::Import(_)));
     if ancestors.iter().any(import) {
         return None;
     }
-    let found = typed.info.type_of(x)?;
+    let found = info.type_of(x)?;
     let value = matches!(
         found.mode,
         Mode::Constant | Mode::Variable | Mode::Value | Mode::CommaErr
     );
-    if !value {
-        return None;
-    }
-    let parent = ancestors
-        .len()
-        .checked_sub(2)
-        .and_then(|at| ancestors.get(at));
-    if assigned(ask.file.tree(), parent, x) {
+    if !value || assigned(file.tree(), &ancestors, x) {
         return None;
     }
     Some((x, ancestors, found.value.is_some()))
 }
 
+/// The expressions of the body of the function declaration around
+/// `x` that are the same as `x`, which `ancestors` leads to, if gopls
+/// can extract them all: `canExtractVariable` for every occurrence.
+pub(super) fn occurrences(
+    file: &File,
+    info: &FileInfo,
+    (x, ancestors): (ExprId, &[Node]),
+) -> Option<Vec<ExprId>> {
+    let (tree, src) = (file.tree(), file.src());
+    let decl = ancestors.iter().rev().find_map(|&node| func_decl(node));
+    let body = decl.and_then(|decl| tree.get(decl).body)?;
+    let found = same::occurrences(tree, src, info, (x, body));
+    let lhs = found
+        .iter()
+        .any(|&one| assigned(tree, &super::ancestors(file, Node::Expr(one)), one));
+    (!lhs).then_some(found)
+}
+
 /// "Extract variable" or "Extract constant", for a selection of one
 /// expression with a value, as `kind` asks.
 pub(super) fn variable(ask: &Ask<'_>, typed: Typed<'_>, kind: &'static str) -> Vec<Action> {
-    let Some((_, _, constant)) = extractable(ask, typed) else {
+    let Some((_, _, constant)) = extractable(ask.file, ask.span, typed.info) else {
         return Vec::new();
     };
     if (kind == "refactor.extract.constant") != constant {
@@ -120,29 +137,17 @@ pub(super) fn variable(ask: &Ask<'_>, typed: Typed<'_>, kind: &'static str) -> V
 /// with a value that a function body has more than once, as `kind`
 /// asks for a constant or not: `canExtractVariable` for them all.
 pub(super) fn every(ask: &Ask<'_>, typed: Typed<'_>, kind: &'static str) -> Vec<Action> {
-    let Some((x, ancestors, _)) = extractable(ask, typed) else {
+    let Some((x, ancestors, _)) = extractable(ask.file, ask.span, typed.info) else {
         return Vec::new();
     };
-    let (tree, src) = (ask.file.tree(), ask.file.src());
-    let decl = ancestors.iter().rev().find_map(|&node| func_decl(node));
-    let Some(body) = decl.and_then(|decl| tree.get(decl).body) else {
-        return Vec::new();
-    };
-    let found = same::occurrences(tree, src, typed.info, (x, body));
+    let found = occurrences(ask.file, typed.info, (x, &ancestors)).unwrap_or_default();
     let Some(&first) = found.first() else {
         return Vec::new();
     };
-    let lhs = found.iter().any(|&one| {
-        let ancestors = ask.ancestors(Node::Expr(one));
-        let parent = ancestors
-            .len()
-            .checked_sub(2)
-            .and_then(|at| ancestors.get(at));
-        assigned(tree, parent, one)
-    });
-    if found.len() <= 1 || lhs {
+    if found.len() <= 1 {
         return Vec::new();
     }
+    let (tree, src) = (ask.file.tree(), ask.file.src());
     let constant = typed
         .info
         .type_of(first)
