@@ -461,3 +461,19 @@ fn parsing_and_writing_agree_with_go_on_fixtures() {
         disagreements.len()
     );
 }
+
+#[test]
+fn raw_messages_are_compacted_as_go_compacts_them() {
+    let cases = [
+        (" { \"a\" : [ 1 , 2 ] }\n", "{\"a\":[1,2]}"),
+        ("\"a b\\\" c \\\\\" ", "\"a b\\\" c \\\\\""),
+        ("\"\\u0041 <&>\"", "\"\\u0041 \\u003c\\u0026\\u003e\""),
+        ("\"x\u{2028}y\u{2029}\"", "\"x\\u2028y\\u2029\""),
+        ("[ \"é\" , null ]", "[\"é\",null]"),
+    ];
+    for (raw, want) in cases {
+        let mut out = String::new();
+        crate::write_compact(&mut out, raw.as_bytes());
+        assert_eq!(out, want, "{raw:?}");
+    }
+}

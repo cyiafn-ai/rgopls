@@ -1,14 +1,14 @@
 //! The producers of rewrites that read the syntax alone: gopls's
-//! `refactorRewriteChangeQuote`, `refactorRewriteInvertIf`,
+//! `refactorRewriteChangeQuote`,
 //! `refactorRewriteEliminateDotImport` and the two of struct tags.
 
-use gosyntax::ast::{Expr, Id, ImportSpec, Node, Pos, Stmt, StructType, Tree};
+use gosyntax::ast::{Expr, Id, ImportSpec, Node, Pos, StructType, Tree};
 use gosyntax::literal::{can_backquote, quote_bytes, unquote_bytes};
 use gosyntax::token::Token;
 
 use super::super::enclosing;
 use super::super::find::inspect;
-use super::{Action, Argument, Ask, Command, How, Unbuilt, fix};
+use super::{Action, Argument, Ask, Command, How, Unbuilt};
 
 /// "Convert to raw string literal" or "Convert to interpreted string
 /// literal", for a selection in a string literal: gopls's
@@ -49,33 +49,6 @@ pub(super) fn change_quote(ask: &Ask<'_>) -> Vec<Action> {
         kind: "refactor.rewrite.changeQuote",
         how: How::Edit(vec![(range, new)]),
     }]
-}
-
-/// "Invert 'if' condition", for a selection in an `if` statement with
-/// an `else` block: gopls's `canInvertIfCondition`.
-pub(super) fn invert_if(ask: &Ask<'_>) -> Vec<Action> {
-    let tree = ask.file.tree();
-    let path = ask.path();
-    let found = path.iter().rev().find_map(|&node| {
-        let Node::Stmt(stmt) = node else {
-            return None;
-        };
-        let Stmt::If(stmt) = stmt.kind() else {
-            return None;
-        };
-        Some(tree.get(stmt))
-    });
-    let Some(els) = found.and_then(|stmt| stmt.els) else {
-        return Vec::new();
-    };
-    if matches!(els.kind(), Stmt::If(_)) {
-        return Vec::new();
-    }
-    vec![fix(
-        "refactor.rewrite.invertIf",
-        "Invert 'if' condition",
-        "invert_if_condition",
-    )]
 }
 
 /// Where an import spec starts: at its name, if it has one.

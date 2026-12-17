@@ -123,6 +123,12 @@ highlights of a file.
   package of the file only when a producer needs types, asks
   `crate::golang::codeaction`, and writes the actions, or refuses
   with the first producer that is not built.
+- `resolve.rs` holds `codeAction/resolve`: it reads the command in
+  the action's `data` with Go's decoding, runs the fixes of
+  `gopls.apply_fix` that are built and answers their edits, answers
+  with the command where gopls's run fails, and refuses other
+  commands, unbuilt fixes and actions with more than a title, a kind
+  and `data` by name.
 - `package_references.rs` is the references to a package by its
   name: the imports in the packages that import it and the package
   clauses of its files.

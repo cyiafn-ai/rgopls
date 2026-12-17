@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"golang.org/x/tools/gopls/internal/protocol"
+	"golang.org/x/tools/gopls/internal/protocol/command"
 	"golang.org/x/tools/gopls/rgoplslsptypesfixtures/packages"
 	"golang.org/x/tools/internal/gocommand"
 )
@@ -130,6 +131,16 @@ func commandRoots(roots map[string]reflect.Type) map[string]reflect.Type {
 	roots["Go.Env"] = reflect.TypeFor[map[string]string]()
 	roots["Go.List"] = packages.Listed()
 	roots["Go.ListM"] = reflect.TypeFor[gocommand.ModuleJSON]()
+	return roots
+}
+
+// commandArgRoots adds the types gopls decodes the data of a code
+// action and the arguments of its commands into: "Data.Command" is the
+// protocol.Command that ResolveCodeAction reads out of the data, and
+// "Args.ApplyFix" the arguments of gopls.apply_fix.
+func commandArgRoots(roots map[string]reflect.Type) map[string]reflect.Type {
+	roots["Data.Command"] = reflect.TypeFor[protocol.Command]()
+	roots["Args.ApplyFix"] = reflect.TypeFor[command.ApplyFixArgs]()
 	return roots
 }
 

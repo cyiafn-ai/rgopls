@@ -66,18 +66,21 @@ fn every_place_in_the_table_holds_a_type() {
         // The type of parameters has the name it is found by. The type
         // of an answer, or of what the go command prints, is a slice, a
         // pointer or a map, which Go gives none. Those are found by a
-        // name with a dot.
+        // name with a dot, and so are the command and its arguments in
+        // the data of a code action, which have their Go names.
         let short = kind.get().short();
         let wanted = match name {
             "Go.List" => "jsonPackage",
             "Go.ListM" => "ModuleJSON",
+            "Data.Command" => "Command",
+            "Args.ApplyFix" => "ApplyFixArgs",
             _ if name.contains('.') => "",
             _ => name,
         };
         assert_eq!(short, wanted);
         open.push(kind);
     }
-    assert_eq!(open.len(), 78);
+    assert_eq!(open.len(), 80);
     assert_eq!(TypeId::named("NoSuchParams"), None);
     let mut seen = HashSet::new();
     while let Some(kind) = open.pop() {
@@ -87,7 +90,7 @@ fn every_place_in_the_table_holds_a_type() {
         assert_ne!(kind.get().name, "", "{kind:?}");
         open.extend(parts(kind));
     }
-    assert_eq!(seen.len(), 427);
+    assert_eq!(seen.len(), 428);
 }
 
 /// The types that the type `kind` is made of.

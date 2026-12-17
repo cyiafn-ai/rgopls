@@ -40,6 +40,7 @@ mod parses;
 mod progress;
 mod references;
 mod rename;
+mod resolve;
 mod round;
 mod selection;
 mod server;

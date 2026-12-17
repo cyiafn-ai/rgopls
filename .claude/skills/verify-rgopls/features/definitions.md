@@ -75,7 +75,12 @@ checks: a list of places, each a file and a range, or `null`.
   `rgopls: the code actions <kind> with <what> are not built yet`
   where a producer it has not built would answer: filling a struct
   literal or a switch, diagnostics, and organizing imports that
-  change. Resolving an action and running its command are not built.
+  change. `codeAction/resolve` runs the fix in an action's `data`
+  and answers its edits for split lines, joined lines and an
+  inverted `if`, and answers with the command where gopls's run
+  fails; other fixes and commands answer `rgopls: resolving code
+  actions with <what> is not built yet`. Running a command with
+  `workspace/executeCommand` is not built.
 
 - Type definitions, `textDocument/typeDefinition`: the declaration
   of the type of the innermost expression around the place that has
@@ -131,6 +136,8 @@ $C capture "$RUN" renames-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-ans
 $C capture "$RUN" codeactions-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/codeaction.jsonl target/release/rgopls"
 $C capture "$RUN" codeactions-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/codeaction.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" codeactions-refused -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/codeaction-refused.jsonl target/release/rgopls"
+$C capture "$RUN" codeactions-resolve -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/resolve.jsonl target/release/rgopls"
+$C capture "$RUN" codeactions-resolve-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/resolve.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" definitions-disk -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/definition-disk.jsonl target/release/rgopls"
 $C capture "$RUN" definitions-same-disk -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/definition-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" definitions-generic -- sh -c 'printf "package typed\n\nimport \"example.com/typed/lib\"\n\nfunc Count[T any](n T) int {\n\treturn len(lib.Name)\n}\n" > /tmp/verify-rgopls/typed/d.go'
@@ -276,6 +283,18 @@ built yet`; id 4, a request that carries diagnostics: code 0, `rgopls:
 the code actions for diagnostics with diagnostics are not built yet`.
 gopls answers both, so there is no `same` drive.
 
+Expect, in `codeactions-resolve`, on the `d.go` it opens: id 2,
+split lines in the parameters of `pick`: three edits of `d.go`
+(version 1) on line 2, `\n\t` after `(`, `,\n` before `)` and
+`,\n\t` for `, `. Id 3, join lines in the call `pick(a,\n\t\tb)`:
+the line break and its tabs become `, `. Id 4, invert the `if`: the
+condition becomes `a >= b` and the two blocks swap. Id 5, a fix gopls
+does not have: the action with its `command` in place of `data`.
+`codeactions-resolve-same` prints `same: 14 lines, the last is "exit
+code 0"`. In `codeactions-refused`, id 6, a resolve of extract
+variable: code 0, `rgopls: resolving code actions with the fix
+extract_variable is not built yet`.
+
 Expect, in `definitions-disk`, for id 2, on `Name` in the file on
 disk: `lib/l.go`, `4:4`-`4:8`. `definitions-same-disk` prints `same:
 9 lines, the last is "exit code 0"`.
@@ -306,5 +325,7 @@ there, so there is no `same` drive.
   `renamedg.tsv`, `renamedgx.tsv`, `renamedgu.tsv`, the method and
   package seeds (`renamedm*.tsv`, `renamedp.tsv`) and `record.sh
   renamed`; for code actions `actioned.tsv`, `actionedn.tsv`,
-  `actionedt.tsv` and `record.sh actioned`. This drive shows the
+  `actionedt.tsv` and `record.sh actioned`, and for their
+  resolution `resolved.tsv`, `resolvedn.tsv` and `record.sh
+  resolved`. This drive shows the
   binary.

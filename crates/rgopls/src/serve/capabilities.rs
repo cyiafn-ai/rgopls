@@ -9,7 +9,7 @@ use crate::version;
 
 /// The commands of `workspace/executeCommand`, sorted, as gopls lists
 /// its `SupportedCommands`.
-const COMMANDS: [&str; 50] = [
+pub(super) const COMMANDS: [&str; 50] = [
     "gopls.add_dependency",
     "gopls.add_import",
     "gopls.add_telemetry_counters",
