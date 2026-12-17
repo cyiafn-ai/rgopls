@@ -49,7 +49,7 @@ LSPTYPES_GO_FIXTURES=/tmp/lsptypes.tsv cargo test --release -p lsptypes fixtures
 ```
 
 The test passes without the variable, so the gate does not need Go for
-it. `-records N` writes N parameter sets for each of the 78 types, and
+it. `-records N` writes N parameter sets for each of the 80 types, and
 as many streams for each of the three types that are read off one,
 each read whole and for its first value alone, and `-seed S` makes
 other ones. On 2026-12-09, with the types of `go list`, every answer

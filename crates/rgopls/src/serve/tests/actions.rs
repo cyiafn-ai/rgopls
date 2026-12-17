@@ -94,3 +94,28 @@ fn the_seeds_that_ask_for_refactorings_of_every_node_get_the_answers_of_gopls() 
 fn the_seeds_that_ask_for_refactorings_at_every_token_get_the_answers_of_gopls() {
     refactors(include_bytes!("actionedt.tsv"), 5, (14, 14));
 }
+
+/// The rules of `codeAction/resolve`: what it reads of the code
+/// action, the commands and fixes it runs, and where it answers with
+/// the command.
+#[test]
+fn the_seeds_that_resolve_code_actions_get_the_answers_of_gopls() {
+    let words = |what: &str| (format!("resolving code actions {what} is not built yet"), 1);
+    let refusals = [
+        "with more than a title, a kind and data",
+        "with the command gopls.add_test",
+        "with the fix extract_variable",
+        "with the fix unusedparams",
+    ];
+    let refused = refusals.into_iter().map(words).collect();
+    assert_eq!(compared(include_bytes!("resolved.tsv")), (Ok(1), refused));
+}
+
+/// Split lines, joined lines and inverted conditions at every node.
+#[test]
+fn the_seeds_that_resolve_fixes_at_every_node_get_the_edits_of_gopls() {
+    assert_eq!(
+        compared(include_bytes!("resolvedn.tsv")),
+        (Ok(8), Refused::new())
+    );
+}

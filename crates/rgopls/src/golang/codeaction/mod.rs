@@ -8,15 +8,17 @@
 mod assigned;
 mod extract;
 mod fill;
+pub mod fixes;
 mod imports;
-
-pub use imports::unparsed;
 mod inline;
+mod invert;
 mod lines;
 mod params;
 mod rewrite;
 mod same;
 mod source;
+
+pub use imports::unparsed;
 
 use gocheck::FileInfo;
 use gosyntax::ast::{Decl, FuncDecl, Id, Node, Pos};
@@ -357,7 +359,7 @@ pub fn produce(kind: &'static str, ask: &Ask<'_>) -> Result<Vec<Action>, Unbuilt
             }
             Ok(Vec::new())
         }
-        "refactor.rewrite.invertIf" => Ok(rewrite::invert_if(ask)),
+        "refactor.rewrite.invertIf" => Ok(invert::invert_if(ask)),
         "refactor.rewrite.eliminateDotImport" => rewrite::dot_import(ask),
         "refactor.rewrite.addTags" | "refactor.rewrite.removeTags" => rewrite::tags(ask, kind),
         "gopls.doc.features" => Ok(vec![source::features()]),

@@ -298,6 +298,9 @@ func tokenAsks(id int, text string, comments bool, ask func(id int, at string) s
 // definedAsks are requests of method at n places of the file name
 // with the text text that an editor may ask about, numbered from id.
 func definedAsks(rng *rand.Rand, method string, id int, name, text string, n int) []step {
+	if method == "codeAction/resolve" {
+		return resolvedAsks(rng, id, name, text, n)
+	}
 	var steps []step
 	for i, at := range highlightSelections(rng, text, n) {
 		start := fmt.Sprintf("%d:%d", at.Start.Line, at.Start.Character)
@@ -506,6 +509,12 @@ func definedSession(rng *rand.Rand, method string) []step {
 	if method == "textDocument/implementation" {
 		texts["defs/e.go"] = append(texts["defs/e.go"], implKinds, implKinds)
 		texts["defs/o.go"] = append(texts["defs/o.go"], implKinds)
+	}
+	if method == "codeAction/resolve" {
+		steps = viewed([]string{"defs"}, `"diagnosticsDelay":"1h"`, actionCaps)
+		steps[0] = tool(typedLists(packages))
+		texts["defs/e.go"] = append(texts["defs/e.go"], resolveKinds, resolveKinds)
+		texts["defs/o.go"] = append(texts["defs/o.go"], resolveKinds)
 	}
 	if method == "textDocument/codeAction" {
 		steps = viewed([]string{"defs"}, `"diagnosticsDelay":"1h"`, pick(rng, []string{actionCaps, actionCaps, `"capabilities":{}`}))

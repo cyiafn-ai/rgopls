@@ -58,7 +58,10 @@
   actions: the first at the ranges of `d.go` with several editors,
   the other two at every node and every token of `e.go` for the
   kind `refactor`. It pins how many refusals of each unbuilt
-  producer there are.
+  producer there are. It also replays `resolved.tsv`, the rules of
+  `codeAction/resolve`, and `resolvedn.tsv`, split lines, joined
+  lines and inverted conditions at every node of the recorder's
+  `resolveKinds`.
 - `refused.rs` is what those tests share: the frames of an answer
   and whether a frame is rgopls's refusal by name.
 - `places.rs` makes the directory a session finds at `$DIR`, with the

@@ -223,3 +223,41 @@ fn push_float(out: &mut String, float: f64) {
         out.push_str(&float.to_string());
     }
 }
+
+/// Appends `raw`, the text of one valid JSON value, as Go's
+/// `json.Marshal` writes a `json.RawMessage`.
+///
+/// White space between tokens goes, and `<`, `>`, `&`, U+2028 and
+/// U+2029 are escaped. Other escapes stay as they are written.
+pub fn write_compact(out: &mut String, raw: &[u8]) {
+    let text = String::from_utf8_lossy(raw);
+    let bytes = text.as_bytes();
+    let (mut quoted, mut escaped) = (false, false);
+    let (mut copied, mut at) = (0, 0);
+    while let Some(&byte) = bytes.get(at) {
+        let escape = match byte {
+            b'<' | b'>' | b'&' => Some(Escape::Hex),
+            0xe2 => Escape::of(byte, bytes.get(at + 1..)),
+            _ => None,
+        };
+        if let Some(escape) = escape {
+            out.push_str(text.get(copied..at).unwrap_or_default());
+            at += escape.push(out, byte);
+            copied = at;
+            continue;
+        }
+        let space = !quoted && matches!(byte, b' ' | b'\t' | b'\n' | b'\r');
+        if quoted {
+            quoted = escaped || byte != b'"';
+            escaped = !escaped && byte == b'\\';
+        } else {
+            quoted = byte == b'"';
+        }
+        if space {
+            out.push_str(text.get(copied..at).unwrap_or_default());
+            copied = at + 1;
+        }
+        at += 1;
+    }
+    out.push_str(text.get(copied..).unwrap_or_default());
+}
