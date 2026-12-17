@@ -301,6 +301,9 @@ func definedAsks(rng *rand.Rand, method string, id int, name, text string, n int
 	if method == "codeAction/resolve" {
 		return resolvedAsks(rng, id, name, text, n)
 	}
+	if method == "workspace/executeCommand" {
+		return executedAsks(rng, id, name, text, n)
+	}
 	var steps []step
 	for i, at := range highlightSelections(rng, text, n) {
 		start := fmt.Sprintf("%d:%d", at.Start.Line, at.Start.Character)

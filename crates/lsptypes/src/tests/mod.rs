@@ -74,13 +74,14 @@ fn every_place_in_the_table_holds_a_type() {
             "Go.ListM" => "ModuleJSON",
             "Data.Command" => "Command",
             "Args.ApplyFix" => "ApplyFixArgs",
+            "Args.LSP" => "LSPArgs",
             _ if name.contains('.') => "",
             _ => name,
         };
         assert_eq!(short, wanted);
         open.push(kind);
     }
-    assert_eq!(open.len(), 80);
+    assert_eq!(open.len(), 82);
     assert_eq!(TypeId::named("NoSuchParams"), None);
     let mut seen = HashSet::new();
     while let Some(kind) = open.pop() {
@@ -90,7 +91,7 @@ fn every_place_in_the_table_holds_a_type() {
         assert_ne!(kind.get().name, "", "{kind:?}");
         open.extend(parts(kind));
     }
-    assert_eq!(seen.len(), 428);
+    assert_eq!(seen.len(), 430);
 }
 
 /// The types that the type `kind` is made of.

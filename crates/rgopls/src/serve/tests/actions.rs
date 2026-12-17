@@ -102,7 +102,7 @@ fn the_seeds_that_ask_for_refactorings_at_every_token_get_the_answers_of_gopls()
 fn the_seeds_that_resolve_code_actions_get_the_answers_of_gopls() {
     let words = |what: &str| (format!("resolving code actions {what} is not built yet"), 1);
     let refusals = [
-        "with more than a title, a kind and data",
+        "with more than a title, a kind, a command and data",
         "with the command gopls.add_test",
         "with the fix extract_function",
         "with the fix unusedparams",
@@ -111,25 +111,36 @@ fn the_seeds_that_resolve_code_actions_get_the_answers_of_gopls() {
     assert_eq!(compared(include_bytes!("resolved.tsv")), (Ok(1), refused));
 }
 
-/// Split lines, joined lines and inverted conditions at every node.
+/// Split lines, joined lines, inverted conditions, extract variable and
+/// extract every occurrence at every node of files with each place
+/// gopls tells apart: resolved, and run as commands whose edits gopls
+/// answers, so that its errors show.
 #[test]
-fn the_seeds_that_resolve_fixes_at_every_node_get_the_edits_of_gopls() {
-    assert_eq!(
-        compared(include_bytes!("resolvedn.tsv")),
-        (Ok(8), Refused::new())
-    );
-}
-
-/// Extract variable and extract constant at every node of a file with
-/// each place gopls tells apart, of one expression and of every
-/// occurrence.
-#[test]
-fn the_seeds_that_extract_at_every_node_get_the_edits_of_gopls() {
+fn the_seeds_that_fix_at_every_node_get_the_answers_of_gopls() {
     for (seeds, sessions) in [
+        (&include_bytes!("resolvedn.tsv")[..], 8),
         (&include_bytes!("resolvedx.tsv")[..], 7),
         (&include_bytes!("resolvedxa.tsv")[..], 4),
         (&include_bytes!("resolvedxb.tsv")[..], 4),
+        (&include_bytes!("executedn.tsv")[..], 8),
+        (&include_bytes!("executedx.tsv")[..], 7),
+        (&include_bytes!("executedxa.tsv")[..], 7),
     ] {
         assert_eq!(compared(seeds), (Ok(sessions), Refused::new()));
     }
+}
+
+/// The rules of `workspace/executeCommand`, of `gopls.lsp` and of
+/// `command/resolve`, with an editor that applies the edits, one that
+/// refuses them and one that fails, and with every work told.
+#[test]
+fn the_seeds_that_run_commands_get_the_answers_of_gopls() {
+    let refusals = [
+        "applying fixes with the fix extract_function",
+        "resolving the command gopls.modify_tags, which asks the user",
+        "the method textDocument/hover inside gopls.lsp",
+    ];
+    let words = |what: &str| (format!("{what} is not built yet"), 1);
+    let refused = refusals.into_iter().map(words).collect();
+    assert_eq!(compared(include_bytes!("executed.tsv")), (Ok(4), refused));
 }

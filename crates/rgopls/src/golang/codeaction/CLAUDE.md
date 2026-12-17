@@ -59,6 +59,9 @@ gopls facts:
 - The positions of scopes and objects in the store are those of the
   package's row: the file's own positions plus the start of its file
   scope. `variable.rs` lifts and lowers between the two.
+- `extract::extractable`, `on_left` and `occurrences` give gopls's
+  words for an expression it does not extract, which a command shows
+  as `cannot extract: <words>`.
 - gopls panics (index out of range) when it extracts every occurrence
   of an expression in the signature of a function declaration, and
   in a function declaration without a body; rgopls refuses both by

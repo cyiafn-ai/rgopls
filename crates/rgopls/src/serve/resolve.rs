@@ -10,20 +10,10 @@ use std::io::Write;
 
 use jsonrpc::{Reply, ResponseError};
 use lsptypes::{TypeId, Value};
-use protocol::Range;
 
-use super::checking;
-use super::codeaction;
-use super::location;
-use super::lookup::{self, Read};
-use super::overlay::Overlay;
-use super::rename::written::{Changes, written_changes};
+use super::fix::{self, Failed};
+use super::rename::written::written_changes;
 use super::server::Server;
-use super::sync;
-use crate::golang::File;
-use crate::golang::codeaction::Typed;
-use crate::golang::codeaction::fixes::{self, Fixed, Fixer};
-use crate::kind::Kind;
 
 /// gopls's `protocol.Command`, read from the `data` of a code action.
 struct Command<'t> {
@@ -35,18 +25,6 @@ struct Command<'t> {
     name: &'t str,
     /// The JSON text of each argument.
     arguments: Vec<&'t [u8]>,
-}
-
-/// gopls's `ApplyFixArgs`.
-struct FixArgs<'t> {
-    /// The name of the fix.
-    fix: &'t str,
-    /// The file.
-    uri: &'t str,
-    /// The selection.
-    range: Range,
-    /// Whether the edits are answered, not sent to the editor.
-    resolve: bool,
 }
 
 /// The refusal of a resolution of `what`.
@@ -70,9 +48,13 @@ pub fn resolved<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_
     let field = |name: &str| params?.field(name);
     let set = |name: &str| field(name).and_then(Value::pointee).is_some();
     let listed = |name: &str| field(name).is_some_and(|list| list.items().len() > 0);
-    if listed("diagnostics") || listed("tags") || set("disabled") || set("edit") || set("command") {
-        return Err(refused("with more than a title, a kind and data"));
+    if listed("diagnostics") || listed("tags") || set("disabled") || set("edit") {
+        return Err(refused(
+            "with more than a title, a kind, a command and data",
+        ));
     }
+    let given = field("command").filter(|command| command.pointee().is_some());
+    let given = given.map(command_of);
     let data = field("data").and_then(Value::raw).unwrap_or_default();
     let tree = match TypeId::named("Data.Command").map(|kind| lsptypes::decode(kind, data)) {
         Some(Ok(tree)) => tree,
@@ -95,6 +77,9 @@ pub fn resolved<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_
     if field("isPreferred").is_some_and(Value::bool) {
         out.push_str(",\"isPreferred\":true");
     }
+    // gopls sets the command only where running the one in `data`
+    // fails, and keeps one the action came with otherwise.
+    let kept = given.filter(|_| !matches!(resolved, Resolved::Command));
     match resolved {
         Resolved::Edit(edit) => {
             out.push_str(",\"edit\":");
@@ -105,6 +90,10 @@ pub fn resolved<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_
             write_command(&mut out, &command);
         }
         Resolved::Nothing => {}
+    }
+    if let Some(kept) = &kept {
+        out.push_str(",\"command\":");
+        write_command(&mut out, kept);
     }
     out.push('}');
     Ok(out)
@@ -160,91 +149,16 @@ fn dispatched<W: Write + Send>(
     let [argument] = command.arguments.as_slice() else {
         return Ok(Resolved::Command);
     };
-    let decoded = TypeId::named("Args.ApplyFix").map(|kind| lsptypes::decode(kind, argument));
-    let Some(Ok(tree)) = decoded else {
+    let Ok(args) = fix::args_of(argument) else {
         return Ok(Resolved::Command);
-    };
-    let value = tree.root();
-    let field = |name: &str| value.field(name);
-    let location = field("Location");
-    let args = FixArgs {
-        fix: field("Fix").map_or("", Value::text),
-        uri: location
-            .and_then(|location| location.field("uri"))
-            .map_or("", Value::text),
-        range: sync::range(location.and_then(|location| location.field("range"))),
-        resolve: field("ResolveEdits").is_some_and(Value::bool),
     };
     if !args.resolve {
         return Err(refused("whose edits the server applies"));
     }
-    applied(server, &args)
-}
-
-/// The edits of the fix `args` names: gopls's `ApplyFix`.
-fn applied<W: Write + Send>(
-    server: &mut Server<W>,
-    args: &FixArgs<'_>,
-) -> Result<Resolved, ResponseError<'static>> {
-    let Ok(place) = lookup::asked(server, args.uri) else {
-        return Ok(Resolved::Command);
-    };
-    let fixer = fixes::fixer(args.fix);
-    if fixer == Fixer::Unknown {
-        return Ok(Resolved::Command);
+    match fix::edits(server, &args) {
+        Ok(changes) => Ok(Resolved::Edit(written_changes(server, &changes, &[]))),
+        Err(Failed::Worded(_) | Failed::Unworded(_)) => Ok(Resolved::Command),
+        Err(Failed::Unbuilt(what)) => Err(refused(&what)),
+        Err(Failed::Refused(error)) => Err(error),
     }
-    if lookup::kind_of(server, place, args.uri) != Some(Kind::Go) {
-        return Ok(Resolved::Command);
-    }
-    // gopls finds the package of the file before it runs any fixer, so
-    // an unbuilt one is refused after the loads that takes.
-    let held = match checking::held(server, place, args.uri) {
-        Ok(held) => held,
-        Err(error) if error.message.starts_with("rgopls:") => return Err(error),
-        Err(_) => return Ok(Resolved::Command),
-    };
-    if fixer == Fixer::Unbuilt {
-        return Err(refused(&format!("with the fix {}", args.fix)));
-    }
-    let server = &*server;
-    let (Some(view), Some(info)) = (server.views.get(place), held.info()) else {
-        return Err(ResponseError::new(0, checking::UNCHECKED.to_owned()));
-    };
-    let typed = Typed {
-        info,
-        store: view.typed.store(),
-        pkg: held.pkg(),
-        package: held.package(),
-        flawed: codeaction::flawed(server, &held),
-    };
-    let edits_of = |file: &File| {
-        let span = file.positions(args.range).ok()?;
-        let made = match fixes::fixed(args.fix, file, typed, span) {
-            Ok(Fixed::Edits(edits)) => edits,
-            Ok(Fixed::Failed(_)) => return Some(Ok(None)),
-            Err(unbuilt) => return Some(Err(unbuilt)),
-        };
-        let lines = server.session.overlay(args.uri).map(Overlay::lines);
-        let mapper = location::mapper(file.given(), lines);
-        let ranges = made.into_iter().map(|edit| {
-            let range = mapper.offset_range(edit.start.offset(), edit.end.offset());
-            range.ok().map(|range| (range, edit.new))
-        });
-        Some(Ok(ranges.collect::<Option<Vec<_>>>()))
-    };
-    let edits = match lookup::parse_go(server, args.uri, edits_of) {
-        Read::Go(Some(Ok(Some(edits)))) => edits,
-        Read::Go(Some(Err(unbuilt))) => {
-            return Err(refused(&format!(
-                "with the fix {} on {}",
-                args.fix, unbuilt.0
-            )));
-        }
-        Read::Go(_) | Read::Other(_) | Read::Unread(_) => return Ok(Resolved::Command),
-    };
-    let mut changes = Changes::new();
-    if !edits.is_empty() {
-        changes.insert(args.uri.to_owned(), edits);
-    }
-    Ok(Resolved::Edit(written_changes(server, &changes, &[])))
 }

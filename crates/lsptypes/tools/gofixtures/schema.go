@@ -136,11 +136,17 @@ func commandRoots(roots map[string]reflect.Type) map[string]reflect.Type {
 
 // commandArgRoots adds the types gopls decodes the data of a code
 // action and the arguments of its commands into: "Data.Command" is the
-// protocol.Command that ResolveCodeAction reads out of the data, and
-// "Args.ApplyFix" the arguments of gopls.apply_fix.
+// protocol.Command that ResolveCodeAction reads out of the data,
+// "Args.ApplyFix" the arguments of gopls.apply_fix, "Args.LSP" those of
+// gopls.lsp, and "Args.Source" the struct that ExecuteCommand reads the
+// last argument of any command into, to find where it was run from.
 func commandArgRoots(roots map[string]reflect.Type) map[string]reflect.Type {
 	roots["Data.Command"] = reflect.TypeFor[protocol.Command]()
 	roots["Args.ApplyFix"] = reflect.TypeFor[command.ApplyFixArgs]()
+	roots["Args.LSP"] = reflect.TypeFor[command.LSPArgs]()
+	roots["Args.Source"] = reflect.TypeFor[struct {
+		Source string `json:"source"`
+	}]()
 	return roots
 }
 

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math/rand"
+	"strconv"
 	"strings"
 )
 
@@ -247,6 +248,14 @@ var resolveFixes = []string{
 // gopls.apply_fix of the fix named fix at span of the file name, as
 // actionAt writes spans.
 func resolveAt(id any, name, span, fix string) step {
+	args := `[` + fixArgs(name, span, fix, true) + `]`
+	return resolveWith(id, `"title":"T","kind":"refactor.rewrite","data":{"title":"T","command":"gopls.apply_fix","arguments":`+args+`}`)
+}
+
+// fixArgs are the arguments of gopls.apply_fix for the fix fix at
+// span, line:character or line:character-line:character, of the file
+// name, whose edits gopls answers when resolve says so.
+func fixArgs(name, span, fix string, resolve bool) string {
 	place := func(at string) string {
 		line, character, _ := strings.Cut(at, ":")
 		return `{"line":` + line + `,"character":` + character + `}`
@@ -256,8 +265,7 @@ func resolveAt(id any, name, span, fix string) step {
 		end = start
 	}
 	location := `{"uri":"` + uriOf(name) + `","range":{"start":` + place(start) + `,"end":` + place(end) + `}}`
-	args := `[{"Fix":"` + fix + `","Location":` + location + `,"ResolveEdits":true}]`
-	return resolveWith(id, `"title":"T","kind":"refactor.rewrite","data":{"title":"T","command":"gopls.apply_fix","arguments":`+args+`}`)
+	return `{"Fix":"` + fix + `","Location":` + location + `,"ResolveEdits":` + strconv.FormatBool(resolve) + `}`
 }
 
 // resolveWith asks to resolve the code action with the members members.

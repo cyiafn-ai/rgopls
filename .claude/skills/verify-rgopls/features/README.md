@@ -104,7 +104,9 @@ files beside the code.
   inside a package, with conflicts, package clauses and refusals;
   `textDocument/codeAction` with the kinds it offers and those
   it refuses; and `codeAction/resolve` with the edits of split and
-  joined lines, an inverted `if` and extracted variables.
+  joined lines, an inverted `if` and extracted variables, and
+  `workspace/executeCommand` with those fixes, which asks the editor
+  to apply the edits, and `gopls.lsp` with `command/resolve`.
 - [References](./references.md): `textDocument/references` on names
   of the file, of its package and of an imported package, on the
   name of an import and on the package name, with the declarations
