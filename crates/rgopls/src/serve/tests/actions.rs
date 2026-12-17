@@ -1,0 +1,96 @@
+//! The seeds of the recorder in which an editor asks for code actions,
+//! with the answers of gopls: rgopls refuses by name where a producer
+//! is not built yet, and gives gopls's answer everywhere else.
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+use super::refused::refusals;
+use super::sessions::answer;
+
+/// How many times each refusal was given.
+type Refused = BTreeMap<String, usize>;
+
+/// How many sessions `recorded` has, if rgopls answers each as gopls
+/// does or refuses by name, and the words of the refusals.
+fn compared(recorded: &[u8]) -> (Result<usize, String>, Refused) {
+    let refused = Mutex::new(Refused::new());
+    let same = |go: &[u8], got: &[u8]| {
+        let Some(words) = refusals(go, got) else {
+            return false;
+        };
+        if let Ok(mut refused) = refused.lock() {
+            for one in words {
+                *refused.entry(one).or_default() += 1;
+            }
+        }
+        true
+    };
+    let sessions = recorded::compare_on_by(8, recorded, answer, same);
+    (sessions, refused.into_inner().unwrap_or_default())
+}
+
+/// The kind of a producer, what it is not built for, and how many
+/// requests it refuses.
+type Refusal<'a> = (&'a str, &'a str, usize);
+
+/// The refusals of the producers of `kinds`, with what each is not
+/// built for and how many requests it refuses.
+fn refused(kinds: &[Refusal<'_>]) -> Refused {
+    let words = |&(kind, what, count): &Refusal<'_>| {
+        (
+            format!("the code actions {kind} with {what} are not built yet"),
+            count,
+        )
+    };
+    kinds.iter().map(words).collect()
+}
+
+/// What filling a struct literal is not built for.
+const FIELDS: &str = "the fields of struct literals";
+
+/// What filling a switch is not built for.
+const CASES: &str = "the cases of switches";
+
+/// The rules of the request and the source actions, with editors of
+/// other abilities, a generated file and a package with errors.
+#[test]
+fn the_seeds_that_ask_for_code_actions_get_the_answers_of_gopls() {
+    assert_eq!(
+        compared(include_bytes!("actioned.tsv")),
+        (
+            Ok(7),
+            refused(&[
+                ("refactor.rewrite.fillStruct", FIELDS, 6),
+                (
+                    "refactor.rewrite.implementInterface",
+                    "dialogs with the user",
+                    7
+                ),
+            ])
+        )
+    );
+}
+
+/// Whether `recorded` has `sessions` sessions that rgopls answers as
+/// gopls does, but for `fields` refusals to fill a struct literal and
+/// `cases` to fill a switch.
+fn refactors(recorded: &[u8], sessions: usize, (fields, cases): (usize, usize)) {
+    let refusals = refused(&[
+        ("refactor.rewrite.fillStruct", FIELDS, fields),
+        ("refactor.rewrite.fillSwitch", CASES, cases),
+    ]);
+    assert_eq!(compared(recorded), (Ok(sessions), refusals));
+}
+
+/// The refactorings at every node of a file of each kind.
+#[test]
+fn the_seeds_that_ask_for_refactorings_of_every_node_get_the_answers_of_gopls() {
+    refactors(include_bytes!("actionedn.tsv"), 4, (17, 10));
+}
+
+/// The refactorings at every token of that file.
+#[test]
+fn the_seeds_that_ask_for_refactorings_at_every_token_get_the_answers_of_gopls() {
+    refactors(include_bytes!("actionedt.tsv"), 5, (14, 14));
+}

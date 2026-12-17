@@ -101,7 +101,9 @@ files beside the code.
   kind of type, with its errors; and `textDocument/implementation` on
   types, methods, `func` tokens and dynamic calls, with its errors;
   and `textDocument/prepareRename` and `textDocument/rename` of names
-  inside a package, with conflicts, package clauses and refusals.
+  inside a package, with conflicts, package clauses and refusals;
+  and `textDocument/codeAction` with the kinds it offers and those
+  it refuses.
 - [References](./references.md): `textDocument/references` on names
   of the file, of its package and of an imported package, on the
   name of an import and on the package name, with the declarations

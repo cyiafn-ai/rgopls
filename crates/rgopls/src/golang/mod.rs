@@ -1,6 +1,7 @@
 //! What gopls answers about the text of one Go file: its package
 //! `internal/golang`, a question at a time.
 
+pub mod codeaction;
 pub mod definition;
 pub mod enclosing;
 mod file;

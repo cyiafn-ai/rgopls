@@ -1,7 +1,7 @@
 //! The nodes that enclose a part of a file: `astutil.PathEnclosingInterval`
 //! of `golang.org/x/tools/go/ast/astutil`.
 
-use gosyntax::ast::{ChanDir, Decl, Expr, Node, Pos, Stmt, Tree, children};
+use gosyntax::ast::{ChanDir, Decl, Expr, ExprId, Node, Pos, Stmt, Tree, children};
 use gosyntax::token::Token;
 
 /// The nodes that enclose a part of a file, innermost first, and
@@ -364,4 +364,49 @@ fn stmt_tokens(tree: &Tree, stmt: Stmt, out: &mut Tokens<'_>) {
         Stmt::TypeSwitch(id) => out.push(tree.get(id).switch_pos, Token::Switch),
         Stmt::Bad(_) | Stmt::Decl(_) | Stmt::Empty(_) | Stmt::Expr(_) => {}
     }
+}
+
+/// What kind of expression `x` is, in the words of x/tools'
+/// `astutil.NodeDescription`.
+#[must_use]
+pub fn description(tree: &Tree, x: ExprId) -> String {
+    let words = match x.kind() {
+        Expr::Bad(_) => "bad expression",
+        Expr::Ident(_) => "identifier",
+        Expr::Ellipsis(_) => "ellipsis",
+        Expr::BasicLit(_) => "basic literal",
+        Expr::FuncLit(_) => "function literal",
+        Expr::CompositeLit(_) => "composite literal",
+        Expr::Paren(paren) => {
+            return format!("parenthesized {}", description(tree, tree.get(paren).x));
+        }
+        Expr::Selector(_) => "selector",
+        Expr::Index(_) => "index expression",
+        Expr::IndexList(_) => "index list expression",
+        Expr::Slice(_) => "slice expression",
+        Expr::TypeAssert(_) => "type assertion",
+        Expr::Call(call) => {
+            let call = tree.get(call);
+            if call.args.len() == 1 && !call.ellipsis.is_valid() {
+                "function call (or conversion)"
+            } else {
+                "function call"
+            }
+        }
+        Expr::Star(_) => "*-operation",
+        Expr::Unary(unary) => {
+            return format!("unary {} operation", tree.get(unary).op.as_str());
+        }
+        Expr::Binary(binary) => {
+            return format!("binary {} operation", tree.get(binary).op.as_str());
+        }
+        Expr::KeyValue(_) => "key/value association",
+        Expr::ArrayType(_) => "array type",
+        Expr::StructType(_) => "struct type",
+        Expr::FuncType(_) => "function type",
+        Expr::InterfaceType(_) => "interface type",
+        Expr::MapType(_) => "map type",
+        Expr::ChanType(_) => "channel type",
+    };
+    words.to_owned()
 }

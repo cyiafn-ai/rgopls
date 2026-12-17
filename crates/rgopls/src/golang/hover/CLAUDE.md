@@ -25,7 +25,8 @@ the rules as the request sees them.
   `ImplicitFieldSelections`), the type its link names, its tag, and
   the fields of the struct around its declaration.
 - `expr.rs` is the hover of an expression that is no name and no
-  constant: its kind in the words of x/tools' `NodeDescription`, and
+  constant: its kind in the words of x/tools' `NodeDescription`
+  (`enclosing::description`), and
   its type as the file would write it, with the names its imports
   give.
 - `name.rs` is the hover of a name with an object: a variable, a

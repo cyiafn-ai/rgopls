@@ -301,6 +301,11 @@ func definedAsks(rng *rand.Rand, method string, id int, name, text string, n int
 	var steps []step
 	for i, at := range highlightSelections(rng, text, n) {
 		start := fmt.Sprintf("%d:%d", at.Start.Line, at.Start.Character)
+		if method == "textDocument/codeAction" {
+			end := fmt.Sprintf("%d:%d", at.End.Line, at.End.Character)
+			steps = append(steps, actionAt(id+i, name, start+"-"+end, pick(rng, actionContexts)))
+			continue
+		}
 		asked, more := method, ""
 		if method == "textDocument/rename" {
 			// Half the requests ask whether the editor can rename.
@@ -501,6 +506,12 @@ func definedSession(rng *rand.Rand, method string) []step {
 	if method == "textDocument/implementation" {
 		texts["defs/e.go"] = append(texts["defs/e.go"], implKinds, implKinds)
 		texts["defs/o.go"] = append(texts["defs/o.go"], implKinds)
+	}
+	if method == "textDocument/codeAction" {
+		steps = viewed([]string{"defs"}, `"diagnosticsDelay":"1h"`, pick(rng, []string{actionCaps, actionCaps, `"capabilities":{}`}))
+		steps[0] = tool(typedLists(packages))
+		texts["defs/e.go"] = append(texts["defs/e.go"], actionKinds, actionKinds)
+		texts["defs/o.go"] = append(texts["defs/o.go"], actionKinds)
 	}
 	version := map[string]int{}
 	now := map[string]string{}

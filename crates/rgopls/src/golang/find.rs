@@ -112,3 +112,33 @@ pub fn function(tree: &Tree, node: Node) -> Option<Function> {
     }
     None
 }
+
+/// The path to the node that holds a selection, and the first and the
+/// last node wholly in the selection, if any.
+pub type Selected = (Vec<Node>, Option<(Node, Node)>);
+
+/// What x/tools' `astutil.Select` finds for the text from `start` up
+/// to `end` of a file of `len` bytes.
+///
+/// That is the path of [`innermost`], and of the nodes below its last
+/// node that lie wholly in the part, the first in the order of
+/// `ast.Inspect` and the one that ends last, if there is any.
+#[must_use]
+pub fn select(tree: &Tree, len: usize, start: Pos, end: Pos) -> Selected {
+    let path = innermost(tree, len, start, end);
+    let Some(&enclosing) = path.last() else {
+        return (path, None);
+    };
+    let mut ends: Option<(Node, Node)> = None;
+    inspect(tree, enclosing, |node| {
+        if start <= tree.pos(node) && tree.end(node) <= end {
+            ends = Some(match ends {
+                None => (node, node),
+                Some((first, last)) if tree.end(node) > tree.end(last) => (first, node),
+                Some(found) => found,
+            });
+        }
+        true
+    });
+    (path, ends)
+}

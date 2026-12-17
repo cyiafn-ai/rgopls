@@ -11,7 +11,7 @@ use gotypes::{
     ObjId, ObjKind, Sizes, Spelling, Store, Type, TypeId, object_string_as, type_string,
 };
 
-use super::super::objects;
+use super::super::objects::{self, package_level};
 use super::super::typedef::type_names;
 use super::decl::Declared;
 use super::package::{self, Listed, Own};
@@ -74,19 +74,6 @@ pub trait Sources: std::fmt::Debug {
     fn imported(&self, path: &str) -> Option<Listed>;
 }
 
-/// Whether `obj` is declared in the scope of its package: x/tools'
-/// `IsPackageLevel`.
-fn package_level(store: &Store, obj: ObjId) -> bool {
-    let Some(object) = store.objects.get(obj) else {
-        return false;
-    };
-    let scope = object
-        .pkg
-        .and_then(|pkg| store.packages.get(pkg))
-        .map(|pkg| pkg.scope);
-    scope.is_some() && object.parent == scope
-}
-
 /// The exported defined type that `typ` is, or points to: a defined
 /// pointer type is itself, as with x/tools' `Unpointer`.
 fn exported_named(store: &Store, typ: TypeId) -> Option<ObjId> {
@@ -136,7 +123,11 @@ fn link(store: &Store, obj: ObjId, recv: Option<ObjId>) -> Link {
     let (symbol, linked, anchor) = if let Some((recv, recv_object)) = recv {
         let recv_name = store.names.get(recv_object.name);
         // `enclosing` finds only exported types.
-        let linked = exported && package_level(store, recv);
+        let linked = exported
+            && store
+                .objects
+                .get(recv)
+                .is_some_and(|object| package_level(store, object));
         (
             format!("({pkg_name}.{recv_name}).{name}"),
             linked,
@@ -145,7 +136,11 @@ fn link(store: &Store, obj: ObjId, recv: Option<ObjId>) -> Link {
     } else {
         (
             format!("{pkg_name}.{name}"),
-            exported && package_level(store, obj),
+            exported
+                && store
+                    .objects
+                    .get(obj)
+                    .is_some_and(|object| package_level(store, object)),
             name.to_owned(),
         )
     };
@@ -195,7 +190,14 @@ fn linked(
     let dotless = !pkg_path.split('/').next().unwrap_or_default().contains('.');
     let std = matches!(declaring.module, Belongs::Nothing) && dotless;
     let member = object.is_field() || matches!(object.kind, ObjKind::Func { .. });
-    if exported && (member || package_level(store, obj)) && std {
+    if exported
+        && (member
+            || store
+                .objects
+                .get(obj)
+                .is_some_and(|object| package_level(store, object)))
+        && std
+    {
         return Err(Unbuilt::Std);
     }
     let (symbol_name, link_path, link_anchor) = link(store, obj, recv);

@@ -5,13 +5,13 @@ use gosyntax::ast::{CommentGroup, Decl, Id, Ident, ImportSpec, Node, Pos, TypeSw
 use gotypes::{ObjId, ObjKind, Type, is_interface, unalias};
 
 use super::super::File;
+use super::super::objects::package_level;
 use super::super::objects::switched;
 use super::Unbuilt;
 use super::check::Renamer;
 use super::doc::{
     Link, at_offset, comment_at, doc_comment, is_directive, link_names, path_to, slice, words,
 };
-use super::kinds::package_level;
 use super::methods::{is_abstract, receiver};
 use gosyntax::literal::unquote_bytes;
 

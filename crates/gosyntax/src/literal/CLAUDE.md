@@ -14,13 +14,14 @@ write the text of Go string and rune literals, `strconv.UnquoteChar`,
   literal.
   It also has `parse_bool`, the one reading of `true` and `false` that the
   flag parsers of `crates/marker` and `crates/rgopls` share.
-- `encode.rs` is `Quote`: `quote`, `quote_bytes` and `quote_rune`, and
+- `encode.rs` is `Quote`: `quote`, `quote_bytes` and `quote_rune`,
+  `can_backquote`, Go's `CanBackquote`, and
   `is_print`, Go's `unicode.IsPrint`, which decides what they escape.
 - `float.rs` is `format_float`: a float as `%g` and `%v` of Go's `fmt`
   print it, in the shortest digits or in a number of them. Rust's own
   formatting gives the digits, which are correctly rounded as Go's are,
   and this places the point and the exponent as Go does.
-- `tests.rs` holds the tables of upstream's `quote_test.go`: `quotetests`,
+- `tests.rs` holds the tables of upstream's `quote_test.go`: `quotetests`, `canbackquotetests`,
   `quoterunetests`, `unquotetests`, `misquoted` and the cases of
   `TestUnquoteInvalidUTF8`, and the rows of `ftoatests` with the format `g`.
 

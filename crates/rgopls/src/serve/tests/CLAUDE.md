@@ -53,6 +53,14 @@
   many such refusals there are. The use and the package that gopls's
   conflict `would make it unexported` names come from Go maps, so
   both are left out of the comparison.
+- `actions.rs` does the same with `actioned.tsv`, `actionedn.tsv`
+  and `actionedt.tsv`, the seeds in which an editor asks for code
+  actions: the first at the ranges of `d.go` with several editors,
+  the other two at every node and every token of `e.go` for the
+  kind `refactor`. It pins how many refusals of each unbuilt
+  producer there are.
+- `refused.rs` is what those tests share: the frames of an answer
+  and whether a frame is rgopls's refusal by name.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths. `stand_in` writes the `go`

@@ -4,7 +4,7 @@
 use gocheck::{Declared, FileInfo};
 use gosyntax::ast::{Expr, ExprId, Id, Ident, ImportSpec, Node, Spec, Stmt, StmtId, Tree};
 use gosyntax::literal::quote;
-use gotypes::{ObjId, Store, TypeId};
+use gotypes::{ObjId, ObjKind, Object, Store, Type, TypeId, VarKind, unalias};
 
 use super::File;
 
@@ -210,4 +210,69 @@ pub fn at(tree: &Tree, info: &FileInfo, path: &[Node]) -> Result<Found, Missing>
     }
     let object = object_of(info, id).ok_or(Missing::Object(id))?;
     Ok((vec![object], node))
+}
+
+/// gopls's name for the kind of `object`: `objectKind`.
+pub fn kind(store: &Store, object: &Object) -> &'static str {
+    match object.kind {
+        ObjKind::PkgName { .. } => "imported package name",
+        ObjKind::TypeName => "type",
+        ObjKind::Var {
+            kind: VarKind::Field,
+            ..
+        } => "field",
+        ObjKind::Var { .. } => "var",
+        ObjKind::Func { .. } if is_method(store, object) => "method",
+        ObjKind::Func { .. } => "func",
+        ObjKind::Const(_) => "const",
+        ObjKind::Label { .. } => "label",
+        ObjKind::Builtin(_) => "builtin",
+        ObjKind::Nil => "nil",
+    }
+}
+
+/// Whether `object` is a function with a receiver.
+pub fn is_method(store: &Store, object: &Object) -> bool {
+    let Some(Type::Signature(at)) = object.typ.map(|typ| store.types.get(typ)) else {
+        return false;
+    };
+    matches!(object.kind, ObjKind::Func { .. }) && store.types.signature(at).recv.is_some()
+}
+
+/// Whether `object` is of the scope of its package.
+pub fn package_level(store: &Store, object: &Object) -> bool {
+    let scope = object.pkg.and_then(|pkg| store.packages.get(pkg));
+    scope.is_some_and(|pkg| object.parent == Some(pkg.scope))
+}
+
+/// Whether the receiver of the method `func` is a pointer, and the
+/// defined type it names: x/tools' `typesinternal.RecvBase`.
+///
+/// An instance gives its origin. Nothing for a function, or a receiver
+/// that names no defined type.
+#[must_use]
+pub fn recv_base(store: &Store, func: ObjId) -> Option<(bool, gotypes::NamedRef)> {
+    let Type::Signature(sig) = store.types.get(store.objects.get(func)?.typ?) else {
+        return None;
+    };
+    let recv = store.objects.get(store.types.signature(sig).recv?)?.typ?;
+    let mut base = unalias(store, recv);
+    let pointer = if let Type::Pointer(elem) = store.types.get(base) {
+        base = unalias(store, elem);
+        true
+    } else {
+        false
+    };
+    let Type::Named(at) = store.types.get(base) else {
+        return None;
+    };
+    let named = store.types.named_at(at)?;
+    let orig = named
+        .inst
+        .and_then(|inst| store.instances.get(inst))
+        .map(|instance| instance.orig);
+    match orig.map(|orig| store.types.get(orig)) {
+        Some(Type::Named(origin)) => Some((pointer, origin)),
+        _ => Some((pointer, at)),
+    }
 }

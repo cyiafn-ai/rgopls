@@ -8,8 +8,8 @@ use gosyntax::token::is_exported;
 use gotypes::{Lookup, Name, ObjId, ObjKind, Object, ScopeId, Selection, Type, VarKind};
 
 use super::super::enclosing;
+use super::super::objects::{is_method, kind, package_level};
 use super::super::references::origin;
-use super::kinds::{is_method, kind, package_level};
 use super::methods::method;
 use super::satisfy::Constraint;
 use super::uses::{Use, enclosing_scope, ident_pos, lexical, uses};

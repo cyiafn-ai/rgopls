@@ -12,6 +12,7 @@ mod capabilities;
 mod changed;
 mod checking;
 mod client;
+mod codeaction;
 mod constrained;
 mod definition;
 mod dependents;

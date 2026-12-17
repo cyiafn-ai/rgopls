@@ -61,6 +61,22 @@ checks: a list of places, each a file and a range, or `null`.
   directory. rgopls refuses what it has not built yet with
   `rgopls: renaming ... is not built yet`: signatures at `func`.
 
+- Code actions, `textDocument/codeAction`: the actions gopls offers
+  for a range, in gopls's order, for the kinds that `context.only`
+  names or all of them: extract a function, a method, a variable or
+  a constant and every occurrence of them, extract to a new file,
+  inline a call or a variable, change the quotes of a string, invert
+  an `if`, split and join lines, remove an unused parameter, move a
+  parameter, add and remove struct tags, organize imports where it
+  changes nothing, and the source actions that browse documentation,
+  assembly, free symbols, tests and the package. An action carries
+  gopls's command, in `data` where the editor resolves edits. A file
+  that is not there answers Go's words for it. rgopls refuses with
+  `rgopls: the code actions <kind> with <what> are not built yet`
+  where a producer it has not built would answer: filling a struct
+  literal or a switch, diagnostics, and organizing imports that
+  change. Resolving an action and running its command are not built.
+
 - Type definitions, `textDocument/typeDefinition`: the declaration
   of the type of the innermost expression around the place that has
   one, through pointers, slices, arrays, channels and the results of
@@ -112,6 +128,9 @@ $C capture "$RUN" implementations-session -- sh -c "LSP_SERVER_PATH=\$PWD/target
 $C capture "$RUN" implementations-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/implementation.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" renames-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/rename.jsonl target/release/rgopls"
 $C capture "$RUN" renames-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/rename.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" codeactions-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/codeaction.jsonl target/release/rgopls"
+$C capture "$RUN" codeactions-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/codeaction.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" codeactions-refused -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/codeaction-refused.jsonl target/release/rgopls"
 $C capture "$RUN" definitions-disk -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/definition-disk.jsonl target/release/rgopls"
 $C capture "$RUN" definitions-same-disk -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/definition-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" definitions-generic -- sh -c 'printf "package typed\n\nimport \"example.com/typed/lib\"\n\nfunc Count[T any](n T) int {\n\treturn len(lib.Name)\n}\n" > /tmp/verify-rgopls/typed/d.go'
@@ -235,6 +254,28 @@ and 16:
 
 `renames-same` prints `same: 26 lines, the last is "exit code 0"`.
 
+Expect, in `codeactions-session`: id 1, asked before `initialize`,
+gets code 0, `no views`. Id 3, `only` `[""]` at
+`total` in `d.go`: seven actions, `Add test for total`, `Browse amd64
+assembly for total`, `Browse documentation for package typed`, `Split
+package "typed"`, `Show compiler optimization details for "typed"`,
+`Extract declarations to new file` and `Browse gopls feature
+documentation`. Id 4, `refactor.extract` on `t.Count + len(lib.Name)`:
+`Extract variable`, its edits left in `data`. Id 5,
+`refactor.rewrite` on the string in `lib/l.go`: `Convert to raw string
+literal` with its edit. Id 6, `source`: the first five of id 3. Id 7,
+`refactor.inline`: `null`. Id 8, line 40: code 0, `line number 40 out
+of range 0-19`. Id 9, `none.go`: code 0, `stat
+/tmp/verify-rgopls/typed/none.go: no such file or directory`.
+`codeactions-same` prints `same: 16 lines, the last is "exit code 0"`.
+
+Expect, in `codeactions-refused`: id 2 `null`; id 3, a struct literal
+with fields to fill: code 0, `rgopls: the code actions
+refactor.rewrite.fillStruct with the fields of struct literals are not
+built yet`; id 4, a request that carries diagnostics: code 0, `rgopls:
+the code actions for diagnostics with diagnostics are not built yet`.
+gopls answers both, so there is no `same` drive.
+
 Expect, in `definitions-disk`, for id 2, on `Name` in the file on
 disk: `lib/l.go`, `4:4`-`4:8`. `definitions-same-disk` prints `same:
 9 lines, the last is "exit code 0"`.
@@ -264,4 +305,6 @@ there, so there is no `same` drive.
   `renamed.tsv`, `renamedto.tsv`, `renamedx.tsv`, `renamedd.tsv`,
   `renamedg.tsv`, `renamedgx.tsv`, `renamedgu.tsv`, the method and
   package seeds (`renamedm*.tsv`, `renamedp.tsv`) and `record.sh
-  renamed`. This drive shows the binary.
+  renamed`; for code actions `actioned.tsv`, `actionedn.tsv`,
+  `actionedt.tsv` and `record.sh actioned`. This drive shows the
+  binary.

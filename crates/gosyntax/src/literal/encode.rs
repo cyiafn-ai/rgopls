@@ -30,6 +30,20 @@ pub fn is_print(ch: char) -> bool {
     gounicode::is_print(ch)
 }
 
+/// Whether the Go string `text` can be a raw string literal with no
+/// change, as `strconv.CanBackquote` decides: UTF-8 with no control
+/// character but the tab, no backquote and no byte order mark.
+#[must_use]
+pub fn can_backquote(text: &[u8]) -> bool {
+    text.utf8_chunks().all(|chunk| {
+        chunk.invalid().is_empty()
+            && chunk
+                .valid()
+                .chars()
+                .all(|ch| !matches!(ch, '`' | '\u{7f}' | '\u{feff}') && (ch >= ' ' || ch == '\t'))
+    })
+}
+
 /// The Go string `text` as a double-quoted literal, as [`quote`] writes it,
 /// with a `\x` escape for each byte that is not UTF-8.
 #[must_use]
