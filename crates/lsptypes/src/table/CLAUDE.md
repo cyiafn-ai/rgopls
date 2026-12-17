@@ -12,11 +12,13 @@ them again.
   of the method of gopls's client that asks, and three for what the
   `go` command prints: `Go.Env`, the `map[string]string` that takes the
   output of `go env -json`, `Go.List`, a package of `go list -json`,
-  and `Go.ListM`, a module of `go list -m -json`, and two for the
-  data of a code action: `Data.Command`, the `protocol.Command` that
+  and `Go.ListM`, a module of `go list -m -json`, and four for the
+  data of a code action and its commands: `Data.Command`, the `protocol.Command` that
   `codeAction/resolve` reads out of it, and `Args.ApplyFix`, the
-  arguments of `gopls.apply_fix`.
-- `types_0.rs`, `types_1.rs`, `types_2.rs` and `types_3.rs` hold the 428
+  arguments of `gopls.apply_fix`, `Args.LSP`, those of `gopls.lsp`,
+  and `Args.Source`, the struct that `workspace/executeCommand` reads
+  the last argument of a command into.
+- `types_0.rs`, `types_1.rs`, `types_2.rs` and `types_3.rs` hold the 430
   types, 128 to a file. A type is named by its place, counted through
   the files. Each has the name Go prints for it in an error, and its
   shape.

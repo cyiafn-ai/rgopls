@@ -15,6 +15,7 @@ use lsptypes::{Failure, Value};
 use super::Setup;
 use super::client::{Level, Link};
 use super::codeaction;
+use super::command;
 use super::diagnostics::Told;
 use super::folders::{self, Folder};
 use super::fresh::Fresh;
@@ -265,6 +266,7 @@ impl<W: Write + Send + 'static> Server<W> {
             "textDocument/didChange" => sync::did_change(self, job, params),
             "textDocument/didSave" => sync::did_save(self, job, params),
             "textDocument/didClose" => sync::did_close(self, job, params),
+            "workspace/executeCommand" => command::executed(self, params),
             "window/workDoneProgress/cancel" => {
                 let diagnosing = self.round.as_ref().and_then(Round::token);
                 let live = [self.status.token(), diagnosing];
@@ -297,6 +299,7 @@ impl<W: Write + Send + 'static> Server<W> {
             "textDocument/typeDefinition" => definition::type_locations(self, params),
             "textDocument/codeAction" => codeaction::actions(self, params),
             "codeAction/resolve" => resolve::resolved(self, params),
+            "command/resolve" => command::resolved(params),
             "textDocument/implementation" => implementation::locations(self, params),
             "textDocument/hover" => hover::shown(self, params),
             "textDocument/references" => references::locations(self, params),

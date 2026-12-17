@@ -139,6 +139,8 @@ $C capture "$RUN" codeactions-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify
 $C capture "$RUN" codeactions-refused -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/codeaction-refused.jsonl target/release/rgopls"
 $C capture "$RUN" codeactions-resolve -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/resolve.jsonl target/release/rgopls"
 $C capture "$RUN" codeactions-resolve-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/resolve.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" commands-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/execute.jsonl target/release/rgopls"
+$C capture "$RUN" commands-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/execute.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" definitions-disk -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/definition-disk.jsonl target/release/rgopls"
 $C capture "$RUN" definitions-same-disk -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/definition-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" definitions-generic -- sh -c 'printf "package typed\n\nimport \"example.com/typed/lib\"\n\nfunc Count[T any](n T) int {\n\treturn len(lib.Name)\n}\n" > /tmp/verify-rgopls/typed/d.go'
@@ -299,6 +301,18 @@ among them. `codeactions-resolve-same` prints `same: 16 lines, the
 last is "exit code 0"`. In `codeactions-refused`, id 6, a resolve of
 extract function: code 0, `rgopls: resolving code actions with the
 fix extract_function is not built yet`.
+
+Expect, in `commands-session`, which runs commands as an editor that
+does not resolve edits: id 2, `gopls.lsp` with `command/resolve`,
+gives the command back as it came. Id 3, extract variable on `a < b`
+without `ResolveEdits`: the server calls `workspace/applyEdit` with
+id 1 and the edits of id 6 of `codeactions-resolve`, the session
+answers `applied`, and id 3 answers `null`. Id 4, an empty
+selection: code 0, `cannot extract: empty selection`. Id 5, split
+lines with `ResolveEdits`: the edits as the answer. Id 6, a command
+gopls does not have: code 0, `gopls.no_such is not a supported
+command`. `commands-same` prints `same: 16 lines, the last is "exit
+code 0"`.
 
 Expect, in `definitions-disk`, for id 2, on `Name` in the file on
 disk: `lib/l.go`, `4:4`-`4:8`. `definitions-same-disk` prints `same:

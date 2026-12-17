@@ -1030,6 +1030,10 @@ func seedGroups() map[string][][][]step {
 		"resolvedx":      {resolvedSeeds(2)},
 		"resolvedxa":     {resolvedSeeds(3)},
 		"resolvedxb":     {resolvedSeeds(4)},
+		"executed":       {executedSeeds(0)},
+		"executedn":      {executedSeeds(1)},
+		"executedx":      {executedSeeds(2)},
+		"executedxa":     {executedSeeds(3)},
 		"swept":          {referencedTokenSeeds(false)},
 		"sweptlib":       {referencedTokenSeeds(true)},
 	}
@@ -1097,6 +1101,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 	actioned := rand.New(rand.NewSource(19))
 	// With the group resolved named, all resolve code actions.
 	resolved := rand.New(rand.NewSource(20))
+	// With the group executed named, all run commands.
+	executed := rand.New(rand.NewSource(21))
 	for n := 0; n < count; n++ {
 		script := randomSession(rng)
 		kind := n % 8
@@ -1148,6 +1154,9 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 		if about == "resolved" {
 			kind = 22
 		}
+		if about == "executed" {
+			kind = 23
+		}
 		switch kind {
 		case 1:
 			script = movedSession(moves)
@@ -1185,6 +1194,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 			script = definedSession(actioned, "textDocument/codeAction")
 		case 22:
 			script = definedSession(resolved, "codeAction/resolve")
+		case 23:
+			script = definedSession(executed, "workspace/executeCommand")
 		case 15:
 			script = referencedSession(referenced)
 		case 16:

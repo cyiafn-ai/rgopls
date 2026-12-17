@@ -126,9 +126,23 @@ highlights of a file.
 - `resolve.rs` holds `codeAction/resolve`: it reads the command in
   the action's `data` with Go's decoding, runs the fixes of
   `gopls.apply_fix` that are built and answers their edits, answers
-  with the command where gopls's run fails, and refuses other
-  commands, unbuilt fixes and actions with more than a title, a kind
-  and `data` by name.
+  with the command where gopls's run fails, keeps a command the
+  action came with, and refuses other commands, unbuilt fixes and
+  actions with more than a title, a kind, a command and `data` by
+  name.
+- `fix.rs` is gopls's `ApplyFix` for both requests that run fixes:
+  `args_of`, the arguments of `gopls.apply_fix` with Go's decoding,
+  and `edits`, the edits of a built fix by file, or `Failed`: gopls's
+  words, words not ported, or a refusal.
+- `command.rs` holds `workspace/executeCommand` and `command/resolve`:
+  the verbose work around every command, gopls's check of the
+  command and of the last argument that names where it was run from,
+  `gopls.apply_fix`, which answers the edits or calls
+  `workspace/applyEdit` and waits for the editor whatever becomes of
+  the request (`Link::ask_detached`), and `gopls.lsp` with
+  `command/resolve`, which gives a command that asks nothing back as
+  it came. Other commands, methods and interactive commands are
+  refused by name.
 - `package_references.rs` is the references to a package by its
   name: the imports in the packages that import it and the package
   clauses of its files.
@@ -1263,6 +1277,39 @@ it is `diagnoseChangedViews` (`round.rs`).
   the request and the diagnosis are over.
 - The files to watch are registered again beside the diagnosis, while
   the request waits for the editor's answer.
+
+## Commands
+
+`workspace/executeCommand` (`command.rs`) is gopls's
+`server.ExecuteCommand`:
+
+- With `verboseWorkDoneProgress` every command is work titled with
+  its name, `Verbose: running command...`, that ends with `Done.`
+  before the answer, also for a command gopls does not have.
+- A command gopls does not list is code 0, `<name> is not a
+  supported command`. A last argument that Go decodes into a struct
+  with a `source` string that is not empty, by any case of the name,
+  is dropped. The arguments of `gopls.apply_fix` and `gopls.lsp` are
+  one: else `DecodeArgs: expected 1 input arguments, got <n> JSON
+  arguments`, and Go's decoding error for one that does not fit.
+- `gopls.apply_fix` finds the view of the file, then the fix (`no
+  suggested fix function for <fix>`), then the package of the file
+  (`no package metadata for file <URI>`, also for a `go.mod`), then
+  the range, and runs the fix, whose error is the answer. With
+  `ResolveEdits` the answer is the edits; else no edits answer `null`
+  at once, and other edits go to the editor as
+  `{"edit":<WorkspaceEdit>}` in `workspace/applyEdit`. gopls waits
+  for that answer whatever becomes of the request, and answers
+  `null`, the editor's error, or `edits not applied because of
+  <failureReason>`.
+- `gopls.lsp` calls a method of the server with `param`: one gopls
+  does not have is `method <name> does not exist`, and parameters
+  that do not fit are a parse error, -32700. `command/resolve` gives
+  back the command of a command that asks the user nothing, with its
+  arguments compacted and `<`, `>` and `&` escaped as Go writes JSON.
+- `codeAction/resolve` keeps the command an action came with unless
+  running the command of its `data` fails, which puts that one in its
+  place.
 
 ## Differences from gopls
 

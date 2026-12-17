@@ -63,7 +63,10 @@
   lines and inverted conditions at every node of the recorder's
   `resolveKinds`, and `resolvedx.tsv`, `resolvedxa.tsv` and `resolvedxb.tsv`, extract
   variable and extract every occurrence at every node of its
-  `extractKinds`.
+  `extractKinds`, and `executed.tsv`, the rules of
+  `workspace/executeCommand`, `gopls.lsp` and `command/resolve`, and
+  `executedn.tsv`, `executedx.tsv` and `executedxa.tsv`, the same
+  fixes at every node run as commands whose edits gopls answers.
 - `refused.rs` is what those tests share: the frames of an answer
   and whether a frame is rgopls's refusal by name.
 - `places.rs` makes the directory a session finds at `$DIR`, with the

@@ -127,17 +127,19 @@ fn edits(file: &File, typed: Typed<'_>, span: (Pos, Pos), all: bool) -> Outcome<
 /// The expressions to replace: `canExtractVariable`, and the scope
 /// around each.
 fn found(file: &File, typed: Typed<'_>, span: (Pos, Pos), all: bool) -> Outcome<Found> {
-    let refused = || Ok(Err("cannot extract: the selection".to_owned()));
-    let Some((x, ancestors, constant)) = extract::extractable(file, span, typed.info) else {
-        return refused();
-    };
-    let exprs = if all {
-        match extract::occurrences(file, typed.info, (x, &ancestors)) {
-            Some(exprs) => exprs,
-            None => return refused(),
-        }
-    } else {
-        vec![x]
+    let checked =
+        extract::extractable(file, span, typed.info).and_then(|(x, ancestors, constant)| {
+            let exprs = if all {
+                extract::occurrences(file, typed.info, (x, &ancestors))?
+            } else {
+                extract::on_left(file, x, &ancestors)?;
+                vec![x]
+            };
+            Ok((exprs, constant))
+        });
+    let (exprs, constant) = match checked {
+        Ok(checked) => checked,
+        Err(refused) => return Ok(Err(format!("cannot extract: {refused}"))),
     };
     let unplaced = Unbuilt("a file without a place in the store");
     let file_scope = typed.info.scope().ok_or(unplaced)?;

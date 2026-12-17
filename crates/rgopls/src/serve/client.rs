@@ -4,7 +4,7 @@
 use std::io::Write;
 use std::time::{Duration, SystemTime};
 
-use jsonrpc::{CallError, Conn, Job, Queue, ResponseError};
+use jsonrpc::{CallError, Conn, Job, Pending, Queue, ResponseError};
 
 use super::stamp::stamp;
 
@@ -129,7 +129,7 @@ impl<W: Write> Link<W> {
         job: &Job,
         method: &str,
         params: &str,
-        mut meanwhile: F,
+        meanwhile: F,
     ) -> Result<Vec<u8>, Refusal> {
         if job.is_cancelled() {
             self.cancel(self.conn.skip());
@@ -138,16 +138,43 @@ impl<W: Write> Link<W> {
         let Ok(pending) = self.conn.begin(method, |out| out.push_str(params)) else {
             return Err(Refusal::Gone);
         };
+        self.answer_of(&pending, Some(job), meanwhile)
+    }
+
+    /// Calls `method` of the editor with the JSON text `params` and
+    /// waits for the result whatever becomes of the request it is made
+    /// for, as gopls does with a context that nothing cancels.
+    ///
+    /// # Errors
+    ///
+    /// Returns the editor's error, and [`Refusal::Gone`] when the
+    /// connection ends first.
+    pub fn ask_detached(&self, method: &str, params: &str) -> Result<Vec<u8>, Refusal> {
+        let Ok(pending) = self.conn.begin(method, |out| out.push_str(params)) else {
+            return Err(Refusal::Gone);
+        };
+        self.answer_of(&pending, None, || {})
+    }
+
+    /// Waits for the editor's answer to `pending`, calling `meanwhile`
+    /// every [`LOOK`], and gives the call up when `job` is cancelled.
+    fn answer_of<F: FnMut()>(
+        &self,
+        pending: &Pending,
+        job: Option<&Job>,
+        mut meanwhile: F,
+    ) -> Result<Vec<u8>, Refusal> {
+        let cancelled = || job.is_some_and(Job::is_cancelled);
         loop {
             let outcome = pending.wait_for(LOOK);
-            if job.is_cancelled() {
+            if cancelled() {
                 self.cancel(pending.id());
             }
             return match outcome {
                 Some(Ok(result)) => Ok(result),
                 Some(Err(CallError::Refused(error))) => Err(Refusal::Refused(error)),
                 Some(Err(CallError::Closed | CallError::Send(_))) => Err(Refusal::Gone),
-                None if job.is_cancelled() => Err(Refusal::Cancelled),
+                None if cancelled() => Err(Refusal::Cancelled),
                 None => {
                     meanwhile();
                     continue;
