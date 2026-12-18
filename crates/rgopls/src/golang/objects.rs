@@ -2,9 +2,9 @@
 //! which its answers about a place start from.
 
 use gocheck::{Declared, FileInfo};
-use gosyntax::ast::{Expr, ExprId, Id, Ident, ImportSpec, Node, Spec, Stmt, StmtId, Tree};
+use gosyntax::ast::{Decl, Expr, ExprId, Id, Ident, ImportSpec, Node, Spec, Stmt, StmtId, Tree};
 use gosyntax::literal::quote;
-use gotypes::{ObjId, ObjKind, Object, Store, Type, TypeId, VarKind, unalias};
+use gotypes::{ObjId, ObjKind, Object, ScopeId, Store, Type, TypeId, VarKind, unalias};
 
 use super::File;
 
@@ -287,5 +287,34 @@ pub fn recv_base(store: &Store, func: ObjId) -> Option<(bool, gotypes::NamedRef)
     match orig.map(|orig| store.types.get(orig)) {
         Some(Type::Named(origin)) => Some((pointer, origin)),
         _ => Some((pointer, at)),
+    }
+}
+
+/// The scope of `node`, as Go's `Info.Scopes` has it: a function
+/// declaration and a function literal have that of their type, and the
+/// file has the file scope.
+#[must_use]
+pub fn scope_of(tree: &Tree, info: &FileInfo, node: Node) -> Option<ScopeId> {
+    match node {
+        Node::Decl(decl) => match decl.kind() {
+            Decl::Func(func) => info.func_scope(tree.get(func).ty),
+            Decl::Gen(_) | Decl::Bad(_) => None,
+        },
+        Node::Expr(x) => {
+            if let Expr::FuncLit(lit) = x.kind() {
+                info.func_scope(tree.get(lit).ty)
+            } else if let Expr::FuncType(func) = x.kind() {
+                info.func_scope(func)
+            } else {
+                None
+            }
+        }
+        Node::Stmt(stmt) => info.stmt_scope(stmt),
+        Node::Spec(spec) => match spec.kind() {
+            Spec::Type(spec) => info.spec_scope(spec),
+            Spec::Import(_) | Spec::Value(_) => None,
+        },
+        Node::File => info.scope(),
+        Node::Field(_) | Node::FieldList(_) | Node::Comment(_) | Node::CommentGroup(_) => None,
     }
 }

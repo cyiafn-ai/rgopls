@@ -150,7 +150,8 @@ takes the `Checker`, because a type has one `impl` block here.
 - `call.rs` is a call: a conversion, a call of a built-in function,
   of a function, or the error for what is no function: Go's
   `callExpr`. `conversion.rs` is Go's `conversion` and
-  `convertibleTo`.
+  `convertibleTo`; `converts` answers `types.ConvertibleTo` for two
+  types alone, as completion asks it.
 - `arguments.rs` is a list of values and the arguments of a call:
   Go's `multiExpr`, `exprList`, `genericExprList`, `arguments` and
   `typesSummary`.

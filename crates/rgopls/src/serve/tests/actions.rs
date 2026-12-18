@@ -2,33 +2,7 @@
 //! with the answers of gopls: rgopls refuses by name where a producer
 //! is not built yet, and gives gopls's answer everywhere else.
 
-use std::collections::BTreeMap;
-use std::sync::Mutex;
-
-use super::refused::refusals;
-use super::sessions::answer;
-
-/// How many times each refusal was given.
-type Refused = BTreeMap<String, usize>;
-
-/// How many sessions `recorded` has, if rgopls answers each as gopls
-/// does or refuses by name, and the words of the refusals.
-fn compared(recorded: &[u8]) -> (Result<usize, String>, Refused) {
-    let refused = Mutex::new(Refused::new());
-    let same = |go: &[u8], got: &[u8]| {
-        let Some(words) = refusals(go, got) else {
-            return false;
-        };
-        if let Ok(mut refused) = refused.lock() {
-            for one in words {
-                *refused.entry(one).or_default() += 1;
-            }
-        }
-        true
-    };
-    let sessions = recorded::compare_on_by(8, recorded, answer, same);
-    (sessions, refused.into_inner().unwrap_or_default())
-}
+use super::refused::{Refused, compared};
 
 /// The kind of a producer, what it is not built for, and how many
 /// requests it refuses.

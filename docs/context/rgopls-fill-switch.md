@@ -9,7 +9,9 @@ Built: `golang/codeaction/cases.rs` (gopls fillswitch.Diagnose and its
 fix), `golang/codeaction/addimport.rs` (x/tools refactor.AddImport),
 `golang/implementers.rs` (`Implementer::assignable`, `by_name`),
 `objects::type_of` (Go's Info.TypeOf), `File::renamed`, `File::given_range`.
-Marker 142 (+2: fill_switch, fill_switch_resolve).
+Marker 160 with completion (PR 177) merged: fill_switch and
+fill_switch_resolve, and three completion tests (cast, imported-std,
+issue79325) that were not in the pass list after PR 177.
 
 ## gopls facts
 

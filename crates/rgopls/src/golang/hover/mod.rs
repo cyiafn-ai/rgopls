@@ -8,7 +8,7 @@
 
 mod builtin;
 mod constant;
-mod decl;
+pub mod decl;
 mod expr;
 mod field;
 mod name;
@@ -30,6 +30,7 @@ use protocol::{MapError, Range};
 pub use builtin::{Standing, in_file as in_builtin_file};
 pub use name::{Belongs, Declaring, Sources};
 pub use package::{Listed, Own};
+pub use size::has_free;
 pub use told::{Detail, Form, Format, Told};
 
 use super::File;

@@ -180,3 +180,4 @@ these notes hold what spans directories or would be lost with a session.
 - [rgopls fill switch](rgopls-fill-switch.md): PR 178, fillswitch and AddImport facts, seeds and traps.
 - [rgopls executeCommand and command/resolve](rgopls-commands.md): PR 174, gopls.apply_fix with applyEdit, gopls.lsp, re-recording one seed group.
 - [rgopls code completion](rgopls-completion.md): PR 175, gofuzzy, the completion marker tests.
+- [rgopls completion engine](rgopls-completion-engine.md): golang/completion design, gopls facts, seeds, traps.

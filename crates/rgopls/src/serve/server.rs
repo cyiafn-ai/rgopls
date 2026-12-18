@@ -28,8 +28,8 @@ use super::table;
 use super::view::View;
 use super::watch::Watched;
 use super::{
-    definition, folding, format, handshake, highlight, hover, implementation, lifecycle, progress,
-    references, rename, resolve, selection, symbols, sync, workspace,
+    completion, definition, folding, format, handshake, highlight, hover, implementation,
+    lifecycle, progress, references, rename, resolve, selection, symbols, sync, workspace,
 };
 use crate::gocommand::Surroundings;
 use crate::platform;
@@ -302,6 +302,7 @@ impl<W: Write + Send + 'static> Server<W> {
             "command/resolve" => command::resolved(params),
             "textDocument/implementation" => implementation::locations(self, params),
             "textDocument/hover" => hover::shown(self, params),
+            "textDocument/completion" => completion::listed(self, params),
             "textDocument/references" => references::locations(self, params),
             "textDocument/prepareRename" => rename::prepared(self, params),
             "textDocument/rename" => rename::renamed(self, params),

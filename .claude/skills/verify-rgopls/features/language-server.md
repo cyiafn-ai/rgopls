@@ -158,7 +158,7 @@ $C capture "$RUN" language-server-same-told -- $V/scripts/lsp-same.sh $V/session
   with `Handshake session update` and `logfile=\"editor.log\"`, a result
   whose `goplsPath` ends in `target/release/rgopls`, a result whose
   `clients` hold `"logfile":"editor.log","debugAddr":"localhost:6060"`,
-  and the error `rgopls: the method \"Completion\" is not built yet` with
+  and the error `rgopls: the method \"SignatureHelp\" is not built yet` with
   code 0. The `workspace/didCreateFiles` has no answer.
 - Expected for `editor`: exit code 0 and five lines. The result for id
   1 holds `"codeActionProvider":{"codeActionKinds":["gopls.doc.features",`,

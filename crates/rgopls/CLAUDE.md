@@ -21,7 +21,8 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   the value it gives a constant, `doccomment` writes the
   documentation of a hover as Markdown, `tabwriter` lines up the
   promoted fields of a type in a hover, and `gover` compares the Go
-  versions it is checked at. For tests only, `recorded`
+  versions it is checked at, and `gofuzzy` scores completion
+  candidates as gopls's fuzzy matcher. For tests only, `recorded`
   compares with what gopls answered, `goregexp` matches the patterns
   of gopls's own tests and `marker` runs gopls's marker tests, and
   `stopwatch` times the benchmark. A dependency from outside the workspace needs
