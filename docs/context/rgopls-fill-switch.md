@@ -3,7 +3,7 @@ name: rgopls fill switch
 description: Read before touching golang/codeaction/cases.rs, addimport.rs or the fill struct slice
 ---
 
-# Fill switch (slice 5 of code actions, PR 178)
+# Fill switch (slice 5 of code actions, PR 179)
 
 Built: `golang/codeaction/cases.rs` (gopls fillswitch.Diagnose and its
 fix), `golang/codeaction/addimport.rs` (x/tools refactor.AddImport),
