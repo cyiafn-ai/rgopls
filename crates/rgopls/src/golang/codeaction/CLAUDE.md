@@ -41,8 +41,20 @@ once, so one unbuilt producer refuses every answer there.
 - `lines.rs` is split and join lines, and their fixes.
 - `params.rs` is remove an unused parameter and move a parameter
   left or right, with the `gopls.change_signature` arguments.
-- `fill.rs` is where fill struct does not apply; where it does, it
-  refuses, since its titles and edits are not built.
+- `fill.rs` is fill struct: x/tools' `fillstruct.Diagnose`, "Fill T"
+  for each struct literal at the selection that lacks fields, with
+  the helpers its fix shares (promoted fields from Go 1.27, implicit
+  field selections, fillable fields). Literals of a type parameter are
+  refused by name.
+- `filled.rs` is the fix of fill struct: `fillstruct.SuggestedFix`
+  and `populateMissingFields`, the literal with a value for each
+  missing field and its comments, formatted by `gofmt::source`.
+- `matching.rs` is gopls's `fillreturns.MatchingIdents`: the names
+  declared before a place whose types fit, which fill struct fills
+  fields with by `gofuzzy::best_match`.
+- `zero.rs` is `Speller`: gopls's `populateValue` and x/tools'
+  `ZeroExpr` and `TypeExpr`, written as Go's printer writes the trees
+  they make.
 - `cases.rs` is fill switch: x/tools' `fillswitch.Diagnose`, the
   missing cases of a switch over an enum or an interface with a
   default case that panics, as edits gopls puts in the code action
@@ -75,6 +87,19 @@ gopls facts:
 - A type of the universe gets no cases: its scope has no exported name
   and none of the package. An alias is not a defined type for fill
   switch: neither as the type of the value nor as a case.
+- Fill struct's action is a `gopls.apply_fix` at the literal's own
+  range (`Argument::Fix` with a range), not the request's. Its fix
+  reads only the start, takes the innermost literal there and maps
+  its edit with the text as given. The edit ends after the `}`.
+- Go's comment map ties a comment on the last line of a statement,
+  declaration, spec or field to that node, not to a literal inside, so
+  `//@` markers after a literal stay out of the fill. Comments in the
+  literal are printed before or after their element, and those after
+  the last element are dropped, as gopls does.
+- `MatchingIdents` puts a name under the one wanted type that is its
+  own (the same `TypeId`, as Go's pointer equality), and only failing
+  that under every equivalent type. Go gives package names and labels
+  the invalid type, which an interface field takes.
 - gopls panics (index out of range) when it extracts every occurrence
   of an expression in the signature of a function declaration, and
   in a function declaration without a body; rgopls refuses both by

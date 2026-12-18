@@ -4,7 +4,7 @@
 use gosyntax::ast::Pos;
 
 use super::super::File;
-use super::{Typed, Unbuilt, invert, lines, variable};
+use super::{Typed, Unbuilt, filled, invert, lines, variable};
 
 /// A change to the file of a fix: the bytes from `start` up to `end`
 /// of the text that was checked become `new`.
@@ -29,8 +29,7 @@ pub enum Fixed {
 }
 
 /// The names of gopls's fixers that are not built.
-const UNBUILT: [&str; 9] = [
-    "fillstruct",
+const UNBUILT: [&str; 8] = [
     "extract_function",
     "extract_method",
     "inline_call",
@@ -53,7 +52,8 @@ pub enum Fixer {
 }
 
 /// The fixers that are built.
-const BUILT: [&str; 5] = [
+const BUILT: [&str; 6] = [
+    "fillstruct",
     "split_lines",
     "join_lines",
     "invert_if_condition",
@@ -88,6 +88,7 @@ pub fn fixed(
     span: (Pos, Pos),
 ) -> Result<Fixed, Unbuilt> {
     match name {
+        "fillstruct" => filled::filled(file, typed, span),
         "split_lines" => Ok(lines::relined(file, span, true)),
         "join_lines" => Ok(lines::relined(file, span, false)),
         "invert_if_condition" => Ok(invert::inverted(file, span)),

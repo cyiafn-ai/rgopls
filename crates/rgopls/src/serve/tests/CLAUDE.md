@@ -78,7 +78,10 @@
   and `fillednodes.tsv`, fill switch at every node of the recorder's
   `fillKinds`, and `filled.tsv` and `filledv.tsv`, at each switch of
   its variants, which import `fmt` in each way x/tools' `AddImport`
-  tells apart.
+  tells apart, and `structed.tsv` and `structeds.tsv`, the titles of fill struct
+  at every node of each half of the recorder's `structKinds`, `structedr.tsv` and
+  `structedq.tsv`, its fix resolved there, and `structedv.tsv` and
+  `structedw.tsv`, both at each brace of each half of its variants.
   gopls publishes the diagnostics of a reload that a request makes
   either with the answer or later: a recording of `filled.tsv` that
   rgopls replays has them later.
