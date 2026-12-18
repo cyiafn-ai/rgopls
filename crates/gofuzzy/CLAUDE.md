@@ -13,7 +13,7 @@ the bit.
   patterns and candidates and answers them, and `record.sh` runs it with a
   copy of gopls's `internal/fuzzy` taken from the module cache, because Go
   will not import an internal package from outside its module. The copy
-  goes to `tools/gofixtures/fuzzy/`, which git ignores. It is its own Go
+  goes to the directory fuzzy beside `main.go`, which git ignores. It is its own Go
   module, and nothing in the gate builds it.
 
 ## Checking against Go
