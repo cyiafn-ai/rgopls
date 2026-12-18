@@ -11,12 +11,18 @@ each file.
   object found again at the offset of its declaration and its uses in
   a file of a package that has that file; and `External`, the uses in
   a file of a package that imports the declaring one, which is what
-  gopls's index of cross-references (`internal/cache/xrefs`) holds.
+  gopls's index of cross-references (`internal/cache/xrefs`) holds,
+  for the object and, for a method, the methods that correspond.
+- `methods.rs` is what only a method has: `Receivers`, which tells
+  whether a used method corresponds to it through interfaces in a
+  package of its file, and `owned`, the uses of the methods that
+  correspond in a package that declares one of them.
 
 It has no tests of its own: its rules are compared with gopls by the
-sessions of `../../serve/tests/referenced.tsv`, and by those of
+sessions of `../../serve/tests/referenced.tsv`, by those of
 `swept.tsv` and `sweptlib.tsv`, which ask at every token of eight
-files.
+files, and for methods by those of `referencedm.tsv`,
+`referencedma.tsv` and `referencedml.tsv`.
 
 ## What gopls does, and this copies
 
@@ -55,9 +61,18 @@ files.
 
 ## Decisions
 
-- A method is `Subject::Method` and nothing more: gopls then also
-  looks for the methods that correspond to it through interfaces
-  (`methodsets`), which is not built.
+- A method widens the search, as gopls's `expandMethodSearch` and
+  `localReferences` do. In a package of its file a use of a method of
+  the same name counts when either receiver implements the other, by
+  `implementation::local::implements`, a pointer to a defined type
+  that is no interface standing for it. When the method is exported
+  and has an object path, `crate::serve::correspond` searches the
+  method sets of the user's own packages, as `implementation` does,
+  in both directions: each method found adds its package path and
+  object path to what importers look for, and its package is searched
+  for uses of those methods of its own scope (`owned`), and its
+  importers through any number of packages. A method of `error` has
+  no package and is left out.
 - `External` remembers for each object it meets whether it is the
   one looked for, so an object path is worked out once per object
   and file, not once per identifier.

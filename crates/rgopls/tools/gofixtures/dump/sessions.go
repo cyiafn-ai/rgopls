@@ -769,6 +769,9 @@ func ordered(got []string, gopls, ws string, sent message) []string {
 			if sent.Method == "textDocument/rename" {
 				body = steadyRename(body)
 			}
+			if strings.HasPrefix(sent.Method, "textDocument/semanticTokens/") {
+				body = untimed(body)
+			}
 			answers = append(answers, body)
 		case m.Method == publishes:
 			told = append(told, body)
@@ -1007,6 +1010,11 @@ func seedGroups() map[string][][][]step {
 		"typedefed":      {typedefedSeeds()},
 		"implemented":    {implementedSeeds(false)},
 		"implacross":     {implementedSeeds(true)},
+		"referencedm":    {referencedMethodSeeds(false, false)},
+		"referencedma":   {referencedMethodSeeds(true, false)},
+		"referencedml":   {referencedMethodSeeds(true, true)},
+		"tokened":        {tokenedSeeds(true)},
+		"tokenedt":       {tokenedSeeds(false)},
 		"renamed":        {renamedSeeds(0)},
 		"renamedto":      {renamedSeeds(1)},
 		"renamedx":       {renamedSeeds(2)},
@@ -1043,7 +1051,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined", "referenced", "swept", "sweptlib", "hovered", "hoveredexpr", "hoveredvar", "hoveredfield", "hoveredfunc", "hoveredbuiltin", "hoveredtype", "hoveredpkg", "hoveredcase", "hoveredconst", "typedefed", "implemented", "implacross", "renamed", "renamedto", "renamedx", "renamedd", "renamedg", "renamedgx", "renamedgu", "renamedm", "renamedmx", "renamedmb", "renamedmc", "renamedms", "renamedma", "renamedp", "regrouped", "actioned", "actionedn", "actionedt", "resolved", "resolvedn"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined", "referenced", "swept", "sweptlib", "hovered", "hoveredexpr", "hoveredvar", "hoveredfield", "hoveredfunc", "hoveredbuiltin", "hoveredtype", "hoveredpkg", "hoveredcase", "hoveredconst", "typedefed", "implemented", "implacross", "referencedm", "referencedma", "referencedml", "tokened", "tokenedt", "renamed", "renamedto", "renamedx", "renamedd", "renamedg", "renamedgx", "renamedgu", "renamedm", "renamedmx", "renamedmb", "renamedmc", "renamedms", "renamedma", "renamedp", "regrouped", "actioned", "actionedn", "actionedt", "resolved", "resolvedn"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)
@@ -1103,6 +1111,11 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 	resolved := rand.New(rand.NewSource(20))
 	// With the group executed named, all run commands.
 	executed := rand.New(rand.NewSource(21))
+	// With the group referencedm named, all ask for references with
+	// methods in the files.
+	referencedm := rand.New(rand.NewSource(22))
+	// With the group tokened named, all ask for semantic tokens.
+	tokened := rand.New(rand.NewSource(23))
 	for n := 0; n < count; n++ {
 		script := randomSession(rng)
 		kind := n % 8
@@ -1157,6 +1170,12 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 		if about == "executed" {
 			kind = 23
 		}
+		if about == "referencedm" {
+			kind = 24
+		}
+		if about == "tokened" {
+			kind = 25
+		}
 		switch kind {
 		case 1:
 			script = movedSession(moves)
@@ -1196,6 +1215,10 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 			script = definedSession(resolved, "codeAction/resolve")
 		case 23:
 			script = definedSession(executed, "workspace/executeCommand")
+		case 24:
+			script = definedSession(referencedm, "textDocument/references")
+		case 25:
+			script = definedSession(tokened, tokensMethod)
 		case 15:
 			script = referencedSession(referenced)
 		case 16:

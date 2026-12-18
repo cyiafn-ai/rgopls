@@ -633,3 +633,33 @@ func referencedSession(rng *rand.Rand) []step {
 	}
 	return steps
 }
+
+// referencedMethodSeeds are sessions in which an editor asks for
+// references, with the declarations, at every token of a file with
+// interfaces and the types and methods behind them in the folder
+// defs; or, with library false and true, at every token of
+// implAcross and of implLib, whose methods correspond through
+// interfaces of the other package. Each is a group of its own,
+// because a file of seeds stays under a megabyte.
+func referencedMethodSeeds(across, library bool) [][]step {
+	const e, l = "defs/e.go", "defs/lib/l.go"
+	session := func(steps ...step) []step { return defsWith(defsAll, `"diagnosticsDelay":"1h"`, steps...) }
+	tokens := func(id int, name, text string) []step {
+		return tokenAsks(id, text, true, func(id int, at string) step { return referencesAt(id, name, at, true) })
+	}
+	if across {
+		opens := []step{opened(1, e, "go", 1, implAcross), opened(2, l, "go", 1, implLib)}
+		if library {
+			return inHundreds(session, opens, tokens(3, l, implLib))
+		}
+		return inHundreds(session, opens, tokens(3, e, implAcross))
+	}
+	seeds := inHundreds(session, []step{opened(1, e, "go", 1, implKinds)}, tokens(2, e, implKinds))
+	// The test variant of the package, which has the types twice.
+	at := func(needle string, off int) string { return placeOf(implKinds, needle, off) }
+	tested := defsWith(defsTested(), `"diagnosticsDelay":"1h"`, opened(1, e, "go", 1, implKinds),
+		referencesAt(2, e, at("Hello() string", 0), true), referencesAt(3, e, at("Area() int\n\tPerimeter", 0), false),
+		referencesAt(4, e, at("Error() string", 0), true), referencesAt(5, "defs/d.go", placeOf(defsD, "Method(n", 0), true),
+		call("s", "shutdown"))
+	return append(seeds, tested)
+}

@@ -14,6 +14,7 @@ use lsptypes::Value;
 use protocol::Range;
 
 use super::checking::{self, UNCHECKED};
+use super::correspond::{self, Widened};
 use super::dependents;
 use super::diagnose;
 use super::location::{self, Location, failed, written};
@@ -42,10 +43,6 @@ const MODULE: &str = "rgopls: references in go.mod files are not built yet";
 /// What rgopls answers for a file whose text gopls changes ten times
 /// and then logs.
 const STUCK: &str = "rgopls: references in a file that gopls changes ten times are not built yet";
-
-/// What rgopls answers for a method, where gopls also looks for the
-/// methods that correspond to it through interfaces.
-const METHOD: &str = "rgopls: references to methods are not built yet";
 
 /// What rgopls answers where an object was made for an instance of a
 /// generic type.
@@ -99,6 +96,17 @@ fn holds<W>(server: &Server<W>, uri: &str, name: &str) -> Result<bool, ResponseE
     .or_else(failed)
 }
 
+/// Whether each file of `package` for the compiler holds `name`.
+fn holding<W>(
+    server: &Server<W>,
+    package: &Package,
+    name: &str,
+) -> Result<Vec<bool>, ResponseError<'static>> {
+    let files = &package.compiled_go_files;
+    let holding = files.iter().map(|file| holds(server, file.as_str(), name));
+    holding.collect()
+}
+
 /// A search for the references to an object: where it is declared
 /// and the packages to look in.
 struct Search {
@@ -109,9 +117,15 @@ struct Search {
     /// The packages of that file, but for those between a test and
     /// the package under test, whose uses the others have too.
     local: Vec<Arc<Package>>,
-    /// The path of those packages, the name of the object and its
-    /// path in its package, when other packages can name it.
-    global: Option<[String; 3]>,
+    /// The name of the object, when other packages can name it.
+    name: Option<String>,
+    /// The path of the package and of the object of what other
+    /// packages name then: the object, and for a method the methods
+    /// that correspond to it.
+    targets: Vec<[String; 2]>,
+    /// The packages that declare a method that corresponds, searched
+    /// for uses of those methods.
+    widened: Vec<Arc<Package>>,
     /// The user's own packages that can name it then, each after the
     /// packages it imports.
     importers: Vec<Arc<Package>>,
@@ -141,12 +155,19 @@ impl Search {
             // before it looks for those that import one.
             diagnose::await_loaded(server, place);
         }
+        let widened = match target.method.filter(|_| target.path.is_some()) {
+            Some(method) => correspond::widen(server, place, method)?,
+            None => Widened::default(),
+        };
         let packages = &server.views.get(place).ok_or_else(unchecked)?.packages;
         let mut scope = BTreeSet::new();
         if target.path.is_some() {
             for variant in &variants {
                 dependents::of(packages, &variant.id, !target.package_level, &mut scope);
             }
+        }
+        for id in &widened.packages {
+            dependents::of(packages, id, true, &mut scope);
         }
         let importers = dependents::imports_first(packages, &scope);
         let local = variants.into_iter().filter(|variant| !between(variant));
@@ -155,11 +176,27 @@ impl Search {
         if target.package_level && local.iter().chain(&importers).any(assembled) {
             return failed(ASSEMBLED);
         }
+        let ids = widened.packages.iter();
+        let widened_packages = ids.filter_map(|id| packages.graph.package(id.as_str()).cloned());
+        let widened_packages = widened_packages.collect();
+        let (name, targets) = match target.path {
+            Some((name, path)) => {
+                let mut targets = vec![[package, path]];
+                widened
+                    .targets
+                    .into_iter()
+                    .for_each(|target| correspond::add(&mut targets, target));
+                (Some(name), targets)
+            }
+            None => (None, Vec::new()),
+        };
         Ok(Self {
             uri,
             offset,
             local,
-            global: target.path.map(|(name, path)| [package, name, path]),
+            name,
+            targets,
+            widened: widened_packages,
             importers,
         })
     }
@@ -172,18 +209,18 @@ impl Search {
             let checked = checking::inspected(server, place, &package.id).ok_or_else(unchecked)?;
             self.in_package(&Scan::new(server, place, package, &checked)?, &mut found)?;
         }
-        let Some([package, name, path]) = &self.global else {
+        let Some(name) = &self.name else {
             return Ok(found);
         };
+        for package in &self.widened {
+            found.extend(self.in_widened(server, place, package, name)?);
+        }
         let global = Global {
-            package,
             name,
-            path,
+            targets: &self.targets,
         };
         for package in &self.importers {
-            let files = &package.compiled_go_files;
-            let holding = files.iter().map(|file| holds(server, file.as_str(), name));
-            let holding: Vec<bool> = holding.collect::<Result<_, _>>()?;
+            let holding = holding(server, package, name)?;
             // A package without the name in a file need not be
             // checked.
             if !holding.contains(&true) {
@@ -198,6 +235,37 @@ impl Search {
                     scan.file(at, |file, info, uses| search.uses(file, info, store, uses))?;
                 found.extend(uses.1);
             }
+        }
+        Ok(found)
+    }
+
+    /// The uses of the methods that correspond in `package`, which
+    /// declares one: gopls's search of a package of its `expansions`.
+    fn in_widened<W: Write>(
+        &self,
+        server: &mut Server<W>,
+        place: usize,
+        package: &Package,
+        name: &str,
+    ) -> Result<Vec<Reference>, ResponseError<'static>> {
+        let mut found = Vec::new();
+        let path = package.pkg_path.as_str();
+        let paths: Vec<&str> = self
+            .targets
+            .iter()
+            .filter(|[at, _]| at == path)
+            .map(|[_, object]| object.as_str())
+            .collect();
+        let holding = holding(server, package, name)?;
+        let checked = checking::inspected(server, place, &package.id).ok_or_else(unchecked)?;
+        let scan = Scan::new(server, place, package, &checked)?;
+        for (at, _) in holding.iter().enumerate().filter(|(_, holds)| **holds) {
+            let store = scan.store;
+            let uses = scan.file(at, |file, info, uses| {
+                references::owned((file, info, store), checked.pkg, name, &paths, uses);
+                Ok(())
+            })?;
+            found.extend(uses.1);
         }
         Ok(found)
     }
@@ -319,7 +387,6 @@ fn of_object<W: Write + Send>(server: &mut Server<W>, asked: Asked<'_>) -> Found
             let name = quote(&name);
             return failed(format!("references to builtin {name} are not supported"));
         }
-        Subject::Method => return failed(METHOD),
         Subject::Object(target) => target,
     };
     Search::plan(server, asked.view, target)?.run(server, asked.view)
@@ -336,7 +403,7 @@ fn of_object<W: Write + Send>(server: &mut Server<W>, asked: Asked<'_>) -> Found
 /// gopls's for a session without a view for the file, a file without
 /// a package, a position outside the file, a place that names no
 /// object and a built-in, and where references are not built: in
-/// assembly, template and `go.mod` files, to methods, to objects of
+/// assembly, template and `go.mod` files, to objects of
 /// a package scope where assembly files may name them, and in a
 /// package whose types are not checked here.
 pub fn locations<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_, '_>>) -> Reply {

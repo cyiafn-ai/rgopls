@@ -110,8 +110,13 @@ files beside the code.
 - [References](./references.md): `textDocument/references` on names
   of the file, of its package and of an imported package, on the
   name of an import and on the package name, with the declarations
-  or without, the errors, the methods rgopls does not answer yet,
-  and the same sessions played to gopls.
+  or without, on methods through the interfaces they implement, the
+  errors, and the same sessions played to gopls.
+- [Semantic tokens](./semantic-tokens.md):
+  `textDocument/semanticTokens/full` and `/range` for open files and
+  files on disk, the legend an editor gives, the setting that turns
+  them off, files of other kinds, and the same sessions played to
+  gopls.
 - [Hover](./hover.md): `textDocument/hover` on `return`, on an
   expression that is no name, a constant expression, a type-switch
   clause and on a variable, a field, a function,
@@ -135,7 +140,7 @@ files beside the code.
 
 - What a language server answers about Go code beyond folding ranges,
   selection ranges, document symbols, formatting, highlights,
-  definitions, references, hovers and the errors
+  definitions, references, hovers, semantic tokens and the errors
   of types: completion, what
   gopls's analyzers find and the rest.
   rgopls refuses those methods for now, and the language server

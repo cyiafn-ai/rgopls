@@ -21,8 +21,7 @@ order of the text, each as text, a read or a write.
   `highlightLabeledFlow`.
 - `printf.rs` is `highlightPrintf`: in a call of a variadic function
   with a string literal before the variadic arguments, each directive
-  of the format as a write and the argument it formats as a read, and
-  `place`, Go's `astutil.PosInStringLiteral`.
+  of the format as a write and the argument it formats as a read.
 - `tests.rs` compares `of` with gopls on the records of
   `../highlight.tsv`, and with `RGOPLS_HIGHLIGHT=FILE` on those that
   `record.sh highlight` wrote. It checks each text as the recorder

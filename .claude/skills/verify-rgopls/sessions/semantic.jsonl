@@ -1,0 +1,9 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":"file:///tmp/verify-rgopls/refs","name":"refs"}],"initializationOptions":{"diagnosticsDelay":"1h","semanticTokens":true},"capabilities":{"textDocument":{"semanticTokens":{"tokenTypes":["namespace","type","typeParameter","parameter","property","variable","function","method","macro","keyword","comment","string","number","operator","label"],"tokenModifiers":["definition","readonly","defaultLibrary","static","array","bool","chan","format","interface","map","number","pointer","signature","slice","string","struct","shadowing"]}}}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/refs/r.go","languageId":"go","version":1,"text":"package refs\n\nimport \"example.com/refs/lib\"\n\n// T has a size. See [lib.Step].\ntype T struct{ Size int }\n\n// Grow makes it larger.\nfunc (t *T) Grow() { t.Size += lib.Step }\n\nfunc total(ts []T) int {\n\tsum := 0\n\tfor _, t := range ts {\n\t\tsum += t.Size + lib.Step + len(lib.Name) + 0x10\n\t}\n\treturn sum // https://go.dev\n}\n"}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/semanticTokens/full","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/refs/r.go"}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/semanticTokens/range","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/refs/r.go"},"range":{"start":{"line":10,"character":0},"end":{"line":13,"character":0}}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/semanticTokens/full","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/refs/lib/l.go"}}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/semanticTokens/full","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/refs/notes.txt"}}}
+{"jsonrpc":"2.0","id":6,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit","params":{}}

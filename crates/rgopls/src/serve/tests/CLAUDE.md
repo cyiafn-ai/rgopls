@@ -43,6 +43,14 @@
 - `implementations.rs` does the same with `implemented.tsv` and
   `implacross.tsv`, the seeds in which an editor asks for
   implementations, in one package and across two.
+- `methodrefs.rs` does the same with `referencedm.tsv`,
+  `referencedma.tsv` and `referencedml.tsv`, the seeds in which an
+  editor asks for references among the methods of those files of
+  implementations, and counts the refusals of objects of a package
+  with an assembly file.
+- `tokened.rs` does the same with `tokened.tsv` and `tokenedt.tsv`,
+  the seeds in which an editor asks for semantic tokens, and counts
+  the refusal of the file of package `unsafe`.
 - `renames.rs` does the same with `renamed.tsv`, `renamedto.tsv`,
   `renamedx.tsv` and `renamedd.tsv`, the seeds in which an editor
   prepares and asks for renamings, and `renamedg.tsv`,
@@ -67,8 +75,10 @@
   `workspace/executeCommand`, `gopls.lsp` and `command/resolve`, and
   `executedn.tsv`, `executedx.tsv` and `executedxa.tsv`, the same
   fixes at every node run as commands whose edits gopls answers.
-- `refused.rs` is what those tests share: the frames of an answer
-  and whether a frame is rgopls's refusal by name.
+- `refused.rs` is what those tests share: the frames of an answer,
+  whether a frame is rgopls's refusal by name, and `compared`, the
+  judge that takes gopls's answer or a refusal by name and counts
+  the refusals.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths. `stand_in` writes the `go`
@@ -341,7 +351,17 @@
   the module beside the folder), and `sweptlib.tsv` at every token
   of the library, its tests and the package between, with the
   declarations, and of the library once more without, in sessions
-  of at most 100 requests. All twenty-four
+  of at most 100 requests. `referencedm.tsv` asks for the
+  references, with the declarations, at every token of the file of
+  `implemented.tsv` with each kind of type and method, and at four
+  methods with the test variant listed; `referencedma.tsv` and
+  `referencedml.tsv` at every token of the two packages of
+  `implacross.tsv`, one file each. `tokened.tsv` asks for the
+  semantic tokens of four files, whole, at each line and across
+  lines, and `tokenedt.tsv` of six more (names that resolve to nothing, an
+  alias of an instance, a repaired method name), then with settings that
+  turn kinds and modifiers off, editors that take fewer kinds, and
+  files on disk and of other kinds. All twenty-six
   are written by
   `../../../tools/gofixtures/record.sh seeds`, never by hand. They are
   separate files because a test may include at most a megabyte, so a

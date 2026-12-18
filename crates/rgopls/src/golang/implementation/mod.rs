@@ -38,6 +38,8 @@ impl Relation {
     pub const SUPERTYPE: Self = Self(1);
     /// The types that implement the query type.
     pub const SUBTYPE: Self = Self(2);
+    /// Either way, as a search for references asks.
+    pub const EITHER: Self = Self(3);
 
     /// Whether `self` holds `other`.
     #[must_use]

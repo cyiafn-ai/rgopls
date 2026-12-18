@@ -28,8 +28,9 @@ are none.
   is neither Go, `go.mod`, assembly nor a template answers `null`.
 - A session without a view answers code 0, `no views`, and after
   `shutdown` it is `session is shut down`.
-- On a method the answer is code 0, `rgopls: references to methods
-  are not built yet`. A package that rgopls does not check yet
+- On a method: every call and declaration of the method, and of the
+  methods of interfaces and types it corresponds to, as gopls finds
+  them through method sets. A package that rgopls does not check yet
   answers `rgopls: checking the types of packages is not built yet`,
   also when it is only one of the packages to search. An assembly
   file, a template, a `go.mod` file and a name of a package scope in
@@ -58,6 +59,7 @@ $C capture "$RUN" references-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-
 $C capture "$RUN" references-disk -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/references-disk.jsonl target/release/rgopls"
 $C capture "$RUN" references-same-disk -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/references-disk.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" references-method -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/references-method.jsonl target/release/rgopls"
+$C capture "$RUN" references-same-method -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/references-method.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" references-clear -- sh -c ': > target/verify-answers/listing'
 ```
 
@@ -105,9 +107,20 @@ on `twice`, which nothing uses, `lib/l.go` `9:4`-`9:9` alone.
 `references-same-disk` prints `same: 10 lines, the last is "exit code
 0"`.
 
-Expect, in `references-method`, for id 2, on `Grow`: code 0, `rgopls:
-references to methods are not built yet`. gopls answers there, so
-there is no `same` drive.
+Expect, in `references-method`, whose session opens `r.go` with an
+interface `Grower` on line 11 whose method `Grow` the method of `*T`
+on line 8 implements, and a function that calls `g.Grow()` on line 14
+and `t.Grow()` on line 15:
+
+- Id 2, on the method `Grow` of `*T`: `r.go` `8:12`-`8:16`, the
+  declaration, then `14:3`-`14:7` and `15:3`-`15:7`. The call through
+  the interface counts.
+- Id 3, on the method of the interface, without the declarations:
+  `14:3`-`14:7` and `15:3`-`15:7`.
+- Id 4, on the call `t.Grow()`: the three places of id 2.
+
+`references-same-method` prints `same: 12 lines, the last is "exit
+code 0"`.
 
 ## Gotchas
 

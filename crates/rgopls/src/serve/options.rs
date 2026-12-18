@@ -3,6 +3,8 @@
 
 use lsptypes::Value;
 
+use super::capabilities::{TOKEN_MODIFIERS, TOKEN_TYPES};
+
 /// One thing an editor can do, of those the server acts on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ability {
@@ -182,11 +184,45 @@ pub struct Options {
     /// The format it named first for what a hover shows, if it named
     /// any: gopls's `PreferredContentFormat`.
     markup: Option<Box<str>>,
+    /// The kinds of semantic token it takes, as bits by their place in
+    /// [`TOKEN_TYPES`]: gopls's `SemanticTypes`.
+    token_kinds: u32,
+    /// The modifiers of semantic tokens it takes, as bits by their
+    /// place in [`TOKEN_MODIFIERS`]: gopls's `SemanticMods`.
+    token_modifiers: u32,
 }
 
 /// Where the parameters of `initialize` list the formats an editor
 /// shows a hover in.
 const HOVER_FORMATS: [&str; 4] = ["capabilities", "textDocument", "hover", "contentFormat"];
+
+/// Where the parameters of `initialize` list the kinds of semantic
+/// token an editor takes.
+const TOKEN_KINDS: [&str; 4] = [
+    "capabilities",
+    "textDocument",
+    "semanticTokens",
+    "tokenTypes",
+];
+
+/// Where they list the modifiers of semantic tokens it takes.
+const TOKEN_MODS: [&str; 4] = [
+    "capabilities",
+    "textDocument",
+    "semanticTokens",
+    "tokenModifiers",
+];
+
+/// The names of the list at `path` in the parameters `params` that
+/// `legend` holds, as bits by their place there.
+fn legend_bits(params: Option<Value<'_, '_>>, path: &[&str], legend: &[&str]) -> u32 {
+    let listed = params.and_then(|params| params.at(path));
+    let places = listed
+        .into_iter()
+        .flat_map(Value::items)
+        .filter_map(|item| legend.iter().position(|name| *name == item.text()));
+    places.fold(0, |bits, place| bits | 1 << place)
+}
 
 impl Options {
     /// gopls's defaults, which hold until `initialize`: an editor that
@@ -200,6 +236,8 @@ impl Options {
             | Ability::DynamicWatchedFiles.bit()
             | Ability::HierarchicalSymbols.bit(),
         markup: None,
+        token_kinds: 0,
+        token_modifiers: 0,
     };
 
     /// What the editor that sent `params` with its `initialize` can do.
@@ -214,6 +252,8 @@ impl Options {
         Self {
             abilities: announced.fold(0, |bits, ability| bits | ability.bit()),
             markup: first.map(|first| first.text().into()),
+            token_kinds: legend_bits(params, &TOKEN_KINDS, &TOKEN_TYPES),
+            token_modifiers: legend_bits(params, &TOKEN_MODS, &TOKEN_MODIFIERS),
         }
     }
 
@@ -222,6 +262,13 @@ impl Options {
     #[must_use]
     pub fn markup(&self) -> &str {
         self.markup.as_deref().unwrap_or("markdown")
+    }
+
+    /// The kinds of semantic token the editor takes and their
+    /// modifiers, as bits by their places in the legend.
+    #[must_use]
+    pub const fn semantic_tokens(&self) -> (u32, u32) {
+        (self.token_kinds, self.token_modifiers)
     }
 
     /// Whether the editor can do what `ability` names.

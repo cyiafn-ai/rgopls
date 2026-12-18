@@ -217,6 +217,17 @@ fn unnumbered(body: String) -> String {
     out
 }
 
+/// The message `body` with `$TIME` for the result id of semantic
+/// tokens, which is the time of the answer, as the recorder writes it.
+fn untimed(body: String) -> String {
+    const ID: &str = "\"resultId\":\"";
+    let Some((before, rest)) = body.split_once(ID) else {
+        return body;
+    };
+    let after = rest.split_once('"').map_or("", |(_, after)| after);
+    format!("{before}{ID}$TIME\"{after}")
+}
+
 /// The step `body` with the token the server made up where the step
 /// names one by its place among `tokens`, as the recorder sent it.
 fn unnamed(body: String, tokens: &[String]) -> String {
@@ -449,7 +460,7 @@ fn play(input: &str, places: &Places, host: Surroundings) -> String {
         let silent = got.len() < count || got.last().is_some_and(|last| last == SILENCE);
         let got = got.into_iter().map(|body| places.named(&body));
         let got = got.map(|body| sorted_watchers(&sorted_folders(&body)));
-        let got = got.map(|body| unnumbered(named(body, &mut tokens)));
+        let got = got.map(|body| untimed(unnumbered(named(body, &mut tokens))));
         lines.push(ordered(&body, got.collect()).join(" "));
         if silent {
             waits = false;

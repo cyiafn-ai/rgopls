@@ -150,7 +150,11 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   split lines, invert ifs and extract variables at every node), and
   `record.sh executed > FILE` 5,000 in which it runs random fixes
   with `workspace/executeCommand` (the same, with the seeds in
-  `dump/executed.go`).
+  `dump/executed.go`), and `record.sh referencedm > FILE` 5,000 in
+  which it asks for references with files of methods among the texts
+  (the seeds in `dump/referenced.go`), and `record.sh tokened >
+  FILE` 5,000 in which it asks for semantic tokens of whole files and
+  of ranges (the same, with the texts and seeds of `dump/tokened.go`).
   `record.sh highlight > FILE` records what gopls highlights for the
   selections of 3,000 such files, each a package of its own
   (`dump/highlight.go`, with the seeds in `dump/highlightseeds.go`),

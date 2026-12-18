@@ -26,6 +26,10 @@ use super::find::{innermost, inspect};
 use super::objectpath;
 use super::objects::{self, is_method};
 
+mod methods;
+
+pub use methods::owned;
+
 /// Why a place has no references.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Lost {
@@ -52,6 +56,9 @@ pub struct Target {
     /// Its name and its path in its package, if it is exported and
     /// has a path: what other packages find it by.
     pub path: Option<(String, String)>,
+    /// The object itself when it is a method, whose search takes in
+    /// the methods that correspond to it through interfaces.
+    pub method: Option<ObjId>,
 }
 
 /// What the selection of a request names.
@@ -60,9 +67,6 @@ pub enum Subject {
     /// An object without a position, of the universe or of package
     /// `unsafe`, by its name.
     Builtin(String),
-    /// A method. gopls then looks for the methods that correspond to
-    /// it through interfaces, which is not built.
-    Method,
     /// Any other object.
     Object(Target),
 }
@@ -110,9 +114,6 @@ pub fn subject(
     if !object.pos.is_valid() {
         return Ok(Subject::Builtin(name.to_owned()));
     }
-    if is_method(store, object) {
-        return Ok(Subject::Method);
-    }
     let path = if store.names.is_exported(object.name) {
         objectpath::of(store, id).map_err(|_unbuilt| Lost::Generic)?
     } else {
@@ -126,6 +127,7 @@ pub fn subject(
         pos: object.pos,
         package_level: scope.is_some_and(in_scope),
         path: path.map(|path| (name.to_owned(), path)),
+        method: is_method(store, object).then_some(id),
     }))
 }
 
@@ -203,8 +205,10 @@ fn each_use<V: FnMut(Ident, ObjId)>(file: &File, info: &FileInfo, name: &[u8], m
 }
 
 /// Adds to `found` where `file` uses one of the objects that
-/// `declared` holds: gopls's `localReferences` for one file of a
-/// package, without the methods that correspond to a method.
+/// `declared` holds or, for a method, a method that corresponds to it.
+///
+/// gopls's `localReferences` for one file of a package of the
+/// declaring file; a method corresponds through interfaces.
 ///
 /// # Errors
 ///
@@ -221,9 +225,10 @@ pub fn uses(
         .iter()
         .map(|&id| origin(store, id))
         .collect();
+    let receivers = methods::receivers(store, &declared.objects);
     let mut unplaced = false;
     each_use(file, info, declared.name.as_bytes(), |ident, used| {
-        if targets.contains(&origin(store, used)) {
+        if targets.contains(&origin(store, used)) || receivers.correspond(store, used) {
             let range = file.range(ident.pos, ident.end());
             unplaced |= range.is_none();
             found.extend(range);
@@ -235,25 +240,25 @@ pub fn uses(
     Ok(())
 }
 
-/// What the packages that import a package find one of its objects
-/// by.
+/// What the packages that import a package find its objects by: a
+/// name, which is exported, and the paths of the packages that
+/// declare an object of that name with the paths of the objects in
+/// them.
 #[derive(Clone, Copy, Debug)]
 pub struct Global<'a> {
-    /// The path of the package that declares it.
-    pub package: &'a str,
-    /// Its name, which is exported.
+    /// The name.
     pub name: &'a str,
-    /// Its path in the package.
-    pub path: &'a str,
+    /// The path of each package and of an object in it.
+    pub targets: &'a [[String; 2]],
 }
 
-/// The uses of one object in the files of one package that imports
-/// its package.
+/// The uses of objects in the files of one package that imports
+/// their packages.
 #[derive(Debug)]
 pub struct External<'a> {
-    /// The object.
+    /// The objects.
     global: Global<'a>,
-    /// Whether each object met so far is the one.
+    /// Whether each object met so far is one of them.
     known: HashMap<ObjId, bool>,
 }
 
@@ -267,28 +272,33 @@ impl<'a> External<'a> {
         }
     }
 
-    /// Whether `obj` is the one looked for: an object of the package
-    /// that declares it, with its path there.
+    /// Whether `obj` is one looked for: an object of a package that
+    /// declares one, with its path there.
     fn is(&mut self, store: &Store, obj: ObjId) -> Result<bool, Lost> {
         if let Some(&known) = self.known.get(&obj) {
             return Ok(known);
         }
         let object = store.objects.get(obj);
         let package = object.and_then(|object| store.packages.get(object.pkg?));
-        let from =
-            package.is_some_and(|package| store.names.get(package.path) == self.global.package);
-        let is = from
-            && objectpath::of(store, obj)
-                .map_err(|_unbuilt| Lost::Generic)?
-                .as_deref()
-                == Some(self.global.path);
+        let package = package.map_or("", |package| store.names.get(package.path));
+        let mut sought = self.global.targets.iter();
+        let is = if sought.any(|[path, _]| path == package) {
+            let path = objectpath::of(store, obj).map_err(|_unbuilt| Lost::Generic)?;
+            path.is_some_and(|path| {
+                let found = |[at, object]: &[String; 2]| at == package && *object == path;
+                self.global.targets.iter().any(found)
+            })
+        } else {
+            false
+        };
         self.known.insert(obj, is);
         Ok(is)
     }
 
-    /// Adds to `found` where `file` uses the object: the entries of
-    /// gopls's index of cross-references for it. An identifier
-    /// without a place in the file is left out, as in gopls.
+    /// Adds to `found` where `file` uses an object looked for: the
+    /// entries of gopls's index of cross-references for them. An
+    /// identifier without a place in the file is left out, as in
+    /// gopls.
     ///
     /// # Errors
     ///
@@ -306,7 +316,7 @@ impl<'a> External<'a> {
         });
         for (ident, object) in used {
             // gopls names the use of a method of an instance by the
-            // method it was made from.
+            // method it was made from, and nothing else by its origin.
             let object = match store.objects.get(object).map(|object| object.kind) {
                 Some(ObjKind::Func {
                     origin: Some(origin),

@@ -96,7 +96,7 @@ const CODE_ACTION_KINDS: [&str; 28] = [
 ];
 
 /// The types of semantic token, in the order of their numbers.
-const TOKEN_TYPES: [&str; 15] = [
+pub const TOKEN_TYPES: [&str; 15] = [
     "namespace",
     "type",
     "typeParameter",
@@ -115,7 +115,7 @@ const TOKEN_TYPES: [&str; 15] = [
 ];
 
 /// The modifiers of a semantic token, in the order of their bits.
-const TOKEN_MODIFIERS: [&str; 17] = [
+pub const TOKEN_MODIFIERS: [&str; 17] = [
     "definition",
     "readonly",
     "defaultLibrary",
