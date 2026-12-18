@@ -5,7 +5,9 @@
 //! order of [`KINDS`], and lists what each offers in that order.
 //! `serve::codeaction` reads the request and writes the answer.
 
+mod addimport;
 mod assigned;
+mod cases;
 mod extract;
 mod fill;
 pub mod fixes;
@@ -24,7 +26,7 @@ pub use imports::unparsed;
 
 use gocheck::FileInfo;
 use gosyntax::ast::{Decl, FuncDecl, Id, Node, Pos};
-use gotypes::{PkgId, Store};
+use gotypes::{PkgId, ScopeId, Store};
 use protocol::Range;
 
 use super::File;
@@ -194,6 +196,27 @@ pub struct Typed<'a> {
     pub flawed: bool,
 }
 
+impl Typed<'_> {
+    /// The scope of the file, and how far the file stands into the
+    /// store's row of positions: the store's position of a position
+    /// of the file is that much further.
+    ///
+    /// # Errors
+    ///
+    /// [`Unbuilt`] for a file whose scope has no place.
+    fn placed(&self) -> Result<(ScopeId, u32), Unbuilt> {
+        let unplaced = Unbuilt("a file without a place in the store");
+        let file_scope = self.info.scope().ok_or(unplaced)?;
+        let start = self.store.scopes.get(file_scope).ok_or(unplaced)?.pos();
+        // The scope of a file starts at its first byte.
+        let shift = u32::try_from(start.offset())
+            .ok()
+            .filter(|_| start.is_valid())
+            .ok_or(unplaced)?;
+        Ok((file_scope, shift))
+    }
+}
+
 impl std::fmt::Debug for Typed<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Typed")
@@ -343,7 +366,7 @@ pub fn produce(kind: &'static str, ask: &Ask<'_>) -> Result<Vec<Action>, Unbuilt
         "refactor.inline.call" => Ok(inline::call(ask, typed()?)),
         "refactor.inline.variable" => inline::variable(ask, typed()?),
         "refactor.rewrite.fillStruct" => fill::structs(ask, typed()?),
-        "refactor.rewrite.fillSwitch" => fill::switches(ask, typed()?),
+        "refactor.rewrite.fillSwitch" => cases::switches(ask, typed()?),
         "refactor.rewrite.joinLines" | "refactor.rewrite.splitLines" => Ok(lines::lines(ask, kind)),
         "refactor.rewrite.removeUnusedParam"
         | "refactor.rewrite.moveParamLeft"

@@ -103,7 +103,7 @@ files beside the code.
   and `textDocument/prepareRename` and `textDocument/rename` of names
   inside a package, with conflicts, package clauses and refusals;
   `textDocument/codeAction` with the kinds it offers and those
-  it refuses; and `codeAction/resolve` with the edits of split and
+  it refuses, fill switch with its edits among them; and `codeAction/resolve` with the edits of split and
   joined lines, an inverted `if` and extracted variables, and
   `workspace/executeCommand` with those fixes, which asks the editor
   to apply the edits, and `gopls.lsp` with `command/resolve`.

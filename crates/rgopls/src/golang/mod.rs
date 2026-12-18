@@ -12,6 +12,7 @@ pub mod header;
 pub mod highlight;
 pub mod hover;
 pub mod implementation;
+pub mod implementers;
 pub mod mend;
 pub mod objectpath;
 pub mod objects;

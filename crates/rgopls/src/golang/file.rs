@@ -2,7 +2,8 @@
 
 use std::borrow::Cow;
 
-use gosyntax::ast::{Pos, Tree};
+use gosyntax::ast::{ImportSpec, Pos, Tree};
+use gosyntax::literal::unquote_bytes;
 use gosyntax::parser::Parsed;
 use gosyntax::scanner::{Error, adjusted_error};
 use protocol::{Lines, MapError, Mapper, Position, Range};
@@ -29,6 +30,25 @@ pub struct File {
 }
 
 impl File {
+    /// The imports of the file that have a name other than `_`: the import
+    /// path and the name, as x/tools' `FileQualifier` gathers them.
+    #[must_use]
+    pub fn renamed(&self) -> Vec<(String, String)> {
+        let (tree, src) = (self.tree(), self.src());
+        let named = |spec: &ImportSpec| {
+            let name = tree.get(spec.name?).name(src);
+            let path = tree.get(spec.path).value(src);
+            // A path that is no string literal is the empty path there,
+            // which no package has.
+            let path = unquote_bytes(&path).ok()?;
+            (name != b"_").then(|| {
+                let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+                (text(&path), text(name))
+            })
+        };
+        tree.all::<ImportSpec>().iter().filter_map(named).collect()
+    }
+
     /// Parses `src` as gopls parses a file for an answer.
     #[must_use]
     pub fn parse(src: &[u8]) -> Self {
@@ -179,6 +199,15 @@ impl File {
     pub fn range(&self, start: Pos, end: Pos) -> Option<Range> {
         let (start, end) = (self.offset(start)?, self.offset(end)?);
         self.mapper().offset_range(start, end).ok()
+    }
+
+    /// The range from `start` up to `end` of the text that was checked,
+    /// named in the text as given: gopls's `PosRange` with a mapper of
+    /// the content of the file, as the edits of a fix are mapped.
+    #[must_use]
+    pub fn given_range(&self, start: Pos, end: Pos) -> Option<Range> {
+        let (start, end) = (self.offset(start)?, self.offset(end)?);
+        Mapper::new(self.given()).offset_range(start, end).ok()
     }
 
     /// The offset of the place an editor names `position`: gopls's

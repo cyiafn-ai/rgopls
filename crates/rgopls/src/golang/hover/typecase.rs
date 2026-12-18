@@ -5,59 +5,19 @@
 use gocheck::FileInfo;
 use gosyntax::ast::{CaseClause, Expr, ExprId, Id, Stmt, StmtId, Tree, TypeSwitchStmt};
 use gotypes::{
-    Basic, ObjId, ObjKind, Qualifier, Store, Type, TypeId, identical, is_alias, is_interface,
-    is_type_param, method_set, path, pointer_implements, type_string, unalias, unmet,
+    Basic, ObjId, Store, Type, TypeId, identical, is_interface, is_type_param, method_set, path,
 };
 
+use super::super::implementers::{Implementer, implementers};
 use super::{File, Hover, Told, Types, Unbuilt};
 
 /// A type that a clause may match, one of gopls's candidates, but for
 /// nil, which is none.
-type Candidate = Option<Typed>;
-
-/// A typed candidate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Typed {
-    /// A defined type of the package.
-    Value(TypeId),
-    /// A pointer to a defined type of the package, which the store
-    /// has no type for.
-    Pointer(TypeId),
-}
-
-impl Typed {
-    /// Whether a value of this type can be assigned to the interface
-    /// `iface`, as Go's `AssignableTo`.
-    fn assignable(self, store: &Store, iface: TypeId) -> bool {
-        match self {
-            Self::Value(typ) => unmet(store, typ, iface, false).is_none(),
-            Self::Pointer(base) => pointer_implements(store, base, iface),
-        }
-    }
-
-    /// Whether this is the concrete type `typ`, as Go's `Identical`.
-    fn is(self, store: &Store, typ: TypeId) -> bool {
-        match self {
-            Self::Value(own) => identical(store, own, typ),
-            Self::Pointer(base) => {
-                let node = store.types.get(unalias(store, typ));
-                matches!(node, Type::Pointer(elem) if identical(store, base, elem))
-            }
-        }
-    }
-
-    /// The type as gopls writes it: without packages.
-    fn text(self, store: &Store) -> String {
-        match self {
-            Self::Value(typ) => type_string(store, Some(typ), Qualifier::Bare),
-            Self::Pointer(base) => format!("*{}", type_string(store, Some(base), Qualifier::Bare)),
-        }
-    }
-}
+type Candidate = Option<Implementer>;
 
 /// The candidate as gopls writes it: nil without "untyped".
 fn written(store: &Store, candidate: Candidate) -> String {
-    candidate.map_or_else(|| "nil".to_owned(), |typed| typed.text(store))
+    candidate.map_or_else(|| "nil".to_owned(), |implementer| implementer.text(store))
 }
 
 /// The type of the case `x`, which gopls takes for nil, an interface or
@@ -90,8 +50,8 @@ impl Case {
         match (self, candidate) {
             (Self::Nil, candidate) => candidate.is_none(),
             (_, None) => false,
-            (&Self::Interface(iface), Some(typed)) => typed.assignable(store, iface),
-            (&Self::Concrete(typ), Some(typed)) => typed.is(store, typ),
+            (&Self::Interface(iface), Some(implementer)) => implementer.assignable(store, iface),
+            (&Self::Concrete(typ), Some(implementer)) => implementer.is(store, typ),
         }
     }
 }
@@ -136,39 +96,11 @@ fn switched(
 /// and that implement `iface`, in the order of their names.
 fn candidates(types: Types<'_>, (iface, obj): (TypeId, ObjId)) -> Vec<Candidate> {
     let store = types.store;
-    let mut found: Vec<Candidate> = vec![None];
-    let pkg = store.objects.get(obj).and_then(|object| object.pkg);
-    let Some(scope) = pkg
-        .and_then(|pkg| store.packages.get(pkg))
-        .map(|pkg| pkg.scope)
-    else {
-        return found;
-    };
-    let mut objects: Vec<ObjId> = store.scopes.objects(scope).collect();
-    objects.sort_by_key(|&obj| {
-        store
-            .objects
-            .get(obj)
-            .map(|object| store.names.get(object.name))
-    });
-    for obj in objects {
-        let Some(object) = store.objects.get(obj) else {
-            continue;
-        };
-        let Some(typ) = object.typ.filter(|_| object.kind == ObjKind::TypeName) else {
-            continue;
-        };
-        let reachable = object.pkg == Some(types.pkg) || store.names.is_exported(object.name);
-        if is_alias(store, obj) || is_interface(store, typ) || !reachable {
-            continue;
-        }
-        if Typed::Value(typ).assignable(store, iface) {
-            found.push(Some(Typed::Value(typ)));
-        } else if Typed::Pointer(typ).assignable(store, iface) {
-            found.push(Some(Typed::Pointer(typ)));
-        }
-    }
-    found
+    let declaring = store.objects.get(obj).and_then(|object| object.pkg);
+    let found = declaring.map(|declaring| implementers(store, types.pkg, declaring, iface));
+    std::iter::once(None)
+        .chain(found.into_iter().flatten().map(Some))
+        .collect()
 }
 
 /// The candidates that reach a clause, and whether any case of the

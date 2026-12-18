@@ -307,6 +307,11 @@ func definedAsks(rng *rand.Rand, method string, id int, name, text string, n int
 	var steps []step
 	for i, at := range highlightSelections(rng, text, n) {
 		start := fmt.Sprintf("%d:%d", at.Start.Line, at.Start.Character)
+		if method == fillMethod {
+			end := fmt.Sprintf("%d:%d", at.End.Line, at.End.Character)
+			steps = append(steps, actionAt(id+i, name, start+"-"+end, pick(rng, fillContexts)))
+			continue
+		}
 		if method == "textDocument/codeAction" {
 			end := fmt.Sprintf("%d:%d", at.End.Line, at.End.Character)
 			steps = append(steps, actionAt(id+i, name, start+"-"+end, pick(rng, actionContexts)))
@@ -518,6 +523,13 @@ func definedSession(rng *rand.Rand, method string) []step {
 		steps[0] = tool(typedLists(packages))
 		texts["defs/e.go"] = append(texts["defs/e.go"], resolveKinds, extractKinds)
 		texts["defs/o.go"] = append(texts["defs/o.go"], resolveKinds, extractKinds)
+	}
+	if method == fillMethod {
+		steps = viewed([]string{"defs"}, `"diagnosticsDelay":"1h"`, actionCaps)
+		steps[0] = tool(typedLists(packages))
+		texts["defs/e.go"] = append(texts["defs/e.go"], fillTexts()...)
+		texts["defs/o.go"] = append(texts["defs/o.go"], fillKinds, fillNoImports)
+		texts["defs/lib/l.go"] = []string{fillLib, fillLib, defsLib}
 	}
 	if method == "textDocument/codeAction" {
 		steps = viewed([]string{"defs"}, `"diagnosticsDelay":"1h"`, pick(rng, []string{actionCaps, actionCaps, `"capabilities":{}`}))

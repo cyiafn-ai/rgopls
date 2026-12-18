@@ -24,7 +24,6 @@ use std::borrow::Cow;
 use gocheck::FileInfo;
 use gofmt::{Config, Mode, Source, print_bare};
 use gosyntax::ast::{Expr, ImportSpec, Node, Pos, Stmt, StmtId, Tree};
-use gosyntax::literal::unquote_bytes;
 use gotypes::{PkgId, Store};
 use protocol::{MapError, Range};
 
@@ -171,24 +170,6 @@ fn at_node(file: &File, info: &FileInfo, types: Types<'_>, (path, start): (&[Nod
     } else {
         Hover::Nothing
     }
-}
-
-/// The imports of `file` that have a name other than `_`: the import
-/// path and the name, as x/tools' `FileQualifier` gathers them.
-fn renamed(file: &File) -> Vec<(String, String)> {
-    let (tree, src) = (file.tree(), file.src());
-    let named = |spec: &ImportSpec| {
-        let name = tree.get(spec.name?).name(src);
-        let path = tree.get(spec.path).value(src);
-        // A path that is no string literal is the empty path there,
-        // which no package has.
-        let path = unquote_bytes(&path).ok()?;
-        (name != b"_").then(|| {
-            let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
-            (text(&path), text(name))
-        })
-    };
-    tree.all::<ImportSpec>().iter().filter_map(named).collect()
 }
 
 /// The first import of `tree` that holds the text from `start` up to

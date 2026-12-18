@@ -66,7 +66,14 @@
   `extractKinds`, and `executed.tsv`, the rules of
   `workspace/executeCommand`, `gopls.lsp` and `command/resolve`, and
   `executedn.tsv`, `executedx.tsv` and `executedxa.tsv`, the same
-  fixes at every node run as commands whose edits gopls answers.
+  fixes at every node run as commands whose edits gopls answers,
+  and `fillednodes.tsv`, fill switch at every node of the recorder's
+  `fillKinds`, and `filled.tsv` and `filledv.tsv`, at each switch of
+  its variants, which import `fmt` in each way x/tools' `AddImport`
+  tells apart.
+  gopls publishes the diagnostics of a reload that a request makes
+  either with the answer or later: a recording of `filled.tsv` that
+  rgopls replays has them later.
 - `refused.rs` is what those tests share: the frames of an answer
   and whether a frame is rgopls's refusal by name.
 - `places.rs` makes the directory a session finds at `$DIR`, with the

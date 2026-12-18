@@ -16,8 +16,7 @@ use super::super::typedef::type_names;
 use super::decl::Declared;
 use super::package::{self, Listed, Own};
 use super::{
-    File, Hover, Standing, Told, Types, Unbuilt, builtin, decl, field, renamed, signature, size,
-    typename,
+    File, Hover, Standing, Told, Types, Unbuilt, builtin, decl, field, signature, size, typename,
 };
 
 /// Where an object is declared, as the server knows it.
@@ -310,7 +309,7 @@ fn described(
         .is_some_and(|&node| tree.pos(node) == declaring.pos);
     let declared = decl::declared(&declaring.file, declaring.pos);
     let documentation = doc_text(&declaring.file, declared.doc)?;
-    let renamed = renamed(file);
+    let renamed = file.renamed();
     let spelling = Spelling::file(types.pkg, &renamed);
     let place = signature::Place {
         file: &declaring.file,
@@ -383,7 +382,7 @@ pub fn named(
     };
     let store = types.store;
     if let Some(typ) = objects::switch_type((tree, store), info, path, id) {
-        let renamed = renamed(file);
+        let renamed = file.renamed();
         let signature = object_string_as(store, obj, typ, Spelling::file(types.pkg, &renamed));
         let symbol_name = store
             .objects

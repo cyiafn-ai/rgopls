@@ -65,7 +65,9 @@ checks: a list of places, each a file and a range, or `null`.
   for a range, in gopls's order, for the kinds that `context.only`
   names or all of them: extract a function, a method, a variable or
   a constant and every occurrence of them, extract to a new file,
-  inline a call or a variable, change the quotes of a string, invert
+  inline a call or a variable, change the quotes of a string, fill a
+  switch with the cases it lacks and a default that panics (its edits
+  in the action, with an import of `fmt` where needed), invert
   an `if`, split and join lines, remove an unused parameter, move a
   parameter, add and remove struct tags, organize imports where it
   changes nothing, and the source actions that browse documentation,
@@ -74,7 +76,7 @@ checks: a list of places, each a file and a range, or `null`.
   that is not there answers Go's words for it. rgopls refuses with
   `rgopls: the code actions <kind> with <what> are not built yet`
   where a producer it has not built would answer: filling a struct
-  literal or a switch, diagnostics, and organizing imports that
+  literal, a switch over a generic type, diagnostics, and organizing imports that
   change. `codeAction/resolve` runs the fix in an action's `data`
   and answers its edits for split lines, joined lines, an inverted
   `if` and extract variable or constant, of one expression or of
@@ -136,6 +138,8 @@ $C capture "$RUN" renames-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-
 $C capture "$RUN" renames-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/rename.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" codeactions-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/codeaction.jsonl target/release/rgopls"
 $C capture "$RUN" codeactions-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/codeaction.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" fillswitch-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/fillswitch.jsonl target/release/rgopls"
+$C capture "$RUN" fillswitch-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/fillswitch.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" codeactions-refused -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/codeaction-refused.jsonl target/release/rgopls"
 $C capture "$RUN" codeactions-resolve -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/resolve.jsonl target/release/rgopls"
 $C capture "$RUN" codeactions-resolve-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/resolve.jsonl target/release/rgopls $HOME/ref/bin/gopls"
@@ -278,6 +282,17 @@ literal` with its edit. Id 6, `source`: the first five of id 3. Id 7,
 of range 0-19`. Id 9, `none.go`: code 0, `stat
 /tmp/verify-rgopls/typed/none.go: no such file or directory`.
 `codeactions-same` prints `same: 16 lines, the last is "exit code 0"`.
+
+Expect, in `fillswitch-session`, on the `d.go` it opens: id 2, at the
+`switch k`: one action, `Add cases for Kind`, kind
+`refactor.rewrite.fillSwitch`, with two edits of `d.go` (version 1):
+`import "fmt"` and a blank line inserted at 2:0 before the lone
+import, and at the closing brace 16:1 `case B:`, `case C:` and
+`default:` with `panic(fmt.Sprintf("unexpected typed.Kind: %#v",
+k))`. Id 3, the type switch on an `error`: `null`, since the
+universe has no cases to add. Id 4, the whole file: the action of
+id 2 alone. `fillswitch-same` prints `same: 12 lines, the last is
+"exit code 0"`.
 
 Expect, in `codeactions-refused`: id 2 `null`; id 3, a struct literal
 with fields to fill: code 0, `rgopls: the code actions

@@ -141,15 +141,7 @@ fn found(file: &File, typed: Typed<'_>, span: (Pos, Pos), all: bool) -> Outcome<
         Ok(checked) => checked,
         Err(refused) => return Ok(Err(format!("cannot extract: {refused}"))),
     };
-    let unplaced = Unbuilt("a file without a place in the store");
-    let file_scope = typed.info.scope().ok_or(unplaced)?;
-    let start = typed.store.scopes.get(file_scope).ok_or(unplaced)?.pos();
-    // The scope of a file starts at its first byte.
-    let shift = start.offset();
-    let shift = u32::try_from(shift)
-        .ok()
-        .filter(|_| start.is_valid())
-        .ok_or(unplaced)?;
+    let (file_scope, shift) = typed.placed()?;
     let tree = file.tree();
     let scopes = exprs
         .iter()

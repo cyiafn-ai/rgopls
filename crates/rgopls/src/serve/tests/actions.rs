@@ -49,9 +49,6 @@ fn refused(kinds: &[Refusal<'_>]) -> Refused {
 /// What filling a struct literal is not built for.
 const FIELDS: &str = "the fields of struct literals";
 
-/// What filling a switch is not built for.
-const CASES: &str = "the cases of switches";
-
 /// The rules of the request and the source actions, with editors of
 /// other abilities, a generated file and a package with errors.
 #[test]
@@ -73,26 +70,22 @@ fn the_seeds_that_ask_for_code_actions_get_the_answers_of_gopls() {
 }
 
 /// Whether `recorded` has `sessions` sessions that rgopls answers as
-/// gopls does, but for `fields` refusals to fill a struct literal and
-/// `cases` to fill a switch.
-fn refactors(recorded: &[u8], sessions: usize, (fields, cases): (usize, usize)) {
-    let refusals = refused(&[
-        ("refactor.rewrite.fillStruct", FIELDS, fields),
-        ("refactor.rewrite.fillSwitch", CASES, cases),
-    ]);
+/// gopls does, but for `fields` refusals to fill a struct literal.
+fn refactors(recorded: &[u8], sessions: usize, fields: usize) {
+    let refusals = refused(&[("refactor.rewrite.fillStruct", FIELDS, fields)]);
     assert_eq!(compared(recorded), (Ok(sessions), refusals));
 }
 
 /// The refactorings at every node of a file of each kind.
 #[test]
 fn the_seeds_that_ask_for_refactorings_of_every_node_get_the_answers_of_gopls() {
-    refactors(include_bytes!("actionedn.tsv"), 4, (17, 10));
+    refactors(include_bytes!("actionedn.tsv"), 4, 17);
 }
 
 /// The refactorings at every token of that file.
 #[test]
 fn the_seeds_that_ask_for_refactorings_at_every_token_get_the_answers_of_gopls() {
-    refactors(include_bytes!("actionedt.tsv"), 5, (14, 14));
+    refactors(include_bytes!("actionedt.tsv"), 5, 14);
 }
 
 /// The rules of `codeAction/resolve`: what it reads of the code
@@ -114,10 +107,15 @@ fn the_seeds_that_resolve_code_actions_get_the_answers_of_gopls() {
 /// Split lines, joined lines, inverted conditions, extract variable and
 /// extract every occurrence at every node of files with each place
 /// gopls tells apart: resolved, and run as commands whose edits gopls
-/// answers, so that its errors show.
+/// answers, so that its errors show. Fill switch, whose edits are in
+/// the code action, at every node of a file with each kind of switch
+/// and at each switch of its variants, which import `fmt` in each way.
 #[test]
-fn the_seeds_that_fix_at_every_node_get_the_answers_of_gopls() {
+fn the_seeds_that_edit_get_the_answers_of_gopls() {
     for (seeds, sessions) in [
+        (&include_bytes!("fillednodes.tsv")[..], 3),
+        (&include_bytes!("filled.tsv")[..], 7),
+        (&include_bytes!("filledv.tsv")[..], 8),
         (&include_bytes!("resolvedn.tsv")[..], 8),
         (&include_bytes!("resolvedx.tsv")[..], 7),
         (&include_bytes!("resolvedxa.tsv")[..], 4),
