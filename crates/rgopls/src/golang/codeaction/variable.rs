@@ -13,6 +13,7 @@ use gotypes::{ObjId, ObjKind, ScopeId, Type, innermost, lookup_parent};
 
 use super::super::File;
 use super::super::find::{self, inspect};
+use super::super::objects;
 use super::fixes::{Edit, Fixed};
 use super::lines::indent_of;
 use super::{Typed, Unbuilt, ancestors, extract, func_decl, insert};
@@ -143,13 +144,7 @@ fn found(file: &File, typed: Typed<'_>, span: (Pos, Pos), all: bool) -> Outcome<
     };
     let unplaced = Unbuilt("a file without a place in the store");
     let file_scope = typed.info.scope().ok_or(unplaced)?;
-    let start = typed.store.scopes.get(file_scope).ok_or(unplaced)?.pos();
-    // The scope of a file starts at its first byte.
-    let shift = start.offset();
-    let shift = u32::try_from(shift)
-        .ok()
-        .filter(|_| start.is_valid())
-        .ok_or(unplaced)?;
+    let shift = objects::shift(typed.info, typed.store).ok_or(unplaced)?;
     let tree = file.tree();
     let scopes = exprs
         .iter()

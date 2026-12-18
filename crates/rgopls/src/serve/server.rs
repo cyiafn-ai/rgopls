@@ -22,6 +22,7 @@ use super::fresh::Fresh;
 use super::options::{Ability, Options};
 use super::progress::Work;
 use super::round::Round;
+use super::semantic;
 use super::session::Session;
 use super::status::{self, Status};
 use super::table;
@@ -306,6 +307,8 @@ impl<W: Write + Send + 'static> Server<W> {
             "textDocument/references" => references::locations(self, params),
             "textDocument/prepareRename" => rename::prepared(self, params),
             "textDocument/rename" => rename::renamed(self, params),
+            "textDocument/semanticTokens/full" => semantic::full(self, params),
+            "textDocument/semanticTokens/range" => semantic::range(self, params),
             _ => return None,
         };
         Some(answer)

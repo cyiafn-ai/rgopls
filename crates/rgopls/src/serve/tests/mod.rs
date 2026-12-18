@@ -7,6 +7,8 @@ mod defs;
 #[cfg(unix)]
 mod hovered;
 mod implementations;
+#[cfg(unix)]
+mod methodrefs;
 mod moves;
 mod places;
 mod progress;
@@ -22,6 +24,8 @@ mod sessions;
 mod slow;
 #[cfg(unix)]
 mod stale;
+#[cfg(unix)]
+mod tokened;
 mod typedefs;
 #[cfg(unix)]
 mod unbuilt;

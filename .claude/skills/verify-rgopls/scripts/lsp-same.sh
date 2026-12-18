@@ -4,7 +4,8 @@
 # The time of a log message is not compared, and neither is the order of
 # the messages: gopls writes its log from a thread of its own. The token
 # of work-done progress is not compared either: a server draws it. Nor is
-# the time a load of packages took. The highlights of an answer are
+# the time a load of packages took, nor the resultId of semantic tokens,
+# which is the time of the answer. The highlights of an answer are
 # compared in the order of the text: gopls writes them in the order of a
 # Go map, which changes from run to run. So are the files a renaming
 # edits, in the order of their URIs, with the files and directories it
@@ -91,7 +92,8 @@ play() {
     printf '%s\n' "$said" |
         sed -E -e 's|[0-9]{4}/[0-9]{2}/[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}|<time>|' \
             -e 's|"token":"[0-9]+"|"token":"<drawn>"|' \
-            -e 's|duration=[^\\"]*|duration=<taken>|' |
+            -e 's|duration=[^\\"]*|duration=<taken>|' \
+            -e 's|"resultId":"[^"]*"|"resultId":"<time>"|' |
         in_order |
         by_file |
         sort

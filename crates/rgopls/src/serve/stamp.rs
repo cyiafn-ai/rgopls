@@ -8,11 +8,38 @@ const DAY: u64 = 86_400;
 /// `at` as `2006/01/02 15:04:05 `, in UTC. A time before 1970 is 1970.
 #[must_use]
 pub fn stamp(at: SystemTime) -> String {
+    let ([year, month, day, hour, minute, second], _) = parts(at);
+    format!("{year:04}/{month:02}/{day:02} {hour:02}:{minute:02}:{second:02} ")
+}
+
+/// `at` as Go's `Time.String` writes a time in UTC without a monotonic
+/// reading: `2006-01-02 15:04:05.999999999 +0000 UTC`, where the
+/// fraction loses its trailing zeros, and the dot with it.
+#[must_use]
+pub fn go_time(at: SystemTime) -> String {
+    let ([year, month, day, hour, minute, second], nanos) = parts(at);
+    let mut fraction = format!(".{nanos:09}");
+    while fraction.ends_with('0') {
+        fraction.pop();
+    }
+    if fraction == "." {
+        fraction.clear();
+    }
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}{fraction} +0000 UTC")
+}
+
+/// The year, month, day, hour, minute and second of `at` in UTC, and
+/// its nanoseconds. A time before 1970 is 1970.
+fn parts(at: SystemTime) -> ([u64; 6], u32) {
     let since = at.duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO);
     let (days, second) = (since.as_secs() / DAY, since.as_secs() % DAY);
     let (year, month, day) = civil(days);
-    let (hour, minute, second) = (second / 3600, second / 60 % 60, second % 60);
-    format!("{year:04}/{month:02}/{day:02} {hour:02}:{minute:02}:{second:02} ")
+    let clock = [second / 3600, second / 60 % 60, second % 60];
+    let [hour, minute, second] = clock;
+    (
+        [year, month, day, hour, minute, second],
+        since.subsec_nanos(),
+    )
 }
 
 /// The year, month and day that is `days` days after 1 January 1970, by
@@ -40,7 +67,7 @@ const fn civil(days: u64) -> (u64, u64, u64) {
 mod tests {
     use std::time::{Duration, UNIX_EPOCH};
 
-    use super::stamp;
+    use super::{go_time, stamp};
 
     /// The times are from `date -u -d @N`.
     const CASES: [(u64, &str); 9] = [
@@ -61,6 +88,10 @@ mod tests {
             let at = UNIX_EPOCH + Duration::from_secs(seconds);
             assert_eq!(stamp(at), want, "{seconds}");
         }
+        let at = UNIX_EPOCH + Duration::new(1_136_214_245, 120_000_000);
+        assert_eq!(go_time(at), "2006-01-02 15:04:05.12 +0000 UTC");
+        let whole = UNIX_EPOCH + Duration::from_secs(1_136_214_245);
+        assert_eq!(go_time(whole), "2006-01-02 15:04:05 +0000 UTC");
         let before = UNIX_EPOCH - Duration::from_secs(1);
         assert_eq!(stamp(before), "1970/01/01 00:00:00 ");
     }
