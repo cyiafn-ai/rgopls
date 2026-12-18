@@ -13,7 +13,6 @@ use gotypes::{ObjId, ObjKind, ScopeId, Type, innermost, lookup_parent};
 
 use super::super::File;
 use super::super::find::{self, inspect};
-use super::super::objects;
 use super::fixes::{Edit, Fixed};
 use super::lines::indent_of;
 use super::{Typed, Unbuilt, ancestors, extract, func_decl, insert};
@@ -142,9 +141,7 @@ fn found(file: &File, typed: Typed<'_>, span: (Pos, Pos), all: bool) -> Outcome<
         Ok(checked) => checked,
         Err(refused) => return Ok(Err(format!("cannot extract: {refused}"))),
     };
-    let unplaced = Unbuilt("a file without a place in the store");
-    let file_scope = typed.info.scope().ok_or(unplaced)?;
-    let shift = objects::shift(typed.info, typed.store).ok_or(unplaced)?;
+    let (file_scope, shift) = typed.placed()?;
     let tree = file.tree();
     let scopes = exprs
         .iter()

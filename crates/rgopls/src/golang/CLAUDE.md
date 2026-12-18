@@ -38,9 +38,13 @@ can do, and asks here. An answer that needs types is handed what
   body of a node that is a function.
 - `objects.rs` is `at`, the objects at the innermost node of
   such a path with the node that names them, gopls's `objectsAt`,
-  `object_of`, Go's `Info.ObjectOf`, `switched`, the parts of
-  `switch v := x.(type)`, and `shift`, where the positions of a file
-  stand in the store's row.
+  `object_of`, Go's `Info.ObjectOf`, `type_of`, Go's `Info.TypeOf`,
+  `switched`, the parts of `switch v := x.(type)`, and `shift`, where
+  the positions of a file stand in the store's row.
+- `implementers.rs` is `implementers`, the defined types of a package
+  that implement an interface by value or by pointer, which the hover
+  of a type-switch case and fill switch list, and `by_name`, the
+  objects of a package scope in the order of their names.
 - `header.rs` is what gopls reads of a file in its header mode:
   `header`, the package clause, `imports`, the imports with it, and
   `names_package`, whether a selection is in the name of the package

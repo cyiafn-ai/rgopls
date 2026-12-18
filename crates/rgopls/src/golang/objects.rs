@@ -19,6 +19,19 @@ pub fn object_of(info: &FileInfo, id: Id<Ident>) -> Option<ObjId> {
     declared.or_else(|| info.use_of(id))
 }
 
+/// The type of the expression `x`: Go's `Info.TypeOf`, which takes the
+/// recorded type, else the type of the object of a name.
+#[must_use]
+pub fn type_of(info: &FileInfo, store: &Store, x: ExprId) -> Option<TypeId> {
+    if let Some(typed) = info.type_of(x) {
+        return Some(typed.typ);
+    }
+    let Expr::Ident(id) = x.kind() else {
+        return None;
+    };
+    store.objects.get(object_of(info, id)?)?.typ
+}
+
 /// The name `v` of the type switch `stmt` when it is written
 /// `switch v := x.(type)`, and the body of the switch.
 fn switched_name(tree: &Tree, stmt: StmtId) -> Option<Named<StmtId>> {

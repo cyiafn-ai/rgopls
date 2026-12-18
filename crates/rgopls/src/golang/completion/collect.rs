@@ -16,7 +16,6 @@ use gotypes::{
 use protocol::MapError;
 
 use super::super::enclosing;
-use super::super::hover::renamed;
 use super::super::objects::scope_of;
 use super::candidate::{Candidate, Obj};
 use super::candidate::{imported_by, is_var, type_of_obj};
@@ -95,7 +94,7 @@ pub(super) fn new<'a>(store: &'a Store, asked: Asked<'a>) -> Result<Completer<'a
         sources: asked.sources,
         pkg: asked.pkg,
         shift,
-        renamed: renamed(file),
+        renamed: file.renamed(),
         opts: asked.options,
         goversion: info.version().to_owned(),
         pos,

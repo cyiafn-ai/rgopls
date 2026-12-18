@@ -41,8 +41,15 @@ once, so one unbuilt producer refuses every answer there.
 - `lines.rs` is split and join lines, and their fixes.
 - `params.rs` is remove an unused parameter and move a parameter
   left or right, with the `gopls.change_signature` arguments.
-- `fill.rs` is where fill struct and fill switch do not apply; where
-  they do, it refuses, since their titles and edits are not built.
+- `fill.rs` is where fill struct does not apply; where it does, it
+  refuses, since its titles and edits are not built.
+- `cases.rs` is fill switch: x/tools' `fillswitch.Diagnose`, the
+  missing cases of a switch over an enum or an interface with a
+  default case that panics, as edits gopls puts in the code action
+  itself. It refuses switches over generic types.
+- `addimport.rs` is x/tools' `refactor.AddImport`: the name a file
+  reaches a member of a package by at a place, and the edits that
+  import it where no import reaches the place.
 
 gopls facts:
 - A producer with `allowResolve` puts its command in `data` when the
@@ -62,6 +69,12 @@ gopls facts:
 - `extract::extractable`, `on_left` and `occurrences` give gopls's
   words for an expression it does not extract, which a command shows
   as `cannot extract: <words>`.
+- Fill switch edits are mapped with the text as given (gopls's
+  `suggestedFixToDocumentChange` reads the file's content), while
+  their offsets count in the repaired text (`File::given_range`).
+- A type of the universe gets no cases: its scope has no exported name
+  and none of the package. An alias is not a defined type for fill
+  switch: neither as the type of the value nor as a case.
 - gopls panics (index out of range) when it extracts every occurrence
   of an expression in the signature of a function declaration, and
   in a function declaration without a body; rgopls refuses both by

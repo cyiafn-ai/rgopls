@@ -10,6 +10,8 @@ codeaction/extract_variable-toplevel.txt
 codeaction/extract_variable_all.txt
 codeaction/extract_variable_all_resolve.txt
 codeaction/failedresolve.txt
+codeaction/fill_switch.txt
+codeaction/fill_switch_resolve.txt
 codeaction/grouplines.txt
 codeaction/inline-lhs-var.txt
 codeaction/inline-var-77543.txt
@@ -20,11 +22,14 @@ codeaction/splitlines.txt
 completion/bad.txt
 completion/basic_lit.txt
 completion/casesensitive.txt
+completion/cast.txt
 completion/constant.txt
 completion/field_list.txt
 completion/func_sig.txt
+completion/imported-std.txt
 completion/issue56505.txt
 completion/issue65529_dot.txt
+completion/issue79325.txt
 completion/keywords.txt
 completion/labels.txt
 completion/maps.txt

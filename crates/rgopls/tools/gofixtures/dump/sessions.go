@@ -1047,6 +1047,9 @@ func seedGroups() map[string][][][]step {
 		"executedn":      {executedSeeds(1)},
 		"executedx":      {executedSeeds(2)},
 		"executedxa":     {executedSeeds(3)},
+		"filled":         {filledSeeds(0)},
+		"fillednodes":    {filledSeeds(1)},
+		"filledv":        {filledSeeds(2)},
 		"swept":          {referencedTokenSeeds(false)},
 		"sweptlib":       {referencedTokenSeeds(true)},
 	}
@@ -1116,6 +1119,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 	resolved := rand.New(rand.NewSource(20))
 	// With the group executed named, all run commands.
 	executed := rand.New(rand.NewSource(21))
+	// With the group filled named, all ask to fill switches.
+	filled := rand.New(rand.NewSource(22))
 	// With the group completed named, all ask for completions.
 	completed := rand.New(rand.NewSource(23))
 	// With the group referencedm named, all ask for references with
@@ -1180,6 +1185,9 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 		if about == "referencedm" {
 			kind = 24
 		}
+		if about == "filled" {
+			kind = 27
+		}
 		if about == "completed" {
 			kind = 25
 		}
@@ -1225,6 +1233,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 			script = definedSession(resolved, "codeAction/resolve")
 		case 23:
 			script = definedSession(executed, "workspace/executeCommand")
+		case 27:
+			script = definedSession(filled, fillMethod)
 		case 25:
 			script = completedSession(completed)
 		case 24:

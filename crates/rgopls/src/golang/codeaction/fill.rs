@@ -1,8 +1,8 @@
-//! Where the producers that fill a struct literal or a switch do not
-//! apply: what gopls's `fillstruct.Diagnose` and `fillswitch.Diagnose`
-//! look at, without what they decide there.
+//! Where the producer that fills a struct literal does not apply: what
+//! gopls's `fillstruct.Diagnose` looks at, without what it decides
+//! there.
 
-use gosyntax::ast::{Expr, ExprId, Node, Stmt, StmtId, Tree};
+use gosyntax::ast::{Expr, ExprId, Node, Tree};
 use gotypes::{ObjId, Type, under};
 
 use super::super::find::inspect;
@@ -92,59 +92,6 @@ pub(super) fn structs(ask: &Ask<'_>, typed: Typed<'_>) -> Result<Vec<Action>, Un
     });
     if found {
         return Err(Unbuilt("the fields of struct literals"));
-    }
-    Ok(Vec::new())
-}
-
-/// Whether the switch `stmt` might get cases: it has no default case,
-/// and a switch of a value switches on a value of a defined type.
-fn fillable(tree: &Tree, typed: Typed<'_>, stmt: StmtId) -> bool {
-    let (body, tag) = if let Stmt::Switch(switch) = stmt.kind() {
-        let switch = tree.get(switch);
-        let Some(tag) = switch.tag else {
-            return false;
-        };
-        (switch.body, Some(tag))
-    } else if let Stmt::TypeSwitch(switch) = stmt.kind() {
-        (tree.get(switch).body, None)
-    } else {
-        return false;
-    };
-    let clauses = tree.list(tree.get(body).list);
-    let default = clauses
-        .iter()
-        .any(|&clause| matches!(clause.kind(), Stmt::Case(case) if tree.get(case).list.is_empty()));
-    if default {
-        return false;
-    }
-    let store = typed.store;
-    tag.is_none_or(|tag| {
-        let typ = typed
-            .info
-            .type_of(tag)
-            .map(|found| store.types.get(found.typ));
-        matches!(typ, Some(Type::Named(_)))
-    })
-}
-
-/// Nothing, for a selection that touches no switch statement.
-///
-/// # Errors
-///
-/// [`Unbuilt`] for one that does.
-pub(super) fn switches(ask: &Ask<'_>, typed: Typed<'_>) -> Result<Vec<Action>, Unbuilt> {
-    let (start, end) = ask.span;
-    let tree = ask.file.tree();
-    let mut found = false;
-    inspect(tree, Node::File, |node| {
-        if found || tree.end(node) < start || tree.pos(node) > end {
-            return false;
-        }
-        found = matches!(node, Node::Stmt(stmt) if fillable(tree, typed, stmt));
-        !found
-    });
-    if found {
-        return Err(Unbuilt("the cases of switches"));
     }
     Ok(Vec::new())
 }
