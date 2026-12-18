@@ -1,0 +1,26 @@
+---
+name: golist required modules, design of the first slice
+description: Read before writing or changing golist's module graph, go.sum checks and their declines
+---
+
+Thread "Build package loading", 2026-12-09, after PR 68 (sha256, merged, main 57b4eb2). Adds to golist-modules.md. Decisions are mine, not confirmed by the lead or the owner. Go 1.27 source read: `modload/{import,buildlist,load,modfile,build}.go`, `modfetch/{fetch,cache}.go`.
+
+Go's order, which golist must keep step for step:
+1. Roots: go.mod requires sorted, plus `go@<go line>`. Main go < 1.17 is unpruned (other rules, `updateUnprunedRoots`): declined for now.
+2. Walk (`importFromModules`): for each prefix of the import path, longest first, the main module and the roots (`rootSelected` = highest version of that path). `fetch`: go.sum must have an `h1:` line for `<path> <v>` (else "missing sum", the loop goes on), then the directory `<path>@<v>` must be a directory, no `.partial`, `.ziphash` there; the trimmed ziphash must equal the first `h1:` line (else fatal). Two modules with the directory is an ambiguous import. One: its cached `.mod` is read (`goModSummary`: needs the `/go.mod` line, hash checked, fatal on mismatch). None: the full graph is read once (`readModGraph`: every root's `.mod`; below a module with go < 1.17 or no go line everything), `Selected(path)` is the highest version any read go.mod names, and the prefixes are tried again with it. A graph error goes to each package that needed the graph, as the first failing module in breadth-first order (`FindPath`).
+3. After the walk (`updateRequirements`, `updatePrunedRoots`): a package of the main module that imports from a module that is no root gets "direct import from implicit dependency". Fatal ("updates to go.mod needed") when a package in `all` (reached from main-module packages or their tests) or named on the command line comes from a module that is no root, when the spot check of the used roots' go.mod files or the loaded graph selects a higher version than a root (the `go` line counts: a dependency with go >= 1.21 requires `go@X`), or a dependency asks for a newer Go than the toolchain.
+4. Module fields: Version and Time from `.info`, Indirect is the `// indirect` comment (readonly mode never recomputes it), GoVersion the go line of the cached `.mod`, Sum and GoModSum only when all `h1:` lines of the key agree.
+
+Reasons (the test compares the text, so order between reasons matters):
+- One reason for every case where the go command stops after reading go.mod (untidy go.mod, checksum mismatch, malformed go.sum, fatal graph error, dependency too new). It replaces `Untidy`. Go's fatals race, one text removes the order.
+- Non-fatal trouble does not end the walk, as in Go, because a later fatal wins. `Download` (file or directory missing in the cache) is noted eagerly and declines once the walk and its checks are done, even where Go's listing would not show it: the real go command would download and then may answer otherwise. The recorder knows through a counting HTTP proxy it runs as GOPROXY (`newProxy` in main.go; any request means Download). `Sums` (go.sum lacks a line) changes only the package's error, so it declines only where the second walk asks for that package (`Refusal::Sums`); the recorder finds "missing go.sum entry" in Go's JSON. Both come before the build declines (swig, go:debug, test copies).
+- Found 2026-12-09 by random edits: when the walk is done Go's `keepSums` (in `commitRequirements`) reads the whole graph, errors ignored, if any walked package has an error and no module (a meta name such as `all` imported, an ambiguous import, a missing go.sum line, a std package with a scan error) and a valid import path. Side effects only: a checksum mismatch is fatal, a missing `.mod` is a download. `Graph::has_stray` and the end of `tidy::check_requirements`.
+- The `toolchain` line is a root `toolchain@<name>` (`Module::go_roots`). Go drops the line, which is fatal for go list, only when it equals `go<go line>` or names a Go before 1.21. A line older than the go line stops Go only once the graph is read (go@X requires toolchain@goX).
+- Decline order in gomod.rs that the records need: module path, then unpruned, then the toolchain line, then vendor.
+- Declines no edit of the recorder makes, covered by `declined=` seeds: a dependency go.mod that the strict parser refuses (gomodfile has no `ParseLax`: add it there later), a `.info` file not written as Go writes it, a require version not canonical or a path `module.CheckPath` refuses, non-local `...` patterns with requirements (Go walks every module of the build list).
+
+Facts:
+- A module in the module cache is always read through the index, whatever the file times (`modindex.GetModule` keys by path). A directory under a nested go.mod there is not in the index.
+- gopls opens files of dependencies with `go list <absolute dir in the module cache>`: Go's `pathInModuleCache` (roots first, then the graph's build list). Needed before the server can use golist for those.
+- `.info` and `.ziphash` in the recorder end in a newline, since a record is a txtar archive. Go trims the ziphash. Real ones have no newline.
+- Go rewrites a `.info` file that is not canonical JSON, a side effect of `go list`.

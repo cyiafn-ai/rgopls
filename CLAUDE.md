@@ -21,6 +21,9 @@ stricter:
 - The skill's "Opening a PR" playbook ends with rule 8 here: you merge the
   pull request yourself, with a squash merge, once CI is green.
 
+- Before the work, read `docs/context/README.md` and the notes it points to
+  for what you will touch; before the pull request, update them (rule 10).
+
 If your harness does not have the skill, follow this file alone and say so in
 your report.
 
@@ -65,6 +68,13 @@ your report.
 9. **Performance is a feature.** A language server is judged on latency and
    memory. Borrow instead of cloning, avoid allocation on hot paths, pick data
    structures deliberately, and measure before and after any optimisation.
+10. **Keep the project's context in the repo.** `docs/context/` holds the
+    plan, the facts about gopls and Go, the decisions, the proof records and
+    the traps that sessions have learned. Read `docs/context/README.md` and
+    the notes on your path before you start. When you learn a fact, make a
+    decision, hit a trap or change the plan, update the note for that subject
+    in the same pull request, or add a note and its line in the README. Write
+    nothing personal about anyone.
 
 ## Commands
 
@@ -86,6 +96,9 @@ cargo xtask guard           # only the static checks; fast
 - `third_party/go/` holds the tests of Go's `go/parser`, `go/printer`,
   `go/format` and `go/constant` and two test files of `go/types`, under
   the same rules.
+- `docs/context/` holds the project's context: the plan, gopls and Go facts,
+  decisions, proof records and traps, one note per subject, indexed by its
+  `README.md`. Rule 10 says how it is kept.
 - `xtask/` is the gate: the static checks and the commands the hooks run.
 - `.githooks/` holds the tracked `pre-commit` and `pre-push` hooks.
 - `.github/workflows/` holds CI. `gate.yml` runs `cargo xtask check` with
