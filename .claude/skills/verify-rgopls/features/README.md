@@ -125,6 +125,11 @@ files beside the code.
   position or a range, in each format and with each detail an editor
   asks for, the answers that are `null` and the errors, what rgopls
   does not show yet, and the same sessions played to gopls.
+- [Completion](./completion.md): `textDocument/completion` after a
+  prefix, after a dot and at the start of a statement in an editor
+  that takes snippets, label details and Markdown, the positions and
+  files without items, what rgopls refuses by name, and the same
+  session played to gopls.
 - [Static checks](./static-checks.md): `cargo xtask guard` on a clean tree and
   on a tree with one planted violation per check.
 - [Full gate](./full-gate.md): `cargo xtask check`, the hooks-installed rule,
@@ -140,9 +145,8 @@ files beside the code.
 
 - What a language server answers about Go code beyond folding ranges,
   selection ranges, document symbols, formatting, highlights,
-  definitions, references, hovers, semantic tokens and the errors
-  of types: completion, what
-  gopls's analyzers find and the rest.
+  definitions, references, hovers, completions, semantic tokens and
+  the errors of types: what gopls's analyzers find and the rest.
   rgopls refuses those methods for now, and the language server
   feature shows the refusal.
 - The `gate` workflow on GitHub. It runs `cargo xtask check`, which the full

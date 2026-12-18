@@ -21,8 +21,9 @@ use gotypes::{
 };
 
 use self::stmts::block;
-use self::types::{assignable, tuple_types, under_term};
+use self::types::{tuple_types, under_term};
 use super::Package;
+use crate::golang::assign::assignable;
 
 /// That the type `rhs` does and must satisfy the interface `lhs`:
 /// x/tools' `satisfy.Constraint`.

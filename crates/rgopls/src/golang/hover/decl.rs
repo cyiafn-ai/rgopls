@@ -210,6 +210,7 @@ pub struct Declared {
 
 /// What gopls reads of the declaration of the object whose name in
 /// `file` starts at `pos`.
+#[must_use]
 pub fn declared(file: &File, pos: gosyntax::ast::Pos) -> Declared {
     let path = innermost(file.tree(), file.src().len(), pos, pos);
     let info = decl_info(file.tree(), &path);

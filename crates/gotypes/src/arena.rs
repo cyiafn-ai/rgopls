@@ -1,11 +1,12 @@
 //! The arena that holds the types of a store.
 
+use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::basic::Basic;
 use crate::id::{AliasRef, IfaceRef, NamedRef, ObjId, SigRef, TypeId, append};
-use crate::names::Name;
+use crate::names::{BuildMix, Name};
 use crate::types::{Alias, Interface, Named, Signature, Struct, Term, Type};
 use crate::typeset::TypeSet;
 use crate::watch::Watch;
@@ -56,6 +57,34 @@ pub struct Types {
     /// by putting type arguments into it, each with that one: they
     /// share the places of its elements. In the order they were made.
     copies: Vec<(IfaceRef, IfaceRef)>,
+    /// The types that [`Types::kept`] added, by what they are made of.
+    kept: HashMap<Kept, TypeId, BuildMix>,
+}
+
+/// What a type that [`Types::kept`] adds is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Kept {
+    /// A pointer to the type.
+    Pointer(TypeId),
+    /// A slice of the type.
+    Slice(TypeId),
+    /// An array of the type of the length.
+    Array(TypeId, i64),
+}
+
+impl Kept {
+    /// What `typ` is made of, for a pointer, slice or array type.
+    const fn of(typ: Type) -> Option<Self> {
+        if let Type::Pointer(elem) = typ {
+            Some(Self::Pointer(elem))
+        } else if let Type::Slice(elem) = typ {
+            Some(Self::Slice(elem))
+        } else if let Type::Array(array) = typ {
+            Some(Self::Array(array.elem, array.len.get()))
+        } else {
+            None
+        }
+    }
 }
 
 /// A type that is found when it is first asked for and kept from then
@@ -113,6 +142,7 @@ impl Types {
             stuck: AtomicBool::new(false),
             watch: Watch::default(),
             copies: Vec::new(),
+            kept: HashMap::default(),
         }
     }
 
@@ -139,6 +169,31 @@ impl Types {
     /// Adds a type. When the arena is full the answer is the invalid type.
     pub fn push(&mut self, typ: Type) -> TypeId {
         stored(&mut self.nodes, typ, TypeId::at, Basic::Invalid.id())
+    }
+
+    /// Adds the pointer, slice or array type `typ`, or names
+    /// the one this added for the same parts before; adds any other
+    /// type. An answer that makes types of the types a checker made,
+    /// as a completion does, so leaves the store as large as the
+    /// first time.
+    pub fn kept(&mut self, typ: Type) -> TypeId {
+        let Some(key) = Kept::of(typ) else {
+            return self.push(typ);
+        };
+        if let Some(&id) = self.kept.get(&key) {
+            return id;
+        }
+        let id = self.push(typ);
+        self.kept.insert(key, id);
+        id
+    }
+
+    /// The type that [`Types::kept`] added for `typ` before, if it
+    /// did: what an answer that reads a shared store asks, and asks
+    /// to have added where there is none.
+    #[must_use]
+    pub fn found_kept(&self, typ: Type) -> Option<TypeId> {
+        self.kept.get(&Kept::of(typ)?).copied()
     }
 
     /// Replaces the type `id` names: Go fills some types after it has

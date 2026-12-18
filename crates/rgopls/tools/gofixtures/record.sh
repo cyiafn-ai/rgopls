@@ -16,8 +16,8 @@
 #                              highlit.tsv, defined.tsv,
 #                              referenced.tsv, swept.tsv,
 #                              sweptlib.tsv, hovered.tsv,
-#                              hoveredexpr.tsv, hoveredvar.tsv, hoveredfield.tsv, hoveredfunc.tsv, hoveredbuiltin.tsv, hoveredtype.tsv, hoveredpkg.tsv, hoveredcase.tsv, hoveredconst.tsv, typedefed.tsv, implemented.tsv, implacross.tsv, referencedm.tsv, referencedma.tsv, referencedml.tsv, tokened.tsv, tokenedt.tsv, renamed.tsv, renamedto.tsv, renamedx.tsv, renamedd.tsv,
-#                              renamedg.tsv, renamedgx.tsv, renamedgu.tsv, renamedm.tsv, renamedmx.tsv, renamedmb.tsv, renamedmc.tsv, renamedms.tsv, renamedma.tsv, renamedp.tsv, regrouped.tsv, actioned.tsv, actionedn.tsv, actionedt.tsv, resolved.tsv, resolvedn.tsv, resolvedx.tsv, resolvedxa.tsv, resolvedxb.tsv, executed.tsv, executedn.tsv, executedx.tsv and executedxa.tsv there,
+#                              hoveredexpr.tsv, hoveredvar.tsv, hoveredfield.tsv, hoveredfunc.tsv, hoveredbuiltin.tsv, hoveredtype.tsv, hoveredpkg.tsv, hoveredcase.tsv, hoveredconst.tsv, typedefed.tsv, implemented.tsv, implacross.tsv, renamed.tsv, renamedto.tsv, renamedx.tsv, renamedd.tsv, referencedm.tsv, referencedma.tsv, referencedml.tsv, tokened.tsv, tokenedt.tsv,
+#                              renamedg.tsv, renamedgx.tsv, renamedgu.tsv, renamedm.tsv, renamedmx.tsv, renamedmb.tsv, renamedmc.tsv, renamedms.tsv, renamedma.tsv, renamedp.tsv, regrouped.tsv, actioned.tsv, actionedn.tsv, actionedt.tsv, resolved.tsv, resolvedn.tsv, resolvedx.tsv, resolvedxa.tsv, resolvedxb.tsv, executed.tsv, executedn.tsv, executedx.tsv, executedxa.tsv, completed.tsv, completeds.tsv, completedr.tsv, completedl.tsv and completedp.tsv there, executedx.tsv and executedxa.tsv there,
 #                              the files of
 #                              src/serve/tests/folders,
 #                              src/settings/tests/seeds.tsv, the seeds
@@ -153,7 +153,7 @@ table)
     ;;
 seeds)
     "$work/dump" -gopls "$work/gopls" -seeds > "$crate/src/cli/tests/lines.tsv"
-    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded selected symbolled formatted typed highlit defined referenced swept sweptlib hovered hoveredexpr hoveredvar hoveredfield hoveredfunc hoveredbuiltin hoveredtype hoveredpkg hoveredcase hoveredconst typedefed implemented implacross referencedm referencedma referencedml tokened tokenedt renamed renamedto renamedx renamedd renamedg renamedgx renamedgu renamedm renamedmx renamedmb renamedmc renamedms renamedma renamedp regrouped actioned actionedn actionedt resolved resolvedn resolvedx resolvedxa resolvedxb executed executedn executedx executedxa; do
+    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded selected symbolled formatted typed highlit defined referenced swept sweptlib hovered hoveredexpr hoveredvar hoveredfield hoveredfunc hoveredbuiltin hoveredtype hoveredpkg hoveredcase hoveredconst typedefed implemented implacross renamed renamedto renamedx renamedd renamedg renamedgx renamedgu renamedm renamedmx renamedmb renamedmc renamedms renamedma renamedp regrouped actioned actionedn actionedt resolved resolvedn resolvedx resolvedxa resolvedxb executed executedn executedx executedxa completed completeds completedr completedl completedp referencedm referencedma referencedml tokened tokenedt; do
         "$work/dump" -gopls "$work/gopls" -sessions=0 -about="$about" > "$crate/src/serve/tests/$about.tsv"
     done
     "$work/dump" -files "$crate/src/serve/tests/folders"
@@ -186,6 +186,7 @@ highlit) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=highlit ;;
 defined) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=defined ;;
 referenced) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=referenced ;;
 hovered) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=hovered ;;
+completed) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=completed ;;
 typedefed) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=typedefed ;;
 implemented) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=implemented ;;
 referencedm) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=referencedm ;;

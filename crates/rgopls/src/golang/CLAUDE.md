@@ -81,6 +81,15 @@ can do, and asks here. An answer that needs types is handed what
   `golang.SemanticTokens` after it has the package.
 - `highlight/` is the highlights for a selection: gopls's
   `golang.Highlight` after it has the package.
+- `completion/` is what an editor may insert at a place: gopls's
+  `internal/golang/completion`, as far as it is built.
+- `assign.rs` is what Go lets a value of one type stand for: implicit
+  conversions, `convertible`, `assignable` and `implements` as
+  gopls's helpers ask them, shared by completion and the
+  `satisfy` pass of renaming.
+- `stdlib/` is the Go release that brought each symbol of the
+  standard library, x/tools' `internal/stdlib` manifest, and
+  `too_new`, the symbols a module's Go version does not have yet.
 - `tests.rs` compares `folding::ranges` with gopls on the records of
   `folding.tsv`, and with `RGOPLS_FOLDING=FILE` on those that
   `record.sh folding` wrote; `path` with Go on `enclosing.tsv` and

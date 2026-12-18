@@ -305,6 +305,7 @@ dependencies = [
  "goconstant",
  "godiff",
  "gofmt",
+ "gofuzzy",
  "golist",
  "gomodfile",
  "gopath",

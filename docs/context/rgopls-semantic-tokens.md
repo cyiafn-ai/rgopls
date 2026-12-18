@@ -28,7 +28,8 @@ build, 4 s a break, `/tmp/brk/semtok.py`, lost with the container):
 36 breaks, 21 caught, 6 no compile, 9 survived; the seed text
 `tokenedUnknown` (unresolved names in every `unkIdent` place, link
 definitions) covers 5, the other 4 change no answer.
-Random group `tokened` (source 23, kind 25, `definedSession` with
+Random group `tokened` (source 24, kind 26; the proof below ran as
+source 23 before completion took that number; `definedSession` with
 `tokensMethod`): 5,000 sessions, 72,289 answers equal gopls or refused
 by name, after two fixes they found:
 - gopls sorts tokens with `slices.SortFunc`, which is unstable; a

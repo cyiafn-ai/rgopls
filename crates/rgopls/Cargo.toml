@@ -14,6 +14,7 @@ doccomment = { path = "../doccomment" }
 goconstant = { path = "../goconstant" }
 godiff = { path = "../godiff" }
 gofmt = { path = "../gofmt" }
+gofuzzy = { path = "../gofuzzy" }
 golist = { path = "../golist" }
 gomodfile = { path = "../gomodfile" }
 gopath = { path = "../gopath" }

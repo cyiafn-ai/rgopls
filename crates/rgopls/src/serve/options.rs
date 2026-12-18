@@ -5,6 +5,52 @@ use lsptypes::Value;
 
 use super::capabilities::{TOKEN_MODIFIERS, TOKEN_TYPES};
 
+/// Where an editor announces `snippetSupport` for completion items.
+const SNIPPETS: &[&str] = &[
+    "capabilities",
+    "textDocument",
+    "completion",
+    "completionItem",
+    "snippetSupport",
+];
+
+/// Where an editor announces `insertReplaceSupport` for completion items.
+const INSERT_REPLACE: &[&str] = &[
+    "capabilities",
+    "textDocument",
+    "completion",
+    "completionItem",
+    "insertReplaceSupport",
+];
+
+/// Where an editor announces `labelDetailsSupport` for completion items.
+const LABEL_DETAILS: &[&str] = &[
+    "capabilities",
+    "textDocument",
+    "completion",
+    "completionItem",
+    "labelDetailsSupport",
+];
+
+/// Where an editor announces `deprecatedSupport` for completion items.
+const COMPLETION_DEPRECATED: &[&str] = &[
+    "capabilities",
+    "textDocument",
+    "completion",
+    "completionItem",
+    "deprecatedSupport",
+];
+
+/// Where an editor lists the tags of completion items it takes.
+const COMPLETION_TAGS: &[&str] = &[
+    "capabilities",
+    "textDocument",
+    "completion",
+    "completionItem",
+    "tagSupport",
+    "valueSet",
+];
+
 /// One thing an editor can do, of those the server acts on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ability {
@@ -34,11 +80,24 @@ pub enum Ability {
     /// It asks the user questions for a command: gopls's
     /// `SupportedInteractiveInputTypes` holds a kind.
     Dialogs,
+    /// It takes completions as snippets: gopls's `InsertTextFormat`.
+    Snippets,
+    /// It takes completions that insert or replace:
+    /// `CompletionInsertReplaceSupported`.
+    InsertReplace,
+    /// It shows the parts of the label of a completion:
+    /// `CompletionLabelDetailsSupported`.
+    LabelDetails,
+    /// It marks completions with tags: `CompletionTags`.
+    CompletionTags,
+    /// It marks completions deprecated, and takes no tags:
+    /// `CompletionDeprecated`.
+    CompletionDeprecated,
 }
 
 impl Ability {
     /// Every ability.
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 16] = [
         Self::Configuration,
         Self::DynamicConfiguration,
         Self::DynamicWatchedFiles,
@@ -50,6 +109,11 @@ impl Ability {
         Self::RenameFiles,
         Self::ResolveEdits,
         Self::Dialogs,
+        Self::Snippets,
+        Self::InsertReplace,
+        Self::LabelDetails,
+        Self::CompletionTags,
+        Self::CompletionDeprecated,
     ];
 
     /// Where the parameters of `initialize` announce the ability.
@@ -107,6 +171,11 @@ impl Ability {
                 "properties",
             ],
             Self::Dialogs => &["capabilities", "experimental"],
+            Self::Snippets => SNIPPETS,
+            Self::InsertReplace => INSERT_REPLACE,
+            Self::LabelDetails => LABEL_DETAILS,
+            Self::CompletionTags => COMPLETION_TAGS,
+            Self::CompletionDeprecated => COMPLETION_DEPRECATED,
         }
     }
 
@@ -129,6 +198,10 @@ impl Ability {
                     )
             }
             Self::Dialogs => listed.and_then(Value::raw).is_some_and(asks),
+            Self::CompletionTags => listed.is_some_and(|listed| !listed.is_nil()),
+            Self::CompletionDeprecated => {
+                !Self::CompletionTags.announced(params) && is_set(params, self.path())
+            }
             Self::Configuration
             | Self::DynamicConfiguration
             | Self::DynamicWatchedFiles
@@ -136,7 +209,10 @@ impl Ability {
             | Self::RelativePatterns
             | Self::LineFoldingOnly
             | Self::HierarchicalSymbols
-            | Self::RelatedInformation => is_set(params, self.path()),
+            | Self::RelatedInformation
+            | Self::Snippets
+            | Self::InsertReplace
+            | Self::LabelDetails => is_set(params, self.path()),
         }
     }
 
@@ -154,6 +230,11 @@ impl Ability {
             Self::RenameFiles => 256,
             Self::ResolveEdits => 512,
             Self::Dialogs => 1024,
+            Self::Snippets => 1 << 11,
+            Self::InsertReplace => 1 << 12,
+            Self::LabelDetails => 1 << 13,
+            Self::CompletionTags => 1 << 14,
+            Self::CompletionDeprecated => 1 << 15,
         }
     }
 }

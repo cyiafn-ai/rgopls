@@ -14,6 +14,7 @@ mod checking;
 mod client;
 mod codeaction;
 mod command;
+mod completion;
 mod constrained;
 mod correspond;
 mod definition;
