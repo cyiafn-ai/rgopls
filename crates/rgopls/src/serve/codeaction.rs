@@ -269,10 +269,15 @@ fn produced<W: Write + Send>(
 
 /// Writes the location of the request as gopls's `protocol.Location`.
 fn write_location(out: &mut String, request: &Request<'_>) {
+    write_place(out, request, request.range);
+}
+
+/// Writes the location of `range` in the file of `request`.
+fn write_place(out: &mut String, request: &Request<'_>, range: Range) {
     out.push_str("{\"uri\":");
     json::write_str(out, request.uri);
     out.push_str(",\"range\":");
-    write_range(out, request.range);
+    write_range(out, range);
     out.push('}');
 }
 
@@ -286,11 +291,11 @@ fn write_argument(out: &mut String, request: &Request<'_>, resolves: bool, argum
             write_location(out, request);
             out.push_str(",\"ShowDocument\":true}");
         }
-        Argument::Fix(name) => {
+        Argument::Fix(name, at) => {
             out.push_str("{\"Fix\":");
             json::write_str(out, name);
             out.push_str(",\"Location\":");
-            write_location(out, request);
+            write_place(out, request, at.unwrap_or(request.range));
             out.push_str(if resolves {
                 ",\"ResolveEdits\":true}"
             } else {

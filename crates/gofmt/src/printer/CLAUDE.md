@@ -9,8 +9,11 @@ takes the `Printer` first and has Go's name in snake case.
   expression: the walk, the build lines, the tab writer and the
   trimmer. An expression is printed without the comments of the file,
   as Go prints a node that is no file: only the comments that its own
-  nodes hold come out.
-- `deep.rs` is `print_file`, `print_expr`, `print_bare`, `print_decl`, `print_type_spec` and `print`, which give
+  nodes hold come out. `print_commented` is Go's `CommentedNode` of an
+  expression: the printer gets the groups given that the expression
+  spans, as the comments of a file, and none of its nodes' own.
+- `deep.rs` is `print_file`, `print_expr`, `print_bare`,
+  `print_commented`, `print_decl`, `print_type_spec` and `print`, which give
   `attempt` a stack: see "Deep trees" below.
 - `decls.rs` is the file and its declarations, `stmts.rs` the simple
   statements and blocks, `control.rs` the statements with a block.

@@ -3,6 +3,7 @@
 
 pub mod assign;
 pub mod codeaction;
+pub mod commentmap;
 pub mod completion;
 pub mod definition;
 pub mod enclosing;

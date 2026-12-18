@@ -20,9 +20,6 @@ fn refused(kinds: &[Refusal<'_>]) -> Refused {
     kinds.iter().map(words).collect()
 }
 
-/// What filling a struct literal is not built for.
-const FIELDS: &str = "the fields of struct literals";
-
 /// The rules of the request and the source actions, with editors of
 /// other abilities, a generated file and a package with errors.
 #[test]
@@ -31,35 +28,25 @@ fn the_seeds_that_ask_for_code_actions_get_the_answers_of_gopls() {
         compared(include_bytes!("actioned.tsv")),
         (
             Ok(7),
-            refused(&[
-                ("refactor.rewrite.fillStruct", FIELDS, 6),
-                (
-                    "refactor.rewrite.implementInterface",
-                    "dialogs with the user",
-                    7
-                ),
-            ])
+            refused(&[(
+                "refactor.rewrite.implementInterface",
+                "dialogs with the user",
+                8
+            )])
         )
     );
 }
 
-/// Whether `recorded` has `sessions` sessions that rgopls answers as
-/// gopls does, but for `fields` refusals to fill a struct literal.
-fn refactors(recorded: &[u8], sessions: usize, fields: usize) {
-    let refusals = refused(&[("refactor.rewrite.fillStruct", FIELDS, fields)]);
-    assert_eq!(compared(recorded), (Ok(sessions), refusals));
-}
-
-/// The refactorings at every node of a file of each kind.
+/// The refactorings at every node of a file of each kind, and at
+/// every token of that file.
 #[test]
-fn the_seeds_that_ask_for_refactorings_of_every_node_get_the_answers_of_gopls() {
-    refactors(include_bytes!("actionedn.tsv"), 4, 17);
-}
-
-/// The refactorings at every token of that file.
-#[test]
-fn the_seeds_that_ask_for_refactorings_at_every_token_get_the_answers_of_gopls() {
-    refactors(include_bytes!("actionedt.tsv"), 5, 14);
+fn the_seeds_that_ask_for_refactorings_get_the_answers_of_gopls() {
+    for (seeds, sessions) in [
+        (&include_bytes!("actionedn.tsv")[..], 4),
+        (&include_bytes!("actionedt.tsv")[..], 5),
+    ] {
+        assert_eq!(compared(seeds), (Ok(sessions), Refused::new()));
+    }
 }
 
 /// The rules of `codeAction/resolve`: what it reads of the code
@@ -99,6 +86,42 @@ fn the_seeds_that_edit_get_the_answers_of_gopls() {
         (&include_bytes!("executedxa.tsv")[..], 7),
     ] {
         assert_eq!(compared(seeds), (Ok(sessions), Refused::new()));
+    }
+}
+
+/// Fill struct: `structed.tsv` and `structeds.tsv` ask for its titles
+/// at every node of a file with each kind of literal, `structedr.tsv`
+/// and `structedq.tsv` resolve its fix there, and `structedv.tsv` and
+/// `structedw.tsv` do both at each brace of its variants: a broken file, lib and unsafe under other names,
+/// both dot-imported, and a file for Go 1.26. It also asks for the
+/// titles just after each closing brace, and resolves the fix just
+/// after the name of a parameter. Literals of a type parameter
+/// are refused by name.
+#[test]
+fn the_seeds_that_fill_structs_get_the_answers_of_gopls() {
+    let titles = "the code actions refactor.rewrite.fillStruct with literals of a type parameter are not built yet";
+    let edits = "resolving code actions with the fix fillstruct on literals of a type parameter is not built yet";
+    for (seeds, sessions, refused) in [
+        (&include_bytes!("structed.tsv")[..], 5, vec![]),
+        (&include_bytes!("structedr.tsv")[..], 5, vec![]),
+        (&include_bytes!("structedq.tsv")[..], 5, vec![(edits, 2)]),
+        (&include_bytes!("structeds.tsv")[..], 5, vec![(titles, 6)]),
+        (
+            &include_bytes!("structedv.tsv")[..],
+            6,
+            vec![(edits, 2), (titles, 6)],
+        ),
+        (
+            &include_bytes!("structedw.tsv")[..],
+            6,
+            vec![(edits, 2), (titles, 6)],
+        ),
+    ] {
+        let refused = refused
+            .into_iter()
+            .map(|(words, n)| (words.to_owned(), n))
+            .collect();
+        assert_eq!(compared(seeds), (Ok(sessions), refused));
     }
 }
 

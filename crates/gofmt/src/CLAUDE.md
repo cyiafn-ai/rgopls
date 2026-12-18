@@ -4,7 +4,9 @@
   `printer.Mode` and `printer.Config`, and the exports: `source`,
   `print_file`, and `print_expr` and `print_bare`, Go's `Fprint` for one
   expression with the file set of its file and with an empty one,
-  which gopls uses where it shows a type alone, and `print_decl`, a
+  which gopls uses where it shows a type alone, `print_commented`, an
+  expression with some comment groups of its file, which fill struct
+  prints elements with, and `print_decl`, a
   declaration without its doc comment, which gopls shows for a
   built-in, and `print_type_spec`, a type spec without its comments,
   which it shows for a type.

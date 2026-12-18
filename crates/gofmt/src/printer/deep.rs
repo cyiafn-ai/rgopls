@@ -9,7 +9,7 @@
 use std::error::Error;
 use std::{fmt, mem, ptr, thread};
 
-use gosyntax::ast::{DeclId, ExprId, Id, Node, StmtId, Tree, TypeSpec, children};
+use gosyntax::ast::{CommentGroup, DeclId, ExprId, Id, Node, StmtId, Tree, TypeSpec, children};
 
 use super::{Root, Source, attempt};
 use crate::Config;
@@ -124,6 +124,23 @@ pub fn print_file(config: Config, source: Source<'_>) -> Result<Vec<u8>, TooDeep
 /// [`TooDeep`], as [`print_file`].
 pub fn print_expr(config: Config, source: Source<'_>, x: ExprId) -> Result<Vec<u8>, TooDeep> {
     print(config, source, Root::Expr(x))
+}
+
+/// Go's `Config.Fprint` for a `printer.CommentedNode` of an
+/// `ast.Expr`: the expression `x` with those of the comment groups
+/// `groups`, some of the file's in source order, that the expression
+/// spans.
+///
+/// # Errors
+///
+/// [`TooDeep`], as [`print_file`].
+pub fn print_commented(
+    config: Config,
+    source: Source<'_>,
+    x: ExprId,
+    groups: &[CommentGroup],
+) -> Result<Vec<u8>, TooDeep> {
+    print(config, source, Root::Commented(x, groups))
 }
 
 /// Go's `Config.Fprint` for an `ast.Expr` and an empty file set.

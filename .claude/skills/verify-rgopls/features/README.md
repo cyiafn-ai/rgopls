@@ -103,8 +103,9 @@ files beside the code.
   and `textDocument/prepareRename` and `textDocument/rename` of names
   inside a package, with conflicts, package clauses and refusals;
   `textDocument/codeAction` with the kinds it offers and those
-  it refuses, fill switch with its edits among them; and `codeAction/resolve` with the edits of split and
-  joined lines, an inverted `if` and extracted variables, and
+  it refuses, fill switch with its edits among them; and
+  `codeAction/resolve` with the edits of split and joined lines, an
+  inverted `if`, extracted variables and filled struct literals, and
   `workspace/executeCommand` with those fixes, which asks the editor
   to apply the edits, and `gopls.lsp` with `command/resolve`.
 - [References](./references.md): `textDocument/references` on names

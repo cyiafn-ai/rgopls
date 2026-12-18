@@ -55,4 +55,5 @@ timing, the d_test gap). Breaks 43: 35 caught, 3 found redundant checks
 - The replay harness can panic in teardown (DirectoryNotEmpty) on 5,000
   sessions; replay random records in chunks of about 1,250.
 
-Next: fill struct edits, quick fixes, organize imports, the inliner.
+Next: fill struct (done in PR 180, see rgopls-fill-struct.md), quick fixes,
+organize imports, the inliner.

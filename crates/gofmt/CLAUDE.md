@@ -30,7 +30,8 @@ file printed alone, an expression is (`print_expr`, `print_bare`) and
 so is a declaration without its doc comment (`print_decl`), a
 type spec without its comments (`print_type_spec`) and a statement
 (`print_stmt`), as gopls prints them. Not ported: another spec, a declaration that keeps
-its doc, `printer.CommentedNode`, which `format.Node` offers, the `SourcePos`
+its doc, `printer.CommentedNode` of anything but an expression
+(`print_commented`), the `SourcePos`
 mode, which writes `//line` comments, and `ast.FileExports`, so no tree
 here is incomplete. Whoever needs a node printed adds a root beside
 `decls::file` in `src/printer`, and records Go's answers for such roots:

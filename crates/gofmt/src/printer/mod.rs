@@ -41,7 +41,8 @@ use gosyntax::token::Token;
 
 use deep::Stack;
 pub use deep::{
-    TooDeep, print, print_bare, print_decl, print_expr, print_file, print_stmt, print_type_spec,
+    TooDeep, print, print_bare, print_commented, print_decl, print_expr, print_file, print_stmt,
+    print_type_spec,
 };
 use space::Pending;
 use tabwriter::{Flags, Layout, Sink as _, Writer};
@@ -350,6 +351,11 @@ pub enum Root<'src> {
     /// set that knows no file, so that no node has a line: Go's
     /// `Fprint` with a file set of its own.
     Bare(ExprId),
+    /// One expression with the comment groups given, which are some of
+    /// the file's, in source order: Go's `Fprint` of a
+    /// `printer.CommentedNode`. It prints those of them that start
+    /// before the end of the expression and end at or after its start.
+    Commented(ExprId, &'src [CommentGroup]),
     /// One declaration without its doc comment, and without the
     /// comments of the file as [`Root::Expr`] has it.
     Decl(DeclId),
@@ -361,6 +367,47 @@ pub enum Root<'src> {
     Stmt(StmtId),
 }
 
+/// Where the comment group `group` starts and ends, as offsets: Go's
+/// `CommentGroup.Pos` and `End`, which count a comment without its
+/// carriage returns.
+fn group_span(tree: &Tree, group: CommentGroup) -> (usize, usize) {
+    let list = tree.list(group.list);
+    let start = list.first().map_or(0, |first| first.slash.offset());
+    let end = list.last().map_or(0, |last| {
+        let returns = usize::try_from(last.carriage_returns).unwrap_or(usize::MAX);
+        last.end.offset().saturating_sub(returns)
+    });
+    (start, end)
+}
+
+/// Prints the expression `x` with those of `groups` that touch it, as
+/// Go's `CommentedNode` does: the groups that end before `x` or start
+/// after it are left out.
+fn commented<'src>(p: &mut Printer<'src>, x: ExprId, groups: &'src [CommentGroup]) {
+    let tree = p.source.tree;
+    let (start, end) = (
+        tree.pos(Node::Expr(x)).offset(),
+        tree.end(Node::Expr(x)).offset(),
+    );
+    let span = |group: &CommentGroup| group_span(tree, *group);
+    let first = groups
+        .iter()
+        .take_while(|group| span(group).1 < start)
+        .count();
+    let within = groups.get(first..).unwrap_or_default();
+    let last = first
+        + within
+            .iter()
+            .take_while(|group| span(group).0 < end)
+            .count();
+    let kept = groups.get(first..last).unwrap_or_default();
+    if !kept.is_empty() {
+        p.comments = Comments::File(kept);
+        comments::next_comment(p);
+    }
+    exprs::expr(p, x);
+}
+
 /// Prints `root` within the stack that `stack` allows. `None` when
 /// that is not enough.
 fn attempt<'src>(
@@ -369,13 +416,14 @@ fn attempt<'src>(
     root: Root<'src>,
     stack: Stack,
 ) -> Option<Vec<u8>> {
-    let sorted = match root {
-        Root::File(sorted) => sorted,
-        Root::Expr(_) | Root::Bare(_) | Root::Decl(_) | Root::TypeSpec(_) | Root::Stmt(_) => None,
-    };
-    let length = match root {
-        Root::File(_) => source.src.len(),
-        Root::Expr(_) | Root::Bare(_) | Root::Decl(_) | Root::TypeSpec(_) | Root::Stmt(_) => 64,
+    let (sorted, length) = match root {
+        Root::File(sorted) => (sorted, source.src.len()),
+        Root::Expr(_)
+        | Root::Bare(_)
+        | Root::Commented(..)
+        | Root::Decl(_)
+        | Root::TypeSpec(_)
+        | Root::Stmt(_) => (None, 64),
     };
     let lines = sorted.map_or(source.lines, Sorted::lines);
     let mut p = Printer::new(config, Source { lines, ..source }, length + length / 4);
@@ -398,6 +446,7 @@ fn attempt<'src>(
         // A printer without the comments of the file has no next
         // comment to find.
         Root::Expr(x) | Root::Bare(x) => exprs::expr(&mut p, x),
+        Root::Commented(x, groups) => commented(&mut p, x, groups),
         Root::Decl(d) => decls::undocumented(&mut p, d),
         Root::TypeSpec(s) => decls::uncommented(&mut p, s),
         Root::Stmt(s) => {

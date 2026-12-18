@@ -67,7 +67,8 @@ checks: a list of places, each a file and a range, or `null`.
   a constant and every occurrence of them, extract to a new file,
   inline a call or a variable, change the quotes of a string, fill a
   switch with the cases it lacks and a default that panics (its edits
-  in the action, with an import of `fmt` where needed), invert
+  in the action, with an import of `fmt` where needed), fill a
+  struct literal with the fields it lacks, invert
   an `if`, split and join lines, remove an unused parameter, move a
   parameter, add and remove struct tags, organize imports where it
   changes nothing, and the source actions that browse documentation,
@@ -75,12 +76,13 @@ checks: a list of places, each a file and a range, or `null`.
   gopls's command, in `data` where the editor resolves edits. A file
   that is not there answers Go's words for it. rgopls refuses with
   `rgopls: the code actions <kind> with <what> are not built yet`
-  where a producer it has not built would answer: filling a struct
-  literal, a switch over a generic type, diagnostics, and organizing imports that
-  change. `codeAction/resolve` runs the fix in an action's `data`
+  where a producer it has not built would answer: filling a literal
+  of a type parameter, a switch over a generic type, diagnostics, and
+  organizing imports that change. `codeAction/resolve` runs the fix in an action's `data`
   and answers its edits for split lines, joined lines, an inverted
-  `if` and extract variable or constant, of one expression or of
-  every occurrence, and answers with the command where gopls's run
+  `if`, extract variable or constant, of one expression or of
+  every occurrence, and fill struct, whose fields get a name in scope
+  that fits or a zero value, and answers with the command where gopls's run
   fails; other fixes and commands answer `rgopls: resolving code
   actions with <what> is not built yet`. Running a command with
   `workspace/executeCommand` is not built.
@@ -140,6 +142,8 @@ $C capture "$RUN" codeactions-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/ver
 $C capture "$RUN" codeactions-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/codeaction.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" fillswitch-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/fillswitch.jsonl target/release/rgopls"
 $C capture "$RUN" fillswitch-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/fillswitch.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" fillstruct-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/fillstruct.jsonl target/release/rgopls"
+$C capture "$RUN" fillstruct-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/fillstruct.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" codeactions-refused -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/codeaction-refused.jsonl target/release/rgopls"
 $C capture "$RUN" codeactions-resolve -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/resolve.jsonl target/release/rgopls"
 $C capture "$RUN" codeactions-resolve-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/resolve.jsonl target/release/rgopls $HOME/ref/bin/gopls"
@@ -294,9 +298,20 @@ universe has no cases to add. Id 4, the whole file: the action of
 id 2 alone. `fillswitch-same` prints `same: 12 lines, the last is
 "exit code 0"`.
 
-Expect, in `codeactions-refused`: id 2 `null`; id 3, a struct literal
-with fields to fill: code 0, `rgopls: the code actions
-refactor.rewrite.fillStruct with the fields of struct literals are not
+Expect, in `fillstruct-session`, on the `d.go` it opens: id 2, at the
+`&Box{` of `build`: one action, `Fill Box`, kind
+`refactor.rewrite.fillStruct`, whose data is the command
+`gopls.apply_fix` with the fix `fillstruct` at the literal, 14:9 to
+17:2. Id 3 resolves it: one edit of `d.go` (version 1) from the brace
+14:12 to 17:2 that keeps `// how many` and `Count: count, // given`
+and adds `Name:  name,` (the parameter whose name fits),
+`Items: []string{},`, `Done: func(int) error {` with
+`panic("TODO")`, and `Pair: [2]bool{},`. `fillstruct-same` prints
+`same: 11 lines, the last is "exit code 0"`.
+
+Expect, in `codeactions-refused`: id 2 `null`; id 3, a literal of a
+type parameter: code 0, `rgopls: the code actions
+refactor.rewrite.fillStruct with literals of a type parameter are not
 built yet`; id 4, a request that carries diagnostics: code 0, `rgopls:
 the code actions for diagnostics with diagnostics are not built yet`.
 gopls answers both, so there is no `same` drive.

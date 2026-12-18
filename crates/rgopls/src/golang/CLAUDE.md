@@ -45,6 +45,9 @@ can do, and asks here. An answer that needs types is handed what
   that implement an interface by value or by pointer, which the hover
   of a type-switch case and fill switch list, and `by_name`, the
   objects of a package scope in the order of their names.
+- `commentmap.rs` is `CommentMap`, Go's `ast.CommentMap`: the node
+  each comment group of a file belongs to, and `filter`, the groups of
+  a subtree.
 - `header.rs` is what gopls reads of a file in its header mode:
   `header`, the package clause, `imports`, the imports with it, and
   `names_package`, whether a selection is in the name of the package

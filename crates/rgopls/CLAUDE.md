@@ -158,7 +158,9 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   of ranges (the same, with the texts and seeds of `dump/tokened.go`),
   and `record.sh filled > FILE` 5,000 in which it asks to fill
   switches (the same, with the texts of `dump/filled.go` among the
-  texts, and the seeds there).
+  texts, and the seeds there), and `record.sh structed > FILE` 5,000
+  in which it asks to fill struct literals and resolves the fix (the
+  same, with the texts and seeds of `dump/structs.go`).
   `record.sh highlight > FILE` records what gopls highlights for the
   selections of 3,000 such files, each a package of its own
   (`dump/highlight.go`, with the seeds in `dump/highlightseeds.go`),

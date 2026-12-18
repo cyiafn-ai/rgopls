@@ -307,6 +307,15 @@ func definedAsks(rng *rand.Rand, method string, id int, name, text string, n int
 	var steps []step
 	for i, at := range highlightSelections(rng, text, n) {
 		start := fmt.Sprintf("%d:%d", at.Start.Line, at.Start.Character)
+		if method == structMethod {
+			span := start + "-" + fmt.Sprintf("%d:%d", at.End.Line, at.End.Character)
+			if rng.Intn(2) == 0 {
+				steps = append(steps, actionAt(id+i, name, span, pick(rng, structContexts)))
+			} else {
+				steps = append(steps, resolveAt(id+i, name, span, "fillstruct"))
+			}
+			continue
+		}
 		if method == fillMethod {
 			end := fmt.Sprintf("%d:%d", at.End.Line, at.End.Character)
 			steps = append(steps, actionAt(id+i, name, start+"-"+end, pick(rng, fillContexts)))
@@ -535,6 +544,13 @@ func definedSession(rng *rand.Rand, method string) []step {
 		steps[0] = tool(typedLists(packages))
 		texts["defs/e.go"] = append(texts["defs/e.go"], resolveKinds, extractKinds)
 		texts["defs/o.go"] = append(texts["defs/o.go"], resolveKinds, extractKinds)
+	}
+	if method == structMethod {
+		steps = viewed([]string{"defs"}, `"diagnosticsDelay":"1h"`, actionCaps)
+		steps[0] = tool(typedLists(packages))
+		texts["defs/e.go"] = append(texts["defs/e.go"], structTexts()...)
+		texts["defs/o.go"] = append(texts["defs/o.go"], structKinds)
+		texts["defs/lib/l.go"] = []string{structLib, structLib, defsLib}
 	}
 	if method == fillMethod {
 		steps = viewed([]string{"defs"}, `"diagnosticsDelay":"1h"`, actionCaps)

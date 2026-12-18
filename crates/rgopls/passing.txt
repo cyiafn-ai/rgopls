@@ -7,9 +7,13 @@ codeaction/extract_variable-70563.txt
 codeaction/extract_variable-if.txt
 codeaction/extract_variable-inexact.txt
 codeaction/extract_variable-toplevel.txt
+codeaction/extract_variable.txt
 codeaction/extract_variable_all.txt
 codeaction/extract_variable_all_resolve.txt
+codeaction/extract_variable_resolve.txt
 codeaction/failedresolve.txt
+codeaction/fill_struct_go126.txt
+codeaction/fill_struct_go127.txt
 codeaction/fill_switch.txt
 codeaction/fill_switch_resolve.txt
 codeaction/grouplines.txt

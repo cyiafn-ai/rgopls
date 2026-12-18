@@ -10,17 +10,20 @@ mod assigned;
 mod cases;
 mod extract;
 mod fill;
+mod filled;
 pub mod fixes;
 mod imports;
 mod inline;
 mod insert;
 mod invert;
 mod lines;
+mod matching;
 mod params;
 mod rewrite;
 mod same;
 mod source;
 mod variable;
+mod zero;
 
 pub use imports::unparsed;
 
@@ -133,9 +136,9 @@ pub enum Argument {
     Location,
     /// gopls's `DocArgs`: the location of the request, shown.
     Doc,
-    /// gopls's `ApplyFixArgs` for the fix of this name, at the location
-    /// of the request.
-    Fix(&'static str),
+    /// gopls's `ApplyFixArgs` for the fix of this name, at this range
+    /// of the file of the request, or at the location of the request.
+    Fix(&'static str, Option<Range>),
     /// gopls's `ModifyTagsArgs` at the location of the request: it adds
     /// `json` tags, or it clears the tags.
     Tags {
@@ -270,7 +273,7 @@ fn fix(kind: &'static str, title: &str, name: &'static str) -> Action {
         how: How::Resolvable(Command {
             title: title.to_owned(),
             name: "gopls.apply_fix",
-            arguments: vec![Argument::Fix(name)],
+            arguments: vec![Argument::Fix(name, None)],
         }),
     }
 }

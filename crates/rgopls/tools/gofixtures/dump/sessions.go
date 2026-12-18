@@ -1050,6 +1050,12 @@ func seedGroups() map[string][][][]step {
 		"filled":         {filledSeeds(0)},
 		"fillednodes":    {filledSeeds(1)},
 		"filledv":        {filledSeeds(2)},
+		"structed":       {structSeeds(0)},
+		"structedr":      {structSeeds(1)},
+		"structedq":      {structSeeds(2)},
+		"structedv":      {structSeeds(3)},
+		"structedw":      {structSeeds(4)},
+		"structeds":      {structSeeds(5)},
 		"swept":          {referencedTokenSeeds(false)},
 		"sweptlib":       {referencedTokenSeeds(true)},
 	}
@@ -1128,6 +1134,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 	referencedm := rand.New(rand.NewSource(22))
 	// With the group tokened named, all ask for semantic tokens.
 	tokened := rand.New(rand.NewSource(24))
+	// With the group structed named, all ask to fill struct literals.
+	structed := rand.New(rand.NewSource(25))
 	for n := 0; n < count; n++ {
 		script := randomSession(rng)
 		kind := n % 8
@@ -1188,6 +1196,9 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 		if about == "filled" {
 			kind = 27
 		}
+		if about == "structed" {
+			kind = 28
+		}
 		if about == "completed" {
 			kind = 25
 		}
@@ -1235,6 +1246,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 			script = definedSession(executed, "workspace/executeCommand")
 		case 27:
 			script = definedSession(filled, fillMethod)
+		case 28:
+			script = definedSession(structed, structMethod)
 		case 25:
 			script = completedSession(completed)
 		case 24:
