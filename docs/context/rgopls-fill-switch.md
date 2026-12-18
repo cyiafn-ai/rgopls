@@ -9,7 +9,7 @@ Built: `golang/codeaction/cases.rs` (gopls fillswitch.Diagnose and its
 fix), `golang/codeaction/addimport.rs` (x/tools refactor.AddImport),
 `golang/implementers.rs` (`Implementer::assignable`, `by_name`),
 `objects::type_of` (Go's Info.TypeOf), `File::renamed`, `File::given_range`.
-Marker 160 with completion (PR 177) merged: fill_switch and
+Marker 177 with PRs 177 and 178 merged (172 before): fill_switch and
 fill_switch_resolve, and three completion tests (cast, imported-std,
 issue79325) that were not in the pass list after PR 177.
 
@@ -41,7 +41,7 @@ issue79325) that were not in the pass list after PR 177.
 ## Proof
 
 Seeds `filled` (7), `fillednodes` (3), `filledv` (8), recorder
-`dump/filled.go`. Random source 22, kind 24 (`record.sh filled`): 16 of
+`dump/filled.go`. Random source 22, kind 27 (`record.sh filled`): 16 of
 5,009 differ, none in an "Add cases" answer (gopls load order, diagnostic
 timing, the d_test gap). Breaks 43: 35 caught, 3 found redundant checks
 (removed), 5 change nothing. Bench: keystroke plus fill 0.64 vs 2.73 ms

@@ -244,6 +244,17 @@ pub fn kind(store: &Store, object: &Object) -> &'static str {
     }
 }
 
+/// How far the positions of the file that `info` is of stand in the
+/// row of positions of `store`: where the scope of the file starts,
+/// which is its first byte. Nothing for a file without a scope.
+#[must_use]
+pub fn shift(info: &FileInfo, store: &Store) -> Option<u32> {
+    let start = store.scopes.get(info.scope()?)?.pos();
+    u32::try_from(start.offset())
+        .ok()
+        .filter(|_| start.is_valid())
+}
+
 /// Whether `object` is a function with a receiver.
 pub fn is_method(store: &Store, object: &Object) -> bool {
     let Some(Type::Signature(at)) = object.typ.map(|typ| store.types.get(typ)) else {

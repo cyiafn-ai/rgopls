@@ -1,6 +1,14 @@
-//! The directives of a format string as `fmt.Printf` reads one: Go's
-//! `golang.org/x/tools/internal/fmtstr`, as far as the highlights of
-//! a call need it.
+//! The directives of a format string as `fmt.Printf` reads one.
+//!
+//! Go's `golang.org/x/tools/internal/fmtstr`, as far as highlights and
+//! semantic tokens need it, with the format of a call (gopls's
+//! `formatStringAndIndex`) and the places of its parts.
+
+use gocheck::FileInfo;
+use gosyntax::ast::{BasicLit, CallExpr, Expr, Pos, Tree};
+use gosyntax::literal::unquote_first;
+use gosyntax::token::Token;
+use gotypes::{Store, Type};
 
 /// A part of a format string, as offsets of its bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -211,4 +219,79 @@ pub fn parse(format: &[u8], at: usize) -> Option<Vec<Operation>> {
         i += length;
     }
     Some(operations)
+}
+
+/// The length of the UTF-8 encoding of `rune`, as Go's `utf8.RuneLen`
+/// gives it for a value of `strconv.UnquoteChar`.
+const fn rune_len(rune: u32) -> usize {
+    match rune {
+        0..=0x7F => 1,
+        0x80..=0x7FF => 2,
+        0x800..=0xFFFF => 3,
+        _ => 4,
+    }
+}
+
+/// Where byte `target` of the value of the string literal `lit` is in
+/// the file, where `raw` is the literal as Go's `BasicLit.Value` has
+/// it: Go's `astutil.PosInStringLiteral`.
+///
+/// Like Go it reads a raw string as if it had escapes: a backslash
+/// there with no escape of Go after it ends the walk one byte on.
+#[must_use]
+pub fn place(lit: BasicLit, raw: &[u8], target: usize) -> Pos {
+    let width = lit.end.offset().saturating_sub(lit.pos.offset());
+    // A raw string that had carriage returns has lost them.
+    let lost = width > raw.len();
+    let quote = raw.first().copied().unwrap_or(b'"');
+    let mut inner = raw.get(1..raw.len().saturating_sub(1)).unwrap_or_default();
+    let (mut at, mut pos) = (0, lit.pos.plus(1));
+    while !inner.is_empty() {
+        let (rune, length) = unquote_first(inner, quote).unwrap_or((0, inner.len()));
+        let line_end = lost && rune == u32::from(b'\n');
+        let step = length + usize::from(line_end);
+        let next_pos = pos.plus(u32::try_from(step).unwrap_or(u32::MAX));
+        let next = at + rune_len(rune);
+        if next_pos > lit.end || next > target {
+            break;
+        }
+        inner = inner.get(length..).unwrap_or_default();
+        (at, pos) = (next, next_pos);
+    }
+    pos
+}
+
+/// A call with a format: the format as the literal and its value, and
+/// where the literal is among the arguments.
+#[derive(Clone, Copy, Debug)]
+pub struct Formatted {
+    /// The call.
+    pub call: CallExpr,
+    /// The literal.
+    pub lit: BasicLit,
+    /// Where the literal is among the arguments.
+    pub at: usize,
+}
+
+/// The format of `call`, when it calls a variadic function and a
+/// string literal is its last argument before the variadic ones:
+/// gopls's `formatStringAndIndex`.
+#[must_use]
+pub fn formatted(tree: &Tree, info: &FileInfo, store: &Store, call: CallExpr) -> Option<Formatted> {
+    let types = &store.types;
+    let typ = info.type_of(call.fun)?.typ;
+    let Type::Signature(signature) = types.get(typ) else {
+        return None;
+    };
+    let signature = types.signature(signature);
+    let params = types.get(signature.params.filter(|_| signature.variadic)?);
+    let Type::Tuple(params) = params else {
+        return None;
+    };
+    let at = params.len().checked_sub(2)?;
+    let Expr::BasicLit(lit) = tree.list(call.args).get(at)?.kind() else {
+        return None;
+    };
+    let lit = tree.get(lit);
+    (lit.kind == Token::String).then_some(Formatted { call, lit, at })
 }

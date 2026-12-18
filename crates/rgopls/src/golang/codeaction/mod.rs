@@ -29,7 +29,7 @@ use gosyntax::ast::{Decl, FuncDecl, Id, Node, Pos};
 use gotypes::{PkgId, ScopeId, Store};
 use protocol::Range;
 
-use super::File;
+use super::{File, objects};
 use crate::metadata::Package;
 
 /// The kinds of the producers of gopls, in the order it asks them:
@@ -207,12 +207,7 @@ impl Typed<'_> {
     fn placed(&self) -> Result<(ScopeId, u32), Unbuilt> {
         let unplaced = Unbuilt("a file without a place in the store");
         let file_scope = self.info.scope().ok_or(unplaced)?;
-        let start = self.store.scopes.get(file_scope).ok_or(unplaced)?.pos();
-        // The scope of a file starts at its first byte.
-        let shift = u32::try_from(start.offset())
-            .ok()
-            .filter(|_| start.is_valid())
-            .ok_or(unplaced)?;
+        let shift = objects::shift(self.info, self.store).ok_or(unplaced)?;
         Ok((file_scope, shift))
     }
 }

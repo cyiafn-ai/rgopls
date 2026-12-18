@@ -117,6 +117,15 @@ highlights of a file.
   the packages of the hovered file and of its imports with the first
   of their files that has a package doc comment, and
   `globs_match_path`, Go's `GOPRIVATE` test.
+- `correspond.rs` widens a search for references to an exported
+  method: the packages of the user's own whose types have a method
+  that corresponds to it through interfaces, and the paths of those
+  methods (gopls's `expandMethodSearch`).
+- `semantic.rs` holds `textDocument/semanticTokens/full` and
+  `.../range`: it takes the checked package of the file, the imports
+  of all its files and the package names of its import paths, asks
+  `crate::golang::semtok`, and writes the tokens for the kinds and
+  modifiers the editor takes less those the settings turn off.
 - `references.rs` holds `textDocument/references`: the answer, and
   the references to an object, for which it works out the packages
   to search, checks them and asks `crate::golang::references` about
@@ -252,11 +261,15 @@ highlights of a file.
   `workspace/configuration` and lets the server register for settings
   and for watched files. It also keeps the format the editor named
   first for what a hover shows (`markup`), which is Markdown for an
-  editor that named none. Completion reads five abilities here:
-  snippets, insert-and-replace edits, label details, tags and the
-  deprecated flag (tags win when the editor names a value set).
+  editor that named none, and the kinds and modifiers of semantic
+  tokens it takes, as bits by their places in the legend. Completion
+  reads five abilities here: snippets, insert-and-replace edits,
+  label details, tags and the deprecated flag (tags win when the
+  editor names a value set).
 - `capabilities.rs` writes the result of `initialize` for an editor.
-- `stamp.rs` writes the time at the start of a log message.
+- `stamp.rs` writes the time at the start of a log message, and
+  `go_time`, a time as Go's `Time.String` writes it, which is the
+  result id of semantic tokens.
 - `table/` holds what is written from gopls itself: its methods.
 - `tests/` holds the sessions recorded from gopls and the tests that
   replay them.
@@ -1177,7 +1190,19 @@ of the file holds for every question gopls answers with `FileOf`.
   one of those packages are searched too, the direct importers for
   an object of the package scope and all that reach it otherwise,
   for identifiers that use an object of that package path and
-  object path. Before gopls looks for importers it asks for the
+  object path. For an exported method the search widens first
+  (`correspond.rs`, gopls's `expandMethodSearch`): every method of a
+  type of a package the view works on that has the method's name and
+  whose receiver implements, or is implemented by, the method's
+  receiver through an interface is searched for too, its own package
+  by name and implements, and its importers by its object path.
+  Proof of methods, 2026-12-18: the seed sessions of
+  `referencedm.tsv`, `referencedma.tsv` and `referencedml.tsv` and
+  5,006 random sessions of `record.sh referencedm` (71,504 answers)
+  are gopls's or refused by name, but one that differs in when a
+  diagnosis comes. Speed, three runs, a keystroke then the
+  references to an interface method in a file of 100 types: 1.8 ms
+  against 8.0 for gopls. Before gopls looks for importers it asks for the
   packages a change made stale (`diagnose::await_loaded`), for a
   package and for an object alike.
   Each package is checked right before its files are read, the
@@ -1185,6 +1210,41 @@ of the file holds for every question gopls answers with `FileOf`.
   closed package is a new one with new objects; a file whose text
   does not hold the name is not parsed, and an importer without
   such a file is not checked.
+
+- Semantic tokens (`semantic.rs`): with the setting `semanticTokens`
+  off, and for a file of a kind other than Go or template, the
+  answer is `{"data":[]}`. For a Go file the package is found and
+  checked as for highlights; a file without one is code 0, `no
+  package metadata for file <URI>`, a range outside the file gopls's
+  words for it, and a part over 100,000 bytes `semantic tokens: range
+  <path> too large (<n> > 100000)`. The answer is
+  `{"resultId":<time>,"data":[...]}`, five numbers a token in the
+  order of the text, each kind by its place in the legend among
+  those the editor's `textDocument.semanticTokens.tokenTypes` lists
+  and `semanticTokenTypes` does not turn off (`noSemanticString`
+  and `noSemanticNumber` turn off strings and numbers), each
+  modifier a bit by the same rule, and no `shadowing` in the file of
+  package `builtin`. A token of a kind the editor does not take is
+  left out, and the next is placed from the one before it.
+  The walk runs inside `gotypes::settled`, since Go expands an
+  instance when the walk first asks for its underlying type (an
+  alias of `Pair[int, int]` is a `struct`), and the tokens are sorted
+  with `gosort`, Go's unstable sort, since a repaired file can start
+  two tokens at one place.
+  Proof, 2026-12-18: the 27 seed sessions of `tokened.tsv` and
+  `tokenedt.tsv` ask for the tokens of ten files, whole and at each
+  line, with settings and editors that take fewer kinds: all answers
+  are gopls's but the file of package `unsafe`, refused by name. 5,000
+  random sessions of `record.sh tokened` (72,289 answers) are
+  gopls's or refused by name; they found the two faults above, now
+  seeds (`tokenedUnknown`, `tokenedBrokenLib`). `tokenedUnknown` also
+  puts names that resolve to nothing in each place `unkIdent` tells
+  apart and link definitions in a comment; a break round of 36 found 5 survivors that only it
+  catches (4 more change no answer: a bad node has no children,
+  `under` never gives an alias, `token` drops what the walk's cut
+  lets through). All nine marker tests of tokens pass. Speed, three
+  runs, a keystroke then the tokens of a file of 100 types with
+  methods: 3.6 ms against 10.7 for gopls.
 
 ## Files in a session with views
 
@@ -1329,7 +1389,13 @@ it is `diagnoseChangedViews` (`round.rs`).
   is not built yet`. Of the questions about Go code only folding
   ranges, selection ranges, document symbols, formatting,
   highlights, definitions, type definitions, references, hovers,
-  implementations and renamings are answered.
+  implementations, renamings and semantic tokens are answered.
+- Semantic tokens answer code 0 where they are not built: `rgopls:
+  semantic tokens in template files are not built yet`, the message
+  for a package that is not checked (the file of package `unsafe`),
+  and `rgopls: semantic tokens in a file that gopls changes ten times
+  are not built yet`. The result id is the time in UTC without
+  gopls's monotonic reading; no editor reads it.
 - Renamings answer code 0 where they are not built: `rgopls:
   renaming a package is not built yet` at the name of a package
   clause, `rgopls: changing a signature by renaming is not built
@@ -1407,9 +1473,7 @@ it is `diagnoseChangedViews` (`round.rs`).
   references in template files are not built yet` and `rgopls:
   references in go.mod files are not built yet`; the message for a
   package that is not checked, also when it is only one of the
-  packages to search; `rgopls: references to methods are not built
-  yet` for any method, where gopls also finds the methods that
-  correspond to it through interfaces; `rgopls: references in
+  packages to search; `rgopls: references in
   packages with assembly files are not built yet` for an object of
   a package scope when a package to search lists assembly files,
   which gopls reads for such names; `rgopls: references to objects

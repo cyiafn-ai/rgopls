@@ -426,12 +426,6 @@ fn references_that_are_not_built_are_refused() {
         (7, "plaintext", "gotmpl", "references in template files"),
         (6, "refs/f.txt", "refs/go.mod", "references in go.mod files"),
         (
-            9,
-            r"// Count counts.\\nvar Count = 1",
-            r"func (Named\\n)   M() {}; var Count = 1",
-            "references to methods",
-        ),
-        (
             1,
             root,
             r#"\"Name\":\"ref\",\"SFiles\":[\"../defs/a.s\"],\"GoFiles\""#,
@@ -455,7 +449,7 @@ fn references_that_are_not_built_are_refused() {
     // scope: a name of the library that the root package imports is
     // refused for the root package's assembly, and a field and a name
     // of the library that no other package sees are answered.
-    let (_, old, new, what) = cases[4];
+    let (_, old, new, what) = cases[3];
     let answered = answer_after(&input_of(recorded, 1), old, new);
     let refusal = format!(r#"rgopls: {what} are not built yet\"}},\"id\":1}}"#);
     assert!(answered.contains(&refusal), "{answered}");

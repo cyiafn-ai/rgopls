@@ -19,9 +19,10 @@ use protocol::{MapError, Range};
 
 use self::flow::{branch, exits, looped, switched};
 use self::ident::uses;
-use self::printf::{formatted, printf};
+use self::printf::printf;
 use super::File;
 use super::find::{innermost, inspect};
+use super::fmtstr::formatted;
 use super::objects;
 
 /// How a highlighted part is used: LSP's `DocumentHighlightKind`.
@@ -239,7 +240,7 @@ pub fn of(
     for node in path.iter().rev() {
         if let Node::Expr(x) = node
             && let Expr::Call(call) = x.kind()
-            && let Some(found) = formatted(&look, tree.get(call))
+            && let Some(found) = formatted(look.tree, look.info, look.store, tree.get(call))
         {
             printf(&mut look, &found, start, end);
         }

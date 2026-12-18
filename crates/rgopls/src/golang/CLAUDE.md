@@ -39,7 +39,8 @@ can do, and asks here. An answer that needs types is handed what
 - `objects.rs` is `at`, the objects at the innermost node of
   such a path with the node that names them, gopls's `objectsAt`,
   `object_of`, Go's `Info.ObjectOf`, `type_of`, Go's `Info.TypeOf`,
-  and `switched`, the parts of `switch v := x.(type)`.
+  `switched`, the parts of `switch v := x.(type)`, and `shift`, where
+  the positions of a file stand in the store's row.
 - `implementers.rs` is `implementers`, the defined types of a package
   that implement an interface by value or by pointer, which the hover
   of a type-switch case and fill switch list, and `by_name`, the
@@ -77,7 +78,11 @@ can do, and asks here. An answer that needs types is handed what
   gopls's producers apply and what they offer.
 - `fmtstr.rs` is `parse`, the directives of a format string with the
   arguments they format: `internal/fmtstr` of x/tools, as far as the
-  highlights need it.
+  highlights and semantic tokens need it; `formatted`, gopls's
+  `formatStringAndIndex`; and `place`, Go's
+  `astutil.PosInStringLiteral`.
+- `semtok/` is the semantic tokens of a file: gopls's
+  `golang.SemanticTokens` after it has the package.
 - `highlight/` is the highlights for a selection: gopls's
   `golang.Highlight` after it has the package.
 - `completion/` is what an editor may insert at a place: gopls's

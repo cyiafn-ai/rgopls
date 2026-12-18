@@ -312,12 +312,24 @@ func definedAsks(rng *rand.Rand, method string, id int, name, text string, n int
 			steps = append(steps, actionAt(id+i, name, start+"-"+end, pick(rng, fillContexts)))
 			continue
 		}
+		if method == tokensMethod {
+			end := fmt.Sprintf("%d:%d", at.End.Line+uint32(rng.Intn(3)), at.End.Character)
+			if rng.Intn(3) == 0 {
+				steps = append(steps, tokensFull(id+i, name))
+			} else {
+				steps = append(steps, tokensRange(id+i, name, start+"-"+end))
+			}
+			continue
+		}
 		if method == "textDocument/codeAction" {
 			end := fmt.Sprintf("%d:%d", at.End.Line, at.End.Character)
 			steps = append(steps, actionAt(id+i, name, start+"-"+end, pick(rng, actionContexts)))
 			continue
 		}
 		asked, more := method, ""
+		if method == "textDocument/references" {
+			more = fmt.Sprintf(`,"context":{"includeDeclaration":%t}`, rng.Intn(3) > 0)
+		}
 		if method == "textDocument/rename" {
 			// Half the requests ask whether the editor can rename.
 			if rng.Intn(2) == 0 {
@@ -514,7 +526,7 @@ func definedSession(rng *rand.Rand, method string) []step {
 		texts["defs/e.go"] = append(texts["defs/e.go"], renameKinds, renameKinds)
 		texts["defs/o.go"] = append(texts["defs/o.go"], renameKinds)
 	}
-	if method == "textDocument/implementation" {
+	if method == "textDocument/implementation" || method == "textDocument/references" {
 		texts["defs/e.go"] = append(texts["defs/e.go"], implKinds, implKinds)
 		texts["defs/o.go"] = append(texts["defs/o.go"], implKinds)
 	}
@@ -530,6 +542,14 @@ func definedSession(rng *rand.Rand, method string) []step {
 		texts["defs/e.go"] = append(texts["defs/e.go"], fillTexts()...)
 		texts["defs/o.go"] = append(texts["defs/o.go"], fillKinds, fillNoImports)
 		texts["defs/lib/l.go"] = []string{fillLib, fillLib, defsLib}
+	}
+	if method == tokensMethod {
+		options := pick(rng, []string{`"diagnosticsDelay":"1h","semanticTokens":true`, `"diagnosticsDelay":"1h","semanticTokens":true`,
+			`"diagnosticsDelay":"1h","semanticTokens":true,"noSemanticString":true`, `"diagnosticsDelay":"1h"`})
+		steps = viewed([]string{"defs"}, options, tokenCaps(tokenTypes, tokenModifiers))
+		steps[0] = tool(typedLists(packages))
+		texts["defs/e.go"] = append(texts["defs/e.go"], tokenedText, tokenedText, implKinds)
+		texts["defs/o.go"] = append(texts["defs/o.go"], tokenedText, implKinds)
 	}
 	if method == "textDocument/codeAction" {
 		steps = viewed([]string{"defs"}, `"diagnosticsDelay":"1h"`, pick(rng, []string{actionCaps, actionCaps, `"capabilities":{}`}))
