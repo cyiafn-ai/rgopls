@@ -32,6 +32,10 @@
 - `print.rs` is the table of `strconv.IsPrint`, without the letters and
   digits that the two tables above already hold.
 - `fold.rs` is the table of `unicode.SimpleFold`.
+- `lowering.rs` is `to_lower`, `unicode.ToLower`, and `lower.rs` its
+  table, which `../tools/genlower` writes. A run there is `low, high,
+  step, delta`, so that the alternating upper and lower case of a block
+  such as U+0100 to U+012F is one run with a step of two.
 
 The standard library cannot stand in for these tables. `char::is_alphabetic`
 accepts combining marks that Go rejects in identifiers, `char::is_numeric`

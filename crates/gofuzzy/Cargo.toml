@@ -1,0 +1,16 @@
+[package]
+name = "gofuzzy"
+description = "gopls's fuzzy matchers: how well a name matches what was typed."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gounicode = { path = "../gounicode" }
+
+[dev-dependencies]
+recorded = { path = "../recorded" }
+
+[lints]
+workspace = true

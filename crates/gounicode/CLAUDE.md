@@ -12,6 +12,7 @@ needed the same tables.
   dependencies.
 - `src/` holds the code and the tables.
 - `tools/genfold/main.go` is the Go program that prints `src/fold.rs`.
+- `tools/genlower/main.go` is the Go program that prints `src/lower.rs`.
 - `tools/gentables/main.go` is the Go program that writes `src/tables.bin`.
 - `tools/gennames/` is the Go program that writes `src/names.bin`, the
   names of characters of `golang.org/x/text/unicode/runenames`, which

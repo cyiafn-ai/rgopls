@@ -116,6 +116,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gofuzzy"
+version = "0.1.0"
+dependencies = [
+ "gounicode",
+ "recorded",
+]
+
+[[package]]
 name = "golist"
 version = "0.1.0"
 dependencies = [
