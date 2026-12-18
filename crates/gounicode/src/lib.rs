@@ -10,6 +10,8 @@
 mod digit;
 mod fold;
 mod letter;
+mod lower;
+mod lowering;
 mod names;
 mod print;
 mod punct;
@@ -20,6 +22,7 @@ mod upper;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 
+pub use lowering::to_lower;
 pub use names::name;
 pub use punct::is_punct;
 pub use space::{
