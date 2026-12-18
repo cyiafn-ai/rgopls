@@ -78,6 +78,7 @@ mod version;
 pub use built::Unchecked;
 pub use checker::{Checked, Config, check};
 pub use code::Code;
+pub use conversion::converts;
 pub use imports::Importer;
 pub use info::{Declared, FileInfo, Instantiation, TypeAndValue};
 pub use initorder::{InitOrder, Initializer};

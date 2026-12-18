@@ -8,7 +8,7 @@
 
 mod builtin;
 mod constant;
-mod decl;
+pub mod decl;
 mod expr;
 mod field;
 mod name;
@@ -31,6 +31,7 @@ use protocol::{MapError, Range};
 pub use builtin::{Standing, in_file as in_builtin_file};
 pub use name::{Belongs, Declaring, Sources};
 pub use package::{Listed, Own};
+pub use size::has_free;
 pub use told::{Detail, Form, Format, Told};
 
 use super::File;
@@ -175,7 +176,8 @@ fn at_node(file: &File, info: &FileInfo, types: Types<'_>, (path, start): (&[Nod
 
 /// The imports of `file` that have a name other than `_`: the import
 /// path and the name, as x/tools' `FileQualifier` gathers them.
-fn renamed(file: &File) -> Vec<(String, String)> {
+#[must_use]
+pub fn renamed(file: &File) -> Vec<(String, String)> {
     let (tree, src) = (file.tree(), file.src());
     let named = |spec: &ImportSpec| {
         let name = tree.get(spec.name?).name(src);

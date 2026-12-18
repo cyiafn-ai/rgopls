@@ -67,8 +67,18 @@
   `workspace/executeCommand`, `gopls.lsp` and `command/resolve`, and
   `executedn.tsv`, `executedx.tsv` and `executedxa.tsv`, the same
   fixes at every node run as commands whose edits gopls answers.
-- `refused.rs` is what those tests share: the frames of an answer
-  and whether a frame is rgopls's refusal by name.
+- `completions.rs` does the same with `completed.tsv`,
+  `completeds.tsv`, `completedr.tsv`, `completedl.tsv` and
+  `completedp.tsv`, the seeds in which an editor asks for
+  completions: at every twelfth token of `d.go` but its imports, one
+  file per editor, and at three names of `e.go` with each setting
+  that changes a completion. It pins how many refusals of each
+  unbuilt kind there are, and tests the refusals of import paths,
+  comments, package names, unimported packages and postfix snippets
+  by changing a seed.
+- `refused.rs` is what those tests share: the frames of an answer,
+  whether a frame is rgopls's refusal by name, and `compared`, which
+  replays seeds and counts the refusals by their words.
 - `places.rs` makes the directory a session finds at `$DIR`, with the
   files the recorder's `furnish` gives it, and writes the names
   `$DIR` and `$HOME` for the paths. `stand_in` writes the `go`
