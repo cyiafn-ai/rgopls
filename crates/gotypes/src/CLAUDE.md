@@ -14,6 +14,10 @@
 - `arena.rs` is `Types`, the arena of the types with its pools.
   `struct_of` adds a struct type without asking whether two fields
   have one name, for a checker that has refused such fields itself.
+  `kept` makes a pointer, slice or array type once and gives the same
+  one after, and `found_kept` finds it without adding: completion
+  builds such types over the checker's and leaves the store as large
+  as the first time.
 - `object.rs` is `Object`, what a name is declared as, its `ObjKind`,
   and `Objects`, the arena with the values of constants. A constant is
   made before the checker knows its value, which `set_value` gives it.

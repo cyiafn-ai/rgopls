@@ -174,7 +174,7 @@ fn side_text(
 /// Whether a value of the type `v` converts to the type `t` by a
 /// rule of Go's `convertibleTo` that asks only about the types and
 /// those under them, `vu` and `tu`.
-fn converts(store: &Store, (v, t): (TypeId, TypeId), (vu, tu): (TypeId, TypeId)) -> bool {
+pub fn converts(store: &Store, (v, t): (TypeId, TypeId), (vu, tu): (TypeId, TypeId)) -> bool {
     let same_under = |v, t| match (gotypes::under(store, v), gotypes::under(store, t)) {
         (Some(vu), Some(tu)) => identical_ignore_tags(store, vu, tu),
         _ => false,

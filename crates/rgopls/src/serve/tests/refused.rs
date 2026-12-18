@@ -3,8 +3,12 @@
 //! refusal of what is not built yet.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::sync::Mutex;
 
 use gosyntax::literal::unquote_bytes;
+
+use super::sessions::answer;
 
 /// The lines of an answer, each a frame or another line as the
 /// recorder writes it.
@@ -85,4 +89,26 @@ pub(super) fn refusals(go: &[u8], got: &[u8]) -> Option<Vec<String>> {
         words.push(refusal_words(got));
     }
     Some(words)
+}
+
+/// How many times each refusal was given.
+pub(super) type Refused = BTreeMap<String, usize>;
+
+/// How many sessions `recorded` has, if rgopls answers each as gopls
+/// does or refuses by name, and the words of the refusals.
+pub(super) fn compared(recorded: &[u8]) -> (Result<usize, String>, Refused) {
+    let refused = Mutex::new(Refused::new());
+    let same = |go: &[u8], got: &[u8]| {
+        let Some(words) = refusals(go, got) else {
+            return false;
+        };
+        if let Ok(mut refused) = refused.lock() {
+            for one in words {
+                *refused.entry(one).or_default() += 1;
+            }
+        }
+        true
+    };
+    let sessions = recorded::compare_on_by(8, recorded, answer, same);
+    (sessions, refused.into_inner().unwrap_or_default())
 }

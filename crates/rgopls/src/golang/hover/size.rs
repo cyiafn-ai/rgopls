@@ -22,6 +22,12 @@ fn free(store: &Store, typ: TypeId, seen: &mut HashMap<TypeId, bool>) -> bool {
     found
 }
 
+/// Whether `typ` has a type parameter that it does not bind itself:
+/// x/tools' `Free.Has`, as `free` asks it.
+pub fn has_free(store: &Store, typ: TypeId) -> bool {
+    free(store, typ, &mut HashMap::new())
+}
+
 /// [`free`] for what is inside `typ`.
 fn free_below(store: &Store, typ: TypeId, seen: &mut HashMap<TypeId, bool>) -> bool {
     let objs = |list: gotypes::List<ObjId>| list.of(&store.types.pools().objs).to_vec();

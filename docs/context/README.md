@@ -179,3 +179,4 @@ these notes hold what spans directories or would be lost with a session.
 - [rgopls code actions plan](rgopls-codeaction-plan.md): PRs 171 to 173, the `only: [""]` fact, goimports facts, next slices.
 - [rgopls executeCommand and command/resolve](rgopls-commands.md): PR 174, gopls.apply_fix with applyEdit, gopls.lsp, re-recording one seed group.
 - [rgopls code completion](rgopls-completion.md): PR 175, gofuzzy, the completion marker tests.
+- [rgopls completion engine](rgopls-completion-engine.md): golang/completion design, gopls facts, seeds, traps.

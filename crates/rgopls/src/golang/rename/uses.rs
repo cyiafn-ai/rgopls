@@ -3,12 +3,12 @@
 //! where an identifier is in the store, the
 //! scope around it.
 
-use gocheck::FileInfo;
-use gosyntax::ast::{Decl, Expr, ExprId, Id, Ident, Node, Pos, SelectorExpr, Spec, Tree};
+use gosyntax::ast::{Id, Ident, Pos, SelectorExpr};
 use gotypes::{ObjId, ScopeId};
 
 use super::Package;
 use super::doc::path_to;
+use crate::golang::objects::scope_of;
 
 /// An identifier of a package: the index of its file and its node.
 pub type Use = (usize, Id<Ident>);
@@ -58,29 +58,7 @@ pub fn enclosing_scope(package: &Package<'_>, unit: usize, id: Id<Ident>) -> Opt
     let unit = package.units.get(unit)?;
     let (tree, info) = (unit.file.tree(), unit.info);
     let path = path_to(unit.file, id);
-    path.iter().rev().find_map(|&node| match node {
-        Node::Decl(decl) => match decl.kind() {
-            Decl::Func(func) => info.func_scope(tree.get(func).ty),
-            Decl::Gen(_) | Decl::Bad(_) => None,
-        },
-        Node::Expr(x) => func_scope(tree, info, x),
-        Node::Stmt(stmt) => info.stmt_scope(stmt),
-        Node::Spec(spec) => match spec.kind() {
-            Spec::Type(spec) => info.spec_scope(spec),
-            Spec::Import(_) | Spec::Value(_) => None,
-        },
-        Node::File => info.scope(),
-        Node::Field(_) | Node::FieldList(_) | Node::Comment(_) | Node::CommentGroup(_) => None,
-    })
-}
-
-/// The scope of the function literal or type `x`, if it is one.
-fn func_scope(tree: &Tree, info: &FileInfo, x: ExprId) -> Option<ScopeId> {
-    if let Expr::FuncLit(lit) = x.kind() {
-        return info.func_scope(tree.get(lit).ty);
-    }
-    if let Expr::FuncType(func) = x.kind() {
-        return info.func_scope(func);
-    }
-    None
+    path.iter()
+        .rev()
+        .find_map(|&node| scope_of(tree, info, node))
 }

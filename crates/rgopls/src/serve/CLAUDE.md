@@ -100,6 +100,15 @@ highlights of a file.
   and with the detail of the setting `hoverKind`, with the site of
   `linkTarget` for the doc links of documentation and the links of
   names.
+- `completion.rs` holds `textDocument/completion`: it reads the
+  settings and abilities that shape the items, asks
+  `crate::golang::completion` in the checked package of the file,
+  fills each item's documentation through `Around`, and writes the
+  list in gopls's field order (`sortText` from the index of the
+  candidate, snippets only for an editor that takes them, the empty
+  incomplete list where gopls has an error). go.mod files get an
+  empty list; go.work and template files and the package clause of a
+  file that has no package yet are refused by name.
 - `around.rs` is `Around`, what the session tells a hover
   (`hover::Sources`): the parse of the file that declares an object,
   whether that package is a test variant, the module of the package,
@@ -243,7 +252,9 @@ highlights of a file.
   `workspace/configuration` and lets the server register for settings
   and for watched files. It also keeps the format the editor named
   first for what a hover shows (`markup`), which is Markdown for an
-  editor that named none.
+  editor that named none. Completion reads five abilities here:
+  snippets, insert-and-replace edits, label details, tags and the
+  deprecated flag (tags win when the editor names a value set).
 - `capabilities.rs` writes the result of `initialize` for an editor.
 - `stamp.rs` writes the time at the start of a log message.
 - `table/` holds what is written from gopls itself: its methods.
