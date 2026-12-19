@@ -7,6 +7,7 @@
 //! two with one line table per file.
 
 mod edit;
+mod kinds;
 mod lines;
 #[cfg(test)]
 mod lines_tests;
@@ -17,6 +18,7 @@ mod tests;
 mod uri;
 
 pub use edit::{Edit, EditError, TextEdit, apply, apply_text_edits};
+pub use kinds::symbol_kind;
 pub use lines::Lines;
 pub use mapper::{MapError, Mapper};
 pub use place::{Location, Position, Range};

@@ -23,6 +23,8 @@ the hover of a `return`, of an expression that is no name, of a
 constant expression, of a clause of a type switch and of a
 variable, a field, a function, a method, a constant, a label, a type,
 a built-in or a package.
+With `-mcp.listen` it also serves the tools `go_workspace` and
+`go_search` over MCP beside the editor's session.
 That is the primary surface. `scripts/lsp.sh` plays a file of messages to a server
 and prints what it sends, and `scripts/lsp-same.sh` plays one file to
 rgopls and to the real gopls and compares.

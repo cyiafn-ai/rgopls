@@ -12,47 +12,11 @@ use crate::ranges::{self, Whole};
 use crate::run::{Mark, Run};
 use crate::wire::{self, text};
 
-/// What the protocol calls the kinds of symbols, from kind 1 on.
-const KINDS: [&str; 26] = [
-    "File",
-    "Module",
-    "Namespace",
-    "Package",
-    "Class",
-    "Method",
-    "Property",
-    "Field",
-    "Constructor",
-    "Enum",
-    "Interface",
-    "Function",
-    "Variable",
-    "Constant",
-    "String",
-    "Number",
-    "Boolean",
-    "Array",
-    "Object",
-    "Key",
-    "Null",
-    "EnumMember",
-    "Struct",
-    "Event",
-    "Operator",
-    "TypeParameter",
-];
-
 /// The kind of `symbol` as Go writes it: its name, or the number of a
 /// kind that has none.
 fn kind(symbol: &Value<'_>) -> String {
     let number = symbol.get("kind").and_then(Value::as_i64).unwrap_or(0);
-    let name = usize::try_from(number - 1)
-        .ok()
-        .and_then(|at| KINDS.get(at));
-    name.map_or_else(
-        || format!("SymbolKind({number})"),
-        |name| (*name).to_owned(),
-    )
+    protocol::symbol_kind(number).into_owned()
 }
 
 /// Adds a line for `symbol`, which is at `path` in the tree of symbols,

@@ -19,6 +19,23 @@
   does: refuse the `GET` or a post, name the first event otherwise, or
   end the stream at once. It is not behind `cfg(test)` because the tests
   of `crates/marker` use it too.
+- `serve.rs` is `serve`, the server side of the transport as the SDK's
+  `SSEHandler` serves it behind Go's `net/http`: a `GET` starts a
+  session and holds its stream, each `POST` to the path the first event
+  names is a message, answered `202` or with Go's `http.Error` for a bad
+  content type, a missing or unknown session, another method, or
+  another host than a loopback one on a loopback address.
+- `session.rs` is `Session`, what the SDK's `ServerSession` and `Server`
+  answer each message with, and `Host`, what the program that serves
+  supplies: its name, its `Tool`s, the call of one (`Done` hears how it
+  ended) and the date of an answer.
+- `methods.rs` is what is checked of a message before a session answers
+  it: `check`, the SDK's `checkRequest` on its table of methods, and
+  `newer_protocol`, its `validateRequestMeta` for a call that names
+  the protocol of 2026-07-28 in `_meta`.
+- `schema.rs` is `check`, the arguments of a call against the input
+  schema of its tool, as `jsonschema-go` v0.4.3 checks them and with its
+  words, the values printed as Go's `%v` prints what they decode to.
 - `watch.rs` is `watch`, which reads what a server logs and finds the
   address it serves MCP on.
 - `tests.rs` holds the tests of the client: the comparison with the Go
@@ -63,3 +80,10 @@
   same for every server that words a status as Go does.
 - The stub checks what the SDK's handler checks of a post: the content
   type, then the session in the path.
+- The server sends the events of a session from the thread of its
+  `GET`, which takes them from a channel: an answer of the host may come
+  from any thread. A thread that reads the `GET`'s connection ends the
+  stream when the client hangs up.
+- Where gopls walks a Go map for an error (the extra properties of an
+  object, the properties checked in turn), the server goes by sorted
+  names, so its answer is one of those gopls gives.

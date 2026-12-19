@@ -73,7 +73,7 @@ impl<'a> Id<'a> {
     }
 
     /// Appends the id as JSON.
-    pub(crate) fn write(&self, out: &mut String) {
+    pub fn write(&self, out: &mut String) {
         match &self.0 {
             Kind::Number(number) => json::write_int(out, *number),
             Kind::Name(name) => json::write_str(out, name),
