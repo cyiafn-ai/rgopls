@@ -232,3 +232,56 @@ func completedUnimportedSeeds() [][]step {
 	}
 	return seeds
 }
+
+// completedMembersSeeds ask for completions of members of packages the
+// file does not import, after their names and a dot: of the standard
+// library, of a package of the view that another file of the package
+// imports, of one it imports by another name, and of none, in files
+// with no imports, with a block of imports and with a build constraint
+// of Go 1.22, in an editor with label details and one with snippets
+// and placeholders too.
+func completedMembersSeeds() [][]step {
+	const e = "defs/e.go"
+	words := []string{"fmt.Pr", "strings.TL", "rand.In", "lib.O", "two.", "json.U", "time.N",
+		"slices.So", "zz.Fo", "sort.", "http.Hand", "sync.", "strings.ToLower", "lib.", "bytes.Buf",
+		"slices.Rep", "strings.Lin"}
+	// Each in a block of its own: a dot at the end of a line would
+	// select the name on the next.
+	body := "\nfunc members() {\n"
+	for _, word := range words {
+		body += "\t{ " + word + " }\n"
+	}
+	body += "}\n"
+	heads := []string{
+		"package def\n",
+		"// Package def.\npackage def // def\n\nimport (\n\t\"os\"\n)\n\nvar _ = os.Args\n",
+		"//go:build go1.22\n\npackage def\n",
+	}
+	settings := []string{``, `,"usePlaceholders":true`}
+	var seeds [][]step
+	for i, caps := range []string{completeCaps[3], completeCaps[4]} {
+		steps := []step{}
+		id := 1
+		for j, head := range heads {
+			text := head + body
+			if j == 0 {
+				steps = append(steps, opened(id, e, "go", 1, text))
+			} else {
+				steps = append(steps, edited(id, e, j+1, whole(text)))
+			}
+			id++
+			first := strings.Count(head, "\n") + 2
+			for k, word := range words {
+				at := 3 + len(word)
+				if word == "strings.ToLower" {
+					at = 3 + len("strings.To")
+				}
+				steps = append(steps, completeAt(id, e, fmt.Sprintf("%d:%d", first+k, at)))
+				id++
+			}
+		}
+		options := `,"completeUnimported":true` + settings[i]
+		seeds = append(seeds, completedWith(caps, options, append(steps, call("s", "shutdown"))...))
+	}
+	return seeds
+}

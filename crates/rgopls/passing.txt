@@ -30,6 +30,10 @@ completion/func_sig.txt
 completion/imported-std.txt
 completion/issue4025.txt
 completion/issue56505.txt
+completion/issue59096.txt
+completion/issue60545.txt
+completion/issue62560.txt
+completion/issue62676.txt
 completion/issue65529.txt
 completion/issue65529_dot.txt
 completion/issue70636.txt
@@ -40,8 +44,10 @@ completion/keywords.txt
 completion/labels.txt
 completion/maps.txt
 completion/printf.txt
+completion/randv2.txt
 completion/range_func.txt
 completion/type_assert.txt
+completion/unimported-std.txt
 completion/unresolved.txt
 completion/unsafe.txt
 definition/branch.txt

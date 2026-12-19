@@ -6,31 +6,48 @@ use std::sync::OnceLock;
 
 use gotypes::{Lookup, ObjId, PkgId, Store, lookup_field_or_method};
 
-/// The symbols that came after Go 1.0: a line each of the import path,
-/// the symbol, its kind and the minor version of Go 1 that brought it.
+/// The symbols of the standard library: a line each of the import path,
+/// the symbol, its kind, the minor version of Go 1 that brought it and,
+/// for a function, its type.
 /// `record.sh stdlib` writes it from the manifest of x/tools.
 static TABLE: &str = include_str!("symbols.tsv");
 
-/// What a symbol of the standard library is.
+/// What a symbol of the standard library is: x/tools' `stdlib.Kind`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    /// A constant, a function, a type or a variable of the package.
-    Member,
+pub enum Kind {
+    /// A constant.
+    Const,
+    /// A variable.
+    Var,
+    /// A type.
+    Type,
+    /// A function.
+    Func,
     /// A field, as `Type.Field`.
     Field,
     /// A method, as `(T).M` or `(*T).M`.
     Method,
 }
 
-/// A symbol of the standard library.
+impl Kind {
+    /// Whether a symbol of this kind is a member of its package.
+    const fn is_member(self) -> bool {
+        !matches!(self, Self::Field | Self::Method)
+    }
+}
+
+/// A symbol of the standard library: x/tools' `stdlib.Symbol`.
 #[derive(Clone, Copy, Debug)]
-struct Symbol {
+pub struct Symbol {
     /// Its name as the manifest writes it.
-    name: &'static str,
+    pub name: &'static str,
     /// What it is.
-    kind: Kind,
+    pub kind: Kind,
     /// The minor version of Go 1 that brought it.
-    minor: u32,
+    pub minor: u32,
+    /// The type of a function, as `func(s string) int`; empty for any
+    /// other kind.
+    pub signature: &'static str,
 }
 
 /// The symbols of each package by its import path.
@@ -52,12 +69,21 @@ fn symbols() -> &'static Symbols {
                 continue;
             };
             let kind = match kind {
+                "C" => Kind::Const,
+                "V" => Kind::Var,
+                "T" => Kind::Type,
+                "f" => Kind::Func,
                 "F" => Kind::Field,
-                "M" => Kind::Method,
-                _ => Kind::Member,
+                _ => Kind::Method,
             };
             let minor = minor.parse().unwrap_or(0);
-            entry.push(Symbol { name, kind, minor });
+            let signature = parts.next().unwrap_or_default();
+            entry.push(Symbol {
+                name,
+                kind,
+                minor,
+                signature,
+            });
         }
         map
     })
@@ -80,6 +106,20 @@ pub fn packages() -> &'static [&'static str] {
 #[must_use]
 pub fn has_package(path: &str) -> bool {
     symbols().contains_key(path)
+}
+
+/// The symbols of the package of the standard library at `path`, in
+/// the manifest's order: x/tools' `stdlib.PackageSymbols[path]`.
+#[must_use]
+pub fn symbols_of(path: &str) -> &'static [Symbol] {
+    symbols().get(path).map_or(&[], Vec::as_slice)
+}
+
+/// Whether a file of the Go version `version` may use what Go
+/// 1.`minor` brought: x/tools' `versions.AtLeast`.
+#[must_use]
+pub fn at_least(version: &str, minor: u32) -> bool {
+    !before(version, minor)
 }
 
 /// Whether the Go version `version` of a file comes before Go 1.`minor`:
@@ -115,7 +155,7 @@ pub fn too_new(store: &Store, pkg: PkgId, version: &str) -> HashSet<ObjId> {
     };
     let mut types = HashSet::new();
     for symbol in symbols {
-        if symbol.kind == Kind::Member
+        if symbol.kind.is_member()
             && before(version, symbol.minor)
             && let Some(obj) = lookup(symbol.name)
         {
@@ -124,7 +164,7 @@ pub fn too_new(store: &Store, pkg: PkgId, version: &str) -> HashSet<ObjId> {
         }
     }
     for symbol in symbols {
-        if symbol.kind == Kind::Member || !before(version, symbol.minor) {
+        if symbol.kind.is_member() || !before(version, symbol.minor) {
             continue;
         }
         let (pointer, recv, name) = split(symbol);

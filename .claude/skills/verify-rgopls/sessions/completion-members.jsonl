@@ -1,0 +1,6 @@
+{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"workspaceFolders":[{"uri":"file:///tmp/verify-rgopls/typed","name":"typed"}],"initializationOptions":{"diagnosticsDelay":"1h","completionBudget":"0s","completeUnimported":true},"capabilities":{"textDocument":{"completion":{"completionItem":{"snippetSupport":true,"labelDetailsSupport":true,"documentationFormat":["markdown"]}}}}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/h.go","languageId":"go","version":1,"text":"package typed\n\ntype Point struct{ X, Y int }\n\n// Sum adds.\nfunc (p Point) Sum() int { return p.X + p.Y }\n\nfunc Count(n int) int {\n\ttotal := 0\n\tp := Point{}\n\tstrings.TL\n\treturn total + p.\n}\n"}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///tmp/verify-rgopls/typed/h.go"},"position":{"line":10,"character":11},"context":{"triggerKind":1}}}
+{"jsonrpc":"2.0","id":8,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit","params":{}}

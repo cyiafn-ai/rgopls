@@ -42,9 +42,16 @@ name.
   of Go's library; each carries `additionalTextEdits` that add its
   import as goimports would. The first such completion of a view runs
   `go env -json` with goimports' twelve variables, as gopls does.
-- Refused with code 0, `rgopls: ... is not built yet`: members of
-  packages the file does not import, packages that only a scan of
-  `GOPATH`, the module cache or a vendor directory would find,
+- After `name.` where `name` is no package of the file, the members of
+  the package of that name are listed: from a package of the view the
+  package imports, Go's library, another package of the view, or one
+  a file imports by that name, the first that has a match. Each has
+  `"detail":"func (from \"strings\")"`, the signature and path as
+  `labelDetails`, a call snippet where it has parameters, and the
+  edits that import it.
+- Refused with code 0, `rgopls: ... is not built yet`: packages that
+  only a scan of `GOPATH`, the module cache or a vendor directory
+  would find, members that only the module cache's index has,
   literals of a type where an editor takes snippets,
   postfix snippets, field names in struct literals, import paths,
   comments, package names and package clauses, test function names,
@@ -72,6 +79,8 @@ $C capture "$RUN" completion-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/veri
 $C capture "$RUN" completion-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/completion.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" completion-unimported -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/completion-unimported.jsonl target/release/rgopls"
 $C capture "$RUN" completion-unimported-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/completion-unimported.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" completion-members -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/completion-members.jsonl target/release/rgopls"
+$C capture "$RUN" completion-members-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/completion-members.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" completion-clear -- sh -c ': > target/verify-answers/listing'
 ```
 
@@ -99,6 +108,13 @@ In `completion-unimported`, the same file with `str` on line 10 and
 `additionalTextEdits` entry that puts `\nimport "strconv"\n` after
 the package clause. `completion-unimported-same` prints `same: 10
 lines, the last is "exit code 0"`.
+
+In `completion-members`, the same file with `strings.TL` on line 10:
+id 3 lists `ToLower`, `ToLowerSpecial`, `TrimLeft`, ... with
+`"kind":3`, snippets such as `ToLower(${1:})` and an
+`additionalTextEdits` entry that adds `import "strings"`.
+`completion-members-same` prints `same: 10 lines, the last is "exit
+code 0"`.
 
 ## Gotchas
 
