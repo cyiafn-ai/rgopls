@@ -25,6 +25,9 @@ pub enum MadeKind {
     Var,
     /// A type name: Go's `NewTypeName`.
     TypeName,
+    /// The name of a package the file does not import, which has no
+    /// members: Go's `NewPkgName` of a new package.
+    PkgName,
 }
 
 /// A made-up object.
@@ -42,6 +45,19 @@ pub struct Made {
     pub pos: Pos,
     /// The object of an invalid type it stands for, if any.
     pub stands_for: Option<StandIn>,
+    /// The path of the package it names, for a package name.
+    pub imported: Option<String>,
+}
+
+/// An import a candidate needs: gopls's `importInfo`, the path and the
+/// name the import gives the package where it is not the one goimports
+/// assumes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Import {
+    /// The import path.
+    pub path: String,
+    /// The name of the import, or nothing.
+    pub name: String,
 }
 
 /// What gopls's `resolveInvalid` makes of an object whose type is
@@ -100,6 +116,8 @@ pub struct Candidate {
     pub addressable: bool,
     /// The type it is converted to, if any.
     pub convert_to: Option<TypeId>,
+    /// The import it needs, if any.
+    pub imp: Option<Import>,
 }
 
 impl Candidate {
@@ -115,6 +133,7 @@ impl Candidate {
             mods: Vec::new(),
             addressable,
             convert_to: None,
+            imp: None,
         }
     }
 
@@ -209,9 +228,12 @@ pub(super) fn is_func(c: &Completer<'_>, obj: Obj) -> bool {
     matches!(real(c, obj).map(|o| o.kind), Some(ObjKind::Func { .. }))
 }
 
-/// Whether `obj` is the name of an imported package.
+/// Whether `obj` is the name of a package.
 pub(super) fn is_pkg_name(c: &Completer<'_>, obj: Obj) -> bool {
-    imported_by(c, obj).is_some()
+    match obj {
+        Obj::Real(_) => imported_by(c, obj).is_some(),
+        Obj::Made(at) => c.made.get(at).is_some_and(|m| m.kind == MadeKind::PkgName),
+    }
 }
 
 /// The package `obj` stands for, where it names one.

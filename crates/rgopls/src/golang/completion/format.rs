@@ -9,19 +9,19 @@ use gotypes::{
 };
 
 use super::builtin::signature as builtin_signature;
-use super::candidate::{Candidate, MadeKind, Mod, Obj};
+use super::candidate::{Candidate, MadeKind, Obj};
 use super::candidate::{in_universe, is_type_name, made_obj, name_of, real, type_of_obj};
 use super::deep::push_type_param_names;
 use super::docs::documented;
+use super::mods::{mods_prefix, mods_suffix};
 use super::snippet::Builder;
 use super::snippet::function_call_snippet;
 use super::types::{is_slice, signature_of};
-use super::{Completer, Item, Kind, LabelDetails, Switches};
+use super::unimported::import_edits as import_edits_of;
+use super::{Completer, ImportEdits, Item, Kind, LabelDetails};
 
 /// gopls writes the type of a field from its declaration.
 const INVALID_FIELD: &str = "rgopls: completion of fields whose type is invalid is not built yet";
-/// gopls leaves out the type parameters it can infer from a call.
-const GENERIC_CALL: &str = "rgopls: completion of calls of generic functions is not built yet";
 
 /// What a function shows: gopls's `signature`.
 #[derive(Debug, Default)]
@@ -80,6 +80,30 @@ pub(super) fn type_text(c: &Completer<'_>, typ: Option<TypeId>) -> String {
     type_string(c.store, typ, c.spelling())
 }
 
+/// The edits that import the package of `cand` where the file does
+/// not import it, and the description of its label: its path. The
+/// detail of a member names the package. None drops the item.
+fn imported(
+    c: &mut Completer<'_>,
+    cand: &Candidate,
+    kind: Kind,
+    detail: &mut String,
+) -> Option<(ImportEdits, String)> {
+    let Some(imp) = &cand.imp else {
+        return Some((Vec::new(), String::new()));
+    };
+    let edits = import_edits_of(c, imp)?;
+    if kind != Kind::Module {
+        if !detail.is_empty() {
+            detail.push(' ');
+        }
+        detail.push_str("(from ");
+        detail.push_str(&quote(&imp.path));
+        detail.push(')');
+    }
+    Some((edits, imp.path.clone()))
+}
+
 /// The item of `cand`, if the prefix matches it and, below other
 /// candidates, it is among the best: gopls's `item`.
 pub(super) fn item(c: &mut Completer<'_>, cand: &Candidate) -> Option<Item> {
@@ -97,11 +121,7 @@ pub(super) fn item(c: &mut Completer<'_>, cand: &Candidate) -> Option<Item> {
     }
     let typ = type_of_obj(c, obj);
     let mut label = cand.name.clone();
-    let mut detail = match made_obj(c, obj).and_then(|made| made.stands_for.as_ref()) {
-        Some(stand_in) => stand_in.type_text.clone(),
-        None if typ.is_some() => type_text(c, typ),
-        None => String::new(),
-    };
+    let mut detail = first_detail(c, obj, typ);
     if is_type_name(c, obj)
         && let Some(typ) = typ
     {
@@ -119,6 +139,7 @@ pub(super) fn item(c: &mut Completer<'_>, cand: &Candidate) -> Option<Item> {
         prefix.insert_str(0, &before);
         suffix.push_str(&after);
     }
+    let (import_edits, description) = imported(c, cand, kind, &mut detail)?;
     let edits = surround_text(c, (prefix, suffix), &mut insert, &mut snip);
     strip_untyped(&mut detail);
     strip_untyped(&mut label_detail);
@@ -126,22 +147,33 @@ pub(super) fn item(c: &mut Completer<'_>, cand: &Candidate) -> Option<Item> {
         detail.clone_from(&cand.detail);
         label_detail.clone_from(&cand.detail);
     }
-    let item = Item {
+    Some(Item {
         label,
         insert_text: insert,
         snippet: Some(snip.finish()),
         detail,
-        label_details: label_details(kind, &label_detail, ""),
+        label_details: label_details(kind, &label_detail, &description),
         kind,
         score,
         depth: cand.path.len(),
         documentation: String::new(),
         documented: documented(c, obj),
         deprecated: false,
+        import_edits,
         edits,
         is_slice: typ.is_some_and(|t| is_slice(c.store, t)),
-    };
-    Some(item)
+    })
+}
+
+/// The detail of `obj` of type `typ` before its kind and modifiers add
+/// to it: the declared type of a name whose type is invalid, else the
+/// type.
+fn first_detail(c: &Completer<'_>, obj: Obj, typ: Option<TypeId>) -> String {
+    match made_obj(c, obj).and_then(|made| made.stands_for.as_ref()) {
+        Some(stand_in) => stand_in.type_text.clone(),
+        None if typ.is_some() => type_text(c, typ),
+        None => String::new(),
+    }
 }
 
 /// Adds the type parameters of the generic type `typ` to the label of
@@ -184,86 +216,6 @@ fn strip_untyped(detail: &mut String) {
     }
 }
 
-/// What the modifiers `mods` write before the candidate.
-fn mods_prefix(mods: &[Mod]) -> String {
-    let mut prefix = String::new();
-    for m in mods {
-        let before = match m {
-            Mod::Reference => "&",
-            Mod::Dereference => "*",
-            Mod::ChanRead => "<-",
-            Mod::SliceType
-            | Mod::ArrayType(_)
-            | Mod::Invoke
-            | Mod::TakeSlice
-            | Mod::TakeDotDotDot
-            | Mod::Index => continue,
-        };
-        prefix.insert_str(0, before);
-    }
-    prefix
-}
-
-/// What the modifiers of `cand`, whose type is `typ`, write after it:
-/// the call, written into the snippet with the detail of the function
-/// called, then a slice or `...`. An index goes into the snippet alone.
-fn mods_suffix(
-    c: &mut Completer<'_>,
-    cand: &Candidate,
-    typ: Option<TypeId>,
-    snip: &mut Builder,
-    detail: &mut String,
-) -> String {
-    let mut suffix = String::new();
-    let mut func_type = typ;
-    for m in &cand.mods {
-        match m {
-            Mod::Invoke => {
-                if let Some(sig) = func_type.and_then(|t| signature_of(c.store, t)) {
-                    invoke(c, sig, snip, detail, &mut func_type);
-                }
-                if !c.opts.has(Switches::SNIPPETS) {
-                    break;
-                }
-            }
-            Mod::TakeSlice => suffix.push_str("[:]"),
-            Mod::TakeDotDotDot => suffix.push_str("..."),
-            Mod::Index => {
-                snip.text("[");
-                snip.placeholder("");
-                snip.text("]");
-            }
-            Mod::Reference
-            | Mod::Dereference
-            | Mod::ChanRead
-            | Mod::SliceType
-            | Mod::ArrayType(_) => {}
-        }
-    }
-    suffix
-}
-
-/// Writes the call of a function of signature `sig` into `snip` and its
-/// type into `detail`, and makes `func_type` the type of its result
-/// where it has one result.
-fn invoke(
-    c: &mut Completer<'_>,
-    sig: Signature,
-    snip: &mut Builder,
-    detail: &mut String,
-    func_type: &mut Option<TypeId>,
-) {
-    let text = func_text(c, sig);
-    if !sig.tparams.is_empty() {
-        c.refuse(GENERIC_CALL);
-    }
-    function_call_snippet(c, "", &[], &text.params, snip);
-    if let [result] = c.store.types.vars(sig.results) {
-        *func_type = c.store.objects.get(*result).and_then(|o| o.typ);
-    }
-    *detail = format!("func{}", text.format());
-}
-
 /// The kind of the item of `obj`, whose type is `typ`, and its
 /// detail where that is not the text of the type.
 fn kind_and_detail(
@@ -276,6 +228,10 @@ fn kind_and_detail(
         return match made.kind {
             MadeKind::TypeName => format_type(c, typ, detail),
             MadeKind::Var => Kind::Variable,
+            MadeKind::PkgName => {
+                *detail = quote(made.imported.as_deref().unwrap_or_default());
+                Kind::Module
+            }
         };
     }
     let Some(object) = real(c, obj) else {

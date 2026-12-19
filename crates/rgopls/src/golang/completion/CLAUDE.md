@@ -4,9 +4,11 @@ What an editor may insert at a place in a Go file: gopls's
 `internal/golang/completion` (9,675 lines of Go), as far as it is
 built. `complete` takes the checked file and the place and returns
 `Completion`: the items in gopls's order, nothing where gopls answers
-nothing, or `Unbuilt` with the words of what gopls would do that is
-not built here. the server
-turns items into JSON.
+nothing, `Unbuilt` with the words of what gopls would do that is
+not built here, or `Unread` where it offers packages the file does
+not import and the server has not read goimports' Go environment yet
+(the server reads it and asks again). The server turns items into
+JSON.
 
 The order of the work is gopls's `Completion`: the early refusals,
 the name around the place (`surround.rs`), what is expected there
@@ -18,9 +20,10 @@ writes as `sortText`, counts items an editor without snippets never
 sees.
 
 - `mod.rs` is `complete`, `Asked`, `Options` with its `Switches`,
-  `Item`, `Kind`, `Sources` (the file of the built-ins and the import
-  paths of the dependencies), the `Completer` that one request uses
-  and its run in gopls's order.
+  `Item` (with the edits that add its import), `Kind`, `Sources` (the
+  file of the built-ins, the import paths of the dependencies and
+  `Unimported`, the packages of the view with goimports' relevance),
+  the `Completer` that one request uses and its run in gopls's order.
 - `surround.rs` is the name around the place and the matchers.
 - `candidate.rs` is `Candidate` and `Obj`, an object of the store or
   one gopls makes up (a variable or type name of its own).
@@ -51,6 +54,15 @@ sees.
   matches and a template may apply (any where the selector is a
   statement, else those of slices, maps, arrays, channels, strings
   and byte slices). The completion is then refused.
+- `unimported.rs` is the packages the file does not import offered
+  by name (`unimportedPackages`): those of the view first, by
+  relevance, then those of the standard library, five at most, and
+  the edits that import one (`importEdits`, through `goimports`).
+  Where more packages of the standard library match than gopls
+  offers, gopls picks in the order of a Go map, so its answer changes
+  from run to run; rgopls takes them in the order of their paths.
+- `mods.rs` is what the modifiers of a candidate write around it:
+  `&`, `*` and `<-` before, a call, a slice, `...` or an index after.
 - `deep.rs` is the search below candidates and the scores.
 - `format.rs` is the item of a candidate: label, detail, kind.
 - `docs.rs` is the object whose documentation an item shows and
@@ -60,8 +72,10 @@ sees.
 - `statements.rs` is the statements gopls offers (`append`, `if err`,
   `return`), only where an editor takes snippets.
 
-Not built, refused by name: unimported packages and the imports they
-add, literals (`literal()` when snippets are on), postfix snippets,
+Not built, refused by name: members of packages the file does not
+import (`unimportedMembers`), packages outside the view and the
+standard library that goimports' scan of `GOPATH`, the module cache
+or a vendor directory would find, literals (`literal()` when snippets are on), postfix snippets,
 field names in struct literals, import paths, comments, package names,
 test function names, fuzz targets, calls of generic functions with
 inferred results, and `completionItem/resolve`.
@@ -79,3 +93,14 @@ Traps:
   recorder's stand-in `builtin` declares only `len`, `cap` and `make`.
 - A `return` keyword is labelled `return ` when the function's results
   have no names but `_`; compare the name's text, not its length.
+
+Packages the file does not import, 2026-12-19: the 30 asks of
+`completedu.tsv` get gopls's answers and the same `go` command calls.
+In 999 random sessions of `record.sh completed`, now with
+`completeUnimported` on in two of thirteen settings, gopls answers
+3,066 asks and rgopls gives the same answer for 2,201 (472 of the 552
+that list such packages); the rest are refused by name or lose step
+after a refusal, but for 6 where gopls picked other packages of Go's
+library (its map order), 12 where rgopls lists nothing (three replayed
+on the code before this slice: the same, so older) and one call
+snippet.

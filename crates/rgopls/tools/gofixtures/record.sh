@@ -29,8 +29,13 @@
 #                              src/golang/folding.tsv, selection.tsv,
 #                              enclosing.tsv, highlight.tsv and
 #                              objectpath.tsv, and
-#                              src/golang/mend/mended.tsv and
-#                              src/golang/symbols/symbols.tsv
+#                              src/golang/mend/mended.tsv,
+#                              src/golang/symbols/symbols.tsv and
+#                              src/golang/goimports/fixed.tsv
+#   record.sh stdlib           writes src/golang/stdlib/symbols.tsv, the
+#                              manifest of the standard library
+#   record.sh importfix > FILE records the edits that add an import to
+#                              30,000 made-up files, for RGOPLS_IMPORTFIX
 #   record.sh all > FILE       records 30,000 argument lists for RGOPLS_LINES
 #   record.sh sessions > FILE  records 12,000 sessions for RGOPLS_SESSIONS
 #   record.sh landed > FILE    records 5,000 sessions with a go command
@@ -174,7 +179,10 @@ seeds)
     "$work/dump" -src "$work/src" -objectpath=0 > "$crate/src/golang/objectpath/objectpath.tsv"
     "$work/dump" -src "$work/src" -mended=0 > "$crate/src/golang/mend/mended.tsv"
     "$work/dump" -src "$work/src" -symbols=0 > "$crate/src/golang/symbols/symbols.tsv"
+    "$work/dump" -importfix=0 > "$crate/src/golang/goimports/fixed.tsv"
     ;;
+stdlib) "$work/dump" -stdlib > "$crate/src/golang/stdlib/symbols.tsv" ;;
+importfix) "$work/dump" -importfix=30000 ;;
 bench) "$work/dump" -bench ;;
 all) "$work/dump" -gopls "$work/gopls" ;;
 sessions) "$work/dump" -gopls "$work/gopls" -sessions=12000 ;;
@@ -214,7 +222,7 @@ enclosing) "$work/dump" -src "$work/src" -enclosing=30000 ;;
 mended) "$work/dump" -src "$work/src" -mended=30000 ;;
 symbols) "$work/dump" -src "$work/src" -symbols=30000 ;;
 *)
-    echo "usage: record.sh table|seeds|all|sessions|actioned|resolved|executed|filled|landed|folded|selected|symbolled|formatted|typed|highlit|defined|referenced|referencedm|tokened|hovered|typedefed|implemented|renamed|settings|changes|views|constraints|listed|graphs|filters|folding|selection|enclosing|mended|symbols|highlight|objectpath|bench" >&2
+    echo "usage: record.sh table|seeds|all|sessions|actioned|resolved|executed|filled|landed|folded|selected|symbolled|formatted|typed|highlit|defined|referenced|referencedm|tokened|hovered|typedefed|implemented|renamed|settings|changes|views|constraints|listed|graphs|filters|folding|selection|enclosing|mended|symbols|stdlib|importfix|highlight|objectpath|bench" >&2
     exit 2
     ;;
 esac

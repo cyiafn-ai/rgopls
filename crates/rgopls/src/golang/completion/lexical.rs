@@ -10,13 +10,12 @@ use gotypes::{Basic, ObjId, Type, TypeId, specific_terms, type_string, unalias, 
 
 use super::candidate::{Candidate, Made, MadeKind, Obj, StandIn};
 use super::candidate::{is_pkg_name, is_var, make, pkg_of, pos_of, type_of_obj};
-use super::collect::{IMPORT, LITERAL, UNIMPORTED, pow};
+use super::collect::{IMPORT, LITERAL, pow};
 use super::deep::STD_SCORE;
 use super::deep::has_no_type_params;
 use super::keywords::keywords;
 use super::matching::{matches_variadic, matching_candidate, matching_type_name};
 use super::place::in_const_decl;
-use super::surround::surrounding;
 use super::typenames::Site;
 use super::types::{is_empty_interface, type_is_valid, unpointer};
 use super::{Completer, Switches};
@@ -70,8 +69,8 @@ pub(super) fn lexical(c: &mut Completer<'_>) {
         }
     }
     unimported_named(c, &seen);
-    if c.opts.has(Switches::UNIMPORTED) && !surrounding(c).prefix().is_empty() {
-        c.refuse(UNIMPORTED);
+    if c.opts.has(Switches::UNIMPORTED) {
+        super::unimported::packages(c, &seen);
     }
     inject_expected(c);
     keywords(c);
@@ -127,6 +126,7 @@ fn resolve_invalid(c: &mut Completer<'_>, i: usize, obj: ObjId) -> Obj {
             origin: obj,
             type_text: name,
         }),
+        imported: None,
     };
     make(c, made)
 }
@@ -190,6 +190,7 @@ fn inject_type(c: &mut Completer<'_>, typ: TypeId) {
             pkg: None,
             pos: Pos::NONE,
             stands_for: None,
+            imported: None,
         },
     );
     let mut cand = Candidate::new(obj, STD_SCORE, false);
@@ -228,6 +229,7 @@ pub(super) fn literal(c: &mut Completer<'_>, typ: TypeId) {
             pkg: None,
             pos: Pos::NONE,
             stands_for: None,
+            imported: None,
         },
     );
     let mut cand = Candidate::new(obj, 0.0, addressable);

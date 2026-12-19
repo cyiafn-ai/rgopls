@@ -172,6 +172,12 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   `record.sh symbols > FILE` records the document symbols gopls finds
   in 30,000 such files (`dump/symbols.go`), for
   `RGOPLS_SYMBOLS=FILE cargo test --release -p rgopls symbols_agree`.
+  `record.sh importfix > FILE` records the edits goimports makes to
+  import one package into 30,000 files (`dump/importfixed.go`, with
+  its seeds), for `RGOPLS_IMPORTFIX=FILE cargo test --release -p
+  rgopls imports_agree`; `record.sh stdlib` writes the manifest of
+  the standard library (`dump/stdlib.go`) to
+  `src/golang/stdlib/symbols.tsv`.
   `record.sh bench` times gopls on the cases of `examples/views.rs`,
   go/packages and gopls's package graph on those of
   `examples/load.rs`, and gopls's folding ranges on those of
