@@ -184,6 +184,19 @@ macro_rules! plain_nodes {
 
 plain_nodes!(Field, FieldList, Comment, CommentGroup);
 
+/// The generic expression of `x[T]` or `x[T1, T2]`, else `x` itself:
+/// the `x` of x/tools' `typeparams.UnpackIndexExpr`.
+#[must_use]
+pub fn unindex(tree: &Tree, x: ExprId) -> ExprId {
+    if let Expr::Index(index) = x.kind() {
+        tree.get(index).x
+    } else if let Expr::IndexList(list) = x.kind() {
+        tree.get(list).x
+    } else {
+        x
+    }
+}
+
 /// `x` without the parentheses around it: Go's `ast.Unparen`.
 #[must_use]
 pub fn unparen(tree: &Tree, mut x: ExprId) -> ExprId {

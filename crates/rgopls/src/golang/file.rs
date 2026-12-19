@@ -1,6 +1,7 @@
 //! A Go file as the answers read it: gopls's `parsego.File`.
 
 use std::borrow::Cow;
+use std::sync::OnceLock;
 
 use gosyntax::ast::{ImportSpec, Pos, Tree};
 use gosyntax::literal::unquote_bytes;
@@ -9,6 +10,7 @@ use gosyntax::scanner::{Error, adjusted_error};
 use protocol::{Lines, MapError, Mapper, Position, Range};
 
 use super::mend::{self, Mended, Text};
+use super::wsymbol::{self, Symbol};
 
 /// A Go file: its text, its tree, and the places of the text as an
 /// editor names them. It owns them all, so that one parse can be kept
@@ -27,6 +29,9 @@ pub struct File {
     /// The tree, the syntax errors, the scanner's tables, and the
     /// text with gopls's additions where it has any.
     mended: Mended,
+    /// The workspace symbols of the file, found at the first workspace
+    /// symbol request that reads it: gopls keeps them in its file cache.
+    symbols: OnceLock<Vec<Symbol>>,
 }
 
 impl File {
@@ -70,7 +75,14 @@ impl File {
             given: given.into_owned(),
             lines,
             mended,
+            symbols: OnceLock::new(),
         }
+    }
+
+    /// The workspace symbols of the file, by [`wsymbol::of_file`] the
+    /// first time they are asked for.
+    pub fn workspace_symbols(&self) -> &[Symbol] {
+        self.symbols.get_or_init(|| wsymbol::of_file(self))
     }
 
     /// The text, with gopls's additions where it has any.

@@ -175,6 +175,12 @@ typedef/issue60544.txt
 typedef/typedef.txt
 workfile/godebug.txt
 workfile/godebug_bad.txt
+workspacesymbol/allscope.txt
+workspacesymbol/caseinsensitive.txt
+workspacesymbol/casesensitive.txt
+workspacesymbol/issue44806.txt
+workspacesymbol/workspacesymbol.txt
+workspacesymbol/wsscope.txt
 zeroconfig/adhoc.txt
 zeroconfig/dynamicports.txt
 zeroconfig/nonworkspacemodule.txt

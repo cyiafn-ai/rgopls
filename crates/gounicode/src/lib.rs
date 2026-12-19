@@ -22,7 +22,7 @@ mod upper;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 
-pub use lowering::to_lower;
+pub use lowering::{lower_str, to_lower};
 pub use names::name;
 pub use punct::is_punct;
 pub use space::{

@@ -25,6 +25,7 @@ pub mod semtok;
 pub mod stdlib;
 pub mod symbols;
 pub mod typedef;
+pub mod wsymbol;
 
 pub use file::File;
 

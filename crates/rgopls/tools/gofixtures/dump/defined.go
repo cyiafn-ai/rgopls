@@ -304,6 +304,9 @@ func definedAsks(rng *rand.Rand, method string, id int, name, text string, n int
 	if method == "workspace/executeCommand" {
 		return executedAsks(rng, id, name, text, n)
 	}
+	if method == soughtMethod {
+		return soughtAsks(rng, id, text, n)
+	}
 	var steps []step
 	for i, at := range highlightSelections(rng, text, n) {
 		start := fmt.Sprintf("%d:%d", at.Start.Line, at.Start.Character)
@@ -550,6 +553,11 @@ func definedSession(rng *rand.Rand, method string) []step {
 		steps[0] = tool(typedLists(packages))
 		texts["defs/e.go"] = append(texts["defs/e.go"], tokenedText, tokenedText, implKinds)
 		texts["defs/o.go"] = append(texts["defs/o.go"], tokenedText, implKinds)
+	}
+	if method == soughtMethod {
+		steps = defsWith(packages, soughtSettings(rng))
+		texts["defs/e.go"] = append(texts["defs/e.go"], soughtText, soughtText, tokenedText)
+		texts["defs/o.go"] = append(texts["defs/o.go"], soughtText, implKinds)
 	}
 	if method == "textDocument/codeAction" {
 		steps = viewed([]string{"defs"}, `"diagnosticsDelay":"1h"`, pick(rng, []string{actionCaps, actionCaps, `"capabilities":{}`}))

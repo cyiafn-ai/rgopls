@@ -61,6 +61,7 @@ mod unowned;
 mod view;
 mod watch;
 mod workspace;
+mod wsymbol;
 
 use std::io::{self, BufReader, Read, Write};
 use std::sync::Arc;

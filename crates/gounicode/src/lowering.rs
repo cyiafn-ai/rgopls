@@ -23,6 +23,13 @@ pub fn to_lower(ch: char) -> char {
         .unwrap_or(ch)
 }
 
+/// `text` in lower case, as Go's `strings.ToLower` gives it: each
+/// character by [`to_lower`].
+#[must_use]
+pub fn lower_str(text: &str) -> String {
+    text.chars().map(to_lower).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::to_lower;

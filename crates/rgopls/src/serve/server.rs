@@ -28,6 +28,7 @@ use super::status::{self, Status};
 use super::table;
 use super::view::View;
 use super::watch::Watched;
+use super::wsymbol;
 use super::{
     completion, definition, folding, format, handshake, highlight, hover, implementation,
     lifecycle, progress, references, rename, resolve, selection, symbols, sync, workspace,
@@ -309,6 +310,7 @@ impl<W: Write + Send + 'static> Server<W> {
             "textDocument/rename" => rename::renamed(self, params),
             "textDocument/semanticTokens/full" => semantic::full(self, params),
             "textDocument/semanticTokens/range" => semantic::range(self, params),
+            "workspace/symbol" => wsymbol::symbols(self, params),
             _ => return None,
         };
         Some(answer)

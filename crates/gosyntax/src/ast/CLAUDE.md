@@ -4,7 +4,7 @@ A port of the node types of `go/ast`. The parser fills a `Tree`, and the
 type checker and every feature of the server will read it.
 
 - `mod.rs` re-exports the public types and holds `Node` (any node of a
-  tree), `unparen`, and the macros that run one expression for a tagged id
+  tree), `unparen`, `unindex` (the generic expression of an index), and the macros that run one expression for a tagged id
   of any kind.
 - `pos.rs` is `Pos`: Go's `token.Pos` for a file of base 1.
 - `id.rs` is how a node names another: `Id<T>`, the tagged ids `ExprId`,

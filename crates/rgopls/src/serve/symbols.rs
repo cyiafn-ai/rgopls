@@ -10,8 +10,9 @@ use super::diagnostics::write_range;
 use super::lookup::{self, Read};
 use super::options::Ability;
 use super::server::Server;
-use crate::golang::symbols::{Symbol, Symbols, symbols};
+use crate::golang::symbols::{Kind as SymbolKind, Symbol, Symbols, symbols};
 use crate::kind::Kind;
+use protocol::Range;
 
 /// What rgopls answers for a template file with an action, whose
 /// symbols gopls reads with its own parser of templates. A template
@@ -62,6 +63,31 @@ fn failed<W: Write + Send>(server: &Server<W>, error: &str) -> String {
         .link
         .log(Level::Error, &format!("DocumentSymbols failed: {error}"));
     String::new()
+}
+
+/// A `SymbolInformation` in gopls's order of members: `location` in
+/// `uri` at `range`, the name and kind of `symbol`, and
+/// `containerName` unless it is empty.
+pub(super) fn information(
+    out: &mut String,
+    uri: &str,
+    range: Range,
+    symbol: (&str, SymbolKind),
+    container: &str,
+) {
+    out.push_str("{\"location\":{\"uri\":");
+    json::write_str(out, uri);
+    out.push_str(",\"range\":");
+    write_range(out, range);
+    out.push_str("},\"name\":");
+    json::write_str(out, symbol.0);
+    out.push_str(",\"kind\":");
+    json::write_int(out, i64::from(symbol.1.number()));
+    if !container.is_empty() {
+        out.push_str(",\"containerName\":");
+        json::write_str(out, container);
+    }
+    out.push('}');
 }
 
 /// The name, detail, kind and ranges of `symbol` as the start of the
@@ -131,15 +157,13 @@ fn flat(found: &Symbols, uri: &str) -> String {
         if at > 0 {
             out.push(',');
         }
-        out.push_str("{\"location\":{\"uri\":");
-        json::write_str(&mut out, uri);
-        out.push_str(",\"range\":");
-        write_range(&mut out, symbol.range.unwrap_or_default());
-        out.push_str("},\"name\":");
-        json::write_str(&mut out, &symbol.name);
-        out.push_str(",\"kind\":");
-        json::write_int(&mut out, i64::from(symbol.kind.number()));
-        out.push('}');
+        information(
+            &mut out,
+            uri,
+            symbol.range.unwrap_or_default(),
+            (&symbol.name, symbol.kind),
+            "",
+        );
     }
     out.push(']');
     out

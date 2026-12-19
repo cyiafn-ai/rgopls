@@ -30,6 +30,8 @@ can do, and asks here. An answer that needs types is handed what
   `server.SelectionRange` makes them.
 - `symbols/` is the document symbols of a file: gopls's
   `golang.DocumentSymbols`.
+- `wsymbol/` is the workspace symbols of a file and how a query
+  ranks them: gopls's `cache/symbols` and `golang.WorkspaceSymbols`.
 - `find.rs` is `innermost`, the nodes from the file down to the
   innermost one that holds a part of the text: `Cursor.FindByPos` of
   x/tools, and `select`, x/tools' `astutil.Select`, which gopls's newer answers start from. It differs from

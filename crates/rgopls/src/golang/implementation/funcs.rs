@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 
 use gocheck::{FileInfo, Mode};
-use gosyntax::ast::{CallExpr, Decl, Expr, ExprId, Id, Ident, Node, Pos, Tree, unparen};
+use gosyntax::ast::{CallExpr, Decl, Expr, ExprId, Id, Ident, Node, Pos, Tree, unindex, unparen};
 use gotypes::{ObjKind, Store, TypeId, under};
 use protocol::Range;
 
@@ -50,13 +50,7 @@ fn in_token(at: Pos, len: usize, (start, end): (Pos, Pos)) -> bool {
 /// `UsedIdent`. It looks through an index only where the index is a
 /// type: an index of a value names no function either way.
 fn used_ident(tree: &Tree, fun: ExprId) -> Option<Id<Ident>> {
-    let mut x = unparen(tree, fun);
-    if let Expr::Index(index) = x.kind() {
-        x = tree.get(index).x;
-    } else if let Expr::IndexList(list) = x.kind() {
-        x = tree.get(list).x;
-    }
-    let x = unparen(tree, x);
+    let x = unparen(tree, unindex(tree, unparen(tree, fun)));
     if let Expr::Ident(ident) = x.kind() {
         Some(ident)
     } else if let Expr::Selector(selector) = x.kind() {
