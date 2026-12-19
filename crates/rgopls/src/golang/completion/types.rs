@@ -303,13 +303,3 @@ pub fn convertible_to(store: &Store, x: TypeId, to: TypeId) -> bool {
         && not_invalid(store, to)
         && crate::golang::assign::convertible(store, x, to)
 }
-
-/// The type `typ` points to, or `typ`: x/tools' `Unpointer`, which does
-/// not look through a defined type.
-pub fn unpointer(store: &Store, typ: TypeId) -> TypeId {
-    if let Type::Pointer(elem) = store.types.get(unalias(store, typ)) {
-        elem
-    } else {
-        typ
-    }
-}

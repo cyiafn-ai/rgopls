@@ -50,10 +50,9 @@ impl<'t> Request<'t> {
         let field = |name: &str| params?.field(name);
         let context = field("context");
         let of_context = |name: &str| context?.field(name);
-        let uri = params.and_then(|params| params.at(&["textDocument", "uri"]));
         let only = of_context("only").into_iter().flat_map(Value::items);
         Self {
-            uri: uri.map_or("", Value::text),
+            uri: lookup::document_uri(params),
             range: sync::range(field("range")),
             diagnosed: of_context("diagnostics").is_some_and(|listed| listed.items().len() > 0),
             only: only.map(Value::text).collect(),

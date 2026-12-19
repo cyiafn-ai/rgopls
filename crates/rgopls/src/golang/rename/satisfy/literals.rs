@@ -5,7 +5,8 @@ use gosyntax::ast::{CompositeLit, Expr, ExprId};
 use gotypes::{ObjId, Type, TypeId};
 
 use super::Finder;
-use super::types::{deref, terms};
+use super::types::terms;
+use crate::golang::objects::deref;
 
 /// The elements of a composite literal of the type `typ`.
 pub(super) fn composite(f: &mut Finder<'_, '_>, typ: TypeId, lit: CompositeLit) {

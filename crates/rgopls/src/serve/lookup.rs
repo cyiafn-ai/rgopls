@@ -87,6 +87,15 @@ pub fn file_of<W: Write + Send>(
     Ok(at)
 }
 
+/// The URI of the document that `params` name, empty where they name
+/// none.
+#[must_use]
+pub fn document_uri<'t>(params: Option<Value<'t, '_>>) -> &'t str {
+    params
+        .and_then(|params| params.at(&["textDocument", "uri"]))
+        .map_or("", Value::text)
+}
+
 /// The view that answers a request about the file `uri`: [`file_of`]
 /// once the diagnosis has made the steps that are due by now. gopls
 /// diagnoses beside its requests, from the moment a change is taken
@@ -148,8 +157,7 @@ where
     W: Write + Send,
     F: FnOnce(&File) -> T,
 {
-    let uri = params.and_then(|params| params.at(&["textDocument", "uri"]));
-    let uri = uri.map_or("", Value::text);
+    let uri = document_uri(params);
     let place = asked(server, uri)?;
     let kind = kind_of(server, place, uri);
     if kind != Some(Kind::Go) {
@@ -282,8 +290,7 @@ pub fn place<'t, W: Write + Send>(
     params: Option<Value<'t, '_>>,
 ) -> Result<Asked<'t>, ResponseError<'static>> {
     let selection = selection(params)?;
-    let uri = params.and_then(|params| params.at(&["textDocument", "uri"]));
-    let uri = uri.map_or("", Value::text);
+    let uri = document_uri(params);
     let view = asked(server, uri)?;
     let kind = kind_of(server, view, uri);
     Ok(Asked {

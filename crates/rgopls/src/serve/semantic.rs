@@ -69,8 +69,7 @@ fn tokens<W: Write + Send>(
     params: Option<Value<'_, '_>>,
     range: Option<Range>,
 ) -> Reply {
-    let uri = params.and_then(|params| params.at(&["textDocument", "uri"]));
-    let uri = uri.map_or("", Value::text);
+    let uri = lookup::document_uri(params);
     let view = lookup::asked(server, uri)?;
     let settings = server.views.get(view).map(|view| &view.folder.settings);
     if !settings.is_some_and(|settings| settings.flag(Flag::SEMANTIC_TOKENS)) {

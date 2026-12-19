@@ -59,9 +59,10 @@ highlights of a file.
   then the files without a package. It is done in steps between
   requests. `After` says what it follows: after views made anew, the
   packages of each are asked for first.
-- `lookup.rs` is the view that answers for a file: `view_of`,
-  gopls's `SnapshotOf`, `file_of`, its `FileOf`, and `asked`, which
-  a request about a file starts with; `kind_of`, gopls's
+- `lookup.rs` is the view that answers for a file: `document_uri`,
+  the URI a request names, `view_of`, gopls's `SnapshotOf`,
+  `file_of`, its `FileOf`, and `asked`, which a request about a file
+  starts with; `kind_of`, gopls's
   `Snapshot.FileKind`; `read_go`, which reads the Go file of a
   request for an answer, `parse_go`, gopls's `ParseGo`, its last
   step, and `with_text`, the text of a file as the session has it
@@ -81,6 +82,11 @@ highlights of a file.
   `crate::golang::symbols` finds as a tree or a flat list, and
   `information`, one `SymbolInformation`, which workspace symbols
   share.
+- `inlay.rs` holds `textDocument/inlayHint`: the kinds the folder's
+  setting `hints` turns on and the range gopls reads, with the hints
+  of `crate::golang::inlay`; in a `go.mod` file, gopls's
+  `mod.InlayHint`, the version the build selects where the file asks
+  for another.
 - `wsymbol.rs` holds `workspace/symbol`: the packages of each view
   (those it works on, or all with `symbolScope` `all`), each file once
   for the widest package that has it, less those the directory filters
@@ -257,7 +263,9 @@ highlights of a file.
   it (`await_loaded`), and the error of the load at the module line
   of each `go.mod` (`of_failure`): for modules that do not load, the
   error of each module at its own file.
-- `diagnostics.rs` keeps what each view says of each file, and what
+- `diagnostics.rs` (which also writes a position, a range and a
+  `TextEdit` as gopls does, for every answer) keeps what each view
+  says of each file, and what
   is said of files without a package, each a `Diagnostic` with the
   code, the tags and the related places an error of the type checker
   has, and sends

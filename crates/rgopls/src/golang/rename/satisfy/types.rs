@@ -44,12 +44,3 @@ pub fn tuple_types(store: &Store, tuple: Option<TypeId>) -> Vec<TypeId> {
         .filter_map(|&var| store.objects.get(var)?.typ)
         .collect()
 }
-
-/// The element type of `typ` if it is a pointer, and else `typ`:
-/// x/tools' `typeparams.Deref`.
-pub fn deref(store: &Store, typ: TypeId) -> TypeId {
-    match under(store, typ).map(|under| store.types.get(under)) {
-        Some(Type::Pointer(elem)) => elem,
-        _ => typ,
-    }
-}

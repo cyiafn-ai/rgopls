@@ -5,6 +5,8 @@ mod checked;
 mod completions;
 mod defs;
 #[cfg(unix)]
+mod hinted;
+#[cfg(unix)]
 mod hovered;
 mod implementations;
 #[cfg(unix)]

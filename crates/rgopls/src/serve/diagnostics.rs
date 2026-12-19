@@ -59,7 +59,7 @@ pub fn owe<W>(server: &mut Server<W>, uri: &str) {
 }
 
 /// Appends `position` to `out` as JSON.
-fn write_position(out: &mut String, position: Position) {
+pub fn write_position(out: &mut String, position: Position) {
     out.push_str("{\"line\":");
     json::write_int(out, i64::from(position.line));
     out.push_str(",\"character\":");
@@ -73,6 +73,15 @@ pub fn write_range(out: &mut String, range: Range) {
     write_position(out, range.start);
     out.push_str(",\"end\":");
     write_position(out, range.end);
+    out.push('}');
+}
+
+/// Appends one edit as gopls's `TextEdit` writes it: range first.
+pub fn write_edit(out: &mut String, range: Range, text: &str) {
+    out.push_str("{\"range\":");
+    write_range(out, range);
+    out.push_str(",\"newText\":");
+    json::write_str(out, text);
     out.push('}');
 }
 

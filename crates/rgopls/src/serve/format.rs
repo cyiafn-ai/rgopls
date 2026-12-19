@@ -9,7 +9,7 @@ use lsptypes::Value;
 use protocol::Mapper;
 
 use super::diagnose::path;
-use super::diagnostics::write_range;
+use super::diagnostics::write_edit;
 use super::lookup::{self, Read};
 use super::server::Server;
 use crate::golang::File;
@@ -28,8 +28,7 @@ const GOFUMPT: &str = "rgopls: formatting with gofumpt is not built yet";
 /// When the session has no view for the file, the file cannot be read
 /// or parsed, or gofumpt is asked for.
 pub fn edits<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_, '_>>) -> Reply {
-    let uri = params.and_then(|params| params.at(&["textDocument", "uri"]));
-    let uri = uri.map_or("", Value::text);
+    let uri = lookup::document_uri(params);
     let place = lookup::asked(server, uri)?;
     let fail = |error: String| ResponseError::new(0, error);
     match lookup::kind_of(server, place, uri) {
@@ -97,11 +96,7 @@ fn written(mapper: &Mapper<'_>, before: &[u8], after: &[u8]) -> Result<String, S
         if at > 0 {
             out.push(',');
         }
-        out.push_str("{\"range\":");
-        write_range(&mut out, range);
-        out.push_str(",\"newText\":");
-        json::write_str(&mut out, &edit.new);
-        out.push('}');
+        write_edit(&mut out, range, &edit.new);
     }
     out.push(']');
     Ok(out)

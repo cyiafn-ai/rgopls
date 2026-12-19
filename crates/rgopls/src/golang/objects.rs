@@ -329,3 +329,25 @@ pub fn scope_of(tree: &Tree, info: &FileInfo, node: Node) -> Option<ScopeId> {
         Node::Field(_) | Node::FieldList(_) | Node::Comment(_) | Node::CommentGroup(_) => None,
     }
 }
+
+/// The type `typ` points to, or `typ`: x/tools' `Unpointer`, which does
+/// not look through a defined type.
+#[must_use]
+pub fn unpointer(store: &Store, typ: TypeId) -> TypeId {
+    if let Type::Pointer(elem) = store.types.get(unalias(store, typ)) {
+        elem
+    } else {
+        typ
+    }
+}
+
+/// The element type of `typ` if it is a pointer under its name, and
+/// else `typ`: x/tools' `typeparams.Deref`, and the step of
+/// `ImplicitFieldSelections`.
+#[must_use]
+pub fn deref(store: &Store, typ: TypeId) -> TypeId {
+    match gotypes::under(store, typ).map(|under| store.types.get(under)) {
+        Some(Type::Pointer(elem)) => elem,
+        _ => typ,
+    }
+}

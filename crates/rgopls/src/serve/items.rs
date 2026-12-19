@@ -3,7 +3,7 @@
 
 use protocol::Range;
 
-use super::diagnostics::write_range;
+use super::diagnostics::{write_edit, write_range};
 use super::options::{Ability, Options as Editor};
 use crate::golang::File;
 use crate::golang::completion::{Item, LabelDetails, Surrounding, Switches};
@@ -197,15 +197,6 @@ fn write_text_edit(
     } else {
         write_edit(out, replace, text);
     }
-}
-
-/// Appends one edit as gopls's `TextEdit` writes it: range first.
-fn write_edit(out: &mut String, range: Range, text: &str) {
-    out.push_str("{\"range\":");
-    write_range(out, range);
-    out.push_str(",\"newText\":");
-    json::write_str(out, text);
-    out.push('}');
 }
 
 /// Appends the edits an item makes beside the place, where it makes
