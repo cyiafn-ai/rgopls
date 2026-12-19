@@ -1,0 +1,9 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":"file:///tmp/verify-rgopls/refs","name":"refs"}],"initializationOptions":{"diagnosticsDelay":"1h"},"capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","id":2,"method":"workspace/symbol","params":{"query":"Step"}}
+{"jsonrpc":"2.0","id":3,"method":"workspace/symbol","params":{"query":"lib.name"}}
+{"jsonrpc":"2.0","id":4,"method":"workspace/symbol","params":{"query":"grow$"}}
+{"jsonrpc":"2.0","id":5,"method":"workspace/symbol","params":{"query":""}}
+{"jsonrpc":"2.0","id":6,"method":"workspace/symbol","params":{"query":"zzzz"}}
+{"jsonrpc":"2.0","id":7,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit","params":{}}

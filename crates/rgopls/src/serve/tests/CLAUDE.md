@@ -51,6 +51,9 @@
 - `tokened.rs` does the same with `tokened.tsv` and `tokenedt.tsv`,
   the seeds in which an editor asks for semantic tokens, and counts
   the refusal of the file of package `unsafe`.
+- `sought.rs` does the same with `sought.tsv`, `soughtc.tsv`,
+  `soughtq.tsv`, `soughtf.tsv` and `soughtx.tsv`, the seeds in which
+  an editor asks for workspace symbols.
 - `renames.rs` does the same with `renamed.tsv`, `renamedto.tsv`,
   `renamedx.tsv` and `renamedd.tsv`, the seeds in which an editor
   prepares and asks for renamings, and `renamedg.tsv`,
@@ -376,7 +379,15 @@
   lines, and `tokenedt.tsv` of six more (names that resolve to nothing, an
   alias of an instance, a repaired method name), then with settings that
   turn kinds and modifiers off, editors that take fewer kinds, and
-  files on disk and of other kinds. All twenty-six
+  files on disk and of other kinds. `sought.tsv` and `soughtc.tsv`
+  ask twelve queries with each symbol matcher, style and scope,
+  `soughtq.tsv` every query of the recorder with the default
+  settings in the workspace and in all packages, `soughtf.tsv` with
+  the fuzzy matcher and with the test of a package listed, and
+  `soughtx.tsv` with other files open, directory filters, after
+  changes, before a view and with two folders; the recorder sorts
+  each run of symbols of one name by place, as rgopls does. All
+  thirty-one
   are written by
   `../../../tools/gofixtures/record.sh seeds`, never by hand. They are
   separate files because a test may include at most a megabyte, so a

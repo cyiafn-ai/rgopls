@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use gosyntax::ast::{
     Decl, Expr, ExprId, Field, FieldList, FuncDecl, GenDecl, Id, Ident, Node, Spec, Tree, TypeSpec,
-    ValueSpec,
+    ValueSpec, unindex,
 };
 use gosyntax::token::Token;
 use gotypes::expr_string;
@@ -390,11 +390,7 @@ fn embedded(tree: &Tree, ty: ExprId) -> Option<Id<Ident>> {
     if let Expr::Star(star) = x.kind() {
         x = tree.get(star).x;
     }
-    if let Expr::Index(index) = x.kind() {
-        x = tree.get(index).x;
-    } else if let Expr::IndexList(index) = x.kind() {
-        x = tree.get(index).x;
-    }
+    x = unindex(tree, x);
     if let Expr::Ident(ident) = x.kind() {
         return Some(ident);
     }

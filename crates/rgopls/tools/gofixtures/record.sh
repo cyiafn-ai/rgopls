@@ -16,7 +16,7 @@
 #                              highlit.tsv, defined.tsv,
 #                              referenced.tsv, swept.tsv,
 #                              sweptlib.tsv, hovered.tsv,
-#                              hoveredexpr.tsv, hoveredvar.tsv, hoveredfield.tsv, hoveredfunc.tsv, hoveredbuiltin.tsv, hoveredtype.tsv, hoveredpkg.tsv, hoveredcase.tsv, hoveredconst.tsv, typedefed.tsv, implemented.tsv, implacross.tsv, renamed.tsv, renamedto.tsv, renamedx.tsv, renamedd.tsv, referencedm.tsv, referencedma.tsv, referencedml.tsv, tokened.tsv, tokenedt.tsv,
+#                              hoveredexpr.tsv, hoveredvar.tsv, hoveredfield.tsv, hoveredfunc.tsv, hoveredbuiltin.tsv, hoveredtype.tsv, hoveredpkg.tsv, hoveredcase.tsv, hoveredconst.tsv, typedefed.tsv, implemented.tsv, implacross.tsv, renamed.tsv, renamedto.tsv, renamedx.tsv, renamedd.tsv, referencedm.tsv, referencedma.tsv, referencedml.tsv, tokened.tsv, tokenedt.tsv, sought.tsv, soughtc.tsv, soughtq.tsv, soughtf.tsv, soughtx.tsv,
 #                              renamedg.tsv, renamedgx.tsv, renamedgu.tsv, renamedm.tsv, renamedmx.tsv, renamedmb.tsv, renamedmc.tsv, renamedms.tsv, renamedma.tsv, renamedp.tsv, regrouped.tsv, actioned.tsv, actionedn.tsv, actionedt.tsv, resolved.tsv, resolvedn.tsv, resolvedx.tsv, resolvedxa.tsv, resolvedxb.tsv, executed.tsv, executedn.tsv, executedx.tsv, executedxa.tsv, filled.tsv, fillednodes.tsv, filledv.tsv, completed.tsv, completeds.tsv, completedr.tsv, completedl.tsv and completedp.tsv there, executedx.tsv and executedxa.tsv there,
 #                              the files of
 #                              src/serve/tests/folders,
@@ -68,6 +68,8 @@
 #                              RGOPLS_SESSIONS
 #   record.sh tokened > FILE records 5,000 sessions with requests
 #                              for semantic tokens, for RGOPLS_SESSIONS
+#   record.sh sought > FILE records 5,000 sessions with requests
+#                              for workspace symbols, for RGOPLS_SESSIONS
 #   record.sh renamed > FILE records 5,000 sessions with requests
 #                              to rename, for RGOPLS_SESSIONS
 #   record.sh regrouped > FILE records 5,000 sessions whose open files
@@ -160,7 +162,7 @@ table)
     ;;
 seeds)
     "$work/dump" -gopls "$work/gopls" -seeds > "$crate/src/cli/tests/lines.tsv"
-    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded selected symbolled formatted typed highlit defined referenced swept sweptlib hovered hoveredexpr hoveredvar hoveredfield hoveredfunc hoveredbuiltin hoveredtype hoveredpkg hoveredcase hoveredconst typedefed implemented implacross renamed renamedto renamedx renamedd renamedg renamedgx renamedgu renamedm renamedmx renamedmb renamedmc renamedms renamedma renamedp regrouped actioned actionedn actionedt resolved resolvedn resolvedx resolvedxa resolvedxb executed executedn executedx executedxa completed completeds completedr completedl completedp referencedm referencedma referencedml tokened tokenedt filled fillednodes filledv; do
+    for about in sessions settings progress documents folders goenv loads kept files asked taken retuned landed reloaded folded selected symbolled formatted typed highlit defined referenced swept sweptlib hovered hoveredexpr hoveredvar hoveredfield hoveredfunc hoveredbuiltin hoveredtype hoveredpkg hoveredcase hoveredconst typedefed implemented implacross renamed renamedto renamedx renamedd renamedg renamedgx renamedgu renamedm renamedmx renamedmb renamedmc renamedms renamedma renamedp regrouped actioned actionedn actionedt resolved resolvedn resolvedx resolvedxa resolvedxb executed executedn executedx executedxa completed completeds completedr completedl completedp referencedm referencedma referencedml tokened tokenedt sought soughtc soughtq soughtf soughtx filled fillednodes filledv; do
         "$work/dump" -gopls "$work/gopls" -sessions=0 -about="$about" > "$crate/src/serve/tests/$about.tsv"
     done
     "$work/dump" -files "$crate/src/serve/tests/folders"
@@ -201,6 +203,7 @@ typedefed) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=typedefed ;;
 implemented) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=implemented ;;
 referencedm) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=referencedm ;;
 tokened) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=tokened ;;
+sought) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=sought ;;
 regrouped) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=regrouped ;;
 renamed) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=renamed ;;
 actioned) "$work/dump" -gopls "$work/gopls" -sessions=5000 -about=actioned ;;
@@ -222,7 +225,7 @@ enclosing) "$work/dump" -src "$work/src" -enclosing=30000 ;;
 mended) "$work/dump" -src "$work/src" -mended=30000 ;;
 symbols) "$work/dump" -src "$work/src" -symbols=30000 ;;
 *)
-    echo "usage: record.sh table|seeds|all|sessions|actioned|resolved|executed|filled|landed|folded|selected|symbolled|formatted|typed|highlit|defined|referenced|referencedm|tokened|hovered|typedefed|implemented|renamed|settings|changes|views|constraints|listed|graphs|filters|folding|selection|enclosing|mended|symbols|stdlib|importfix|highlight|objectpath|bench" >&2
+    echo "usage: record.sh table|seeds|all|sessions|actioned|resolved|executed|filled|landed|folded|selected|symbolled|formatted|typed|highlit|defined|referenced|referencedm|tokened|sought|hovered|typedefed|implemented|renamed|settings|changes|views|constraints|listed|graphs|filters|folding|selection|enclosing|mended|symbols|stdlib|importfix|highlight|objectpath|bench" >&2
     exit 2
     ;;
 esac

@@ -78,7 +78,13 @@ highlights of a file.
   ranges `crate::golang::selection` finds at each position, each with
   the next one out as its parent.
 - `symbols.rs` holds `textDocument/documentSymbol`: it writes what
-  `crate::golang::symbols` finds as a tree or a flat list.
+  `crate::golang::symbols` finds as a tree or a flat list, and
+  `information`, one `SymbolInformation`, which workspace symbols
+  share.
+- `wsymbol.rs` holds `workspace/symbol`: the packages of each view
+  (those it works on, or all with `symbolScope` `all`), each file once
+  for the widest package that has it, less those the directory filters
+  leave out, ranked by `crate::golang::wsymbol`.
 - `highlight.rs` holds `textDocument/documentHighlight`: it writes
   what `crate::golang::highlight` highlights in the checked package
   of the file.
@@ -1260,6 +1266,27 @@ of the file holds for every question gopls answers with `FileOf`.
   runs, a keystroke then the tokens of a file of 100 types with
   methods: 3.6 ms against 10.7 for gopls.
 
+- Workspace symbols (`wsymbol.rs`): an empty query answers `null`
+  before anything is loaded. Otherwise each view in turn asks for its
+  stale packages and gives its files: those of the packages it works
+  on, or of all its packages with `symbolScope` `all`, less those
+  between a test and its package, the user's own first and then the
+  widest; a file counts once, for the first package of the first view
+  that lists it, and the folder's `directoryFilters` (without the
+  module cache) judge its path below the folder. The symbols of each
+  file are found once per parse (`golang::File::workspace_symbols`).
+  The answer is the 100 best `SymbolInformation` with the package
+  path as `containerName`, or `null`. A file that cannot be read is
+  refused by name (`rgopls: workspace symbols with a file that cannot
+  be read are not built yet`), where gopls fails the request.
+  Proof, 2026-12-19: the 41 seed sessions of `sought*.tsv` and 5,012
+  random sessions of `record.sh sought` (45,716 answers) are gopls's;
+  one random session lost step in the replay under load and agrees
+  alone. Speed, three runs: a keystroke then a query takes 0.7 ms
+  against 1.5 for gopls in a file of 100 types, 10.1 against 15.9 in
+  20 such files, 15.6 against 20.3 in one file of 2,000; the query
+  alone over 20 files 1.4 against 1.7.
+
 ## Files in a session with views
 
 Once a folder has a view, a change to the files is gopls's
@@ -1403,7 +1430,8 @@ it is `diagnoseChangedViews` (`round.rs`).
   is not built yet`. Of the questions about Go code only folding
   ranges, selection ranges, document symbols, formatting,
   highlights, definitions, type definitions, references, hovers,
-  implementations, renamings and semantic tokens are answered.
+  implementations, renamings, semantic tokens and workspace symbols
+  are answered.
 - Semantic tokens answer code 0 where they are not built: `rgopls:
   semantic tokens in template files are not built yet`, the message
   for a package that is not checked (the file of package `unsafe`),

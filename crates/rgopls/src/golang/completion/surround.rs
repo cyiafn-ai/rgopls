@@ -59,15 +59,10 @@ impl Matcher {
         let starts = match self {
             Self::Fuzzy(fuzzy) => return fuzzy.score(label),
             Self::Prefix(prefix) => label.starts_with(prefix.as_str()),
-            Self::Insensitive(prefix) => lower(label).starts_with(prefix.as_str()),
+            Self::Insensitive(prefix) => gounicode::lower_str(label).starts_with(prefix.as_str()),
         };
         if starts { 1.0 } else { -1.0 }
     }
-}
-
-/// `text` in lower case, as Go's `strings.ToLower`.
-fn lower(text: &str) -> String {
-    text.chars().map(gounicode::to_lower).collect()
 }
 
 /// A name around the place: one of the tree, or one read from the
@@ -128,7 +123,7 @@ fn set_matcher(c: &mut Completer<'_>, prefix: &str) {
     c.matcher = match c.opts.matching {
         Matching::Fuzzy => Matcher::Fuzzy(Box::new(Fuzzy::new(prefix))),
         Matching::CaseSensitive => Matcher::Prefix(prefix.to_owned()),
-        Matching::CaseInsensitive => Matcher::Insensitive(lower(prefix)),
+        Matching::CaseInsensitive => Matcher::Insensitive(gounicode::lower_str(prefix)),
     };
 }
 

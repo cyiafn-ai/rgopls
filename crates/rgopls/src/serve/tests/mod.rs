@@ -23,6 +23,8 @@ mod sessions;
 #[cfg(unix)]
 mod slow;
 #[cfg(unix)]
+mod sought;
+#[cfg(unix)]
 mod stale;
 #[cfg(unix)]
 mod tokened;
