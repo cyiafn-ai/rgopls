@@ -170,6 +170,7 @@ these notes hold what spans directories or would be lost with a session.
 - [rgopls semantic tokens](rgopls-semantic-tokens.md): golang/semtok, the resultId mask, gopls quirks copied.
 - [rgopls workspace symbols](rgopls-workspace-symbols.md): golang/wsymbol, the tie order, gopls facts and proof.
 - [rgopls inlay hints](rgopls-inlay-hints.md): golang/inlay, the kind order, gopls facts, recorder traps.
+- [rgopls MCP server mode](rgopls-mcp.md): `-mcp.listen`, crates/mcp's server, the tools as errands, gopls and SDK facts.
 - [rgopls hover](rgopls-hover.md): PRs 144 and 145: print_bare, gopls's hover order.
 - [rgopls hover on expressions](rgopls-hover-expr.md): PRs 146 and 147: file_type_string, lookup::in_checked.
 - [rgopls hover on variables](rgopls-hover-var.md): PRs 148 and 150: synopsis, gotypes Spelling.

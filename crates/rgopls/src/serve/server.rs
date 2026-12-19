@@ -19,6 +19,7 @@ use super::command;
 use super::diagnostics::Told;
 use super::folders::{self, Folder};
 use super::fresh::Fresh;
+use super::mcp;
 use super::options::{Ability, Options};
 use super::progress::Work;
 use super::round::Round;
@@ -223,6 +224,12 @@ impl<W: Write + Send + 'static> Server<W> {
     /// Handles the request `job` and returns its answer, or nothing when
     /// the session is over and there is none.
     pub fn handle(&mut self, job: &Job) -> Option<Reply> {
+        if job.method() == mcp::ERRAND
+            && let Some(errand) = self.link.errands.take(job.params())
+        {
+            errand(self);
+            return Some(Ok(String::new()));
+        }
         match job.method() {
             "gopls/handshake" => return Some(handshake::handshake(self, job.params())),
             "gopls/sessions" => return Some(Ok(handshake::sessions(self))),

@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use jsonrpc::{CallError, Conn, Job, Pending, Queue, ResponseError};
 
+use super::mcp::Errands;
 use super::stamp::stamp;
 
 /// How long a request that waits for the editor's answer goes without
@@ -21,6 +22,9 @@ pub struct Link<W> {
     pub queue: Queue,
     /// The clock that log messages are stamped by.
     pub now: fn() -> SystemTime,
+    /// What MCP left for the thread that answers, by the tickets of
+    /// the requests that carry it.
+    pub errands: Errands<W>,
 }
 
 /// The type of a `window/logMessage` or `window/showMessage`.

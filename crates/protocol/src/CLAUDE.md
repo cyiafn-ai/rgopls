@@ -16,6 +16,8 @@
   the path escaping of Go's `net/url`, and what gopls asks of a URI:
   `cleaned`, `dir_path`, and `base` for the name of a folder. Paths are
   cleaned by the `gopath` crate.
+- `kinds.rs` is `symbol_kind`, the name of a kind of symbol as gopls
+  writes it, which the marker tests and the MCP tools show.
 - `edit.rs` is `apply`, Go's `diff.Apply`, and `apply_text_edits`, gopls's
   `protocol.ApplyEdits`.
 - `tests.rs` runs recorded answers of gopls's, and the whole output of the

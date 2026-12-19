@@ -123,6 +123,10 @@ files beside the code.
 - [Inlay hints](./inlay-hints.md): `textDocument/inlayHint` with one
   kind on, of a whole file, of a range, of a `go.mod` file and past
   the end, and the same session played to gopls.
+- [MCP server](./mcp.md): `-mcp.listen`, the transport and the
+  protocol with their refusals, the tools a session offers and the
+  checks of arguments, `go_workspace` and `go_search`, compared with
+  gopls's answers.
 - [Hover](./hover.md): `textDocument/hover` on `return`, on an
   expression that is no name, a constant expression, a type-switch
   clause and on a variable, a field, a function,

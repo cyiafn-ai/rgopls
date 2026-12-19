@@ -319,6 +319,7 @@ dependencies = [
  "jsonrpc",
  "lsptypes",
  "marker",
+ "mcp",
  "protocol",
  "recorded",
  "stopwatch",

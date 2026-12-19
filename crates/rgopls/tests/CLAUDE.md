@@ -18,6 +18,12 @@ of `internal/cmd` run gopls.
   command lines that start no server. The sessions themselves are
   compared with gopls in `crates/rgopls/src/serve/tests/`, without a process.
 
+- `mcp.rs` runs the binary with `-mcp.listen` and plays five scenarios
+  of requests over HTTP to it, comparing every answer and the stream of
+  events with gopls's in `testdata/mcp.jsonl`, which the test records
+  again from gopls with `RGOPLS_MCP_SERVER` and `RGOPLS_MCP_RECORD`.
+  It also checks the refusal of an address without a host.
+
 - `marker.rs` holds the binary to `crates/rgopls/passing.txt`, the marker
   tests of gopls that rgopls passes, with the runner of `crates/marker`.
   A listed test has to pass. The tests that are not listed run only

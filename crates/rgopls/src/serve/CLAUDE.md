@@ -87,7 +87,8 @@ highlights of a file.
   of `crate::golang::inlay`; in a `go.mod` file, gopls's
   `mod.InlayHint`, the version the build selects where the file asks
   for another.
-- `wsymbol.rs` holds `workspace/symbol`: the packages of each view
+- `wsymbol.rs` holds `workspace/symbol`, and `matched`, the symbols a
+  query finds, which the MCP tool `go_search` shares: the packages of each view
   (those it works on, or all with `symbolScope` `all`), each file once
   for the widest package that has it, less those the directory filters
   leave out, ranked by `crate::golang::wsymbol`.
@@ -299,9 +300,12 @@ highlights of a file.
   label details, tags and the deprecated flag (tags win when the
   editor names a value set).
 - `capabilities.rs` writes the result of `initialize` for an editor.
-- `stamp.rs` writes the time at the start of a log message, and
+- `stamp.rs` writes the time at the start of a log message,
   `go_time`, a time as Go's `Time.String` writes it, which is the
-  result id of semantic tokens.
+  result id of semantic tokens, and `http_date`, the header `Date` of
+  an answer of the MCP server.
+- `mcp/` is `-mcp.listen`: the host that `crates/mcp` asks for the
+  tools of the session, and the tools.
 - `table/` holds what is written from gopls itself: its methods.
 - `tests/` holds the sessions recorded from gopls and the tests that
   replay them.
@@ -1677,8 +1681,8 @@ it is `diagnoseChangedViews` (`round.rs`).
   `completionItem/resolve` takes such parameters, and gopls does not
   have that method. Here the request is answered like any other for
   that method, with -32601, whatever else is wrong with it.
-- Of the flags of `serve`, only `-mode` is accepted, which does nothing
-  in gopls either. Any other flag that is given a value other than its
+- Of the flags of `serve`, only `-mode`, which does nothing in gopls
+  either, and `-mcp.listen` (`mcp/`) are accepted. Any other flag that is given a value other than its
   default ends the program with 1 and `rgopls: the flag -<name> is not
   built yet`.
 - gopls keeps the text of every file it read until it is told of a

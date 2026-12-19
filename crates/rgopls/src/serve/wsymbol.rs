@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use jsonrpc::{Reply, ResponseError};
 use lsptypes::Value;
+use protocol::Range;
 
 use super::diagnose;
 use super::packages::between;
@@ -16,6 +17,7 @@ use super::server::Server;
 use super::symbols::information;
 use crate::filters::Filters;
 use crate::golang::File;
+use crate::golang::symbols::Kind;
 use crate::golang::wsymbol::{Found, Matcher, Matching, Ranked, Space, Style};
 use crate::metadata::{Package, of_arguments};
 use crate::settings::{Choice, List};
@@ -46,8 +48,49 @@ pub fn symbols<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_,
     let query = params
         .and_then(|params| params.at(&["query"]))
         .map_or("", Value::text);
+    let mut out = String::new();
+    for (at, symbol) in matched(server, query)?.iter().enumerate() {
+        out.push(if at == 0 { '[' } else { ',' });
+        information(
+            &mut out,
+            &symbol.uri,
+            symbol.range,
+            (&symbol.name, symbol.kind),
+            symbol.package.pkg_path.as_str(),
+        );
+    }
+    if !out.is_empty() {
+        out.push(']');
+    }
+    Ok(out)
+}
+
+/// A symbol that a query matches.
+pub struct Matched {
+    /// The URI of its file.
+    pub uri: Box<str>,
+    /// Its range there.
+    pub range: Range,
+    /// Its name as the answer qualifies it.
+    pub name: String,
+    /// Its kind.
+    pub kind: Kind,
+    /// The package that has its file.
+    pub package: Arc<Package>,
+}
+
+/// The symbols of every view that `query` matches, best first, at most
+/// 100: gopls's `golang.WorkspaceSymbols`. An empty query matches none.
+///
+/// # Errors
+///
+/// None yet but refusals.
+pub fn matched<W: Write + Send>(
+    server: &mut Server<W>,
+    query: &str,
+) -> Result<Vec<Matched>, ResponseError<'static>> {
     if query.is_empty() {
-        return Ok(String::new());
+        return Ok(Vec::new());
     }
     let mut work = Vec::new();
     let mut seen: BTreeMap<Box<str>, *const Package> = BTreeMap::new();
@@ -85,25 +128,17 @@ pub fn symbols<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_,
                 .then_with(|| start(one).cmp(&start(other)))
         });
     }
-    let mut out = String::new();
-    for (at, symbol) in found.iter().enumerate() {
-        let Some(one) = work.get(symbol.file) else {
-            continue;
-        };
-        out.push(if at == 0 { '[' } else { ',' });
-        let container = one.package.pkg_path.as_str();
-        information(
-            &mut out,
-            &one.uri,
-            symbol.range,
-            (&symbol.name, symbol.kind),
-            container,
-        );
-    }
-    if !out.is_empty() {
-        out.push(']');
-    }
-    Ok(out)
+    let symbols = found.into_iter().filter_map(|symbol| {
+        let one = work.get(symbol.file)?;
+        Some(Matched {
+            uri: one.uri.clone(),
+            range: symbol.range,
+            name: symbol.name,
+            kind: symbol.kind,
+            package: Arc::clone(&one.package),
+        })
+    });
+    Ok(symbols.collect())
 }
 
 /// Adds to `work` the files of the view at `place` that no package

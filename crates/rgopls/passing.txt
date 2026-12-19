@@ -125,6 +125,8 @@ inlayhints/ignored-error.txt
 inlayhints/inlayhints.txt
 inlayhints/issue67142.txt
 inlayhints/nested-struct-lit.txt
+mcptools/search.txt
+mcptools/workspace.txt
 modfile/godebug.txt
 modfile/godebug_bad.txt
 quickfix/undeclared/diag.txt

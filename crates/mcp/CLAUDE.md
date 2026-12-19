@@ -1,7 +1,9 @@
 # crates/mcp
 
-A client for the Model Context Protocol, as far as gopls's marker tests
-use one. Twelve of those tests carry the `-mcp` flag: upstream's runner
+The Model Context Protocol over HTTP with server-sent events: the server
+that `rgopls -mcp.listen` runs, as the Go SDK's `SSEHandler` and
+`Server` serve gopls's tools, and a client, as far as gopls's marker
+tests use one. Twelve of those tests carry the `-mcp` flag: upstream's runner
 then connects the client of the Go SDK
 (`github.com/modelcontextprotocol/go-sdk` v1.8.0) to gopls's MCP server
 and calls tools. This crate is that client, so that the Rust runner sends
@@ -63,3 +65,16 @@ RGOPLS_SERVER=/path/to/gopls cargo test -p mcp a_real_server
   is refused in this crate's words. The SDK's words are those of
   `encoding/json` for its private types.
 - Only what the marker tests do is here: connecting and calling a tool.
+
+## The server, and where it differs from the SDK
+
+`crates/rgopls/tests/mcp.rs` compares the server, run by the `rgopls`
+binary, with gopls's answers to 60 requests over HTTP: every method,
+every refusal of a post, and the checks of arguments.
+
+- A body has no limit of size; the SDK refuses one over 10 MB.
+- A call of a tool with parameters that do not decode, such as a name
+  that is a number, is answered as an unknown tool with no name; the
+  SDK words Go's decoding error.
+- The session id is drawn from the hasher of the standard library,
+  where Go's `rand.Text` reads the system's random source.

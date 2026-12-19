@@ -292,7 +292,7 @@ impl Session {
             host,
         };
         let held = Vec::new();
-        thread::spawn(move || done.send(run(Input { sent, held }, output, setup)));
+        thread::spawn(move || done.send(run(Input { sent, held }, output, setup, None)));
         Self {
             to_server: Some(to_server),
             from_server,

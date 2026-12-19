@@ -26,6 +26,7 @@ gover = { path = "../gover" }
 json = { path = "../json" }
 jsonrpc = { path = "../jsonrpc" }
 lsptypes = { path = "../lsptypes" }
+mcp = { path = "../mcp" }
 protocol = { path = "../protocol" }
 tabwriter = { path = "../tabwriter" }
 

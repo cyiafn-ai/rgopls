@@ -16,6 +16,18 @@ fn served(chosen: &Run<'_>) -> Exit {
     if let Some(exit) = serve::refusal(chosen) {
         return exit;
     }
+    let mcp = match serve::mcp_address(chosen).map(serve::listen).transpose() {
+        Ok(mcp) => mcp,
+        Err(exit) => return exit,
+    };
+    let listening = mcp.as_ref().and_then(|listener| listener.local_addr().ok());
+    if let Some(address) = listening {
+        drop(
+            io::stderr()
+                .lock()
+                .write_all(serve::listening(&address.to_string()).as_bytes()),
+        );
+    }
     // gopls reports an empty path when it cannot tell where it is.
     let executable = env::current_exe().unwrap_or_default();
     let setup = Setup {
@@ -23,7 +35,11 @@ fn served(chosen: &Run<'_>) -> Exit {
         now: SystemTime::now,
         host: Surroundings::new(env::vars_os()),
     };
-    serve::run(io::stdin(), io::stdout(), setup)
+    let mut exit = serve::run(io::stdin(), io::stdout(), setup, mcp);
+    if listening.is_some() {
+        exit.err.insert_str(0, serve::EXITING);
+    }
+    exit
 }
 
 /// Does what the arguments of the program ask for, and returns what is

@@ -37,6 +37,7 @@ mod lifecycle;
 mod loading;
 mod location;
 mod lookup;
+mod mcp;
 mod options;
 mod orphans;
 mod overlay;
@@ -67,6 +68,7 @@ mod workspace;
 mod wsymbol;
 
 use std::io::{self, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use std::thread;
@@ -78,6 +80,8 @@ use crate::cli::{self, Assigned, Exit, Run};
 use crate::gocommand::Surroundings;
 
 use client::{Level, Link};
+pub use mcp::{EXITING, listen, listening};
+use mcp::{Errands, Gopls};
 use server::Server;
 
 /// What a server needs to know from the program around it.
@@ -105,9 +109,24 @@ pub fn refusal(chosen: &Run<'_>) -> Option<Exit> {
         let message = format!("server does not take arguments, got [{args}]");
         return Some(cli::refuse(chosen.command, &message));
     }
-    let is_set = |given: &&Assigned<'_>| !given.flag.names.contains(&"mode") && given.is_set();
+    let built = ["mode", "mcp.listen"];
+    let is_set = |given: &&Assigned<'_>| {
+        !built.iter().any(|name| given.flag.names.contains(name)) && given.is_set()
+    };
     let given = chosen.flags.iter().find(is_set)?;
     Some(cli::not_built(&format!("the flag -{}", given.name)))
+}
+
+/// The address the command line `chosen` asks to serve MCP at, if it
+/// asks: the last value of `-mcp.listen` that is not empty.
+#[must_use]
+pub fn mcp_address<'a>(chosen: &Run<'a>) -> Option<&'a str> {
+    let given = chosen.flags.iter().rev();
+    let mut named = given.filter(|given| given.flag.names.contains(&"mcp.listen"));
+    match named.next()?.value {
+        cli::Value::Text(address) if !address.is_empty() => Some(address),
+        cli::Value::Text(_) | cli::Value::Bool(_) | cli::Value::Duration(_) => None,
+    }
 }
 
 /// The exit after the connection ended with `stop`. gopls ends with
@@ -214,7 +233,7 @@ where
 ///
 /// The threads that serve are left behind. The one that reads ends when
 /// `input` does.
-pub fn run<R, W>(input: R, output: W, setup: Setup) -> Exit
+pub fn run<R, W>(input: R, output: W, setup: Setup, mcp: Option<TcpListener>) -> Exit
 where
     R: Read + Send + 'static,
     W: Write + Send + 'static,
@@ -223,7 +242,12 @@ where
         conn: Conn::new(output),
         queue: Queue::new(),
         now: setup.now,
+        errands: Errands::default(),
     });
+    if let Some(listener) = mcp {
+        let host = Arc::new(Gopls::new(Arc::clone(&link)));
+        thread::spawn(move || ::mcp::serve(&listener, host));
+    }
     let (done, verdict) = mpsc::channel();
     let (reading, heard) = (Arc::clone(&link), done.clone());
     thread::spawn(move || read(&reading, input, &heard));

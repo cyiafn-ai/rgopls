@@ -28,6 +28,31 @@ pub fn go_time(at: SystemTime) -> String {
     format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}{fraction} +0000 UTC")
 }
 
+/// `at` as the header `Date` of HTTP has it, as Go's `net/http` writes
+/// it: `Mon, 02 Jan 2006 15:04:05 GMT`.
+#[must_use]
+pub fn http_date(at: SystemTime) -> String {
+    const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let ([year, month, day, hour, minute, second], _) = parts(at);
+    let days = at
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_secs()
+        / DAY;
+    // 1 January 1970 was a Thursday.
+    let weekday = usize::try_from((days + 4) % 7)
+        .ok()
+        .and_then(|at| WEEKDAYS.get(at));
+    let name = usize::try_from(month.saturating_sub(1))
+        .ok()
+        .and_then(|at| MONTHS.get(at));
+    let (weekday, name) = (weekday.unwrap_or(&"Thu"), name.unwrap_or(&"Jan"));
+    format!("{weekday}, {day:02} {name} {year:04} {hour:02}:{minute:02}:{second:02} GMT")
+}
+
 /// The year, month, day, hour, minute and second of `at` in UTC, and
 /// its nanoseconds. A time before 1970 is 1970.
 fn parts(at: SystemTime) -> ([u64; 6], u32) {
@@ -67,7 +92,7 @@ const fn civil(days: u64) -> (u64, u64, u64) {
 mod tests {
     use std::time::{Duration, UNIX_EPOCH};
 
-    use super::{go_time, stamp};
+    use super::{go_time, http_date, stamp};
 
     /// The times are from `date -u -d @N`.
     const CASES: [(u64, &str); 9] = [
@@ -94,5 +119,17 @@ mod tests {
         assert_eq!(go_time(whole), "2006-01-02 15:04:05 +0000 UTC");
         let before = UNIX_EPOCH - Duration::from_secs(1);
         assert_eq!(stamp(before), "1970/01/01 00:00:00 ");
+    }
+
+    #[test]
+    fn dates_of_answers_are_written_as_go_writes_them() {
+        let at = |secs| UNIX_EPOCH + Duration::from_secs(secs);
+        assert_eq!(http_date(at(0)), "Thu, 01 Jan 1970 00:00:00 GMT");
+        // From gopls's answer of 2026-12-19.
+        assert_eq!(
+            http_date(at(1_797_685_112)),
+            "Sat, 19 Dec 2026 12:58:32 GMT"
+        );
+        assert_eq!(http_date(at(951_782_400)), "Tue, 29 Feb 2000 00:00:00 GMT");
     }
 }
