@@ -108,7 +108,21 @@ highlights of a file.
   candidate, snippets only for an editor that takes them, the empty
   incomplete list where gopls has an error). go.mod files get an
   empty list; go.work and template files and the package clause of a
-  file that has no package yet are refused by name.
+  file that has no package yet are refused by name. Where the answer
+  offers packages the file does not import, the view first reads
+  goimports' Go environment and keeps it (`View::imports_env`).
+- `items.rs` writes the items of a completion as gopls's
+  `toProtocolCompletionItems` does: `Form`, what the editor takes,
+  and `written`, the list in gopls's field order.
+- `unimported.rs` is what those packages come from: `read_env`, the
+  `go env` that goimports' `ProcessEnv` runs once per view in its
+  root, with the folder's `GO111MODULE` (gopls runs it then too, so
+  the go command sees the same calls), and `unimported`, the packages
+  of the view with goimports' relevance (`ScoreImportPaths`) and
+  whether goimports' scan of `GOPATH`, the module cache or a vendor
+  directory may find more, which is refused. With the module
+  resolver gopls also runs `go list -m` for its own use: rgopls does
+  not.
 - `around.rs` is `Around`, what the session tells a hover
   (`hover::Sources`): the parse of the file that declares an object,
   whether that package is a test variant, the module of the package,

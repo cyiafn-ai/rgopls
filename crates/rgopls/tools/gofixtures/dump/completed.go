@@ -24,8 +24,8 @@ var completeCaps = []string{
 
 // completeOptions are settings that change what gopls completes. Every
 // session has no budget, so that how fast gopls is does not change its
-// answer, and no completion of packages the file does not import,
-// which asks the go command for its module cache and standard library.
+// answer, and no completion of packages the file does not import but
+// where a setting here asks for it.
 var completeOptions = []string{
 	``,
 	``,
@@ -38,6 +38,8 @@ var completeOptions = []string{
 	`,"experimentalPostfixCompletions":false`,
 	`,"hoverKind":"FullDocumentation"`,
 	`,"hoverKind":"NoDocumentation"`,
+	`,"completeUnimported":true`,
+	`,"completeUnimported":true`,
 }
 
 // completeTyped are texts an editor may type at the place it asks to
@@ -187,4 +189,46 @@ func atoi(s string) int {
 	n := 0
 	fmt.Sscan(s, &n)
 	return n
+}
+
+// completedUnimportedSeeds ask for completions of packages the file
+// does not import, by the start of their names, in files with no
+// imports, one import and a block of imports, in an editor without
+// and one with label details.
+func completedUnimportedSeeds() [][]step {
+	const e = "defs/e.go"
+	words := []string{"fm", "str", "byt", "sor", "li", "syn", "net", "jso", "ut", "zzz"}
+	body := "\nfunc unimp() {\n"
+	for _, word := range words {
+		body += "\t" + word + "\n"
+	}
+	body += "}\n"
+	heads := []string{
+		"package def\n",
+		"package def\n\nimport \"example.com/defs/lib\"\n\nvar _ = lib.Other\n",
+		"// Package def.\npackage def // def\n\nimport (\n\t\"os\"\n\n\t\"example.com/defs/lib\"\n)\n\nvar _, _ = os.Args, lib.Other\n",
+	}
+	var seeds [][]step
+	for i, caps := range []string{completeCaps[0], completeCaps[3]} {
+		steps := []step{}
+		id := 1
+		for j, head := range heads {
+			text := head + body
+			if j == 0 {
+				steps = append(steps, opened(id, e, "go", 1, text))
+			} else {
+				steps = append(steps, edited(id, e, j+1, whole(text)))
+			}
+			id++
+			first := strings.Count(head, "\n") + 2
+			for k, word := range words {
+				if (k+i+j)%2 == 0 {
+					steps = append(steps, completeAt(id, e, fmt.Sprintf("%d:%d", first+k, 1+len(word))))
+					id++
+				}
+			}
+		}
+		seeds = append(seeds, completedWith(caps, `,"completeUnimported":true`, append(steps, call("s", "shutdown"))...))
+	}
+	return seeds
 }

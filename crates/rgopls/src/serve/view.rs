@@ -17,6 +17,7 @@ use super::diagnostics::Report;
 use super::packages::Packages;
 use super::round;
 use super::server::{Server, State};
+use super::unimported::ImportsEnv;
 use crate::filters;
 use crate::load::Native;
 use crate::settings::{List, Settings};
@@ -77,6 +78,9 @@ pub struct View {
     pub native: OnceLock<Option<Native>>,
     /// The packages whose types were checked.
     pub typed: Typed,
+    /// What goimports read of the Go environment, once a completion
+    /// offered packages the file does not import.
+    pub imports_env: Option<ImportsEnv>,
 }
 
 impl View {
@@ -310,6 +314,7 @@ fn made<W: Write>(server: &mut Server<W>, folder: Arc<Folder>, mut definition: D
         filter,
         packages: Packages::default(),
         native: OnceLock::new(),
+        imports_env: None,
         typed: Typed::default(),
     };
     server.link.log(Level::Info, &view.created());

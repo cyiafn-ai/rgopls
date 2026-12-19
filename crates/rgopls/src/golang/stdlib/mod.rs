@@ -43,8 +43,11 @@ fn symbols() -> &'static Symbols {
         let mut map = Symbols::new();
         for line in TABLE.lines() {
             let mut parts = line.split('\t');
-            let (Some(path), Some(name), Some(kind), Some(minor)) =
-                (parts.next(), parts.next(), parts.next(), parts.next())
+            let Some(path) = parts.next() else {
+                continue;
+            };
+            let entry = map.entry(path).or_default();
+            let (Some(name), Some(kind), Some(minor)) = (parts.next(), parts.next(), parts.next())
             else {
                 continue;
             };
@@ -54,12 +57,29 @@ fn symbols() -> &'static Symbols {
                 _ => Kind::Member,
             };
             let minor = minor.parse().unwrap_or(0);
-            map.entry(path)
-                .or_default()
-                .push(Symbol { name, kind, minor });
+            entry.push(Symbol { name, kind, minor });
         }
         map
     })
+}
+
+/// The import paths of the packages of the standard library, sorted:
+/// the keys of x/tools' `stdlib.PackageSymbols`.
+#[must_use]
+pub fn packages() -> &'static [&'static str] {
+    static PATHS: OnceLock<Vec<&'static str>> = OnceLock::new();
+    PATHS.get_or_init(|| {
+        let mut paths: Vec<&'static str> = symbols().keys().copied().collect();
+        paths.sort_unstable();
+        paths
+    })
+}
+
+/// Whether `path` is a package of the standard library: x/tools'
+/// `stdlib.HasPackage`.
+#[must_use]
+pub fn has_package(path: &str) -> bool {
+    symbols().contains_key(path)
 }
 
 /// Whether the Go version `version` of a file comes before Go 1.`minor`:

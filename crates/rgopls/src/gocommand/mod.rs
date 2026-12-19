@@ -17,7 +17,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 use std::{fs, thread};
 
-pub use env::{RELEASE_TAGS, fetch, version};
+pub use env::{RELEASE_TAGS, env_args, fetch, values, version};
 pub use look::{Found, look};
 
 use crate::oserror::{path_error, worded};

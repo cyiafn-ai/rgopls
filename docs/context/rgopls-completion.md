@@ -6,7 +6,8 @@ description: Read before working on textDocument/completion, gofuzzy, or the com
 Thread "Build code completion" (started 2026-12-18 by the coordinator for the owner's "finish building it"). Goal: textDocument/completion and completionItem/resolve as gopls v0.24.0, so the ~73 marker tests that first fail on Completion pass.
 
 Slice 1, PR 175 (branch claude/project-thread-ybg2z7): crate `gofuzzy` (Matcher, SymbolMatcher, best_match = gopls internal/fuzzy) and `gounicode::to_lower` (Go's unicode.ToLower; Rust's to_lowercase differs on U+0130 and on 22 chars of newer Unicode). Recorder `crates/gofuzzy/tools/gofixtures/record.sh` copies gopls's internal/fuzzy from the module cache (Go refuses internal imports from outside). 300k random records equal; Rust 1.2-1.35x faster than Go.
-Slice 2 (PR after 176): the completion engine and the request; see rgopls-completion-engine.md. Next slices: unimported packages (about 30 marker tests), literals (11), postfix (5), struct field names (5), import paths, comments, package names, completionItem/resolve.
+Slice 2 (PR 177): the completion engine and the request; see rgopls-completion-engine.md.
+Slice 3: packages the file does not import and their import edits; see rgopls-completion-unimported.md. Next: members of unimported packages, literals (24 refusals in completion/ marker tests), struct field names (6), postfix (2), import paths, comments, package names, completionItem/resolve.
 - The "Build remaining smaller LSP features" thread agreed to use gofuzzy's SymbolMatcher for workspace symbols.
 
 Facts:
