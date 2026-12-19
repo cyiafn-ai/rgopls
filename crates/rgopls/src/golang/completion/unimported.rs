@@ -11,7 +11,7 @@ use super::super::stdlib;
 use super::candidate::{Candidate, Import, Made, MadeKind, make};
 use super::deep::STD_SCORE;
 use super::surround::surrounding;
-use super::{Completer, ImportEdits, Known};
+use super::{Completer, ImportEdits, Known, Want};
 
 /// What gopls offers where goimports' scan of the directories of
 /// modules would decide which packages are offered.
@@ -45,7 +45,7 @@ pub(super) fn packages(c: &mut Completer<'_>, seen: &HashSet<&str>) {
         return;
     }
     let Some(sources) = c.sources.unimported.as_ref() else {
-        c.unread = true;
+        c.wants = Some(Want::Unimported);
         return;
     };
     let mut known: Vec<&Known> = sources
@@ -156,7 +156,7 @@ fn parent(path: &str) -> &str {
 /// Whether a file at `file` may import the package in `dir`, as far
 /// as `internal` and `vendor` directories say: goimports' `CanUse`,
 /// for paths that are clean and absolute.
-fn can_use(file: &str, dir: &str) -> bool {
+pub(super) fn can_use(file: &str, dir: &str) -> bool {
     let tricky = |path: &str| {
         path.contains("/vendor/") || path.contains("/internal/") || path.ends_with("/internal")
     };

@@ -1,15 +1,18 @@
 //! What a completion offers packages the file does not import from:
 //! the packages of the view, with goimports' relevance, and whether
 //! goimports' scan of the directories of modules is answered here;
-//! and what goimports reads of the Go environment first.
+//! what goimports reads of the Go environment first; and the members
+//! of the packages of one name, which a selector offers.
 
 use std::borrow::Cow;
 use std::path::Path;
 
+use super::server::Server;
 use super::view::View;
 use crate::gocommand::{Invocation, Surroundings, env_args, values};
-use crate::golang::completion::{Known, Unimported};
+use crate::golang::completion::{Known, Members, Offered, Unimported, exported};
 use crate::golang::stdlib;
+use crate::metadata::Package;
 
 /// The variables goimports needs of the Go environment: its
 /// `requiredGoEnvVars`.
@@ -182,7 +185,87 @@ fn major(path: &str) -> f64 {
 
 /// Whether the directory `dir` holds anything but `skipped`: the
 /// `cache` directory of the module cache.
-fn holds(dir: &str, skipped: &str) -> bool {
+pub(super) fn holds(dir: &str, skipped: &str) -> bool {
     std::fs::read_dir(dir)
         .is_ok_and(|entries| entries.flatten().any(|entry| entry.file_name() != skipped))
+}
+
+/// The members of the packages of `view` named `name` for a completion
+/// in the file at `uri` of the package `current`: the packages it
+/// imports, the others, and those its files import by that name
+/// (gopls's `findPackageIDs` and `explicitPkgName`). gopls walks the
+/// packages in the order of a Go map; here they come in the order of
+/// their IDs.
+pub(super) fn members_named<W: std::io::Write + Send>(
+    server: &Server<W>,
+    view: &View,
+    (current, uri): (&Package, &str),
+    name: &str,
+) -> Members {
+    let graph = &view.packages.graph;
+    let (mut ours, mut others) = (Vec::new(), Vec::new());
+    for package in graph
+        .packages()
+        .iter()
+        .filter(|package| package.name == name)
+    {
+        let imported = current
+            .deps_by_pkg_path
+            .iter()
+            .any(|(_, id)| *id == package.id);
+        if imported { &mut ours } else { &mut others }.push(&**package);
+    }
+    let mut explicit = Vec::new();
+    for file in &current.compiled_go_files {
+        let Ok(file) = server.session.go_file(file.as_str()) else {
+            continue;
+        };
+        for (path, _) in file
+            .renamed()
+            .into_iter()
+            .filter(|(_, named)| named == name)
+        {
+            let packages: Vec<&Package> = graph.for_package_path(&path).map(|p| &**p).collect();
+            explicit.push(offered(server, &packages));
+        }
+    }
+    Members {
+        name: name.to_owned(),
+        file: protocol::path_of(uri).map_or_else(|_| String::new(), Cow::into_owned),
+        ours: offered(server, &ours),
+        others: offered(server, &others),
+        explicit,
+        cached: holds(&view.folder.env.gomodcache, "cache"),
+    }
+}
+
+/// The exported members of the files of `packages`: gopls's
+/// `Snapshot.Symbols`, which gives nothing for any where a file of one
+/// cannot be read.
+fn offered<W: std::io::Write + Send>(server: &Server<W>, packages: &[&Package]) -> Vec<Offered> {
+    let mut all = Vec::with_capacity(packages.len());
+    for package in packages {
+        let mut uris: Vec<&str> = Vec::new();
+        for uri in package.go_files.iter().chain(&package.compiled_go_files) {
+            if !uris.contains(&uri.as_str()) {
+                uris.push(uri.as_str());
+            }
+        }
+        let Some(&first) = uris.first() else {
+            continue;
+        };
+        let mut members = Vec::new();
+        for uri in uris {
+            let Ok(file) = server.session.go_file(uri) else {
+                return Vec::new();
+            };
+            members.extend(exported(&file));
+        }
+        all.push(Offered {
+            path: package.pkg_path.as_str().to_owned(),
+            file: protocol::path_of(first).map_or_else(|_| String::new(), Cow::into_owned),
+            members,
+        });
+    }
+    all
 }

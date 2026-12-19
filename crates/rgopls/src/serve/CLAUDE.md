@@ -122,7 +122,9 @@ highlights of a file.
   empty list; go.work and template files and the package clause of a
   file that has no package yet are refused by name. Where the answer
   offers packages the file does not import, the view first reads
-  goimports' Go environment and keeps it (`View::imports_env`).
+  goimports' Go environment and keeps it (`View::imports_env`); where
+  it offers members of such a package, the server reads the packages
+  of that name first (`fill`).
 - `items.rs` writes the items of a completion as gopls's
   `toProtocolCompletionItems` does: `Form`, what the editor takes,
   and `written`, the list in gopls's field order.
@@ -132,7 +134,9 @@ highlights of a file.
   the go command sees the same calls), and `unimported`, the packages
   of the view with goimports' relevance (`ScoreImportPaths`) and
   whether goimports' scan of `GOPATH`, the module cache or a vendor
-  directory may find more, which is refused. With the module
+  directory may find more, which is refused; and `members_named`, the
+  packages of a name that a selector offers members of, with the
+  exported members of their files. With the module
   resolver gopls also runs `go list -m` for its own use: rgopls does
   not.
 - `around.rs` is `Around`, what the session tells a hover

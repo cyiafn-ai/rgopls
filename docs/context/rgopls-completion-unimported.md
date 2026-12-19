@@ -53,5 +53,5 @@ from the package's, `package nildef`), one call snippet. Latency with
 (noisy, recorder running). Marker: 25 of 71 completion/
 tests pass (9 new).
 
-Next: `unimportedMembers` (the selector refusal in collect.rs), then
-the module resolver's scan of dependencies and the module cache.
+`unimportedMembers` came next: see rgopls-completion-members.md. Still
+open: the module resolver's scan of dependencies and the module cache.

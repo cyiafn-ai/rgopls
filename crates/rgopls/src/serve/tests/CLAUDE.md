@@ -93,10 +93,11 @@
   `completedp.tsv`, the seeds in which an editor asks for
   completions: at every twelfth token of `d.go` but its imports, one
   file per editor, and at three names of `e.go` with each setting
-  that changes a completion. It pins how many refusals of each
+  that changes a completion; `completedu.tsv` at the starts of names
+  of packages the file does not import, and `completedm.tsv` after
+  such a name and a dot. It pins how many refusals of each
   unbuilt kind there are, and tests the refusals of import paths,
-  comments, package names, unimported packages and postfix snippets
-  by changing a seed.
+  comments, package names and postfix snippets by changing a seed.
 - `refused.rs` is what those tests share: the frames of an answer,
   whether a frame is rgopls's refusal by name, and `compared`, which
   replays seeds and counts the refusals by their words.

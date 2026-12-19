@@ -186,3 +186,4 @@ these notes hold what spans directories or would be lost with a session.
 - [rgopls code completion](rgopls-completion.md): PR 175, gofuzzy, the completion marker tests.
 - [rgopls completion engine](rgopls-completion-engine.md): golang/completion design, gopls facts, seeds, traps.
 - [rgopls completion of unimported packages](rgopls-completion-unimported.md): goimports edits, goimports' go env, gopls facts.
+- [rgopls completion of members of unimported packages](rgopls-completion-members.md): unimportedMembers, Want, the stdlib signatures.

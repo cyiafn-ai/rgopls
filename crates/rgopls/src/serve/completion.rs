@@ -15,11 +15,11 @@ use super::location::failed;
 use super::lookup::{self, At};
 use super::options::Ability;
 use super::server::Server;
-use super::unimported::{read_env, unimported};
+use super::unimported::{members_named, read_env, unimported};
 use super::view::View;
 use crate::golang::File;
 use crate::golang::completion::{
-    self, Completion, Item, Matching, Options, Sources, Surrounding, Switches, Unimported,
+    self, Completion, Item, Matching, Options, Sources, Surrounding, Switches, Unimported, Want,
     documentation,
 };
 use crate::golang::hover::Sources as _;
@@ -136,10 +136,10 @@ fn in_go<W: Write + Send>(
                 test_file: uri.ends_with("_test.go"),
             },
         );
-        if !matches!(made, Completion::Unread) {
+        let Completion::Wants(want) = made else {
             break made;
-        }
-        sources.unimported = Some(imports_read(server, asked.view, uri)?);
+        };
+        fill(server, (asked.view, &held, uri), want, &mut sources)?;
     };
     let (mut items, surrounding) = match made {
         Completion::Nothing => return Ok(None),
@@ -151,7 +151,7 @@ fn in_go<W: Write + Send>(
             ));
         }
         Completion::Unbuilt(refusal) => return failed(refusal),
-        Completion::Unread => return failed(UNREAD),
+        Completion::Wants(_) => return failed(UNREAD),
         Completion::Listed(items, surrounding) => (items, surrounding),
     };
     let server = &*server;
@@ -164,6 +164,26 @@ fn in_go<W: Write + Send>(
     };
     document(&Around(at, uri), &mut items, opts.switches);
     Ok(Some((items, surrounding, file)))
+}
+
+/// Gives `sources` what a completion wants of the view numbered `id`
+/// for the file at `uri` of the package `held`.
+fn fill<W: Write + Send>(
+    server: &mut Server<W>,
+    (id, held, uri): (usize, &Held, &str),
+    want: Want,
+    sources: &mut Sources,
+) -> Result<(), ResponseError<'static>> {
+    match want {
+        Want::Unimported => sources.unimported = Some(imports_read(server, id, uri)?),
+        Want::Members(name) => {
+            let unchecked = || ResponseError::new(0, UNCHECKED.to_owned());
+            let view = server.views.get(id).ok_or_else(unchecked)?;
+            let members = members_named(server, view, (held.package(), uri), &name);
+            sources.members = Some(members);
+        }
+    }
+    Ok(())
 }
 
 /// What a completion in the file at `uri` of `view`, whose package
@@ -189,6 +209,7 @@ fn sources_of<W: Write + Send>(
             .as_ref()
             .filter(|_| switches.has(Switches::UNIMPORTED))
             .map(|env| unimported(view, env, uri)),
+        members: None,
     }
 }
 

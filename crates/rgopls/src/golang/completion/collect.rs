@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gocheck::{Declared, FileInfo};
-use gosyntax::ast::{CommentGroup, Decl, Expr, ExprId, Node, Pos, Spec};
+use gosyntax::ast::{CommentGroup, Decl, Expr, ExprId, Ident, Node, Pos, Spec};
 use gotypes::{
     ObjId, ObjKind, PkgId, ScopeId, Store, Type, TypeId, is_interface, method_set,
     pointer_method_set, under,
@@ -24,6 +24,7 @@ use super::infer::Inference;
 use super::keywords::{keyword_items, keywords};
 use super::labels::{labels, wants_labels};
 use super::lexical::lexical;
+use super::members::members;
 use super::place::{enclosing_composite_literal, enclosing_function, obj_chain, tv};
 use super::postfix::postfix;
 use super::surround::Matcher;
@@ -41,9 +42,6 @@ const STRUCT_FIELDS: &str = "rgopls: completion of field names in struct literal
 const PACKAGE_NAME: &str = "rgopls: completion of package names is not built yet";
 /// gopls offers the names of test functions.
 const DEFINITION: &str = "rgopls: completion of test function names is not built yet";
-/// gopls offers packages the file does not import.
-pub(super) const UNIMPORTED: &str =
-    "rgopls: completion of packages the file does not import is not built yet";
 /// gopls offers a package that a new import would bring.
 pub(super) const IMPORT: &str = "rgopls: completion that adds an import is not built yet";
 /// gopls offers literals of types as snippets.
@@ -114,7 +112,7 @@ pub(super) fn new<'a>(store: &'a Store, asked: Asked<'a>) -> Result<Completer<'a
         made: Vec::new(),
         needs: Vec::new(),
         unbuilt: None,
-        unread: false,
+        wants: None,
         import_prefix: None,
     };
     completer.enclosing_func = enclosing_function(&completer);
@@ -198,14 +196,15 @@ fn collect_at(c: &mut Completer<'_>, x: ExprId) {
             && let Expr::Selector(sel) = parent.kind()
             && tree.get(sel).sel == id
         {
-            selector(c, tree.get(sel).x);
+            selector(c, tree.get(sel).x, tree.get(id));
         } else {
             lexical(c);
         }
     } else if let Expr::TypeAssert(assert) = x.kind() {
-        selector(c, tree.get(assert).x);
+        selector(c, tree.get(assert).x, Ident::default());
     } else if let Expr::Selector(sel) = x.kind() {
-        selector(c, tree.get(sel).x);
+        let sel = tree.get(sel);
+        selector(c, sel.x, tree.get(sel.sel));
     } else {
         lexical_or_inferred(c);
     }
@@ -257,9 +256,10 @@ fn enqueue_all(c: &mut Completer<'_>, cands: Vec<Candidate>) {
     }
 }
 
-/// The candidates after the dot of a selector whose operand is `x`:
-/// gopls's `selector`.
-fn selector(c: &mut Completer<'_>, x: ExprId) {
+/// The candidates after the dot of a selector whose operand is `x`
+/// and whose name is `sel`: gopls's `selector`. A type assertion
+/// stands for a selector named `_`.
+fn selector(c: &mut Completer<'_>, x: ExprId, sel: Ident) {
     c.inference.obj_chain = obj_chain(c, x);
     if let Some(tv) = tv(c, x) {
         let (typ, addressable) = (tv.typ, tv.mode == gocheck::Mode::Variable);
@@ -280,8 +280,17 @@ fn selector(c: &mut Completer<'_>, x: ExprId) {
         enqueue_all(c, members);
         return;
     }
-    if c.opts.has(Switches::UNIMPORTED) {
-        c.refuse(UNIMPORTED);
+    if c.opts.has(Switches::UNIMPORTED)
+        && let Expr::Ident(id) = x.kind()
+    {
+        let src = c.src();
+        let name = String::from_utf8_lossy(c.tree().get(id).name(src)).into_owned();
+        let sel = String::from_utf8_lossy(sel.name(src)).into_owned();
+        let prefix = c
+            .surrounding
+            .as_ref()
+            .map_or(sel, |s| s.prefix().to_owned());
+        members(c, &name, &prefix);
     }
 }
 

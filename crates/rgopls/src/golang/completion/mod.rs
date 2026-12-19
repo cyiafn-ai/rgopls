@@ -14,11 +14,13 @@ mod keywords;
 mod labels;
 mod lexical;
 mod matching;
+mod members;
 mod mods;
 mod place;
 mod postfix;
 mod printf;
 mod snippet;
+mod sources;
 mod statements;
 mod surround;
 mod typeargs;
@@ -48,6 +50,8 @@ use surround::{Matcher, Surrounding as Selected};
 use surround::{containing_ident, set_surrounding, surrounding};
 
 pub use docs::documentation;
+pub use members::exported;
+pub use sources::{Known, Member, Members, Offered, Sources, Unimported, Want};
 pub use surround::Surrounding;
 
 /// How the prefix before the place picks candidates: gopls's setting
@@ -257,59 +261,14 @@ pub enum Completion {
     Listed(Vec<Item>, Surrounding),
     /// What gopls offers here is not built.
     Unbuilt(&'static str),
-    /// The answer offers packages the file does not import, and the
-    /// sources have no `unimported` yet: goimports reads the Go
-    /// environment first. Asked again with it, the answer comes.
-    Unread,
+    /// The answer needs more of the server than the sources hold.
+    /// Asked again with it, the answer comes.
+    Wants(Want),
 }
 
 /// The edits that import a package, each a range of the part of the
 /// file goimports formats and the text that goes there.
 pub type ImportEdits = Vec<(Range, String)>;
-
-/// What a completion needs of the server about other files.
-#[derive(Debug, Default)]
-pub struct Sources {
-    /// The file that stands for Go's `builtin.go`, if the view has it.
-    pub builtin: Option<Arc<File>>,
-    /// The package paths of the packages that the package of the file
-    /// imports: gopls's `DepsByPkgPath`.
-    pub deps: Vec<String>,
-    /// What the packages the file does not import are offered from,
-    /// once goimports has read the Go environment.
-    pub unimported: Option<Unimported>,
-}
-
-/// A package of the view that the file may import: the package path,
-/// the name and how relevant goimports finds it (`ScoreImportPaths`),
-/// where that is known.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Known {
-    /// The package path.
-    pub path: String,
-    /// The name.
-    pub name: String,
-    /// goimports' relevance.
-    pub relevance: Option<f64>,
-}
-
-/// What packages the file does not import are offered from.
-///
-/// They are the packages of the view that are no test variants and no
-/// commands (gopls's `AllMetadata`), the standard library, and what
-/// goimports scans besides.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Unimported {
-    /// The packages of the view.
-    pub known: Vec<Known>,
-    /// Why goimports' scan of the directories of modules may find a
-    /// package that is not built here, if it may.
-    pub beyond: Option<&'static str>,
-    /// `GOROOT`.
-    pub goroot: String,
-    /// The path of the file.
-    pub file: String,
-}
 
 /// What a completion is asked: the place in the file, what the checker
 /// found in it, its package and the options.
@@ -354,10 +313,9 @@ fn once(store: &Store, asked: Asked<'_>) -> (Completion, Vec<Type>) {
         Err(answer) => return (answer.into(), Vec::new()),
     };
     let completion = completer.run();
-    let completion = if completer.unread {
-        Completion::Unread
-    } else {
-        completer.unbuilt.map_or(completion, Completion::Unbuilt)
+    let completion = match completer.wants {
+        Some(want) => Completion::Wants(want),
+        None => completer.unbuilt.map_or(completion, Completion::Unbuilt),
     };
     (completion, completer.needs)
 }
@@ -423,9 +381,9 @@ struct Completer<'a> {
     needs: Vec<Type>,
     /// What gopls offers here that is not built, if anything.
     unbuilt: Option<&'static str>,
-    /// Whether the answer offers packages the file does not import
-    /// while the sources do not say what from.
-    unread: bool,
+    /// What the answer needs that the sources do not hold, if
+    /// anything.
+    wants: Option<Want>,
     /// The part of the file goimports formats, read the first time an
     /// item adds an import.
     import_prefix: Option<Result<Prefix, Declined>>,

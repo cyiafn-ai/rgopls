@@ -43,9 +43,10 @@ impl BuiltinSignature {
     }
 }
 
-/// The declaration of the built-in function `name` in the file of the
-/// built-ins.
-fn declaration(file: &File, name: &str) -> Option<FuncDecl> {
+/// The first declaration of a function named `name` in `file`, without
+/// a receiver: gopls's `findFunc`, which also finds a built-in in the
+/// file of the built-ins.
+pub(super) fn find_func(file: &File, name: &str) -> Option<FuncDecl> {
     let tree = file.tree();
     tree.list(tree.file().decls).iter().find_map(|decl| {
         let Decl::Func(id) = decl.kind() else {
@@ -109,7 +110,7 @@ fn field_list(
 
 /// The signature of the built-in `name`: gopls's `NewBuiltinSignature`.
 pub fn signature(file: &File, name: &str) -> Option<BuiltinSignature> {
-    let decl = declaration(file, name)?;
+    let decl = find_func(file, name)?;
     let tree = file.tree();
     let ty = tree.get(decl.ty);
     let params = tree.list(tree.get(ty.params).list);
@@ -132,7 +133,7 @@ pub(super) fn builtin_arg_kind(c: &Completer<'_>, obj: ObjId, call: Id<CallExpr>
         return Kinds::default();
     };
     let name = gotypes::name(c.store, obj);
-    let Some(decl) = declaration(file, name) else {
+    let Some(decl) = find_func(file, name) else {
         return Kinds::default();
     };
     let tree = file.tree();

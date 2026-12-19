@@ -20,10 +20,13 @@ writes as `sortText`, counts items an editor without snippets never
 sees.
 
 - `mod.rs` is `complete`, `Asked`, `Options` with its `Switches`,
-  `Item` (with the edits that add its import), `Kind`, `Sources` (the
-  file of the built-ins, the import paths of the dependencies and
-  `Unimported`, the packages of the view with goimports' relevance),
-  the `Completer` that one request uses and its run in gopls's order.
+  `Item` (with the edits that add its import), `Kind`, the `Completer`
+  that one request uses and its run in gopls's order.
+- `sources.rs` is `Sources`, what the server tells a completion: the
+  file of the built-ins, the import paths of the dependencies,
+  `Unimported` (the packages of the view with goimports' relevance)
+  and `Members` (the exported members of the packages of one name,
+  where gopls looks for them); and `Want`, what an answer asks for.
 - `surround.rs` is the name around the place and the matchers.
 - `candidate.rs` is `Candidate` and `Obj`, an object of the store or
   one gopls makes up (a variable or type name of its own).
@@ -61,6 +64,12 @@ sees.
   Where more packages of the standard library match than gopls
   offers, gopls picks in the order of a Go map, so its answer changes
   from run to run; rgopls takes them in the order of their paths.
+- `members.rs` is the members of a package the file does not import
+  after its name and a dot (gopls's `unimported`): the packages of the
+  view the package imports, Go's library (the manifest's signatures),
+  the other packages of the view, those a file imports by that name,
+  each item straight to the list with its score; and `exported`, the
+  members of a file from its workspace symbols.
 - `mods.rs` is what the modifiers of a candidate write around it:
   `&`, `*` and `<-` before, a call, a slice, `...` or an index after.
 - `deep.rs` is the search below candidates and the scores.
@@ -72,10 +81,10 @@ sees.
 - `statements.rs` is the statements gopls offers (`append`, `if err`,
   `return`), only where an editor takes snippets.
 
-Not built, refused by name: members of packages the file does not
-import (`unimportedMembers`), packages outside the view and the
+Not built, refused by name: packages outside the view and the
 standard library that goimports' scan of `GOPATH`, the module cache
-or a vendor directory would find, literals (`literal()` when snippets are on), postfix snippets,
+or a vendor directory would find, members that only the index of the
+module cache has, literals (`literal()` when snippets are on), postfix snippets,
 field names in struct literals, import paths, comments, package names,
 test function names, fuzz targets, calls of generic functions with
 inferred results, and `completionItem/resolve`.
@@ -104,3 +113,9 @@ after a refusal, but for 6 where gopls picked other packages of Go's
 library (its map order), 12 where rgopls lists nothing (three replayed
 on the code before this slice: the same, so older) and one call
 snippet.
+
+Members of packages the file does not import, 2026-12-19: the 102
+asks of `completedm.tsv` (the library, a package the package imports,
+one it names, none, a file at Go 1.22) get gopls's answers. Where two
+packages of the view have the name before the dot, gopls walks them
+in the order of a Go map; rgopls takes the graph's order.
