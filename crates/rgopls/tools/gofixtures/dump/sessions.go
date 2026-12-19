@@ -1029,6 +1029,11 @@ func seedGroups() map[string][][][]step {
 		"soughtq":        {soughtSeeds(2)},
 		"soughtf":        {soughtSeeds(3)},
 		"soughtx":        {soughtSeeds(4)},
+		"hinted":         {hintedSeeds(0)},
+		"hinteda":        {hintedSeeds(1)},
+		"hintedb":        {hintedSeeds(2)},
+		"hintedc":        {hintedSeeds(3)},
+		"hintedx":        {hintedSeeds(4)},
 		"renamed":        {renamedSeeds(0)},
 		"renamedto":      {renamedSeeds(1)},
 		"renamedx":       {renamedSeeds(2)},
@@ -1068,7 +1073,7 @@ func seedGroups() map[string][][][]step {
 // when it names none, and count sessions built at random.
 func sessions(out *bufio.Writer, gopls, about string, count int) {
 	groups := seedGroups()
-	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined", "referenced", "swept", "sweptlib", "hovered", "hoveredexpr", "hoveredvar", "hoveredfield", "hoveredfunc", "hoveredbuiltin", "hoveredtype", "hoveredpkg", "hoveredcase", "hoveredconst", "typedefed", "implemented", "implacross", "renamed", "renamedto", "renamedx", "renamedd", "renamedg", "renamedgx", "renamedgu", "renamedm", "renamedmx", "renamedmb", "renamedmc", "renamedms", "renamedma", "renamedp", "regrouped", "actioned", "actionedn", "actionedt", "resolved", "resolvedn", "completed", "referencedm", "referencedma", "referencedml", "tokened", "tokenedt", "sought", "soughtc", "soughtq", "soughtf", "soughtx"}
+	names := []string{"sessions", "settings", "progress", "documents", "folders", "goenv", "loads", "kept", "files", "asked", "taken", "retuned", "landed", "reloaded", "folded", "selected", "symbolled", "formatted", "typed", "highlit", "defined", "referenced", "swept", "sweptlib", "hovered", "hoveredexpr", "hoveredvar", "hoveredfield", "hoveredfunc", "hoveredbuiltin", "hoveredtype", "hoveredpkg", "hoveredcase", "hoveredconst", "typedefed", "implemented", "implacross", "renamed", "renamedto", "renamedx", "renamedd", "renamedg", "renamedgx", "renamedgu", "renamedm", "renamedmx", "renamedmb", "renamedmc", "renamedms", "renamedma", "renamedp", "regrouped", "actioned", "actionedn", "actionedt", "resolved", "resolvedn", "completed", "referencedm", "referencedma", "referencedml", "tokened", "tokenedt", "sought", "soughtc", "soughtq", "soughtf", "soughtx", "hinted", "hinteda", "hintedb", "hintedc", "hintedx"}
 	if about != "" {
 		if groups[about] == nil {
 			panic("no seed sessions about " + about)
@@ -1139,6 +1144,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 	tokened := rand.New(rand.NewSource(24))
 	// With the group sought named, all ask for workspace symbols.
 	sought := rand.New(rand.NewSource(25))
+	// With the group hinted named, all ask for inlay hints.
+	hinted := rand.New(rand.NewSource(26))
 	for n := 0; n < count; n++ {
 		script := randomSession(rng)
 		kind := n % 8
@@ -1208,6 +1215,9 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 		if about == "sought" {
 			kind = 28
 		}
+		if about == "hinted" {
+			kind = 29
+		}
 		switch kind {
 		case 1:
 			script = movedSession(moves)
@@ -1257,6 +1267,8 @@ func sessions(out *bufio.Writer, gopls, about string, count int) {
 			script = definedSession(tokened, tokensMethod)
 		case 28:
 			script = definedSession(sought, soughtMethod)
+		case 29:
+			script = definedSession(hinted, hintMethod)
 		case 15:
 			script = referencedSession(referenced)
 		case 16:

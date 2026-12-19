@@ -315,6 +315,14 @@ func definedAsks(rng *rand.Rand, method string, id int, name, text string, n int
 			steps = append(steps, actionAt(id+i, name, start+"-"+end, pick(rng, fillContexts)))
 			continue
 		}
+		if method == hintMethod {
+			end := fmt.Sprintf("%d:%d", at.End.Line+uint32(rng.Intn(4)), at.End.Character)
+			if rng.Intn(3) == 0 {
+				end = start
+			}
+			steps = append(steps, hintAt(id+i, name, start+"-"+end))
+			continue
+		}
 		if method == tokensMethod {
 			end := fmt.Sprintf("%d:%d", at.End.Line+uint32(rng.Intn(3)), at.End.Character)
 			if rng.Intn(3) == 0 {
@@ -553,6 +561,11 @@ func definedSession(rng *rand.Rand, method string) []step {
 		steps[0] = tool(typedLists(packages))
 		texts["defs/e.go"] = append(texts["defs/e.go"], tokenedText, tokenedText, implKinds)
 		texts["defs/o.go"] = append(texts["defs/o.go"], tokenedText, implKinds)
+	}
+	if method == hintMethod {
+		steps = defsWith(packages, hintSettings(rng))
+		texts["defs/e.go"] = append(texts["defs/e.go"], hintedText, hintedText, tokenedText)
+		texts["defs/o.go"] = append(texts["defs/o.go"], hintedText, implKinds)
 	}
 	if method == soughtMethod {
 		steps = defsWith(packages, soughtSettings(rng))

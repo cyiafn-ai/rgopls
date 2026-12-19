@@ -84,12 +84,20 @@ func furnish(ws string) {
 		"defs/f.txt":              "text\n",
 		"defs/builtin/builtin.go": defsBuiltin,
 		"defs/unsafe/unsafe.go":   defsUnsafe,
-		"wdir/d/go.mod/":          "",
-		"wdir/p/go.mod":           "module example.com/p\n\nrequire (\n",
-		"wfile/go.work":           "use ./f\n",
-		"wfile/f":                 "x\n",
-		"wempty/go.work":          "go 1.27\n",
-		"wout/other/go.mod":       "module example.com/other\n",
+		// Packages that stand in for those of Go's library whose
+		// dropped errors gopls lets pass, which the go command lists
+		// only in sessions about inlay hints.
+		"defs/std/bytes/s.go":        hintedStd["bytes"],
+		"defs/std/fmt/s.go":          hintedStd["fmt"],
+		"defs/std/hash/maphash/s.go": hintedStd["hash/maphash"],
+		"defs/std/io/s.go":           hintedStd["io"],
+		"defs/std/strings/s.go":      hintedStd["strings"],
+		"wdir/d/go.mod/":             "",
+		"wdir/p/go.mod":              "module example.com/p\n\nrequire (\n",
+		"wfile/go.work":              "use ./f\n",
+		"wfile/f":                    "x\n",
+		"wempty/go.work":             "go 1.27\n",
+		"wout/other/go.mod":          "module example.com/other\n",
 		// A module with files to fold: one that folds, one with a
 		// syntax error, a text file and a directory with the name of
 		// a Go file.

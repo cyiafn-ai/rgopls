@@ -17,8 +17,9 @@ use super::keywords::keywords;
 use super::matching::{matches_variadic, matching_candidate, matching_type_name};
 use super::place::in_const_decl;
 use super::typenames::Site;
-use super::types::{is_empty_interface, type_is_valid, unpointer};
+use super::types::{is_empty_interface, type_is_valid};
 use super::{Completer, Switches};
+use crate::golang::objects::unpointer;
 
 /// The names in scope at the place, then the keywords: gopls's
 /// `lexical`.

@@ -12,7 +12,8 @@ use gotypes::{Basic, ObjId, Signature, Type, TypeId, under};
 
 use super::Completer;
 use super::candidate::Obj;
-use super::types::{signature_of, unpointer};
+use super::types::signature_of;
+use crate::golang::objects::unpointer;
 
 /// The function around the place: gopls's `funcInfo`.
 #[derive(Clone, Copy, Debug)]

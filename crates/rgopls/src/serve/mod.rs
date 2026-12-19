@@ -31,6 +31,7 @@ mod head;
 mod highlight;
 mod hover;
 mod implementation;
+mod inlay;
 mod items;
 mod lifecycle;
 mod loading;

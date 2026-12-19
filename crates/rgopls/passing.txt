@@ -114,6 +114,11 @@ implementation/issue68641.txt
 implementation/issue70418.txt
 implementation/issue74305.txt
 implementation/signature.txt
+inlayhints/generic_methods.txt
+inlayhints/ignored-error.txt
+inlayhints/inlayhints.txt
+inlayhints/issue67142.txt
+inlayhints/nested-struct-lit.txt
 modfile/godebug.txt
 modfile/godebug_bad.txt
 quickfix/undeclared/diag.txt

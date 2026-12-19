@@ -30,7 +30,7 @@ use super::view::View;
 use super::watch::Watched;
 use super::wsymbol;
 use super::{
-    completion, definition, folding, format, handshake, highlight, hover, implementation,
+    completion, definition, folding, format, handshake, highlight, hover, implementation, inlay,
     lifecycle, progress, references, rename, resolve, selection, symbols, sync, workspace,
 };
 use crate::gocommand::Surroundings;
@@ -311,6 +311,7 @@ impl<W: Write + Send + 'static> Server<W> {
             "textDocument/semanticTokens/full" => semantic::full(self, params),
             "textDocument/semanticTokens/range" => semantic::range(self, params),
             "workspace/symbol" => wsymbol::symbols(self, params),
+            "textDocument/inlayHint" => inlay::hints(self, params),
             _ => return None,
         };
         Some(answer)

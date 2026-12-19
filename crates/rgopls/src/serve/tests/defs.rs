@@ -216,8 +216,62 @@ const ASM_MORE: &[u8] = b"TEXT \xc2\xb7asm(SB), $0\n\
       TEXT \xc2\xb7noasm(SB), $0 // TEXT\n\
       \tRET\n";
 
+/// A stand-in for Go's package `bytes`, listed in sessions about inlay
+/// hints.
+const STD_BYTES: &[u8] = b"package bytes\n\
+      \n\
+      type Buffer struct{ b []byte }\n\
+      \n\
+      func (b *Buffer) WriteString(s string) (int, error) { return 0, nil }\n\
+      \n\
+      func (b *Buffer) Write(p []byte) (int, error) { return 0, nil }\n\
+      \n\
+      func (b *Buffer) Read(p []byte) (int, error) { return 0, nil }\n";
+
+/// A stand-in for Go's package `fmt`, listed in sessions about inlay
+/// hints.
+const STD_FMT: &[u8] = b"package fmt\n\
+      \n\
+      func Println(a ...any) (n int, err error) { return 0, nil }\n\
+      \n\
+      func Errorf(format string, a ...any) error { return nil }\n\
+      \n\
+      func Fprintln(w any, a ...any) (n int, err error) { return 0, nil }\n";
+
+/// A stand-in for Go's package `hash/maphash`, listed in sessions about inlay
+/// hints.
+const STD_MAPHASH: &[u8] = b"package maphash\n\
+      \n\
+      type Hash struct{ n int }\n\
+      \n\
+      func (h *Hash) Write(b []byte) (int, error) { return 0, nil }\n";
+
+/// A stand-in for Go's package `io`, listed in sessions about inlay
+/// hints.
+const STD_IO: &[u8] = b"package io\n\
+      \n\
+      type Writer interface{ Write(p []byte) (int, error) }\n\
+      \n\
+      type Reader interface{ Read(p []byte) (int, error) }\n\
+      \n\
+      func WriteString(w Writer, s string) (int, error) { return 0, nil }\n\
+      \n\
+      func ReadAll(r Reader) ([]byte, error) { return nil, nil }\n";
+
+/// A stand-in for Go's package `strings`, listed in sessions about inlay
+/// hints.
+const STD_STRINGS: &[u8] = b"package strings\n\
+      \n\
+      type Builder struct{ b []byte }\n\
+      \n\
+      func (b *Builder) Write(p []byte) (int, error) { return 0, nil }\n\
+      \n\
+      func (b *Builder) Reset() {}\n\
+      \n\
+      func Of[T any](t T, n int) []T { return nil }\n";
+
 /// The files, each with its text.
-pub(super) const FILES: [Furnished; 12] = [
+pub(super) const FILES: [Furnished; 17] = [
     ("defs/go.mod", b"module example.com/defs\n\ngo 1.27\n"),
     ("defs/d.go", D),
     ("defs/e.go", E),
@@ -230,4 +284,9 @@ pub(super) const FILES: [Furnished; 12] = [
     ("defs/unsafe/unsafe.go", UNSAFE),
     ("defs/lib/m.go", LIB_MORE),
     ("defs/b.s", ASM_MORE),
+    ("defs/std/bytes/s.go", STD_BYTES),
+    ("defs/std/fmt/s.go", STD_FMT),
+    ("defs/std/hash/maphash/s.go", STD_MAPHASH),
+    ("defs/std/io/s.go", STD_IO),
+    ("defs/std/strings/s.go", STD_STRINGS),
 ];

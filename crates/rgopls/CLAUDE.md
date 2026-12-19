@@ -158,7 +158,9 @@ The language server: the `rgopls` binary that editors start in place of gopls.
   of ranges (the same, with the texts and seeds of `dump/tokened.go`),
   and `record.sh sought > FILE` 5,000 in which it asks for workspace
   symbols with random settings and queries (the same, with the texts
-  and seeds of `dump/sought.go`),
+  and seeds of `dump/sought.go`), and `record.sh hinted > FILE` 5,000
+  in which it asks for inlay hints with one kind on (the same, with
+  the texts and seeds of `dump/hinted.go`),
   and `record.sh filled > FILE` 5,000 in which it asks to fill
   switches (the same, with the texts of `dump/filled.go` among the
   texts, and the seeds there).

@@ -30,8 +30,7 @@ const TEMPLATE: &str = "rgopls: document symbols of template files are not built
 /// When the session has no view for the file.
 pub fn symbols_of<W: Write + Send>(server: &mut Server<W>, params: Option<Value<'_, '_>>) -> Reply {
     let tree = server.options.can(Ability::HierarchicalSymbols);
-    let uri = params.and_then(|params| params.at(&["textDocument", "uri"]));
-    let asked = uri.map_or("", Value::text);
+    let asked = lookup::document_uri(params);
     let uri = protocol::parse_document_uri(asked).map_or_else(|_| asked.to_owned(), Into::into);
     let written = |found: &Symbols| {
         if tree {

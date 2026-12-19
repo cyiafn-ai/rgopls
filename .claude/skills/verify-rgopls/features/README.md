@@ -120,6 +120,9 @@ files beside the code.
 - [Workspace symbols](./workspace-symbols.md): `workspace/symbol`
   with each matcher form, the qualified names of the `Dynamic` style,
   the empty query and no match, and the same session played to gopls.
+- [Inlay hints](./inlay-hints.md): `textDocument/inlayHint` with one
+  kind on, of a whole file, of a range, of a `go.mod` file and past
+  the end, and the same session played to gopls.
 - [Hover](./hover.md): `textDocument/hover` on `return`, on an
   expression that is no name, a constant expression, a type-switch
   clause and on a variable, a field, a function,

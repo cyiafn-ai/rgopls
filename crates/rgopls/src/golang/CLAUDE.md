@@ -30,6 +30,7 @@ can do, and asks here. An answer that needs types is handed what
   `server.SelectionRange` makes them.
 - `symbols/` is the document symbols of a file: gopls's
   `golang.DocumentSymbols`.
+- `inlay/` is the inlay hints of a file: gopls's `golang.InlayHint`.
 - `wsymbol/` is the workspace symbols of a file and how a query
   ranks them: gopls's `cache/symbols` and `golang.WorkspaceSymbols`.
 - `find.rs` is `innermost`, the nodes from the file down to the
@@ -41,8 +42,10 @@ can do, and asks here. An answer that needs types is handed what
 - `objects.rs` is `at`, the objects at the innermost node of
   such a path with the node that names them, gopls's `objectsAt`,
   `object_of`, Go's `Info.ObjectOf`, `type_of`, Go's `Info.TypeOf`,
-  `switched`, the parts of `switch v := x.(type)`, and `shift`, where
-  the positions of a file stand in the store's row.
+  `switched`, the parts of `switch v := x.(type)`, `shift`, where
+  the positions of a file stand in the store's row, and the pointer
+  steps of x/tools: `unpointer` (`Unpointer`, through aliases only)
+  and `deref` (`Deref`, through the underlying type).
 - `implementers.rs` is `implementers`, the defined types of a package
   that implement an interface by value or by pointer, which the hover
   of a type-switch case and fill switch list, and `by_name`, the

@@ -54,6 +54,9 @@
 - `sought.rs` does the same with `sought.tsv`, `soughtc.tsv`,
   `soughtq.tsv`, `soughtf.tsv` and `soughtx.tsv`, the seeds in which
   an editor asks for workspace symbols.
+- `hinted.rs` does the same with `hinted.tsv`, `hinteda.tsv`,
+  `hintedb.tsv`, `hintedc.tsv` and `hintedx.tsv`, the seeds in which
+  an editor asks for inlay hints.
 - `renames.rs` does the same with `renamed.tsv`, `renamedto.tsv`,
   `renamedx.tsv` and `renamedd.tsv`, the seeds in which an editor
   prepares and asks for renamings, and `renamedg.tsv`,
@@ -386,8 +389,13 @@
   the fuzzy matcher and with the test of a package listed, and
   `soughtx.tsv` with other files open, directory filters, after
   changes, before a view and with two folders; the recorder sorts
-  each run of symbols of one name by place, as rgopls does. All
-  thirty-one
+  each run of symbols of one name by place, as rgopls does.
+  `hinted.tsv` to `hintedc.tsv` ask for the inlay hints of one file
+  with two kinds each on alone, whole, at every other line and in odd
+  ranges, with the packages of `defs/std` that stand in for Go's
+  library listed, and `hintedx.tsv` in other files and kinds of file,
+  with every kind off or misspelt and after changes. All
+  thirty-six
   are written by
   `../../../tools/gofixtures/record.sh seeds`, never by hand. They are
   separate files because a test may include at most a megabyte, so a
