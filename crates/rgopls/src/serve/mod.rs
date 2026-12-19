@@ -31,6 +31,7 @@ mod head;
 mod highlight;
 mod hover;
 mod implementation;
+mod items;
 mod lifecycle;
 mod loading;
 mod location;
@@ -57,6 +58,7 @@ mod sync;
 mod table;
 #[cfg(test)]
 mod tests;
+mod unimported;
 mod unowned;
 mod view;
 mod watch;

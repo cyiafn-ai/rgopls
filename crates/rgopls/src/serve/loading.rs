@@ -128,10 +128,22 @@ fn refuse<W: Write>(server: &Server<W>, view: &View) {
 }
 
 /// The variables the `go` command gets for `view` on top of those of
-/// the server, each with its value: the setting `env`, `GO111MODULE`
-/// as the folder has it, and what the view itself sets. gopls's
-/// `View.Env`.
+/// the server, each with its value: those of [`env_of_folder`] and
+/// what the view itself sets. gopls's `View.Env`.
 fn env(view: &View) -> Vec<(String, String)> {
+    let mut env = env_of_folder(view);
+    for pair in view.definition.env_overlay() {
+        let (name, value) = pair.split_once('=').unwrap_or((&pair, ""));
+        env.push((name.to_owned(), value.to_owned()));
+    }
+    env
+}
+
+/// The variables the `go` command gets for the folder of `view` on
+/// top of those of the server, each with its value: the setting `env`
+/// and `GO111MODULE` as the folder has it, else `auto` (gopls's
+/// `adjustedGO111MODULE`).
+pub(super) fn env_of_folder(view: &View) -> Vec<(String, String)> {
     let set = view.folder.settings.env().iter();
     let mut env: Vec<(String, String)> = set
         .map(|(name, value)| (name.clone(), value.clone()))
@@ -141,10 +153,6 @@ fn env(view: &View) -> Vec<(String, String)> {
         chosen => chosen,
     };
     env.push(("GO111MODULE".to_owned(), modules.to_owned()));
-    for pair in view.definition.env_overlay() {
-        let (name, value) = pair.split_once('=').unwrap_or((&pair, ""));
-        env.push((name.to_owned(), value.to_owned()));
-    }
     env
 }
 

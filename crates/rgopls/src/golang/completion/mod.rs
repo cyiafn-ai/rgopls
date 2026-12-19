@@ -14,6 +14,7 @@ mod keywords;
 mod labels;
 mod lexical;
 mod matching;
+mod mods;
 mod place;
 mod postfix;
 mod printf;
@@ -23,6 +24,7 @@ mod surround;
 mod typeargs;
 mod typenames;
 mod types;
+mod unimported;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -30,9 +32,10 @@ use std::sync::Arc;
 use gocheck::FileInfo;
 use gosyntax::ast::{Node, Pos, Tree};
 use gotypes::{MethodSet, ObjId, PkgId, ScopeId, Spelling, Store, Type, TypeId, settled};
-use protocol::{MapError, Position};
+use protocol::{MapError, Position, Range};
 
 use super::File;
+use super::goimports::{Declined, Prefix};
 use candidate::{Made, Obj};
 use collect::collect;
 use deep::Deep;
@@ -203,6 +206,9 @@ pub struct Item {
     pub documented: Option<ObjId>,
     /// Whether that comment says what it names is deprecated.
     pub deprecated: bool,
+    /// The edits that import the package the item needs, as ranges of
+    /// the file and their new text.
+    pub import_edits: ImportEdits,
     /// Text to insert at places of the file other than the name, each
     /// at its place.
     pub edits: Vec<(Pos, String)>,
@@ -225,6 +231,7 @@ impl Item {
             documentation: String::new(),
             documented: None,
             deprecated: false,
+            import_edits: Vec::new(),
             edits: Vec::new(),
             is_slice: false,
         }
@@ -250,7 +257,15 @@ pub enum Completion {
     Listed(Vec<Item>, Surrounding),
     /// What gopls offers here is not built.
     Unbuilt(&'static str),
+    /// The answer offers packages the file does not import, and the
+    /// sources have no `unimported` yet: goimports reads the Go
+    /// environment first. Asked again with it, the answer comes.
+    Unread,
 }
+
+/// The edits that import a package, each a range of the part of the
+/// file goimports formats and the text that goes there.
+pub type ImportEdits = Vec<(Range, String)>;
 
 /// What a completion needs of the server about other files.
 #[derive(Debug, Default)]
@@ -260,6 +275,40 @@ pub struct Sources {
     /// The package paths of the packages that the package of the file
     /// imports: gopls's `DepsByPkgPath`.
     pub deps: Vec<String>,
+    /// What the packages the file does not import are offered from,
+    /// once goimports has read the Go environment.
+    pub unimported: Option<Unimported>,
+}
+
+/// A package of the view that the file may import: the package path,
+/// the name and how relevant goimports finds it (`ScoreImportPaths`),
+/// where that is known.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Known {
+    /// The package path.
+    pub path: String,
+    /// The name.
+    pub name: String,
+    /// goimports' relevance.
+    pub relevance: Option<f64>,
+}
+
+/// What packages the file does not import are offered from.
+///
+/// They are the packages of the view that are no test variants and no
+/// commands (gopls's `AllMetadata`), the standard library, and what
+/// goimports scans besides.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Unimported {
+    /// The packages of the view.
+    pub known: Vec<Known>,
+    /// Why goimports' scan of the directories of modules may find a
+    /// package that is not built here, if it may.
+    pub beyond: Option<&'static str>,
+    /// `GOROOT`.
+    pub goroot: String,
+    /// The path of the file.
+    pub file: String,
 }
 
 /// What a completion is asked: the place in the file, what the checker
@@ -305,7 +354,11 @@ fn once(store: &Store, asked: Asked<'_>) -> (Completion, Vec<Type>) {
         Err(answer) => return (answer.into(), Vec::new()),
     };
     let completion = completer.run();
-    let completion = completer.unbuilt.map_or(completion, Completion::Unbuilt);
+    let completion = if completer.unread {
+        Completion::Unread
+    } else {
+        completer.unbuilt.map_or(completion, Completion::Unbuilt)
+    };
     (completion, completer.needs)
 }
 
@@ -370,6 +423,12 @@ struct Completer<'a> {
     needs: Vec<Type>,
     /// What gopls offers here that is not built, if anything.
     unbuilt: Option<&'static str>,
+    /// Whether the answer offers packages the file does not import
+    /// while the sources do not say what from.
+    unread: bool,
+    /// The part of the file goimports formats, read the first time an
+    /// item adds an import.
+    import_prefix: Option<Result<Prefix, Declined>>,
 }
 
 impl<'a> Completer<'a> {

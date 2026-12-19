@@ -123,6 +123,8 @@ func main() {
 	symbols := flag.Int("symbols", -1, "record the document symbols gopls finds in the symbol seed files and in this many edited files of the gopls module in -src, instead of argument lists")
 	mendeds := flag.Int("mended", -1, "record what gopls's parse makes of the mended seed files and of this many edited files of the gopls module in -src, instead of argument lists")
 	enclosings := flag.Int("enclosing", -1, "record the paths astutil.PathEnclosingInterval finds in the seed files and in this many edited files of the gopls module in -src, instead of argument lists")
+	stdlibTable := flag.Bool("stdlib", false, "write x/tools' manifest of the standard library, instead of argument lists")
+	importFixes := flag.Int("importfix", -1, "record the edits gopls's ComputeImportFixEdits gives for an added import in the seed files and in this many more, instead of argument lists")
 	timed := flag.Bool("bench", false, "time the choice of views on the cases of examples/views.rs and a load of packages on those of examples/load.rs, instead of recording")
 	flag.Parse()
 	if *timed {
@@ -157,6 +159,14 @@ func main() {
 	}
 	if *symbols >= 0 {
 		recordSymbols(out, *src, *symbols)
+		return
+	}
+	if *importFixes >= 0 {
+		recordImportFixes(out, *importFixes)
+		return
+	}
+	if *stdlibTable {
+		writeStdlib(out)
 		return
 	}
 	if *objectPaths >= 0 {

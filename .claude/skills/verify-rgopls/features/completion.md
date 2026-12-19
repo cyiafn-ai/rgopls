@@ -35,9 +35,17 @@ name.
   completions: stat <path>: no such file or directory)`.
 - A session without a view answers code 0, `no views`, and after
   `shutdown` it is `session is shut down`.
-- Refused with code 0, `rgopls: ... is not built yet`: packages the
-  file does not import (`completeUnimported`, on by default, with a
-  prefix typed), literals of a type where an editor takes snippets,
+- With `completeUnimported` (on by default) and a prefix typed, the
+  packages the file does not import are listed by name (`"kind":9`,
+  the quoted path as `detail` and as the `description` of
+  `labelDetails`), five at most, those of the view first, then those
+  of Go's library; each carries `additionalTextEdits` that add its
+  import as goimports would. The first such completion of a view runs
+  `go env -json` with goimports' twelve variables, as gopls does.
+- Refused with code 0, `rgopls: ... is not built yet`: members of
+  packages the file does not import, packages that only a scan of
+  `GOPATH`, the module cache or a vendor directory would find,
+  literals of a type where an editor takes snippets,
   postfix snippets, field names in struct literals, import paths,
   comments, package names and package clauses, test function names,
   fuzz targets, generic calls whose type arguments come from the
@@ -62,6 +70,8 @@ $C capture "$RUN" completion-module -- sh -c 'mkdir -p /tmp/verify-rgopls/typed 
 $C capture "$RUN" completion-listing -- sh -c "printf '{\"ImportPath\":\"example.com/typed\",\"Name\":\"typed\",\"Dir\":\"/tmp/verify-rgopls/typed\",\"GoFiles\":[\"h.go\"],\"CompiledGoFiles\":[\"h.go\"],\"Module\":{\"Path\":\"example.com/typed\",\"Main\":true,\"Dir\":\"/tmp/verify-rgopls/typed\",\"GoMod\":\"/tmp/verify-rgopls/typed/go.mod\",\"GoVersion\":\"1.27\"}}\n' > target/verify-answers/listing"
 $C capture "$RUN" completion-session -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/completion.jsonl target/release/rgopls"
 $C capture "$RUN" completion-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/completion.jsonl target/release/rgopls $HOME/ref/bin/gopls"
+$C capture "$RUN" completion-unimported -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp.sh $V/sessions/completion-unimported.jsonl target/release/rgopls"
+$C capture "$RUN" completion-unimported-same -- sh -c "LSP_SERVER_PATH=\$PWD/target/verify-answers $V/scripts/lsp-same.sh $V/sessions/completion-unimported.jsonl target/release/rgopls $HOME/ref/bin/gopls"
 $C capture "$RUN" completion-clear -- sh -c ': > target/verify-answers/listing'
 ```
 
@@ -83,12 +93,23 @@ file has `to` alone on line 10 and `return total + p.` on line 11:
 
 `completion-same` prints `same: 18 lines, the last is "exit code 0"`.
 
+In `completion-unimported`, the same file with `str` on line 10 and
+`completeUnimported` on: id 3 lists `string`, then `strconv`,
+`strings` and `structs` with `"kind":9` and an
+`additionalTextEdits` entry that puts `\nimport "strconv"\n` after
+the package clause. `completion-unimported-same` prints `same: 10
+lines, the last is "exit code 0"`.
+
 ## Gotchas
 
 - The session sets `completionBudget` to `0s`: with gopls's default
   of 100 ms, deep completion stops where time runs out, and two runs
-  of gopls differ. It sets `completeUnimported` false, which rgopls
-  refuses with a prefix typed.
+  of gopls differ. It sets `completeUnimported` false;
+  `completion-unimported.jsonl` sets it true.
+- Where more packages of Go's library match than gopls offers, gopls
+  picks in the order of a Go map and two runs differ; rgopls takes
+  them in the order of their paths. Drive a prefix that matches five
+  or fewer, as `str` does.
 - The stand-in `go` lists one package and nothing of Go's own
   library, so the file imports nothing.
 - The recorded proof is the seed sessions of

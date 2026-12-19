@@ -10,8 +10,7 @@ use crate::views::GoEnv;
 
 /// The variables gopls asks `go env` for. gopls names them in the
 /// order of a Go map, which differs from run to run.
-const VARIABLES: [&str; 11] = [
-    "-json",
+const NAMES: [&str; 10] = [
     "GO111MODULE",
     "GOARCH",
     "GOCACHE",
@@ -28,11 +27,16 @@ const VARIABLES: [&str; 11] = [
 pub const RELEASE_TAGS: [&str; 5] = ["-e", "-f", "{{context.ReleaseTags}}", "--", "unsafe"];
 
 /// What `go env -json` printed, `printed`, as the values of the
-/// variables in [`VARIABLES`] past the flag, in that order: Go's
-/// `json.Unmarshal` into a map of strings, where a variable that is
-/// not there is empty and the last of two with one name counts, which
-/// is the one entry the decoder keeps.
-fn values(printed: &[u8]) -> Result<[String; 10], String> {
+/// variables `names`, in that order.
+///
+/// It reads as Go's `json.Unmarshal` into a map of strings does: a
+/// variable that is not there is empty and the last of two with one
+/// name counts, which is the one entry the decoder keeps.
+///
+/// # Errors
+///
+/// Where `printed` is not a JSON object of strings, in gopls's words.
+pub fn values<const N: usize>(printed: &[u8], names: [&str; N]) -> Result<[String; N], String> {
     let wrong = |why: &dyn ToString| {
         let why = why.to_string();
         format!("internal error unmarshaling JSON from 'go env': {why}")
@@ -48,10 +52,16 @@ fn values(printed: &[u8]) -> Result<[String; 10], String> {
         let found = entries.find(|(key, _)| *key == name);
         found.map_or("", |(_, value)| value.text()).to_owned()
     };
-    let mut names = VARIABLES.iter().skip(1);
-    Ok(std::array::from_fn(|_| {
-        names.next().map_or_else(String::new, |name| value(name))
-    }))
+    Ok(names.map(value))
+}
+
+/// The arguments of `go env` that print the variables `names` as
+/// JSON.
+#[must_use]
+pub fn env_args<'a>(names: &[&'a str]) -> Vec<&'a str> {
+    std::iter::once("-json")
+        .chain(names.iter().copied())
+        .collect()
 }
 
 /// The number after `go1.` at the start of the release tag `tag`, as
@@ -175,7 +185,7 @@ pub fn fetch(
         goprivate,
         goroot,
         gotoolchain,
-    ] = values(&ask("env", &VARIABLES)?)?;
+    ] = values(&ask("env", &env_args(&NAMES))?, NAMES)?;
     let go_version = go_version(host, dir, &added, cancelled)?;
     let go_version_output = ask("version", &[])?;
     let gowork = set.get("GOWORK").cloned();
@@ -199,7 +209,7 @@ pub fn fetch(
 
 #[cfg(test)]
 mod tests {
-    use super::{release, values, version};
+    use super::{NAMES, release, values, version};
 
     /// A release tag and the number it gives, if it gives one.
     type Case = (&'static str, Option<i64>);
@@ -252,14 +262,21 @@ mod tests {
 
     #[test]
     fn the_variables_of_go_env_are_read_as_go_reads_a_map() {
-        let read =
-            values(b"{\n\t\"GOOS\": \"plan9\",\n\t\"GOOS\": \"linux\",\n\t\"GOROOT\": null\n}\n");
+        let read = values(
+            b"{\n\t\"GOOS\": \"plan9\",\n\t\"GOOS\": \"linux\",\n\t\"GOROOT\": null\n}\n",
+            NAMES,
+        );
         let read = read.unwrap();
         // The order is that of the names asked for.
         assert_eq!(read[5], "linux");
         assert_eq!(read.iter().filter(|value| value.is_empty()).count(), 9);
-        assert!(values(b"null\n").unwrap().iter().all(String::is_empty));
-        let wrong = |printed: &[u8]| values(printed).unwrap_err();
+        assert!(
+            values(b"null\n", NAMES)
+                .unwrap()
+                .iter()
+                .all(String::is_empty)
+        );
+        let wrong = |printed: &[u8]| values(printed, NAMES).unwrap_err();
         let prefix = "internal error unmarshaling JSON from 'go env': ";
         assert_eq!(
             wrong(b" \n"),

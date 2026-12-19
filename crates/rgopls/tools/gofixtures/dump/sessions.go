@@ -1016,6 +1016,7 @@ func seedGroups() map[string][][][]step {
 		"completedr":     {completedSeeds(2)},
 		"completedl":     {completedSeeds(3)},
 		"completedp":     {completedSeeds(4)},
+		"completedu":     {completedUnimportedSeeds()},
 		"implemented":    {implementedSeeds(false)},
 		"implacross":     {implementedSeeds(true)},
 		"referencedm":    {referencedMethodSeeds(false, false)},

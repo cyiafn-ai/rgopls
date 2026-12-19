@@ -89,6 +89,10 @@ can do, and asks here. An answer that needs types is handed what
   `golang.Highlight` after it has the package.
 - `completion/` is what an editor may insert at a place: gopls's
   `internal/golang/completion`, as far as it is built.
+- `goimports/` is the import edits of goimports that gopls asks for:
+  the part of a file before its declarations (`importPrefix`), what
+  `ApplyFixes` makes of it with one import added, as edits; and the
+  helpers the code action of imports shares with it.
 - `assign.rs` is what Go lets a value of one type stand for: implicit
   conversions, `convertible`, `assignable` and `implements` as
   gopls's helpers ask them, shared by completion and the

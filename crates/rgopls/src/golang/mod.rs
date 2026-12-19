@@ -10,6 +10,7 @@ mod file;
 pub mod find;
 pub mod fmtstr;
 pub mod folding;
+pub mod goimports;
 pub mod header;
 pub mod highlight;
 pub mod hover;

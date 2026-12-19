@@ -114,6 +114,8 @@ pub(super) fn new<'a>(store: &'a Store, asked: Asked<'a>) -> Result<Completer<'a
         made: Vec::new(),
         needs: Vec::new(),
         unbuilt: None,
+        unread: false,
+        import_prefix: None,
     };
     completer.enclosing_func = enclosing_function(&completer);
     completer.enclosing_lit = enclosing_composite_literal(&completer, &completer.path, pos);
